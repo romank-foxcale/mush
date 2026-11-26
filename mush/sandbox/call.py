@@ -1,0 +1,226 @@
+"""One sandboxed call (SPEC: Sandbox; plan D1, D2, D11, D12).
+
+| kind            | mounts                     | network                                                   |
+|-----------------|----------------------------|-----------------------------------------------------------|
+| reader          | trail read-only            | through the proxy: Headroom (Cursor: its hosts instead)   |
+| writer, tester  | trail read-write           | the same                                                  |
+| install         | trail read-write           | through the proxy: package registries only                |
+| gate            | a copy of the trail        | none, or only the given services network                  |
+| collect         | nothing                    | through the proxy: Headroom and the connector hosts       |
+
+A proxied call gets its own internal network and its own squid container; nothing is shared between calls.
+Every container has a read-only root, tmpfs for /tmp and the home folder, no capabilities and resource limits.
+A timeout or Ctrl+C kills the container, which ends every process in it.
+"""
+
+from __future__ import annotations
+
+import enum
+import subprocess
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from mush.sandbox import logins
+from mush.sandbox.engine import IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
+
+HOME = "/home/node"
+INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
+                 "index.crates.io", "proxy.golang.org", "sum.golang.org"]
+CURSOR_HOSTS = [".cursor.sh", ".cursor.com"]  # D11: Cursor cannot use Headroom
+CLAUDE_CONNECTOR_HOSTS = ["api.anthropic.com", "mcp-proxy.anthropic.com"]  # S3
+LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+QUIET = {"DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "DISABLE_AUTOUPDATER": "1"}
+
+
+class Kind(enum.Enum):
+    READER = "reader"
+    WRITER = "writer"
+    TESTER = "tester"
+    INSTALL = "install"
+    GATE = "gate"
+    COLLECT = "collect"
+
+
+WRITES = {Kind.WRITER, Kind.TESTER, Kind.INSTALL, Kind.GATE}
+
+
+@dataclass
+class Limits:
+    memory: str = "4g"
+    cpus: str = "2"
+    pids: int = 1024
+    tmp: str = "1g"
+
+
+@dataclass
+class Call:
+    kind: Kind
+    command: list[str]
+    image: str
+    trail: Path | None = None
+    hosts: list[str] = field(default_factory=list)  # allowed hosts; "x" is exact, ".x" is x and its subdomains
+    ports: list[int] = field(default_factory=lambda: [443])
+    env: dict[str, str] = field(default_factory=dict)
+    cli: str | None = None  # whose login to stage
+    login: str | None = None  # the agent's `login` key from mush.toml
+    services_network: str | None = None  # gate only
+    output: Path | None = None  # gate only: a writable folder mounted at /out
+    timeout: float = 600
+    limits: Limits = field(default_factory=Limits)
+
+
+@dataclass
+class Result:
+    returncode: int | None  # None when killed
+    stdout: str
+    stderr: str
+    seconds: float
+    killed: bool
+    login: str = ""  # what happened to the login
+    proxy_log: list[str] = field(default_factory=list)  # 'RESULT/CODE METHOD URL' lines from squid
+
+
+def container_url(url: str, eng: Engine) -> str:
+    """A base URL as the container sees it: a local host becomes the engine's host alias."""
+    parts = urlsplit(url)
+    if parts.hostname in LOCAL:
+        port = f":{parts.port}" if parts.port else ""
+        return urlunsplit((parts.scheme, f"{eng.host_alias}{port}", parts.path, parts.query, parts.fragment))
+    return url
+
+
+def host_and_port(url: str) -> tuple[str, int]:
+    parts = urlsplit(url)
+    if not parts.hostname:
+        raise SandboxError(f"not a URL: {url}")
+    return parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def allow_list(hosts: list[str]) -> list[str]:
+    """squid refuses both 'x' and '.x' in one list; '.x' already covers x."""
+    unique = sorted(set(h.strip().lower() for h in hosts if h.strip()))
+    return [h for h in unique if not (not h.startswith(".") and f".{h}" in unique)]
+
+
+def squid_conf(ports: list[int]) -> str:
+    text = (IMAGE_DIR / "squid.conf").read_text(encoding="utf-8")
+    return text.replace("@PORTS@", " ".join(str(p) for p in sorted(set(ports))))
+
+
+def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str | None,
+                   staged: logins.Staged | None) -> list[str]:
+    """The `run` arguments for the call's container (no image or command)."""
+    limits = call.limits
+    args = ["run", "--rm", "--name", name, "--label", LABEL, "--network", network,
+            "--read-only", "--tmpfs", f"/tmp:rw,exec,size={limits.tmp}",
+            "--tmpfs", f"{HOME}:rw,exec,size={limits.tmp},mode=1777",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--pids-limit", str(limits.pids), "--memory", limits.memory, "--cpus", limits.cpus,
+            "-e", f"HOME={HOME}", *eng.user_args()]
+    env: dict[str, str | None] = {**QUIET, **call.env}
+    if proxy:
+        env.update({"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy, "http_proxy": proxy,
+                    "NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1"})
+    if staged:
+        env.update(staged.env())
+        args += staged.mounts()
+    for key, value in env.items():
+        args += ["-e", key if value is None else f"{key}={value}"]
+    if call.kind is Kind.COLLECT:
+        if call.trail is not None:
+            raise SandboxError("a collect call mounts nothing")
+    elif call.trail is None:
+        raise SandboxError(f"a {call.kind.value} call needs a trail")
+    else:
+        mode = "" if call.kind in WRITES else ":ro"
+        args += ["-v", f"{call.trail}:/trail{mode}", "-w", "/trail"]
+    if call.output is not None:
+        if call.kind is not Kind.GATE:
+            raise SandboxError("only a gate has an output folder")
+        args += ["-v", f"{call.output}:/out"]
+    return args
+
+
+class _Proxy:
+    """An internal network and a squid container that is its only way out."""
+
+    def __init__(self, eng: Engine, prefix: str, hosts: list[str], ports: list[int], work: Path):
+        self.eng, self.prefix = eng, prefix
+        self.inner, self.outer, self.name = f"{prefix}-in", f"{prefix}-out", f"{prefix}-proxy"
+        self.hosts, self.ports, self.work = allow_list(hosts), ports, work
+
+    def start(self) -> str:
+        self.eng.run("network", "create", "--internal", "--label", LABEL, self.inner)
+        self.eng.run("network", "create", "--label", LABEL, self.outer)
+        (self.work / "allowed.txt").write_text("\n".join(self.hosts) + "\n", encoding="utf-8", newline="\n")
+        (self.work / "squid.conf").write_text(squid_conf(self.ports), encoding="utf-8", newline="\n")
+        self.eng.run("run", "-d", "--name", self.name, "--label", LABEL, "--network", self.outer,
+                     *self.eng.host_alias_args(),
+                     "-v", f"{self.work / 'squid.conf'}:/etc/squid/squid.conf:ro",
+                     "-v", f"{self.work / 'allowed.txt'}:/etc/squid/allowed.txt:ro", SQUID, timeout=300)
+        self.eng.run("network", "connect", self.inner, self.name)
+        for _ in range(120):
+            log = self.eng.run("exec", self.name, "cat", "/var/log/squid/cache.log", check=False).stdout
+            if "Accepting HTTP" in log:
+                return f"http://{self.name}:3128"
+            if "FATAL" in log:
+                raise SandboxError(f"the proxy did not start: {log[-800:]}")
+            time.sleep(0.25)
+        raise SandboxError("the proxy did not start in 30 s")
+
+    def log(self) -> list[str]:
+        lines = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
+        out = []
+        for line in lines.splitlines():
+            parts = line.split()
+            if len(parts) >= 7 and "/" in parts[3]:
+                out.append(f"{parts[3]} {parts[5]} {parts[6]}")
+        return out
+
+    def stop(self) -> None:
+        self.eng.run("rm", "-f", self.name, check=False)
+        for network in (self.inner, self.outer):
+            self.eng.run("network", "rm", network, check=False)
+
+
+def run(call: Call, eng: Engine) -> Result:
+    """Run one call in its own container and return its output. Always cleans up."""
+    prefix = f"mush-{uuid.uuid4().hex[:10]}"
+    name = f"{prefix}-{call.kind.value}"
+    proxied = call.kind is not Kind.GATE
+    if not proxied and call.hosts:
+        raise SandboxError("a gate has no network except its services network")
+    with tempfile.TemporaryDirectory(prefix="mush-call-") as tmp:
+        work = Path(tmp)
+        staged = logins.stage(call.cli, work / "login", call.login) if call.cli else None
+        proxy = _Proxy(eng, prefix, call.hosts, call.ports, work) if proxied else None
+        started = time.monotonic()
+        try:
+            address = proxy.start() if proxy else None
+            network = proxy.inner if proxy else (call.services_network or "none")
+            args = [eng.binary, *container_args(call, eng, name, network, address, staged), call.image, *call.command]
+            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                       text=True, encoding="utf-8", errors="replace")
+            killed = False
+            try:
+                out, err = process.communicate(timeout=call.timeout)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as stop:
+                eng.run("kill", name, check=False)
+                out, err = process.communicate()
+                killed = True
+                if isinstance(stop, KeyboardInterrupt):
+                    raise
+            result = Result(None if killed else process.returncode, out, err, round(time.monotonic() - started, 1),
+                            killed)
+            result.proxy_log = proxy.log() if proxy else []
+            if staged:
+                result.login = staged.write_back()
+            return result
+        finally:
+            eng.run("rm", "-f", name, check=False)
+            if proxy:
+                proxy.stop()

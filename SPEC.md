@@ -65,7 +65,7 @@ base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-agent value 
 [agents]
 claude = { cli = "claude", model = "claude-opus-5-5" }
 gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" }
-grok   = { cli = "cursor", model = "grok-4.7-high" }
+grok   = { cli = "cursor", model = "grok-4.7-high", login = "wsl:~/.config/cursor/auth.json" }  # login: only when not in the usual place
 glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env = "ZAI_API_KEY" }
 
 luna   = { cli = "codex",  model = "<another codex model>" }   # same provider, another model
@@ -350,6 +350,7 @@ Every agent call runs in a container, for every provider and every role. The con
 ```toml
 [sandbox]
 engine = "docker"           # docker | podman
+install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: PyPI, npm, crates.io, Go proxy
 ```
 
 | Call | Mounts | Network |
@@ -361,7 +362,7 @@ engine = "docker"           # docker | podman
 | collect (task sources) | nothing | Headroom and the connector hosts of that source (`via = "claude"`: `api.anthropic.com`, `mcp-proxy.anthropic.com`) |
 
 - One image holds the pinned agent CLIs (`claude`, `codex`, `cursor-agent`).
-- Logins reach the container as mounted credential files or token variables, read-only.
+- Logins reach the container as a read-only copy of the credential file, or as a token variable (`CLAUDE_CODE_OAUTH_TOKEN`, `CURSOR_API_KEY`) passed by name. A login the CLI refreshed is written back to the host file, unless that file changed during the call.
 - Host access is denied by default: no home folder, no other projects, no host Python or global packages.
 - A timeout or cancel kills the container, which ends every child process.
 

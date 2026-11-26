@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from mush import cli, doctor
+from mush.sandbox import engine as engine_module
 
 
 @pytest.fixture
@@ -30,6 +31,7 @@ def test_invalid_config_stops_every_verb(workspace, capsys):
 def test_doctor_reports_missing_cli_and_engine(workspace, capsys, monkeypatch):
     (workspace / "mush.toml").write_text('[agents]\nc = { cli = "claude", model = "m" }\n', encoding="utf-8")
     monkeypatch.setattr(doctor.shutil, "which", lambda name: "/bin/git" if name == "git" else None)
+    monkeypatch.setattr(engine_module, "DESKTOP_DOCKER", workspace / "no-docker.exe")
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
     assert "FAIL agent c: claude not found" in out
@@ -44,3 +46,11 @@ def test_doctor_with_everything_present(workspace, capsys, monkeypatch):
     monkeypatch.setattr(doctor, "run", lambda command, timeout=20: type("R", (), {"returncode": 0, "stdout": "29.9.3\n"})())
     assert cli.main(["doctor"]) == 0
     assert "ok   engine docker: server 29.9.3" in capsys.readouterr().out
+
+
+def test_doctor_names_cursor_agents_as_direct(workspace, capsys, monkeypatch):
+    (workspace / "mush.toml").write_text('[agents]\ng = { cli = "cursor", model = "m" }\n', encoding="utf-8")
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(doctor, "run", lambda command, timeout=20: type("R", (), {"returncode": 0, "stdout": "1\n"})())
+    assert cli.main(["doctor"]) == 0
+    assert "ok   route g: direct to the Cursor hosts, not through Headroom" in capsys.readouterr().out

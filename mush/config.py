@@ -30,11 +30,11 @@ SECTIONS = {
     "mushers": None,
     "areas": None,
     "sources": None,
-    "sandbox": {"engine"},
+    "sandbox": {"engine", "install_hosts"},
     "dev": {"env"},
     "gate": {"env", "image", "check", "services"},
 }
-AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env"}
+AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
 REPO_KEYS = {"url", "after"}
 MUSHER_KEYS = {"github"}
@@ -126,6 +126,9 @@ def validate(data: dict[str, Any]) -> list[str]:
             errors.append(f"agents.{name}: 'model' is required")
         if "key_env" in agent and "api" not in agent:
             errors.append(f"agents.{name}: 'key_env' is only for api agents; CLI agents use their own login")
+        if "login" in agent and ("cli" not in agent or not isinstance(agent["login"], str) or not agent["login"]):
+            errors.append(f"agents.{name}.login: a path to the CLI's login file (\"wsl:~/...\" inside WSL), "
+                          "only for cli agents")
 
     def agent_ref(where: str, name: Any) -> None:
         if name not in agents:
@@ -225,6 +228,9 @@ def validate(data: dict[str, Any]) -> list[str]:
             if via in agents and "api" in agents[via]:
                 errors.append(f"sources.{name}.via: api agent '{via}' has no connector tools")
 
+    hosts = data.get("sandbox", {}).get("install_hosts", []) if isinstance(data.get("sandbox"), dict) else []
+    if not isinstance(hosts, list) or not all(isinstance(h, str) and h and "/" not in h for h in hosts):
+        errors.append("sandbox.install_hosts: a list of host names, e.g. [\"pypi.org\", \".npmjs.org\"]")
     if data.get("sandbox", {}).get("engine", "docker") not in ENGINES:
         errors.append(f"sandbox.engine: must be one of {sorted(ENGINES)}")
     for key in ("dev", "gate"):

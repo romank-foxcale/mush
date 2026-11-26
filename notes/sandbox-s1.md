@@ -42,8 +42,8 @@ S1 (plan `plans/v0.md`) tested the sandbox before WP3 builds it. `spikes/sandbox
 
 - In S1 only, Codex and Cursor reach their own hosts (`.openai.com`, `.chatgpt.com`, `.cursor.sh`, `.cursor.com`): user decision, 2026-11-26. S2 settled this: Codex goes through Headroom, and Cursor goes direct (`notes/headroom-s2.md`).
 - Blocked side traffic that did not break a call: Claude to `api.anthropic.com` (about 20 requests per run), Codex to `*.oaiusercontent.com`, npm to `registry.npmjs.org`, and Cursor to `http://localhost/getRepositoryInfo`. WP3 must set `NO_PROXY=localhost`.
-- A token that a CLI refreshes in the container is lost when the container stops. Long runs can then fail after the token expires. WP3 decides: a token variable, or write the refreshed file back.
+- ~~A refreshed token is lost when the container stops.~~ Settled in WP3 (plan D12): mush writes a refreshed login back when the host file did not change during the call.
 - The provider sandbox cannot run as a second layer. The Codex `read-only` sandbox needs `bwrap`, and `bwrap` needs user namespaces, which the container does not give with `--cap-drop ALL`. D1 does not change: the provider sandboxes stay off.
 - Squid refuses a list that has both `x` and `.x`. The allow list must hold `.x` only.
 - On Docker Desktop, `host.docker.internal` reaches the host's loopback. Do not override it with `--add-host ...:host-gateway`, because then Headroom on `127.0.0.1` is not reachable. Linux engines need that alias.
-- The apt packages in the image are not pinned to a snapshot date. WP3 pins them (M20).
+- ~~The apt packages are not pinned.~~ Settled in WP3: `mush/sandbox/image/Dockerfile` installs them from a fixed Debian snapshot (M20).

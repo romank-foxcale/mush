@@ -8,6 +8,7 @@ import subprocess
 from dataclasses import dataclass
 
 from mush.config import Config
+from mush.sandbox.engine import find_binary
 
 BINARIES = {"claude": "claude", "codex": "codex", "cursor": "cursor-agent"}
 
@@ -31,6 +32,8 @@ def checks(config: Config) -> list[Check]:
     found: list[Check] = [Check("git", shutil.which("git") is not None, "on PATH" if shutil.which("git") else "not found")]
 
     for name, agent in sorted(config.agents.items()):
+        if agent.get("cli") == "cursor":  # plan D11
+            found.append(Check(f"route {name}", True, "direct to the Cursor hosts, not through Headroom"))
         if "cli" in agent:
             binary = BINARIES[agent["cli"]]
             path = shutil.which(binary)
@@ -42,10 +45,11 @@ def checks(config: Config) -> list[Check]:
                                f"{variable} is not set" if variable else "no key_env"))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
-    if shutil.which(engine) is None:
+    binary = find_binary(engine)
+    if binary is None:
         found.append(Check(f"engine {engine}", False, "not found"))
     else:
-        result = run([engine, "version", "--format", "{{.Server.Version}}"])
+        result = run([binary, "version", "--format", "{{.Server.Version}}"])
         ok = result is not None and result.returncode == 0 and bool(result.stdout.strip())
         found.append(Check(f"engine {engine}", ok, f"server {result.stdout.strip()}" if ok else "installed, but the engine is not running"))
     return found
