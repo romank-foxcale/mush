@@ -1,0 +1,371 @@
+# mush — spec v0
+
+> You are the musher. Your agents are the team. Say `mush` and they run.
+
+`mush` is a small harness that runs several coding agents as one team. You plug in any agent (Claude Code, Codex, Cursor, Z.ai, any API), give each a role, and run plain verbs: plan, build, fix, review, check. It works the same for a new project (0 repos), one repo, or many repos.
+
+It replaces the Control Center (CC) kit. The CC grew one code path per council, rules in tool hooks that Claude and Codex run differently, and a hard dependency on Nix and WSL. `mush` keeps what worked (independent proposals, an anonymous judge, a gate before push, lessons from reviews) and drops the rest into optional plugins.
+
+## Principles
+
+1. **Seven concepts, few verbs.** If a feature needs a new concept, it is a plugin.
+2. **One engine for every council.** Planning, coding, debugging and review are the same flow with different roles.
+3. **Rules are enforced by mush and git, not by an agent's tool hooks.** Every agent gets the same rules.
+4. **The gate decides.** No agent says code works; a gate run does.
+5. **Any OS.** Windows, macOS and Linux natively. No WSL needed unless a backend needs it.
+6. **Small.** Prefer an existing tool over new code.
+
+## Concepts
+
+| Concept | What it is |
+|---|---|
+| **Agent** | A named provider + model pair you plug in, e.g. `sol` = Codex with GPT-6.1 Sol, `luna` = Codex with another model. One provider can give many agents. One adapter contract: prompt + folder + access in; text + diff + tokens out. |
+| **Role** | What an agent does in a flow: `propose`, `judge`, `write`, `review`, `assess`. A role is a prompt plus an access level. |
+| **Flow** | One pipeline shape: ask N agents in parallel → judge them anonymously → (you approve) → one agent writes → gate. |
+| **Workspace** | Where the code lives: 0, 1 or N repos. |
+| **Gate** | A command that proves the code works, run in an environment backend. |
+| **Area** | A part of the workspace with a lead musher: the whole workspace, a repo, or paths inside a repo. Areas nest. |
+| **Note** | One rule, decision or debt in `notes/`, scoped to an area. Agents get the rules of the areas they touch. |
+
+### Team vocabulary
+
+| Word | Meaning |
+|---|---|
+| musher | a person: you or a teammate |
+| lead musher | the person who leads an area |
+| team | your agents |
+| lead dog | the judge |
+| trail | a feature branch / worktree set |
+| `.mush/` | local state: runs, cache, worktrees (git-ignored) |
+
+## Verbs
+
+| Verb | What it does |
+|---|---|
+| `mush init` | Create or adopt a workspace: empty folder, one repo, or a hub of repos. |
+| `mush plan "<task>"` | Risk audit by the team, then an agreed plan with acceptance checks. |
+| `mush build "<task>"` | Open a trail, run the build flow, gate the result. |
+| `mush fix "<bug>"` | Diagnose the root cause, add a failing test, fix, gate. |
+| `mush review <pr>` | Team reviews a PR; the judge verifies each finding. |
+| `mush check` | Run the gates. A pass stamps the tree; push needs a stamp. |
+| `mush team` | Show the areas, their leads and the hierarchy. |
+| `mush note "<text>"` | An agent drafts a note from what was learned; you confirm it. |
+| `mush notes [area]` | The generated index: one line per note. |
+| `mush sync` | Write the active rules into one generated block of `AGENTS.md`. |
+| `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
+
+Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. A stopped run resumes when you run the same command again.
+
+## Config: `mush.toml`
+
+```toml
+[defaults]
+base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-agent value wins
+
+[agents]
+claude = { cli = "claude", model = "claude-opus-5-5" }
+gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" }
+grok   = { cli = "cursor", model = "grok-4.7-high" }
+glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env = "ZAI_API_KEY" }
+
+luna   = { cli = "codex",  model = "<another codex model>" }   # same provider, another model
+
+[roles]
+propose = ["claude", "gpt", "grok"]
+judge   = "luna"            # roles name agents, so the judge can be another model of the same provider
+write   = "winner"          # agent of the winning proposal if it can write; else the least-used writer
+review  = ["claude", "gpt", "grok"]
+
+[flows]                     # council on or off per flow; off = one agent, no judge
+plan   = { council = true }
+build  = { council = true }
+fix    = { council = false, agent = "gpt" }
+review = { council = true }
+assess  = ["claude", "gpt"]
+triage  = "glm"             # cheap model: turns meeting notes and messages into tasks
+
+[repos]                     # omit for 0 or 1 repo
+api = { url = "github.com/acme/api" }
+web = { url = "github.com/acme/web", after = ["api"] }
+
+[dev]
+env = "mise"                # tools on the host for daily coding
+
+[gate]
+env      = "docker"         # none | mise | pixi | nix | docker
+image    = "Dockerfile.test"
+check    = "pytest -q"
+services = "compose.test.yml"
+```
+
+Secrets are never in the file: only the name of an environment variable (`key_env`).
+
+## Mushers and areas
+
+Areas tell the agents who leads what, so "what are my next tasks as lead of DB" has one answer.
+
+### Many mushers (example: pv)
+
+```toml
+[mushers]
+roman = { github = "romank-foxcale" }
+a     = { github = "<login>" }
+b     = { github = "<login>" }
+c     = { github = "<login>" }
+
+[areas]
+backend = { repo = "backend", lead = "a" }
+db      = { in = "backend", paths = ["db/", "migrations/"], lead = "roman" }
+fe      = { repo = "web", lead = "b" }
+infra   = { repo = "infra", lead = "c" }
+```
+
+```text
+pv (workspace)
+├── backend ─ a
+│   └── db ─ roman
+├── fe ─ b
+└── infra ─ c
+```
+
+### One musher (example: mush itself)
+
+Nothing to write. With no `[areas]`, the person in `git config user.name` (or `MUSH_ME`) leads the whole workspace. One line makes it explicit:
+
+```toml
+[mushers]
+roman = { github = "romank-foxcale" }
+```
+
+### Rules
+
+- **Who am I:** `MUSH_ME`, else the musher whose `github` matches `gh` login, else whose name matches `git config user.name`.
+- **Where a change belongs:** the most specific area whose repo and paths match the file, as in `CODEOWNERS`. A file in `backend/db/` belongs to `db`; a file in `backend/api/` belongs to `backend`.
+- **Hierarchy:** an area named with `in` sits under that area. An area with only `repo` sits under the workspace. The workspace lead is `[workspace] lead`, or the only musher.
+- **Escalation:** a decision that leaves your area goes to the lead of the parent area. A change to `db` that also touches `backend/api/` needs `a`.
+
+### What uses it
+
+| Flow | Use |
+|---|---|
+| `mush next` | Your open tasks: plans, PRs, issues and cards whose changed paths, labels or `area` field fall in your areas. It also lists items in your areas that wait on another lead. |
+| `mush plan` | Names the leads of every area the plan touches; each must agree. |
+| `mush review` | Names the lead of each touched area as the human approver. |
+| `mush build` / `fix` | Warns when the diff leaves the areas the task named. |
+| agents in chat | `mush team --json` is the context an agent reads for "who leads X". |
+
+`mush team --codeowners` can write a `CODEOWNERS` file from the areas, so GitHub requests the same reviewers.
+
+Names in `[mushers]` are short ids; the file stores a GitHub login, never an email.
+
+## Notes
+
+Notes keep what the team decided and learned, so a new session does not start from zero. They are committed Markdown files in `notes/`: in the repo for 0 or 1 repo, in the hub for N repos.
+
+```markdown
+---
+kind: rule                # rule | decision | debt
+area: db                  # omit for the whole workspace
+status: active            # active | superseded (with superseded_by)
+summary: Every migration is reversible; a down step is required.
+evidence: [backend/migrations/README.md]
+---
+
+Why, and the limits. A debt note names the condition for its removal.
+```
+
+| Kind | What it holds | How agents use it |
+|---|---|---|
+| **rule** | A short "always do / never do" | Its summary goes into every role prompt for its area. |
+| **decision** | A choice and the reason for it | Read on demand from `mush notes`. |
+| **debt** | A hack or a known gap, with its removal condition | Read on demand; listed by `mush next` for the area's lead. |
+
+### Rules
+
+- **Scope:** a change gets the rules of every area it touches and of their parents. A change in `backend/db/` gets `db`, `backend` and workspace rules, not `fe` rules.
+- **Same for every agent:** mush puts the rules into each role prompt itself. `mush sync` writes them into one generated block of `AGENTS.md` for interactive sessions (Claude Code reads it through `CLAUDE.md`, Codex directly).
+- **Review:** the review judge reports a finding that breaks a rule as `[RULE]` and names the note.
+- **Ownership:** a new decision in an area needs that area's lead.
+- **Strongest form wins:** when a lint or test can enforce a rule, mush offers to add that check; the note's evidence then points to the check.
+- **Writing:** `mush note` drafts a note; nothing is written before you confirm. Review comments become rules through the `mush learn` plugin, each after your yes.
+- **Checking:** `mush check` validates the fields and links, and warns when an evidence file changed after its note (from git history, no date field).
+
+Dropped from the CC: the kit and project layers (mush's own docs ship with the package), the hand-kept index, blocking hooks, `verified_at`, and the glossary as a kind.
+
+## Task sources
+
+`mush next` collects tasks from where the team actually puts them. Each source returns items as `{id, title, link, source, area?, assignee?, due?, status}`.
+
+A source is read **through an agent that has the connection** (`via`), not through API code in mush. mush gives that agent a fixed prompt and the JSON schema above, allows only the connector's read tools, and checks the reply against the schema. Any agent that can use MCP tools can be `via`:
+
+| `via` | Where the connection lives |
+|---|---|
+| `claude` | claude.ai connectors in the user's Claude account |
+| `gpt` (codex) | MCP servers in `~/.codex/config.toml` |
+| `grok` (cursor) | MCP servers in Cursor's `mcp.json` |
+| `mcp` | mush itself connects to an MCP server URL (later; for API-only agents) |
+| `api` | mush calls the app's API with `token_env` (later) |
+| `paste` | no connection: the user pastes notes or messages into chat; `triage` reads them |
+
+Many apps run an official remote MCP server (Trello, Slack, Notion, Linear, Atlassian, and others), so one server can serve Claude, Codex and Cursor users alike. `mush doctor` lists, per source, which agent can reach it.
+
+```toml
+[sources.trello]
+via     = "claude"
+board   = "<board name or id>"
+area_by = "label"                     # label "db" → area db; or "list"
+
+[sources.notion]
+via      = "claude"
+meetings = "<database or page>"       # meeting notes with action items
+since    = "14d"
+
+[sources.slack]
+via      = "claude"
+channels = { "#pv-db" = "db", "#pv-backend" = "backend", "#pv-fe" = "fe" }
+mentions = true                       # messages that mention you, in any channel
+since    = "7d"
+```
+
+Only the read tools of each connector are allowed in a collect call. Writing back (a Trello card) is a separate call with only that write tool, after your confirmation.
+
+| Source | Structured? | How an item gets its area |
+|---|---|---|
+| Trello | yes | card label or list; members give the assignee |
+| Notion meetings | no | `triage` extracts action items, owner and area |
+| Slack | no | channel map first; else `triage` |
+| Chat with you | — | you say it; the agent runs `mush next --add "<task>" [--area db]` |
+
+### How `mush next` works
+
+1. **Collect** from every source: one read-only agent call per source, in parallel, each reply checked against the schema.
+2. **Triage** the unstructured items (Notion, Slack) with the `triage` role. It gets `mush team --json` and returns tasks with area and owner, or nothing. It also links duplicates: the same task in a meeting, a Slack thread and a card becomes one task with three links.
+3. **Filter** by your areas. Show three groups: *yours*, *in your areas but owned by someone else*, *waiting on your parent lead*.
+4. **Show** each task with its links. Nothing is written anywhere.
+
+### Writing back
+
+- A task from chat or from triage goes to Trello as a card **only after you confirm** the exact card; else it stays in `.mush/tasks.toml` (local, git-ignored).
+- mush never posts to Slack or Notion on its own.
+
+### Privacy
+
+- With `via = "claude"`, mush holds no tokens: the connectors stay in your Claude account.
+- mush stores ids, titles and links. It never stores message bodies or meeting transcripts; the triage call sees them in memory only.
+
+## Agents
+
+Each adapter maps the same fields to its CLI or API:
+
+| Field | claude | codex | cursor | api |
+|---|---|---|---|---|
+| `model` | `--model` | `-m` | `--model` | request body |
+| `base_url` | `ANTHROPIC_BASE_URL` | custom provider in config | **unknown, spike** | request URL |
+| read-only | fixed tool set, no shell | read-only sandbox | read-only snapshot | no tools |
+| write | edit tools in the trail | workspace-write sandbox | not allowed | not allowed |
+| tokens | from CLI output | from CLI output | from CLI output | from response |
+
+Every call is a new process with an empty context, has a tool-call cap and a timeout, and is killed as a process group.
+
+## Flows
+
+Built-in flows are short files; a workspace can override them in `.mush/flows/`.
+
+```toml
+# build
+steps = [
+  { ask = "propose", parallel = true },
+  { judge = "judge", anonymous = true },
+  { approve = true },
+  { write = "write", retries = 2 },
+  { gate = true },
+  { ask = "review", on = "diff", judge = "judge" },
+]
+```
+
+| Flow | Steps |
+|---|---|
+| `plan` | `assess` ×N → judge → risk register → plan interview |
+| `build` | `propose` ×N → judge → approve → write → gate → security review |
+| `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
+| `review` | `review` ×N → judge verifies each finding → one review |
+
+**Council on or off.** `[flows].<flow>.council` sets the default per flow; `--council` / `--solo` override it for one run. Solo runs one agent (`agent`, else the first in the role list): no judge, the same approve → write → gate steps.
+
+**One provider only.** A council does not need several providers: `propose = ["sol", "luna"]` with `judge = "luna"` mixes models of one provider. `propose = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
+
+## Workspaces
+
+| Mode | Layout |
+|---|---|
+| 0 repos | `mush init` in an empty folder creates the repo and `mush.toml`. |
+| 1 repo | `mush.toml` at the repo root, like `pyproject.toml`. |
+| N repos | A hub folder with `mush.toml` and `[repos]`; clones under `.mush/repos/`, trails under `.mush/trails/<name>/<repo>`. |
+
+The verbs are identical in all three modes.
+
+## Gates and environments
+
+The harness puts one prefix before the gate command:
+
+| `env` | Runs |
+|---|---|
+| `none` | `<check>` |
+| `mise` | `mise exec -- <check>` |
+| `pixi` | `pixi run <check>` |
+| `nix` | `nix develop -c <check>` |
+| `docker` | `docker run --rm --network none --read-only <image> <check>` |
+
+Default: `mise` for development, `docker` for gates. A native Windows or macOS target uses a host gate (`env = "mise"`) or CI.
+
+### Closing the gaps to Nix
+
+| Gap | Cover |
+|---|---|
+| Reproducibility | Images pinned by digest, repo lockfiles, apt snapshot date. `mush check` refuses unpinned `FROM` and installs. *(custom: pin lint)* |
+| Hermetic tests | `--network none --read-only`; dependencies install at build time. |
+| Result cache | Hash of image digest + git tree + command; a stored pass skips the run. *(custom: from the CC verify stamps)* |
+| Locked sources | `mush.lock`: each repo's commit and each image digest; `mush lock` updates it. *(custom)* |
+| Cross-repo builds | `docker buildx bake` in `after` order; Compose for services. |
+| Shared cache | BuildKit registry cache. |
+
+Known limit: an image rebuilt later may differ; the pinned digest does not. A repo that needs bit-for-bit builds keeps `env = "nix"`.
+
+## Enforcement
+
+| Rule | Where |
+|---|---|
+| Writer edits only its trail | mush checks the diff after each write call |
+| No secrets in a diff | mush scans added lines; a hit blocks the run |
+| Weakened tests flagged | mush flags removed tests, new skips, fewer asserts |
+| Push only a gated tree | git `pre-push` hook checks the stamp |
+| No AI credit lines | git `commit-msg` hook |
+| Writer sandbox (optional) | the writer runs inside the gate container |
+
+Tool hooks (Claude, Codex) are optional comfort only. No rule depends on them.
+
+## Plugins (not in the core)
+
+Review lessons (`mush learn`), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it.
+
+## Non-goals
+
+A general agent platform, long-running chatting agents, storing secrets, production deploys.
+
+## Open questions (spike)
+
+1. Headroom: exact endpoints and paths for Anthropic- and OpenAI-style clients.
+2. Does `cursor-agent` accept a custom base URL?
+3. mise on native Windows for the current stacks.
+4. Docker bind-mount speed on Windows: copy vs. volume.
+5. Implementation language: Python with `uv` (reuse the CC council runner and providers) — recommended.
+6. Package name free on GitHub / PyPI?
+7. ~~Sources via claude.ai connectors~~ **Proved 2026-11-26.** `claude -p --setting-sources user --permission-mode dontAsk --allowedTools <trello read tools>` read the Trello boards (4 turns, 23 s). A Slack tool and a Trello tool not in the list were denied (`permission_denials`). Notes: the source prompt must name the exact tools (the model picked a tool that was not allowed), and the reply came inside a code fence, so mush must strip it before it checks the schema.
+8. Which Trello labels or lists map to areas on the pv board?
+
+## Migration from the CC
+
+1. Build the core; prove it in 1-repo and 0-repo mode.
+2. Move one di_CC repo's gate from Nix to Docker; compare results with the Nix gate.
+3. When they match, move the rest; di_CC and pv_CC stay on Nix in WSL until then.
+4. Retire the CC kit.
