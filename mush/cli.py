@@ -61,13 +61,39 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--agent", help="the agent for a solo run")
             if verb == "review":
                 sub.add_argument("--repo", help="in a hub: the repo of a PR given by number")
+                sub.add_argument("--threads", action="store_true",
+                                 help="judge each conversation of the PR instead (the threads plugin)")
             else:
                 sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
                 sub.add_argument("--yes", action="store_true", help="approve the judge's plan without asking")
                 sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
+    for name, plugin in plugin_table()[0].items():
+        plugin.arguments(verbs.add_parser(name, help=f"{plugin.help} (plugin)"))
     return root
+
+
+def plugin_table():
+    from mush import plugins
+
+    return plugins.available({"doctor", *VERBS})
+
+
+def plugin_command(config: cfg.Config, name: str, args: argparse.Namespace) -> int:
+    from mush import plugins
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    table, problems = plugin_table()
+    for problem in problems:
+        print(f"warning: {problem}", file=sys.stderr)
+    if name not in plugins.enabled(config):
+        print(f"the {name} plugin is off; turn it on in {cfg.FILE}: [plugins] use = [\"{name}\"]", file=sys.stderr)
+        return 2
+    space = workspace.Workspace(config.root, config)
+    return table[name].run(plugins.Context(space, lambda: flows.real_runtime(space)), args)
 
 
 def load_config(start: Path) -> cfg.Config:
@@ -336,8 +362,12 @@ def main(argv: list[str] | None = None) -> int:
         return gates_command(config, args)
     if args.verb in ("notes", "sync", "note"):
         return notes_command(config, args)
+    if args.verb == "review" and args.threads:
+        return plugin_command(config, "threads", args)
     if args.verb == "review":
         return review_command(config, args)
+    if args.verb not in VERBS:
+        return plugin_command(config, args.verb, args)
     if args.verb in ("plan", "build", "fix"):
         return flow_command(config, args)
     if args.verb == "next":
