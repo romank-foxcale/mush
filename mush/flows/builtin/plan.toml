@@ -1,0 +1,6 @@
+# plan: assess xN -> judge -> risk register -> the leads of the touched areas agree
+steps = [
+  { ask = "assess" },
+  { judge = "assess-judge" },
+  { approve = true },
+]

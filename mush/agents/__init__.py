@@ -114,7 +114,14 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
 
 
 def diff(trail: Path) -> str:
-    """Every change in the trail against HEAD, new files included, without touching the trail's index."""
+    """Every change in the trail against HEAD, new files included, without touching the trail's index. A hub
+    trail (a folder of worktrees) gives each repo's diff with paths under <repo>/."""
+    if not (trail / ".git").exists():
+        return "".join(_diff(repo, f"{repo.name}/") for repo in sorted(trail.iterdir()) if (repo / ".git").exists())
+    return _diff(trail, "")
+
+
+def _diff(trail: Path, prefix: str) -> str:
     with tempfile.TemporaryDirectory(prefix="mush-index-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
 
@@ -127,7 +134,7 @@ def diff(trail: Path) -> str:
 
         git("read-tree", "HEAD")
         git("add", "-A")
-        return git("diff", "--cached", "--binary", "HEAD")
+        return git("diff", "--cached", "--binary", f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}", "HEAD")
 
 
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:

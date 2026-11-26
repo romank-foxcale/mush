@@ -51,8 +51,12 @@ def dependencies(workspace: Workspace, repo: str, checked: dict[str, Path]) -> l
 
 
 def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict[str, str] | None = None,
-          use_cache: bool = True, engine: Engine | None = None, say: Callable[[str], None] = print) -> bool:
-    """Run everything; True when every checked tree is stamped and the notes are valid."""
+          use_cache: bool = True, engine: Engine | None = None, say: Callable[[str], None] = print,
+          stamp: bool = True, outcomes: list[RepoOutcome] | None = None) -> bool:
+    """Run everything; True when every checked tree is stamped and the notes are valid.
+
+    stamp=False (a flow that has not finished, M07): run and report, but write no stamp and ignore blocks; the
+    flow stamps the trees itself when it ends. outcomes, when given, receives each repo's outcome."""
     skips = skips or {}
     ok = True
     all_notes = notes.load(workspace)
@@ -108,12 +112,16 @@ def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict
                 say(f"FAIL {label}: {result.detail}")
             if result.status not in ("passed", "cached"):
                 outcome.reasons.append(f"{target.name}: {result.status}")
-        reason = stamps.blocked(workspace, outcome.tree)
+        if outcomes is not None:
+            outcomes.append(outcome)
+        reason = stamps.blocked(workspace, outcome.tree) if stamp else None
         if reason:
             outcome.reasons.append(f"blocked: {reason}")
         if outcome.reasons:
             ok = False
             say(f"not stamped {repo} {outcome.tree[:12]}: " + "; ".join(outcome.reasons))
+        elif not stamp:
+            say(f"passed {repo} {outcome.tree[:12]} (the flow stamps it when it ends)")
         else:
             outcome.stamp = stamps.record(workspace, outcome.tree, repo, outcome.results)
             unverified = [t for t, r in outcome.results.items() if r.startswith("skipped")]

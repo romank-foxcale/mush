@@ -138,6 +138,7 @@ def init(folder: Path, urls: list[str], dry_run: bool = False) -> list[str]:
             raise WorkspaceError(f"{existing} exists; add the repos to its [repos] table and run `mush init` again")
         workspace = load(folder)
         if not workspace.hub:
+            _ignore_state(folder, actions, dry_run)  # a clone of a repo that has mush.toml: .mush/ is new here
             return _hooks(workspace, actions, dry_run) or [f"{existing} exists; nothing to do"]
         _ignore_state(folder, actions, dry_run)
         clone_missing(workspace, actions, dry_run)

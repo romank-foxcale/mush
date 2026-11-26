@@ -1,0 +1,5 @@
+# review: review xN -> the judge verifies each finding -> one review
+steps = [
+  { ask = "review" },
+  { judge = "review-judge" },
+]

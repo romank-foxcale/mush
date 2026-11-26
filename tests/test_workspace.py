@@ -62,6 +62,15 @@ def test_hub_init_again_clones_only_missing(tmp_path: Path):
     assert ws.init(hub, []) == ["all repos are cloned; nothing to do"]
 
 
+def test_init_in_a_clone_that_has_mush_toml_ignores_the_state(tmp_path: Path):
+    remote = make_remote(tmp_path / "remotes" / "app.git", {"mush.toml": "# mush\n"})
+    git(tmp_path, "clone", "--quiet", str(remote), str(tmp_path / "app"))
+    actions = ws.init(tmp_path / "app", [])
+    assert actions[0] == f"add .mush/ to {(tmp_path / 'app').resolve() / '.gitignore'}"
+    assert (tmp_path / "app" / ".gitignore").read_text(encoding="utf-8") == ".mush/\n"
+    assert ws.init(tmp_path / "app", []) == [f"{(tmp_path / 'app').resolve() / 'mush.toml'} exists; nothing to do"]
+
+
 def test_dry_run_writes_nothing(tmp_path: Path):
     actions = ws.init(tmp_path, ["github.com/acme/api"], dry_run=True)
     assert list(tmp_path.iterdir()) == []

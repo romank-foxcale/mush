@@ -1,0 +1,9 @@
+# fix: gate output as evidence -> investigate xN -> judge -> approve -> failing test (must fail) -> fix (test unchanged) -> gate
+steps = [
+  { gate = true, evidence = true },
+  { ask = "investigate" },
+  { judge = "judge" },
+  { approve = true },
+  { write = "test-first", red = true },
+  { write = "write", retries = 2, gate = true, keep_test = true },
+]

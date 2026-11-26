@@ -1,0 +1,8 @@
+# build: propose xN -> judge -> approve -> write (gate after each attempt) -> security review
+steps = [
+  { ask = "propose" },
+  { judge = "judge" },
+  { approve = true },
+  { write = "write", retries = 2, gate = true },
+  { ask = "security", judge = "judge" },
+]

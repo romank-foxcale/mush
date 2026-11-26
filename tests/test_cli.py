@@ -13,8 +13,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_unbuilt_verb_says_so(workspace, capsys):
-    assert cli.main(["build", "add a thing"]) == 2
-    assert "not built yet (WP5)" in capsys.readouterr().err
+    assert cli.main(["next"]) == 2
+    assert "not built yet (WP10)" in capsys.readouterr().err
 
 
 def test_council_and_solo_exclude_each_other(workspace):

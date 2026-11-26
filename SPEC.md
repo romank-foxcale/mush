@@ -55,7 +55,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush sync` | Write the active rules into one generated block of `AGENTS.md`. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 
-Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. A stopped run resumes when you run the same command again.
+Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`. A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
 
 ## Config: `mush.toml`
 

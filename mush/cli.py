@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 from mush import config as cfg
-from mush import doctor, gates, notes, team, workspace
+from mush import doctor, flows, gates, notes, team, workspace
+from mush.flows import runs
 from mush.gates import check as gate_check
 from mush.gates import lock
 
@@ -52,6 +53,12 @@ def parser() -> argparse.ArgumentParser:
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
             mode.add_argument("--solo", action="store_true", help="run with one agent for this run")
             sub.add_argument("--agent", help="the agent for a solo run")
+            if verb != "review":  # review <pr> is WP11
+                sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
+                sub.add_argument("--yes", action="store_true", help="approve the judge's plan without asking")
+                sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
+                if verb != "plan":
+                    sub.add_argument("--trail", help="the trail name (default: from the task)")
     return root
 
 
@@ -130,6 +137,43 @@ def gates_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent,
+                         yes=args.yes, areas=args.area, trail=getattr(args, "trail", None))
+    task = " ".join(args.args)
+    try:
+        if args.dry_run:
+            for line in flows.describe(space, args.verb, opts):
+                print(line)
+            return 0
+        runtime = flows.real_runtime(space)
+        run = flows.resume(runtime, args.verb, args.resume, opts) if args.resume else             flows.start(runtime, args.verb, task, opts)
+    except (flows.FlowError, workspace.WorkspaceError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    status = run.data["status"]
+    print(f"run {run.id}: {status}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+    return 0 if status == "done" else 3 if status == "waiting" else 1
+
+
+def status_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    try:
+        lines = runs.status_lines(workspace.Workspace(config.root, config), args.args[0] if args.args else None)
+    except KeyError as error:
+        print(error.args[0], file=sys.stderr)
+        return 1
+    for line in lines:
+        print(line)
+    return 0
+
+
 def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -203,6 +247,10 @@ def main(argv: list[str] | None = None) -> int:
         return gates_command(config, args)
     if args.verb in ("notes", "sync", "note"):
         return notes_command(config, args)
+    if args.verb in ("plan", "build", "fix"):
+        return flow_command(config, args)
+    if args.verb == "status":
+        return status_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2

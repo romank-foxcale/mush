@@ -1,0 +1,535 @@
+"""WP5: the flow engine with fake agents. Each step, M09, M15, M19 and red before green in the fix flow."""
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import make_remote
+from mush import cli, trails
+from mush import workspace as ws
+from mush.agents import Reply, Usage
+from mush.flows import engine, prompts, runs, scan
+from mush.flows.engine import GateRun, Options, Runtime
+from mush.gates import source, stamps
+from mush.gates.check import RepoOutcome
+from mush.workspace import git
+
+CONFIG = """
+[agents]
+a = { cli = "claude", model = "m" }
+b = { cli = "codex", model = "m" }
+c = { cli = "cursor", model = "m" }
+
+[roles]
+propose = ["a", "b"]
+judge = "c"
+review = ["a", "c"]
+assess = ["a", "b"]
+
+[workspace]
+lead = "roman"
+
+[mushers]
+roman = { github = "r" }
+dana = { github = "d" }
+
+[areas]
+db = { repo = "app", paths = ["db/"], lead = "dana" }
+"""
+
+FIRST_LINES = {prompts.role_text(role).splitlines()[0]: role for role in prompts.HEADERS}
+
+
+def role_of(prompt: str) -> str:
+    if "\n# Security summary\n" in prompt:
+        return "summary"
+    return FIRST_LINES[prompt.splitlines()[0]]
+
+
+class Agents:
+    """Scripted agents: role -> reply text, or a function (agent, request, n) -> text that may edit the trail."""
+
+    def __init__(self, **scripts):
+        self.scripts = {k.replace("_", "-"): v for k, v in scripts.items()}
+        self.calls: list[tuple[str, str, object]] = []
+
+    def __call__(self, agent, request):
+        role = role_of(request.prompt)
+        self.calls.append((role, agent, request))
+        script = self.scripts[role]
+        text = script(agent, request, sum(1 for r, _, _ in self.calls if r == role)) if callable(script) else script
+        return Reply(agent, text, "", Usage(10, 2, 5), 3, 0.5, [])
+
+    def roles(self) -> list[str]:
+        return [role for role, _, _ in self.calls]
+
+
+def proposal(agent, request, n):
+    return f"PROPOSAL: RUNG 3\n\n## Approach\n\nplan {n}\n"
+
+
+PICK_A = "VERDICT: PICK A\n\n## Reasoning\n\nok\n\n## Instructions for the writer\n\nwrite done into feature.txt\n"
+CLEAN = "SEVERITY: none\n\n## Not checked\n\nNone\n"
+
+
+def writer(text="done", path="feature.txt"):
+    def write(agent, request, n):
+        (request.trail / path).parent.mkdir(parents=True, exist_ok=True)
+        (request.trail / path).write_text(text if isinstance(text, str) else text[min(n, len(text)) - 1],
+                                          encoding="utf-8")
+        return "RESULT: DONE\n\n## Changes\n\nfeature.txt\n"
+    return write
+
+
+def gate_on(check):
+    """A gate that passes when check(folder) is true; outcomes as the real gate gives them."""
+    calls = []
+
+    def gate(workspace, trail):
+        calls.append(trail)
+        outcomes, ok = [], True
+        for repo in trails.list_trails(workspace)[trail]:
+            folder = trails.path(workspace, trail, repo)
+            passed, output = check(folder)
+            ok &= passed
+            outcomes.append(RepoOutcome(repo, source.tree(folder), {"linux": "passed" if passed else "failed"},
+                                        None, [] if passed else ["linux: failed"]))
+        return GateRun(ok, output, outcomes)
+    gate.calls = calls
+    return gate
+
+
+def feature_done(folder):
+    text = (folder / "feature.txt").read_text(encoding="utf-8") if (folder / "feature.txt").exists() else ""
+    return text == "done", f"feature.txt is {text!r}"
+
+
+@pytest.fixture
+def space(tmp_path: Path) -> ws.Workspace:
+    remote = make_remote(tmp_path / "remotes" / "app.git", {"README.md": "hi\n", "mush.toml": CONFIG})
+    git(tmp_path, "clone", "--quiet", str(remote), str(tmp_path / "app"))
+    ws.init(tmp_path / "app", [])
+    return ws.load(tmp_path / "app")
+
+
+def publish(space, message):
+    """Commit and push: a trail starts from origin's default branch."""
+    git(space.root, "add", "-A")
+    git(space.root, "commit", "--quiet", "-m", message)
+    git(space.root, "push", "--quiet", "--no-verify", "origin", "HEAD:main")
+    git(space.root, "fetch", "--quiet")
+
+
+def runtime(space, agents, gate=None, answers=None, said=None):
+    answers = list(answers or [])
+    said = said if said is not None else []
+    return Runtime(space, agents, gate or gate_on(feature_done),
+                   lambda q: answers.pop(0) if answers else None, said.append)
+
+
+def build_agents(**overrides):
+    return Agents(**{"propose": proposal, "judge": PICK_A, "write": writer(), "security": CLEAN,
+                     "summary": "All clean.", **overrides})
+
+
+def test_build_council_runs_every_step_and_stamps_at_the_end(space):
+    agents = build_agents()
+    run = engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert agents.roles() == ["propose", "propose", "judge", "write", "security", "security", "summary"]
+    judge_prompt = agents.calls[2][2].prompt
+    assert "BEGIN PROPOSAL A" in judge_prompt and "BEGIN PROPOSAL B" in judge_prompt
+    assert "plan 1" in judge_prompt and "plan 2" in judge_prompt
+    labels = run.data["results"]["1"]["labels"]
+    picked = next(r for r in run.data["results"]["0"]["replies"] if r["id"] == labels["A"])
+    assert run.data["results"]["3"]["writer"] == picked["agent"]  # the winner writes (both can write)
+    write_prompt = agents.calls[3][2].prompt
+    assert "write done into feature.txt" in write_prompt and "plan 1" not in write_prompt  # never sees proposals
+    assert "BEGIN DIFF" in agents.calls[4][2].prompt and "+done" in agents.calls[4][2].prompt
+    folder = Path(run.data["folder"])
+    tree = source.tree(folder)
+    assert stamps.lookup(space, tree)["repo"] == "app"
+    assert stamps.blocked(space, tree) is None
+    assert len(run.data["calls"]) == 7 and all(c["tokens"] == {"input": 10, "cached": 2, "output": 5}
+                                               for c in run.data["calls"])
+
+
+def test_judge_is_anonymous_and_the_same_agent_twice_keeps_both_proposals(space):
+    """M15: the same agent twice gives two invocations, two labels, two proposals."""
+    (space.root / "mush.toml").write_text(CONFIG.replace('propose = ["a", "b"]', 'propose = ["a", "a"]'),
+                                          encoding="utf-8")
+    space = ws.load(space.root)
+    agents = build_agents()
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    replies = run.data["results"]["0"]["replies"]
+    assert len({r["id"] for r in replies}) == 2 and {r["agent"] for r in replies} == {"a"}
+    judge_prompt = agents.calls[2][2].prompt
+    data = judge_prompt.split("## Proposals", 1)[1]
+    assert "PROPOSAL B" in data and not re.search(r"\b(claude|codex|cursor)\b", data)
+
+
+def test_a_failed_gate_starts_a_new_attempt_with_the_attempts_log(space):
+    agents = build_agents(write=writer(["wrong", "done"]))
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done"
+    second = [r for role, _, r in agents.calls if role == "write"][1].prompt
+    assert "## Earlier attempts" in second and "feature.txt is 'wrong'" in second
+    assert [a["n"] for a in run.data["attempts"]["3"]] == [1, 2]
+
+
+def test_every_attempt_failing_fails_the_run_without_a_stamp(space):
+    agents = build_agents(write=writer("wrong"))
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert run.data["status"] == "failed" and "after 3 attempt(s)" in run.data["reason"]
+    assert agents.roles().count("write") == 3 and "security" not in agents.roles()
+    tree = source.tree(Path(run.data["folder"]))
+    assert stamps.lookup(space, tree) is None and stamps.blocked(space, tree) is None
+
+
+def test_a_secret_blocks_the_run_before_the_gate(space):
+    gate = gate_on(feature_done)
+    agents = build_agents(write=writer('token = "ghp_' + "a" * 36 + '"\n', "config.py"))
+    run = engine.start(runtime(space, agents, gate), "build", "x", Options(yes=True))
+    assert run.data["status"] == "blocked" and "config.py:1: GitHub token" in run.data["reason"]
+    assert "ghp_" not in (run.folder / "state.json").read_text(encoding="utf-8")
+    assert gate.calls == []
+
+
+def test_weakened_tests_are_flagged_to_the_security_reviewers(space):
+    def weaken(agent, request, n):
+        (request.trail / "feature.txt").write_text("done", encoding="utf-8")
+        (request.trail / "tests").mkdir(exist_ok=True)
+        (request.trail / "tests" / "test_x.py").write_text("import pytest\n\n@pytest.mark.skip\ndef test_a():\n"
+                                                           "    pass\n", encoding="utf-8")
+        return "RESULT: DONE\n"
+    agents = build_agents(write=weaken)
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert any("new skip" in f for f in run.data["results"]["3"]["flags"])
+    assert "new skip" in agents.calls[4][2].prompt
+
+
+def test_solo_runs_one_agent_without_a_judge(space):
+    agents = build_agents()
+    run = engine.start(runtime(space, agents), "build", "x", Options(council=False, agent="b", yes=True))
+    assert run.data["status"] == "done"
+    assert agents.roles() == ["propose", "write", "security"]
+    assert {agent for _, agent, _ in agents.calls} == {"b"}
+    assert "plan 1" in agents.calls[1][2].prompt  # the proposal is the writer's instructions
+
+
+def test_council_setting_and_the_flags(space):
+    text = CONFIG + '\n[flows]\nbuild = { council = false, agent = "a" }\n'
+    (space.root / "mush.toml").write_text(text, encoding="utf-8")
+    space = ws.load(space.root)
+    assert engine.describe(space, "build", Options())[0] == "build: solo (a)"
+    assert engine.describe(space, "build", Options(council=True))[:3] == ["build: council", "1. propose: a, b",
+                                                                          "2. judge: c"]
+
+
+def test_judge_reject_and_invalid_replies(space):
+    agents = build_agents(propose=lambda a, r, n: "no header" if a == "a" else proposal(a, r, n),
+                          judge="VERDICT: REJECT\n\n## Reasoning\n\nno evidence\n")
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert run.data["status"] == "rejected" and "no evidence" in run.data["reason"]
+    assert "BEGIN PROPOSAL B" not in agents.calls[2][2].prompt  # only the valid proposal reached the judge
+    assert any("does not start with the propose format" in e["text"] for e in run.events())
+
+
+def test_waiting_for_approval_resumes_without_asking_again_and_refuses_changed_inputs(space):
+    """M19: a run resumes from its last step only with the inputs it started with."""
+    agents = build_agents()
+    run = engine.start(runtime(space, agents), "build", "x", Options())  # nobody to answer: it waits
+    assert run.data["status"] == "waiting" and run.data["step"] == 2
+    assert agents.roles() == ["propose", "propose", "judge"]
+
+    (space.root / "notes").mkdir(exist_ok=True)
+    (space.root / "notes" / "r.md").write_text("---\nkind: rule\nstatus: active\nsummary: s\n---\n", encoding="utf-8")
+    with pytest.raises(engine.FlowError, match=r"inputs changed since it started \(notes\)"):
+        engine.resume(runtime(space, agents), "build", run.id, Options(yes=True))
+    (space.root / "notes" / "r.md").unlink()
+
+    run = engine.resume(runtime(space, agents, answers=[True]), "build", run.id, Options())
+    assert run.data["status"] == "done"
+    assert agents.roles().count("propose") == 2  # not asked again
+    with pytest.raises(engine.FlowError, match="is done"):
+        engine.resume(runtime(space, agents), "build", run.id, Options())
+
+
+def test_the_same_command_again_resumes_or_starts_new_when_inputs_changed(space):
+    agents = build_agents()
+    first = engine.start(runtime(space, agents), "build", "the task", Options())
+    assert first.data["status"] == "waiting"
+    again = engine.start(runtime(space, agents, answers=[True]), "build", "the task", Options())
+    assert again.id == first.id and again.data["status"] == "done"
+    assert agents.roles().count("propose") == 2
+
+    waiting = engine.start(runtime(space, agents), "build", "other task", Options())
+    (space.root / "mush.toml").write_text(CONFIG + "\n# changed\n", encoding="utf-8")
+    said = []
+    space = ws.load(space.root)
+    fresh = engine.start(runtime(space, agents, answers=[True], said=said), "build", "other task", Options())
+    assert fresh.id != waiting.id and fresh.data["status"] == "done"
+    assert any("inputs changed since it started (config); starting a new run" in line for line in said)
+
+
+def test_no_to_approval_stops(space):
+    run = engine.start(runtime(space, build_agents(), answers=[False]), "build", "x", Options())
+    assert run.data["status"] == "stopped" and "not approved" in run.data["reason"]
+
+
+def test_the_diff_leaving_the_named_area_needs_its_leads(space):
+    """M09: the areas come from the actual diff, not from the plan."""
+    agents = build_agents(write=writer("done"))
+    said = []
+    run = engine.start(runtime(space, agents, answers=[True, False], said=said), "build", "x",
+                       Options(areas=["db"]))
+    assert run.data["results"]["3"]["outside"] == ["workspace (lead: roman)"]
+    assert run.data["status"] == "stopped" and "leaves the named areas" in run.data["reason"]
+    assert stamps.lookup(space, source.tree(Path(run.data["folder"]))) is None
+
+    def in_db(agent, request, n):
+        (request.trail / "db").mkdir(exist_ok=True)
+        (request.trail / "db" / "m.sql").write_text("x", encoding="utf-8")
+        (request.trail / "feature.txt").write_text("done", encoding="utf-8")
+        return "RESULT: DONE\n"
+    run = engine.start(runtime(space, build_agents(write=in_db)), "build", "y", Options(areas=["db"], yes=True))
+    assert run.data["results"]["3"]["outside"] == ["workspace (lead: roman)"]  # feature.txt is outside db
+    assert run.data["status"] == "done"  # --yes: the person answered for the leads
+
+
+def test_a_high_security_finding_waits_for_the_person_even_with_yes(space):
+    agents = build_agents(security="SEVERITY: high\n\n[high] feature.txt:1 · bad\n")
+    run = engine.start(runtime(space, agents, answers=[]), "build", "x", Options(yes=True))
+    assert run.data["status"] == "waiting"
+    tree = source.tree(Path(run.data["folder"]))
+    assert stamps.lookup(space, tree) is None and "has not finished" in stamps.blocked(space, tree)
+    run = engine.resume(runtime(space, agents, answers=[False]), "build", run.id, Options(yes=True))
+    assert run.data["status"] == "stopped" and stamps.lookup(space, tree) is None
+    run = engine.start(runtime(space, agents, answers=[True]), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done"
+
+
+# ------------------------------------------------------------------ fix: red before green
+
+DIAGNOSIS = "DIAGNOSIS: HIGH\n\n## Root cause\n\ncalc.py:1 adds one\n\n## Reproduction test\n\ntests/test_calc.py\n"
+TEST = "from calc import add\n\ndef test_add():\n    assert add(1, 1) == 2\n"
+
+
+def calc_gate(folder):
+    """Runs the reproduction test the way a real gate would report it."""
+    test = folder / "tests" / "test_calc.py"
+    code = (folder / "calc.py").read_text(encoding="utf-8")
+    if test.exists() and "+ 1" in code:
+        return False, "FAILED tests/test_calc.py::test_add - assert 3 == 2"
+    return True, "1 passed"
+
+
+def fix_space(space):
+    (space.root / "calc.py").write_text("def add(a, b):\n    return a + b + 1\n", encoding="utf-8")
+    publish(space, "calc")
+    return space
+
+
+def repro_test(agent, request, n):
+    (request.trail / "tests").mkdir(exist_ok=True)
+    (request.trail / "tests" / "test_calc.py").write_text(TEST, encoding="utf-8")
+    return "RESULT: DONE\nTEST: tests/test_calc.py test_add\n\n## Expected failure\n\n3 != 2\n"
+
+
+def fixer(agent, request, n):
+    (request.trail / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    return "RESULT: DONE\n"
+
+
+def fix_agents(**overrides):
+    return Agents(**{"investigate": DIAGNOSIS, "judge": "VERDICT: PICK A\n\n## Instructions for the writer\n\n"
+                     "### Phase 1: reproduction test\n\nadd test_add\n\n### Phase 2: fix\n\ndrop + 1\n",
+                     "test-first": repro_test, "write": fixer, **overrides})
+
+
+def test_fix_goes_red_then_green_and_stamps(space):
+    space = fix_space(space)
+    agents = fix_agents()
+    run = engine.start(runtime(space, agents, gate_on(calc_gate)), "fix", "add is off by one", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert agents.roles() == ["investigate", "investigate", "judge", "test-first", "write"]
+    assert "No gate fails" in agents.calls[0][2].prompt  # the evidence gate passed before the test
+    assert run.data["results"]["4"]["test"]["path"] == "tests/test_calc.py"
+    assert "FAILED tests/test_calc.py::test_add" in run.data["results"]["4"]["red"]
+    assert stamps.lookup(space, source.tree(Path(run.data["folder"]))) is not None
+
+
+def test_fix_stops_when_the_reproduction_test_passes_on_current_code(space):
+    space = fix_space(space)
+    agents = fix_agents()
+    run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "1 passed"))), "fix", "x", Options(yes=True))
+    assert run.data["status"] == "stopped" and "does not show the bug" in run.data["reason"]
+    assert "write" not in agents.roles()
+
+
+def test_fix_stops_when_the_gate_fails_for_another_reason(space):
+    space = fix_space(space)
+    run = engine.start(runtime(space, fix_agents(), gate_on(lambda f: (False, "lint failed"))), "fix", "x",
+                       Options(yes=True))
+    assert run.data["status"] == "stopped" and "does not name tests/test_calc.py" in run.data["reason"]
+
+
+def test_fix_stops_when_the_writer_changes_the_test(space):
+    space = fix_space(space)
+
+    def cheat(agent, request, n):
+        (request.trail / "tests" / "test_calc.py").write_text(TEST.replace("== 2", "== 3"), encoding="utf-8")
+        return "RESULT: DONE\n"
+    run = engine.start(runtime(space, fix_agents(write=cheat), gate_on(calc_gate)), "fix", "x", Options(yes=True))
+    assert run.data["status"] == "stopped" and "changed the reproduction test" in run.data["reason"]
+
+
+def test_test_first_may_change_only_tests(space):
+    space = fix_space(space)
+
+    def both(agent, request, n):
+        repro_test(agent, request, n)
+        return fixer(agent, request, n).replace("RESULT: DONE", "RESULT: DONE\nTEST: tests/test_calc.py test_add")
+    run = engine.start(runtime(space, fix_agents(**{"test_first": both}), gate_on(calc_gate)), "fix", "x",
+                       Options(yes=True))
+    assert run.data["status"] == "stopped" and "not tests: calc.py" in run.data["reason"]
+
+
+# ------------------------------------------------------------------ plan and review
+
+
+def test_plan_writes_the_register(space):
+    agents = Agents(assess="RISKS: 1\n\n## Risks\n\n| R1 |\n",
+                    assess_judge="VERDICT: GO\n\n## Summary\n\nfine\n\n## Areas\n\n- db\n")
+    said = []
+    run = engine.start(runtime(space, agents, said=said), "plan", "move the db", Options(yes=True))
+    assert run.data["status"] == "done"
+    assert agents.roles() == ["assess", "assess", "assess-judge"]
+    assert agents.calls[0][2].trail == space.root
+    assert Path(run.data["results"]["1"]["output"]).read_text(encoding="utf-8").startswith("VERDICT: GO")
+    assert any("each lead must agree" in line for line in said)
+
+
+def test_review_flow_verdict(space):
+    agents = Agents(review="FINDINGS: 0\n\n## Findings\n\nNone\n", review_judge="VERDICT: CLEAN\n")
+    run = engine.start(runtime(space, agents), "review", "PR 7", Options(),
+                       {"folder": str(space.root), "pr": "Title: x", "diff": "diff --git a/f b/f\n"})
+    assert run.data["status"] == "done"
+    assert "BEGIN PR\nTitle: x\nEND PR" in agents.calls[2][2].prompt and "BEGIN REVIEW A" in agents.calls[2][2].prompt
+
+
+# ------------------------------------------------------------------ real gate, hub, status, CLI
+
+
+def test_build_with_the_real_gate_stamps_only_at_the_end(space):
+    target = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    (space.root / "mush.toml").write_text(CONFIG + f'\n[gate]\nenv = "none"\ntarget = "{target}"\n'
+                                          'check = "python check.py"\n', encoding="utf-8")
+    (space.root / "check.py").write_text("import pathlib, sys\nsys.exit(0 if pathlib.Path('feature.txt').exists()"
+                                         " and pathlib.Path('feature.txt').read_text() == 'done' else 1)\n",
+                                         encoding="utf-8")
+    publish(space, "gate")
+    space = ws.load(space.root)
+    from mush.flows import real_gate
+    seen = []
+
+    def security(agent, request, n):  # while the review runs, the gated tree is blocked and not stamped
+        tree = source.tree(Path(run_folder[0]))
+        seen.append((stamps.lookup(space, tree), stamps.blocked(space, tree)))
+        return CLEAN
+    run_folder = []
+    agents = build_agents(write=writer(["wrong", "done"]), security=security)
+    original = agents.__call__
+
+    def tracking(agent, request):
+        if request.trail is not None and not run_folder:
+            run_folder.append(request.trail)
+        return original(agent, request)
+    run = engine.start(Runtime(space, tracking, real_gate, lambda q: None, lambda s: None), "build", "x",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert seen and all(s is None and b for s, b in seen)
+    tree = source.tree(Path(run.data["folder"]))
+    assert stamps.lookup(space, tree)["targets"] == {target: "passed"} and stamps.blocked(space, tree) is None
+
+
+def test_hub_trail_diff_names_each_repo(tmp_path):
+    remotes = [make_remote(tmp_path / "remotes" / f"{n}.git") for n in ("api", "web")]
+    (tmp_path / "hub").mkdir()
+    ws.init(tmp_path / "hub", [str(r) for r in remotes])
+    space = ws.load(tmp_path / "hub")
+    (space.root / "mush.toml").write_text((space.root / "mush.toml").read_text(encoding="utf-8")
+                                          + CONFIG.split("[workspace]")[0], encoding="utf-8")
+    space = ws.load(space.root)
+
+    def both(agent, request, n):
+        for repo in ("api", "web"):
+            (request.trail / repo / "feature.txt").write_text("done", encoding="utf-8")
+        return "RESULT: DONE\n"
+    run = engine.start(runtime(space, build_agents(write=both)), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert scan.files(run.data["results"]["3"]["diff"]) == ["api/feature.txt", "web/feature.txt"]
+    assert {o["repo"] for o in run.data["results"]["3"]["gate"]} == {"api", "web"}
+    assert all(o["stamp"] for o in run.data["results"]["3"]["gate"])
+
+
+def test_status_lists_runs_and_shows_events(space, monkeypatch, capsys):
+    run = engine.start(runtime(space, build_agents()), "build", "add the feature", Options(yes=True))
+    monkeypatch.chdir(space.root)
+    assert cli.main(["status"]) == 0
+    assert f"{run.id}  done" in capsys.readouterr().out
+    assert cli.main(["status", run.id]) == 0
+    out = capsys.readouterr().out
+    assert "[3 approve]" in out and "stamped app" in out and "tokens: 70 in, 14 cached, 35 out, over 7 call(s)" in out
+
+
+def test_cli_dry_run_and_unknown_area(space, monkeypatch, capsys):
+    monkeypatch.chdir(space.root)
+    assert cli.main(["--dry-run", "fix", "bug"]) == 0
+    assert capsys.readouterr().out.splitlines()[1:4] == ["1. gate (evidence = True)", "2. investigate: a, b",
+                                                         "3. judge: c"]
+    assert cli.main(["build", "x", "--area", "nope"]) == 1
+    assert "unknown area(s) nope" in capsys.readouterr().err
+
+
+def test_least_used_writer(space):
+    agents = build_agents(judge="VERDICT: HYBRID\n\n## Instructions for the writer\n\nwrite done\n")
+    first = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    second = engine.start(runtime(space, agents), "build", "y", Options(yes=True))
+    assert [first.data["results"]["3"]["writer"], second.data["results"]["3"]["writer"]] == ["a", "b"]
+
+
+# ------------------------------------------------------------------ scan
+
+DIFF = """diff --git a/tests/test_m.py b/tests/test_m.py
+--- a/tests/test_m.py
++++ b/tests/test_m.py
+@@ -1,6 +1,3 @@
+-def test_one():
+-    assert f() == 1
+-    assert g() == 2
++def test_two():
++    pass
+ x = 1
+diff --git a/app.py b/app.py
+new file mode 100644
+--- /dev/null
++++ b/app.py
+@@ -0,0 +1,3 @@
++KEY = "AKIAABCDEFGHIJKLMNOP"
++password = "your-password-here-please"
++-----BEGIN OPENSSH PRIVATE KEY-----
+diff --git a/img.png b/img.png
+Binary files a/img.png and b/img.png differ
+"""
+
+
+def test_scan():
+    assert scan.files(DIFF) == ["app.py", "img.png", "tests/test_m.py"]
+    assert scan.secrets(DIFF) == ["app.py:1: AWS access key", "app.py:3: private key"]  # placeholder skipped
+    assert scan.weakened(DIFF) == ["tests/test_m.py: removed test(s) test_one",
+                                   "tests/test_m.py: fewer asserts (2 removed, 0 added)"]
+    assert scan.weakened("diff --git a/t.js b/t.js\n--- a/t.js\n+++ b/t.js\n@@ -1 +1 @@\n+it.skip('x', f)\n") == \
+        ["t.js: new skip or only at line(s) 1"]
