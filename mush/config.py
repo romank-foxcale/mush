@@ -195,6 +195,7 @@ def validate(data: dict[str, Any]) -> list[str]:
             errors.append(f"areas.{name}: 'lead' is required")
         else:
             musher_ref(f"areas.{name}.lead", area["lead"])
+    claims: dict[tuple[Any, str], str] = {}
     for name in areas:
         seen, current = set(), name
         while isinstance(areas.get(current), dict) and "in" in areas[current] and current not in seen:
@@ -202,6 +203,15 @@ def validate(data: dict[str, Any]) -> list[str]:
             current = areas[current]["in"]
         if current in seen:
             errors.append(f"areas.{name}: 'in' forms a loop")
+        elif isinstance(areas.get(current), dict) and isinstance(areas[name].get("paths", []), list):
+            repo = areas[current].get("repo") if repos else None  # the repo part counts only in a hub
+            for path in areas[name].get("paths") or [""]:
+                claim = (repo, str(path).replace("\\", "/").strip("/"))
+                if claim in claims:
+                    errors.append(f"areas.{name}: path '{claim[1] or '(whole repo)'}' is already in area "
+                                  f"'{claims[claim]}'; one path belongs to one area")
+                else:
+                    claims[claim] = name
 
     for name, source in table("sources").items():
         if not isinstance(source, dict):

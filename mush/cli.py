@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from mush import config as cfg
-from mush import doctor, workspace
+from mush import doctor, team, workspace
 
 # verb -> (help, work package that builds it)
 VERBS = {
@@ -35,6 +36,10 @@ def parser() -> argparse.ArgumentParser:
     for verb, (text, _) in VERBS.items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
+        if verb == "team":
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
+            sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
+            sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
         if verb in FLOW_VERBS:
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
@@ -46,6 +51,44 @@ def parser() -> argparse.ArgumentParser:
 def load_config(start: Path) -> cfg.Config:
     path = cfg.find(start)
     return cfg.load(path) if path else cfg.Config(None)
+
+
+def team_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    the_team = team.Team(config.data)
+    me = team.whoami(config.data)
+    if args.json:
+        print(json.dumps(the_team.as_json(me), indent=2, ensure_ascii=False))
+        return 0
+    if not args.codeowners:
+        print(the_team.tree(config.root.name, me))
+        return 0
+    if the_team.hub:  # mush never edits the base clones; the file goes in through a trail
+        for repo in config.data["repos"]:
+            print(f"== {repo}: commit this as .github/CODEOWNERS through a trail\n{the_team.codeowners(repo)}")
+        return 0
+    target = team.codeowners_file(config.root)
+    new = the_team.codeowners(None)
+    changes = team.diff(target, new, target.relative_to(config.root).as_posix())
+    if not changes:
+        print(f"{target} is up to date")
+        return 0
+    print(changes, end="")
+    if args.dry_run:
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("not written; run again with --yes to write it", file=sys.stderr)
+            return 1
+        if input(f"write {target}? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("not written")
+            return 1
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(new, encoding="utf-8", newline="\n")
+    print(f"wrote {target}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
         for check in results:
             print(f"{'ok  ' if check.ok else 'FAIL'} {check.name}: {check.detail}")
         return 0 if all(check.ok for check in results) else 1
+
+    if args.verb == "team":
+        return team_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2
