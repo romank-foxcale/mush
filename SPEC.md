@@ -335,14 +335,35 @@ Known limit: an image rebuilt later may differ; the pinned digest does not. A re
 
 | Rule | Where |
 |---|---|
-| Writer edits only its trail | mush checks the diff after each write call |
+| Every agent sees only what mush mounts | every agent call runs in the sandbox container (see Sandbox) |
+| Writer edits only its trail | the trail is the only writable mount; mush also checks the diff |
 | No secrets in a diff | mush scans added lines; a hit blocks the run |
 | Weakened tests flagged | mush flags removed tests, new skips, fewer asserts |
 | Push only a gated tree | git `pre-push` hook checks the stamp |
 | No AI credit lines | git `commit-msg` hook |
-| Writer sandbox (optional) | the writer runs inside the gate container |
-
 Tool hooks (Claude, Codex) are optional comfort only. No rule depends on them.
+
+## Sandbox
+
+Every agent call runs in a container, for every provider and every role. The container is the access limit, so it is the same for Claude, Codex, Cursor and API agents. The provider's own sandbox is off inside it (a spike checks whether it can run as a second layer).
+
+```toml
+[sandbox]
+engine = "docker"           # docker | podman
+```
+
+| Call | Mounts | Network |
+|---|---|---|
+| reader (propose, judge, review, assess) | trail read-only | Headroom only |
+| writer, tester | trail read-write | Headroom only |
+| install (no agent) | trail read-write | package registries only; libraries go into the trail (e.g. `.venv`) |
+| gate (no agent) | a copy of the trail; writable temp and output | none, except the gate's services |
+| collect (task sources) | nothing | Headroom and the connector hosts of that source |
+
+- One image holds the pinned agent CLIs (`claude`, `codex`, `cursor-agent`).
+- Logins reach the container as mounted credential files or token variables, read-only.
+- Host access is denied by default: no home folder, no other projects, no host Python or global packages.
+- A timeout or cancel kills the container, which ends every child process.
 
 ## Plugins (not in the core)
 
