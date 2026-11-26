@@ -48,11 +48,12 @@ def role_text(role: str) -> str:
     return "\n\n".join(parts)
 
 
-def build(role: str, sections: list[tuple[str, str]], first: str = "# Input") -> str:
-    """Role text, then the input under `first`, one `## <title>` per section."""
-    lines = [role_text(role), "", "---", "", first]
+def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##") -> str:
+    """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
+    inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
+    lines = [role_text(role), "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:
-        lines += ["", f"## {title}", "", body.rstrip()]
+        lines += ["", f"{heading} {title}", "", body.rstrip()]
     return "\n".join(lines) + "\n"
 
 

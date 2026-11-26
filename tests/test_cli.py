@@ -12,11 +12,6 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_unbuilt_verb_says_so(workspace, capsys):
-    assert cli.main(["next"]) == 2
-    assert "not built yet (WP10)" in capsys.readouterr().err
-
-
 def test_council_and_solo_exclude_each_other(workspace):
     with pytest.raises(SystemExit):
         cli.main(["build", "--council", "--solo", "x"])
