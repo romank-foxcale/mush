@@ -1,0 +1,164 @@
+"""Agent adapters: one contract for every agent (SPEC: Agents).
+
+    reply = agents.call(config, engine, image, "gpt", agents.Request(prompt, trail, Access.WRITE))
+
+In: a prompt, a folder (the trail) and an access level. Out: the reply text, the diff the call made, the tokens
+it used, and what it did. Every call is a new process in the sandbox (plan D1) with an empty context, a timeout
+and a tool-call cap. The access level picks the sandbox call kind:
+
+| access  | sandbox kind | trail      | who                                   |
+|---------|--------------|------------|---------------------------------------|
+| TEXT    | reader       | empty dir  | every agent; api agents only (D6)     |
+| READ    | reader       | read-only  | claude, codex, cursor                 |
+| WRITE   | writer       | read-write | claude, codex                         |
+| COLLECT | collect      | none       | claude, with the allowed tools only   |
+"""
+
+from __future__ import annotations
+
+import enum
+import os
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from mush import sandbox
+from mush.agents import api
+from mush.agents.events import Transcript, Usage, strip_fence
+from mush.config import WRITING_CLIS, Config
+from mush.sandbox import Kind
+
+__all__ = ["Access", "AgentError", "Reply", "Request", "Usage", "call", "command", "strip_fence"]
+
+DEFAULT_TOOL_CAP = 100
+CLAUDE_TOOLS = {"read": ["Read", "Grep", "Glob"], "write": ["Read", "Grep", "Glob", "Edit", "Write"]}
+
+
+class AgentError(Exception):
+    pass
+
+
+class Access(enum.Enum):
+    TEXT = "text"
+    READ = "read"
+    WRITE = "write"
+    COLLECT = "collect"
+
+
+KINDS = {Access.TEXT: Kind.READER, Access.READ: Kind.READER, Access.WRITE: Kind.WRITER, Access.COLLECT: Kind.COLLECT}
+
+
+@dataclass
+class Request:
+    prompt: str
+    trail: Path | None = None
+    access: Access = Access.READ
+    timeout: float = 900
+    tool_cap: int = DEFAULT_TOOL_CAP
+    allowed_tools: list[str] = field(default_factory=list)  # COLLECT: the connector's read tools, by exact name
+    env: dict[str, str] = field(default_factory=dict)  # extra container variables (tests put a fake CLI on PATH)
+
+
+@dataclass
+class Reply:
+    agent: str
+    text: str
+    diff: str
+    tokens: Usage | None
+    tool_calls: int
+    seconds: float
+    activity: list[str]
+    error: str = ""  # empty when the call succeeded
+    login: str = ""
+    proxy_log: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+def check_access(config: Config, agent: str, access: Access) -> None:
+    """Plan D6 and the Agents table: api agents only get text; Cursor never writes; collect is claude only."""
+    if agent not in config.agents:
+        raise AgentError(f"unknown agent '{agent}'")
+    spec = config.agents[agent]
+    cli = spec.get("cli")
+    if "api" in spec and access is not Access.TEXT:
+        raise AgentError(f"agent '{agent}' is an api agent: it has no tools, so it can only work on text (plan D6)")
+    if access is Access.WRITE and cli not in WRITING_CLIS:
+        raise AgentError(f"agent '{agent}' ({cli}) cannot write; use a claude or codex agent")
+    if access is Access.COLLECT and cli != "claude":
+        raise AgentError(f"agent '{agent}': collect works only through a claude agent (S3)")
+
+
+def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str]) -> list[str]:
+    """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
+    the provider sandboxes are off; Claude's tool set still keeps a reader to reading."""
+    if cli == "claude":
+        argv = ["claude", "--print", "--model", model, "--no-session-persistence", "--setting-sources", "user",
+                "--settings", '{"disableAllHooks": true}', "--output-format", "stream-json", "--verbose"]
+        if access is Access.COLLECT:
+            return [*argv, "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools]
+        mode = "acceptEdits" if access is Access.WRITE else "dontAsk"
+        return [*argv, "--strict-mcp-config", "--permission-mode", mode,
+                "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
+    if cli == "codex":
+        return ["codex", "exec", "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+                "--skip-git-repo-check", "--ephemeral", "--config", "features.hooks=false",
+                "--config", f'openai_base_url="{base_url}"', "--color", "never", "--json", "-"]
+    if cli == "cursor":
+        return ["cursor-agent", "--print", "--trust", "--force", "--workspace", "/trail", "--model", model,
+                "--output-format", "stream-json"]
+    raise AgentError(f"unknown cli '{cli}'")
+
+
+def diff(trail: Path) -> str:
+    """Every change in the trail against HEAD, new files included, without touching the trail's index."""
+    with tempfile.TemporaryDirectory(prefix="mush-index-") as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+        def git(*args: str) -> str:
+            result = subprocess.run(["git", "-c", "core.longpaths=true", *args], cwd=trail, env=env,
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if result.returncode != 0:
+                raise AgentError(f"git {args[0]} failed in {trail}: {result.stderr.strip()}")
+            return result.stdout
+
+        git("read-tree", "HEAD")
+        git("add", "-A")
+        return git("diff", "--cached", "--binary", "HEAD")
+
+
+def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
+    check_access(config, agent, request.access)
+    spec = config.agents[agent]
+    if "api" in spec:
+        return api.call(config, eng, image, agent, request)
+    cli, kind = spec["cli"], KINDS[request.access]
+    net = sandbox.network_for(config, eng, kind, agent)
+    transcript = Transcript(cli)
+
+    def on_line(line: str) -> bool:
+        transcript.feed(line)
+        return transcript.tool_calls <= request.tool_cap
+
+    with tempfile.TemporaryDirectory(prefix="mush-text-") as empty:
+        trail = {Access.TEXT: Path(empty), Access.COLLECT: None}.get(request.access, request.trail)
+        if request.access in (Access.READ, Access.WRITE) and trail is None:
+            raise AgentError(f"a {request.access.value} call needs a trail")
+        result = sandbox.run(sandbox.Call(
+            kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools), image,
+            trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
+            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line), eng)
+    if result.stopped:
+        error = f"stopped at the cap of {request.tool_cap} tool calls"
+    elif result.killed:
+        error = f"timed out after {request.timeout:.0f} s"
+    elif result.returncode != 0:
+        error = transcript.error or f"exit code {result.returncode}: {result.stderr.strip()[-500:]}"
+    else:
+        error = transcript.error
+    changed = diff(request.trail) if request.access is Access.WRITE and request.trail is not None else ""
+    return Reply(agent, transcript.reply(), changed, transcript.used, transcript.tool_calls, result.seconds,
+                 transcript.activity, error, result.login, result.proxy_log)

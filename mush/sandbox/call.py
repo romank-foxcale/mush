@@ -18,8 +18,10 @@ from __future__ import annotations
 import enum
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -71,6 +73,8 @@ class Call:
     output: Path | None = None  # gate only: a writable folder mounted at /out
     timeout: float = 600
     limits: Limits = field(default_factory=Limits)
+    stdin: str | None = None  # sent to the command's standard input
+    on_line: Callable[[str], bool] | None = None  # each stdout line as it comes; False stops the call
 
 
 @dataclass
@@ -79,9 +83,10 @@ class Result:
     stdout: str
     stderr: str
     seconds: float
-    killed: bool
+    killed: bool  # by the timeout
     login: str = ""  # what happened to the login
     proxy_log: list[str] = field(default_factory=list)  # 'RESULT/CODE METHOD URL' lines from squid
+    stopped: bool = False  # on_line asked to stop
 
 
 def container_url(url: str, eng: Engine) -> str:
@@ -115,7 +120,7 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
                    staged: logins.Staged | None) -> list[str]:
     """The `run` arguments for the call's container (no image or command)."""
     limits = call.limits
-    args = ["run", "--rm", "--name", name, "--label", LABEL, "--network", network,
+    args = ["run", "--rm", *(["-i"] if call.stdin is not None else []), "--name", name, "--label", LABEL, "--network", network,
             "--read-only", "--tmpfs", f"/tmp:rw,exec,size={limits.tmp}",
             "--tmpfs", f"{HOME}:rw,exec,size={limits.tmp},mode=1777",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -187,6 +192,44 @@ class _Proxy:
             self.eng.run("network", "rm", network, check=False)
 
 
+def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], object]) -> tuple[str, str, dict[str, bool]]:
+    """Feed stdin, read stdout line by line and stderr in the background; kill on timeout or when on_line says
+    stop. Ctrl+C kills too, then goes on."""
+    flags = {"timeout": False, "stopped": False}
+    err: list[str] = []
+    reader = threading.Thread(target=lambda: err.append(process.stderr.read()), daemon=True)
+    reader.start()
+
+    def on_timeout() -> None:
+        flags["timeout"] = True
+        kill()
+
+    timer = threading.Timer(call.timeout, on_timeout)
+    timer.start()
+    lines: list[str] = []
+    try:
+        if call.stdin is not None:
+            try:
+                process.stdin.write(call.stdin)
+                process.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
+        for line in process.stdout:
+            lines.append(line)
+            if call.on_line is not None and not flags["stopped"] and call.on_line(line.rstrip("\n")) is False:
+                flags["stopped"] = True
+                kill()
+        process.wait()
+    except KeyboardInterrupt:
+        kill()
+        process.wait()
+        raise
+    finally:
+        timer.cancel()
+        reader.join(timeout=30)
+    return "".join(lines), "".join(err), flags
+
+
 def run(call: Call, eng: Engine) -> Result:
     """Run one call in its own container and return its output. Always cleans up."""
     prefix = f"mush-{uuid.uuid4().hex[:10]}"
@@ -203,19 +246,12 @@ def run(call: Call, eng: Engine) -> Result:
             address = proxy.start() if proxy else None
             network = proxy.inner if proxy else (call.services_network or "none")
             args = [eng.binary, *container_args(call, eng, name, network, address, staged), call.image, *call.command]
-            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       stdin=subprocess.PIPE if call.stdin is not None else subprocess.DEVNULL,
                                        text=True, encoding="utf-8", errors="replace")
-            killed = False
-            try:
-                out, err = process.communicate(timeout=call.timeout)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt) as stop:
-                eng.run("kill", name, check=False)
-                out, err = process.communicate()
-                killed = True
-                if isinstance(stop, KeyboardInterrupt):
-                    raise
-            result = Result(None if killed else process.returncode, out, err, round(time.monotonic() - started, 1),
-                            killed)
+            out, err, flags = _collect(process, call, lambda: eng.run("kill", name, check=False))
+            result = Result(None if flags["timeout"] else process.returncode, out, err,
+                            round(time.monotonic() - started, 1), flags["timeout"], stopped=flags["stopped"])
             result.proxy_log = proxy.log() if proxy else []
             if staged:
                 result.login = staged.write_back()

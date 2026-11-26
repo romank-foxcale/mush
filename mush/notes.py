@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from mush import trails
+from mush.agents.events import strip_fence
 from mush.team import Team
 from mush.workspace import Workspace
 
@@ -290,12 +291,6 @@ class Draft:
     supersedes: str | None = None
     others: list[str] = field(default_factory=list)
     text: str = ""
-
-
-def strip_fence(reply: str) -> str:
-    text = reply.strip()
-    match = re.fullmatch(r"```[a-zA-Z]*\n(.*?)\n```", text, re.S)
-    return match.group(1).strip() if match else text
 
 
 def parse_draft(reply: str) -> Draft:

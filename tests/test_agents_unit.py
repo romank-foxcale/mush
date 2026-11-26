@@ -1,0 +1,186 @@
+"""Agent adapters without a container: parsers on real CLI streams, commands, access rules, api, diff."""
+
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from mush import agents
+from mush import config as cfg
+from mush.agents import Access, AgentError, api
+from mush.agents.events import Transcript, Usage, parse_claude, parse_codex, parse_cursor, strip_fence
+from mush.workspace import git
+
+FIXTURES = Path(__file__).parent / "fixtures" / "agents"
+
+
+def replay(name: str) -> Transcript:
+    cli = name.split("-")[0]
+    transcript = Transcript(cli)
+    for line in (FIXTURES / f"{name}.jsonl").read_text(encoding="utf-8").splitlines():
+        transcript.feed(line)
+    return transcript
+
+
+# Each fixture is a real stream recorded in the sandbox on 2026-11-26 (claude 2.1.319, codex 0.163.0,
+# cursor-agent 2026.11.22): a reader read hello.txt ("mush fixture 42"); a writer created written.txt.
+@pytest.mark.parametrize("name, reply, tokens", [
+    ("claude-read", "mush fixture 42", Usage(6035, 5057, 65)),
+    ("codex-read", "mush fixture 42", Usage(13764, 13312, 50)),
+    ("cursor-read", "mush fixture 42", Usage(5526, 13696, 87)),
+    ("claude-write", "DONE", Usage(6580, 5575, 82)),
+    ("codex-write", "DONE", Usage(13796, 13312, 60)),
+])
+def test_real_streams(name, reply, tokens):
+    transcript = replay(name)
+    assert transcript.reply() == reply
+    assert transcript.used == tokens
+    assert transcript.tool_calls == 1
+    assert transcript.error == ""
+
+
+def test_codex_sums_turns_and_takes_the_last_message():
+    t = Transcript("codex")
+    for event in [{"type": "item.completed", "item": {"type": "agent_message", "text": "first"}},
+                  {"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 5}},
+                  {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}},
+                  {"type": "item.completed", "item": {"type": "agent_message", "text": "final"}},
+                  {"type": "turn.completed", "usage": {"input_tokens": 50, "cached_input_tokens": 50, "output_tokens": 1}}]:
+        t.feed(json.dumps(event))
+    assert (t.reply(), t.used, t.tool_calls) == ("final", Usage(60, 90, 6), 1)
+
+
+def test_cursor_reply_is_what_it_said_after_the_last_tool_call():
+    t = Transcript("cursor")
+    say = lambda text: json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    for line in [say("Let me look."), json.dumps({"type": "tool_call", "subtype": "started",
+                 "tool_call": {"readToolCall": {"args": {"path": "a.py"}}}}), say("The answer"), say(" is 4."),
+                 json.dumps({"type": "result", "result": "Let me look.The answer is 4."})]:
+        t.feed(line)
+    assert t.reply() == "The answer\n\n is 4." and t.activity[1] == "tool: read a.py"
+
+
+def test_errors_are_reported():
+    claude = Transcript("claude")
+    claude.feed(json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True, "result": ""}))
+    codex = Transcript("codex")
+    codex.feed(json.dumps({"type": "turn.failed", "error": {"message": "quota"}}))
+    assert claude.error == "error_max_turns" and "quota" in codex.error
+
+
+@pytest.mark.parametrize("parse", [parse_claude, parse_codex, parse_cursor])
+def test_non_json_lines_are_activity_not_crashes(parse):
+    assert parse("plain warning text\n") == ({}, "plain warning text")
+    assert parse("[1, 2]") == ({}, "[1, 2]")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("```json\n{\"a\": 1}\n```", '{"a": 1}'),
+    ("  ```\nNOTE: NONE\n```\n", "NOTE: NONE"),
+    ("text\n```\ncode\n```", "text\n```\ncode\n```"),  # not one block: kept
+    ("plain", "plain"),
+])
+def test_strip_fence(text, expected):
+    assert strip_fence(text) == expected
+
+
+CONFIG = """
+[defaults]
+base_url = "http://localhost:8787"
+[agents]
+claude = { cli = "claude", model = "m" }
+gpt    = { cli = "codex", model = "m", base_url = "http://localhost:8787/v1" }
+grok   = { cli = "cursor", model = "m" }
+glm    = { api = "openai", model = "m", key_env = "ZAI_API_KEY" }
+"""
+
+
+def conf() -> cfg.Config:
+    data = tomllib.loads(CONFIG)
+    assert cfg.validate(data) == []
+    return cfg.Config(None, data)
+
+
+@pytest.mark.parametrize("agent, access, error", [
+    ("glm", Access.READ, "api agent"), ("glm", Access.WRITE, "api agent"), ("glm", Access.COLLECT, "api agent"),
+    ("grok", Access.WRITE, "cannot write"), ("gpt", Access.COLLECT, "only through a claude agent"),
+    ("nobody", Access.READ, "unknown agent"),
+])
+def test_access_rules(agent, access, error):
+    with pytest.raises(AgentError, match=error):
+        agents.check_access(conf(), agent, access)
+
+
+@pytest.mark.parametrize("agent, access", [("glm", Access.TEXT), ("grok", Access.READ), ("claude", Access.COLLECT),
+                                           ("gpt", Access.WRITE), ("claude", Access.TEXT)])
+def test_allowed_access(agent, access):
+    agents.check_access(conf(), agent, access)
+
+
+def test_claude_commands_limit_tools_by_access():
+    read = agents.command("claude", "m", Access.READ, None, [])
+    write = agents.command("claude", "m", Access.WRITE, None, [])
+    collect = agents.command("claude", "m", Access.COLLECT, None, ["mcp__x__read"])
+    assert read[read.index("--tools") + 1:] == ["Read", "Grep", "Glob"] and "dontAsk" in read
+    assert write[write.index("--tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write"] and "acceptEdits" in write
+    assert collect[-2:] == ["--allowedTools", "mcp__x__read"] and "--tools" not in collect
+    assert "--strict-mcp-config" not in collect  # collect needs the account's connectors
+    for argv in (read, write, collect):
+        assert argv[:4] == ["claude", "--print", "--model", "m"] and "disableAllHooks" in " ".join(argv)
+
+
+def test_codex_command_routes_through_headroom():
+    argv = agents.command("codex", "m", Access.READ, "http://host.docker.internal:8787/v1", [])
+    assert 'openai_base_url="http://host.docker.internal:8787/v1"' in argv and argv[-1] == "-"
+
+
+@pytest.mark.parametrize("kind, base, url", [
+    ("openai", "http://h:8787/v1/", "http://h:8787/v1/chat/completions"),
+    ("anthropic", "http://h:8787", "http://h:8787/v1/messages"),
+])
+def test_api_endpoint(kind, base, url):
+    assert api.endpoint(kind, base) == url
+
+
+def test_api_script_passes_the_key_by_name():
+    assert '-H "authorization: Bearer ${ZAI_API_KEY}"' in api.script("openai", "http://x/v1/chat/completions", "ZAI_API_KEY")
+    assert '-H "x-api-key: ${K}"' in api.script("anthropic", "http://x/v1/messages", "K")
+    assert "authorization" not in api.script("openai", "http://x", None)
+    assert json.loads(api.body("anthropic", "m", "hi"))["max_tokens"] == api.MAX_TOKENS
+
+
+@pytest.mark.parametrize("kind, text, expected", [
+    ("openai", '{"choices":[{"message":{"content":" hi "}}],"usage":{"prompt_tokens":10,"completion_tokens":2,'
+               '"prompt_tokens_details":{"cached_tokens":4}}}', ("hi", Usage(6, 4, 2), "")),
+    ("anthropic", '{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"usage":{"input_tokens":3,'
+                  '"output_tokens":1}}', ("ab", Usage(3, 0, 1), "")),
+    ("openai", '{"error":{"message":"bad key"}}', ("", None, "bad key")),
+    ("openai", "<html>502</html>", ("", None, "not JSON: <html>502</html>")),
+])
+def test_api_parse(kind, text, expected):
+    assert api.parse(kind, text) == expected
+
+
+def test_key_env_must_be_a_variable_name():
+    data = tomllib.loads('[agents]\na = { api = "openai", model = "m", key_env = "$(rm -rf /)" }')
+    assert cfg.validate(data) == ["agents.a.key_env: the name of an environment variable, e.g. ZAI_API_KEY"]
+
+
+def test_diff_has_new_changed_and_deleted_files_and_leaves_the_index_alone(tmp_path: Path):
+    git(tmp_path, "init", "--quiet")
+    (tmp_path / "keep.txt").write_text("a\n", encoding="utf-8")
+    (tmp_path / "gone.txt").write_text("x\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "--quiet", "-m", "one")
+    (tmp_path / "keep.txt").write_text("b\n", encoding="utf-8")
+    (tmp_path / "gone.txt").unlink()
+    (tmp_path / "new.txt").write_text("new\n", encoding="utf-8")
+    (tmp_path / "ignored").mkdir()
+    (tmp_path / "ignored" / "x.txt").write_text("no\n", encoding="utf-8")
+    changed = agents.diff(tmp_path)
+    files = sorted(line[4:] for line in changed.splitlines() if line.startswith("+++ "))
+    assert files == ["/dev/null", "b/keep.txt", "b/new.txt"] and "deleted file mode" in changed
+    assert "ignored" not in changed
+    assert git(tmp_path, "status", "--porcelain").stdout.splitlines() == [" D gone.txt", " M keep.txt", "?? new.txt"]

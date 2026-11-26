@@ -261,11 +261,11 @@ Each adapter maps the same fields to its CLI or API:
 |---|---|---|---|---|
 | `model` | `--model` | `-m` | `--model` | request body |
 | `base_url` | `ANTHROPIC_BASE_URL` | `-c openai_base_url=...` (the `OPENAI_BASE_URL` variable is ignored) | none: Cursor's own protocol; calls go direct to the Cursor hosts, not through Headroom | request URL |
-| read-only | fixed tool set, no shell | read-only sandbox | read-only snapshot | no tools |
-| write | edit tools in the trail | workspace-write sandbox | not allowed | not allowed |
+| read-only | trail mounted read-only; tools Read, Grep, Glob | trail mounted read-only | trail mounted read-only | no tools, no files |
+| write | trail mounted read-write; adds Edit, Write | trail mounted read-write | not allowed | not allowed |
 | tokens | from CLI output | from CLI output | from CLI output | from response |
 
-Every call is a new process with an empty context, has a tool-call cap and a timeout, and is killed as a process group.
+Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api agent's request runs from the container with `curl`; its key is passed by variable name.
 
 ## Flows
 

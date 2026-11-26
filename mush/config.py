@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,6 +125,8 @@ def validate(data: dict[str, Any]) -> list[str]:
             errors.append(f"agents.{name}.api: '{agent['api']}' is not one of {sorted(APIS)}")
         if not isinstance(agent.get("model"), str) or not agent.get("model"):
             errors.append(f"agents.{name}: 'model' is required")
+        if "key_env" in agent and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(agent["key_env"])):
+            errors.append(f"agents.{name}.key_env: the name of an environment variable, e.g. ZAI_API_KEY")
         if "key_env" in agent and "api" not in agent:
             errors.append(f"agents.{name}: 'key_env' is only for api agents; CLI agents use their own login")
         if "login" in agent and ("cli" not in agent or not isinstance(agent["login"], str) or not agent["login"]):

@@ -1,3 +1,8 @@
+import http.server
+import json
+import os
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -28,3 +33,57 @@ def make_remote(folder: Path, files: dict[str, str] | None = None) -> Path:
     git(work, "commit", "--quiet", "-m", "first")
     git(folder.parent, "clone", "--quiet", "--bare", str(work), str(folder))
     return folder
+
+
+class StubHeadroom:
+    """A stand-in for Headroom on the host: GET answers 200; POST records the request and answers like the
+    OpenAI or Anthropic API, by path."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self._send(200, b"stub headroom")
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("content-length") or 0))
+                stub.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
+                                      "body": json.loads(body or b"{}")})
+                if self.path.endswith("/chat/completions"):
+                    reply = {"choices": [{"message": {"content": "```\nSTUB OPENAI\n```"}}],
+                             "usage": {"prompt_tokens": 30, "completion_tokens": 5,
+                                       "prompt_tokens_details": {"cached_tokens": 10}}}
+                elif self.path.endswith("/v1/messages"):
+                    reply = {"content": [{"type": "text", "text": "STUB ANTHROPIC"}],
+                             "usage": {"input_tokens": 7, "cache_read_input_tokens": 3, "output_tokens": 2}}
+                else:
+                    return self._send(404, b'{"error": {"message": "no route"}}')
+                self._send(200, json.dumps(reply).encode())
+
+            def _send(self, code, data):
+                self.send_response(code)
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        # Docker Desktop reaches the host's loopback; a Linux engine reaches the host on its bridge address.
+        self.server = http.server.ThreadingHTTPServer(("0.0.0.0" if sys.platform == "linux" else "127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://localhost:{self.server.server_address[1]}"
+
+
+@pytest.fixture(scope="session")
+def stub_headroom():
+    stub = StubHeadroom()
+    yield stub
+    stub.server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def headroom(stub_headroom) -> str:
+    return stub_headroom.url

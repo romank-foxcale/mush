@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from urllib import error as urlerror
+from urllib import request as urlrequest
+from urllib.parse import urlsplit
 
 from mush.config import Config
+from mush.sandbox import logins
 from mush.sandbox.engine import find_binary
 
 BINARIES = {"claude": "claude", "codex": "codex", "cursor": "cursor-agent"}
@@ -34,15 +39,23 @@ def checks(config: Config) -> list[Check]:
     for name, agent in sorted(config.agents.items()):
         if agent.get("cli") == "cursor":  # plan D11
             found.append(Check(f"route {name}", True, "direct to the Cursor hosts, not through Headroom"))
-        if "cli" in agent:
-            binary = BINARIES[agent["cli"]]
-            path = shutil.which(binary)
-            found.append(Check(f"agent {name}", path is not None, f"{binary} at {path}" if path else f"{binary} not found"))
+        if "cli" in agent:  # the CLI runs in the sandbox image (D1); the call needs only the login (D12)
+            cli = agent["cli"]
+            variable = logins.TOKENS.get(cli)
+            if variable and os.environ.get(variable):
+                found.append(Check(f"agent {name}", True, f"{cli}: token variable {variable} is set"))
+            else:
+                where = logins.source(cli, agent.get("login"))
+                ok = where.read() is not None
+                found.append(Check(f"agent {name}", ok, f"{cli}: login at {where.spec}" if ok else
+                                   f"{cli}: no login at {where.spec}; log in with {BINARIES[cli]} or set `login`"))
         else:
             variable = agent.get("key_env")
             ok = variable is None or bool(os.environ.get(variable))
             found.append(Check(f"agent {name}", ok, f"{variable} is set" if variable and ok else
                                f"{variable} is not set" if variable else "no key_env"))
+
+    found.extend(upstreams(config))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
     binary = find_binary(engine)
@@ -52,4 +65,69 @@ def checks(config: Config) -> list[Check]:
         result = run([binary, "version", "--format", "{{.Server.Version}}"])
         ok = result is not None and result.returncode == 0 and bool(result.stdout.strip())
         found.append(Check(f"engine {engine}", ok, f"server {result.stdout.strip()}" if ok else "installed, but the engine is not running"))
+    return found
+
+
+LOCAL = {"localhost", "127.0.0.1", "::1"}
+
+
+def fetch(url: str, timeout: float = 10) -> tuple[int | None, str]:
+    """(HTTP status or None when unreachable, body or the reason)."""
+    try:
+        with urlrequest.urlopen(url, timeout=timeout) as response:
+            return response.status, response.read(200_000).decode("utf-8", "replace")
+    except urlerror.HTTPError as error:
+        return error.code, ""
+    except (urlerror.URLError, OSError, ValueError) as error:
+        return None, str(getattr(error, "reason", error))
+
+
+def upstreams(config: Config) -> list[Check]:
+    """Where each agent's model calls go (M14, M23), without a model call. A local base_url is Headroom: its
+    /health must answer and names the Anthropic upstream. Codex with a ChatGPT login goes to chatgpt.com through
+    Headroom (S2), which /health cannot show. Cursor goes direct (D11)."""
+    found: list[Check] = []
+    cache: dict[str, tuple[int | None, str]] = {}
+
+    def get(url: str) -> tuple[int | None, str]:  # one request per address
+        if url not in cache:
+            # "localhost" tries IPv6 first; Headroom listens on 127.0.0.1 only, so each call lost 2 s
+            cache[url] = fetch(url.replace("://localhost:", "://127.0.0.1:", 1))
+        return cache[url]
+
+    for name, agent in sorted(config.agents.items()):
+        if agent.get("cli") == "cursor":
+            continue
+        base = config.base_url(name)
+        if not base:
+            found.append(Check(f"upstream {name}", False, "no base_url: set [defaults] base_url to Headroom"))
+            continue
+        parts = urlsplit(base)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if parts.hostname not in LOCAL:
+            status, detail = get(origin)
+            found.append(Check(f"upstream {name}", status is not None,
+                               f"{base}: not Headroom, direct to this host" + ("" if status else f"; unreachable: {detail}")))
+            continue
+        status, body = get(origin + "/health")
+        if status != 200:
+            found.append(Check(f"upstream {name}", False, f"Headroom at {origin} does not answer /health "
+                                                          f"({status or body})"))
+            continue
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError:
+            data = {}
+        upstream = ((data.get("checks") or {}).get("upstream") or {}) if isinstance(data, dict) else {}
+        version = data.get("version", "?") if isinstance(data, dict) else "?"
+        if agent.get("cli") == "codex" or agent.get("api") == "openai":
+            route = "OpenAI-style: with a ChatGPT login Headroom forwards to chatgpt.com/backend-api/codex"
+            openai = ((data.get("config") or {}).get("openai_api_url")) if isinstance(data, dict) else None
+            if openai:
+                route = f"OpenAI-style: Headroom forwards to {openai}"
+            found.append(Check(f"upstream {name}", True, f"Headroom {version} at {origin}; {route}"))
+        else:
+            ok = upstream.get("status") == "healthy"
+            found.append(Check(f"upstream {name}", ok, f"Headroom {version} at {origin}; Anthropic upstream "
+                                                       f"{upstream.get('url', '?')} ({upstream.get('status', 'unknown')})"))
     return found

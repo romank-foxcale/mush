@@ -4,11 +4,9 @@ They run only with MUSH_CONTAINER_TESTS=1 (CI Linux, and the user's machine); MU
 A stub Headroom runs on the host, as the real one does.
 """
 
-import http.server
 import os
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 import pytest
@@ -28,26 +26,6 @@ def eng() -> sandbox.Engine:
 @pytest.fixture(scope="module")
 def image(eng) -> str:
     return sandbox.ensure_image(eng)
-
-
-@pytest.fixture(scope="module")
-def headroom() -> str:
-    """A stub Headroom on the host. Docker Desktop reaches the host's loopback; a Linux engine reaches the host
-    on its bridge address, so the stub listens on every address there."""
-
-    class Stub(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"stub headroom")
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("0.0.0.0" if sys.platform == "linux" else "127.0.0.1", 0), Stub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://localhost:{server.server_address[1]}"
-    server.shutdown()
 
 
 def agent_call(eng, image, headroom, kind, script, trail=None, **extra) -> sandbox.Result:
