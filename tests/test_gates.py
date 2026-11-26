@@ -243,7 +243,7 @@ def test_hub_lock_and_dependency_at_its_locked_commit(tmp_path):
     api = w.repos()["api"]
     (api / "README.md").write_text("api v2\n", encoding="utf-8")
     git(api, "commit", "--quiet", "-am", "v2")
-    git(api, "push", "--quiet", "origin", "HEAD")
+    git(api, "push", "--quiet", "--no-verify", "origin", "HEAD")
     git(api, "fetch", "--quiet", "origin")
     ok, lines = run_check(w, trail="t")
     assert ok and any(l.startswith("warn api: the clone is at") for l in lines)

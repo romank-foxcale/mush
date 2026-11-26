@@ -89,7 +89,7 @@ def test_pushed_commit_is_safe(tmp_path: Path):
     workspace = one_repo(tmp_path)
     worktree = trails.open_trail(workspace, "t")["app"]
     commit(worktree)
-    git(worktree, "push", "--quiet", "origin", "t")
+    git(worktree, "push", "--quiet", "--no-verify", "origin", "t")  # hooks: test_githooks.py
     assert trails.remove_trail(workspace, "t")
 
 

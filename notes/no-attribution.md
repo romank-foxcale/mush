@@ -7,4 +7,4 @@ evidence: [AGENTS.md, SPEC.md]
 
 The author of a commit is the person who commits it; nothing else is credited. This applies to commit messages, PR titles and PR bodies, whatever an agent's tool adds by default.
 
-Enforced by mush itself (WP7): the `commit-msg` hook rejects any `Co-authored-by:` trailer and any "Generated with" line, and mush checks a PR body before it opens or edits a PR. Until WP7 lands, this note and `AGENTS.md` are the only guard.
+Enforced by mush itself: the `commit-msg` hook (`mush/githooks.py`, installed by `mush init`) rejects a `Co-authored-by:` trailer, a "Generated with" line, an agent or model credit and an agent's address. The flows that open or edit a PR (WP5, WP11) check its title and body with the same `githooks.attribution`.

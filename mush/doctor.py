@@ -56,6 +56,7 @@ def checks(config: Config) -> list[Check]:
                                f"{variable} is not set" if variable else "no key_env"))
 
     found.extend(upstreams(config))
+    found.extend(hooks(config))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
     binary = find_binary(engine)
@@ -65,6 +66,21 @@ def checks(config: Config) -> list[Check]:
         result = run([binary, "version", "--format", "{{.Server.Version}}"])
         ok = result is not None and result.returncode == 0 and bool(result.stdout.strip())
         found.append(Check(f"engine {engine}", ok, f"server {result.stdout.strip()}" if ok else "installed, but the engine is not running"))
+    return found
+
+
+def hooks(config: Config) -> list[Check]:
+    """Each repo has mush's git hooks (WP7), so push needs a stamp and commits carry no attribution."""
+    if config.root is None:
+        return []
+    from mush import githooks
+    from mush.workspace import Workspace
+
+    found = []
+    for repo, names in githooks.workspace_hooks(Workspace(config.root, config)).items():
+        problems = githooks.missing(repo, names)
+        found.append(Check(f"hooks {repo.name}", not problems,
+                           "; ".join(problems) + "; run `mush init`" if problems else ", ".join(names)))
     return found
 
 

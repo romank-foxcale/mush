@@ -114,6 +114,14 @@ def clone_missing(workspace: Workspace, actions: list[str], dry_run: bool = Fals
             git(workspace.root, "clone", "--quiet", url, str(path))
 
 
+def _hooks(workspace: Workspace, actions: list[str], dry_run: bool = False) -> list[str]:
+    """Install or update the git hooks (WP7); keeps actions empty when they are current."""
+    from mush import githooks  # githooks imports this module
+
+    actions.extend(githooks.install_all(workspace, dry_run))
+    return actions
+
+
 def init(folder: Path, urls: list[str], dry_run: bool = False) -> list[str]:
     """Create or adopt a workspace in folder. Returns what was done (or would be done with dry_run).
 
@@ -130,10 +138,10 @@ def init(folder: Path, urls: list[str], dry_run: bool = False) -> list[str]:
             raise WorkspaceError(f"{existing} exists; add the repos to its [repos] table and run `mush init` again")
         workspace = load(folder)
         if not workspace.hub:
-            return [f"{existing} exists; nothing to do"]
+            return _hooks(workspace, actions, dry_run) or [f"{existing} exists; nothing to do"]
         _ignore_state(folder, actions, dry_run)
         clone_missing(workspace, actions, dry_run)
-        return actions or ["all repos are cloned; nothing to do"]
+        return _hooks(workspace, actions, dry_run) or ["all repos are cloned; nothing to do"]
 
     top = _toplevel(folder)
     if top is not None and top.resolve() != folder:
@@ -152,10 +160,12 @@ def init(folder: Path, urls: list[str], dry_run: bool = False) -> list[str]:
         _write_config(folder, repos, actions, dry_run)
         _ignore_state(folder, actions, dry_run)
         if dry_run:
+            actions.append("install the git hooks in each repo")
             actions.extend(f"clone {clone_url(url, folder)} into {folder / STATE / 'repos' / name}"
                            for name, url in repos.items())
         else:
             clone_missing(load(folder), actions)
+            _hooks(load(folder), actions)
         return actions
 
     if top is None:
@@ -167,4 +177,7 @@ def init(folder: Path, urls: list[str], dry_run: bool = False) -> list[str]:
             git(folder, "init", "--quiet")
     _write_config(folder, {}, actions, dry_run)
     _ignore_state(folder, actions, dry_run)
-    return actions
+    if dry_run:
+        actions.append(f"install the git hooks in {folder}")
+        return actions
+    return _hooks(load(folder), actions)
