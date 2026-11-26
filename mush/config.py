@@ -14,8 +14,8 @@ CLIS = {"claude", "codex", "cursor"}
 WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
 APIS = {"openai", "anthropic"}
 LIST_ROLES = {"propose", "review", "assess"}
-ONE_ROLES = {"judge", "triage"}
-TEXT_ONLY_ROLES = {"judge", "triage"}  # API agents have no tools (plan D6)
+ONE_ROLES = {"judge", "triage", "learn"}
+TEXT_ONLY_ROLES = {"judge", "triage", "learn"}  # API agents have no tools (plan D6)
 FLOWS = {"plan", "build", "fix", "review"}
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
 TARGETS = {"linux", "windows", "macos"}
@@ -34,6 +34,7 @@ SECTIONS = {
     "areas": None,
     "sources": None,
     "sandbox": {"engine", "install_hosts"},
+    "plugins": {"use"},
     "dev": {"env"},
     "gate": None,  # checked by _gate (plan D14)
     "gates": None,
@@ -237,6 +238,9 @@ def validate(data: dict[str, Any]) -> list[str]:
     hosts = data.get("sandbox", {}).get("install_hosts", []) if isinstance(data.get("sandbox"), dict) else []
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h and "/" not in h for h in hosts):
         errors.append("sandbox.install_hosts: a list of host names, e.g. [\"pypi.org\", \".npmjs.org\"]")
+    use = data.get("plugins", {}).get("use", []) if isinstance(data.get("plugins"), dict) else []
+    if not isinstance(use, list) or not all(isinstance(u, str) and u for u in use):
+        errors.append("plugins.use: a list of plugin names, e.g. [\"stats\", \"learn\", \"threads\"]")
     if data.get("sandbox", {}).get("engine", "docker") not in ENGINES:
         errors.append(f"sandbox.engine: must be one of {sorted(ENGINES)}")
     dev_env = data.get("dev", {}).get("env", "none") if isinstance(data.get("dev"), dict) else "none"

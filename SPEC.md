@@ -378,7 +378,7 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 
 ## Plugins (not in the core)
 
-Review lessons (`mush learn`), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it.
+Review lessons (`mush learn`), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it. A workspace turns a plugin on with `[plugins] use = ["stats", "learn", "threads"]`. Built in: `mush stats` (wins, gate passes and tokens per agent), `mush learn` (accepted review comments become rule notes, each after a yes), `mush threads <pr>` or `mush review <pr> --threads` (two sceptics per conversation, a judge on a split, a drafted reply posted only after a yes). Other packages add plugins through the entry point group `mush.plugins`.
 
 ## Non-goals
 
