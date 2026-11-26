@@ -340,7 +340,7 @@ Known limit: an image rebuilt later may differ; the pinned digest does not. A re
 | No secrets in a diff | mush scans added lines; a hit blocks the run |
 | Weakened tests flagged | mush flags removed tests, new skips, fewer asserts |
 | Push only a gated tree | git `pre-push` hook checks the stamp |
-| No AI credit lines | git `commit-msg` hook |
+| No attribution: no `Co-authored-by` trailer for anyone, no "Generated with" line, no agent or collaborator credit | git `commit-msg` hook; mush checks PR bodies before it opens or edits a PR |
 Tool hooks (Claude, Codex) are optional comfort only. No rule depends on them.
 
 ## Sandbox
