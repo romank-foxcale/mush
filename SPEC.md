@@ -75,14 +75,14 @@ propose = ["claude", "gpt", "grok"]
 judge   = "luna"            # roles name agents, so the judge can be another model of the same provider
 write   = "winner"          # agent of the winning proposal if it can write; else the least-used writer
 review  = ["claude", "gpt", "grok"]
+assess  = ["claude", "gpt"]
+triage  = "glm"             # cheap model: turns meeting notes and messages into tasks
 
 [flows]                     # council on or off per flow; off = one agent, no judge
 plan   = { council = true }
 build  = { council = true }
 fix    = { council = false, agent = "gpt" }
 review = { council = true }
-assess  = ["claude", "gpt"]
-triage  = "glm"             # cheap model: turns meeting notes and messages into tasks
 
 [repos]                     # omit for 0 or 1 repo
 api = { url = "github.com/acme/api" }

@@ -148,3 +148,11 @@ def test_invalid_toml_is_one_error(tmp_path: Path):
     with pytest.raises(cfg.ConfigError) as caught:
         cfg.load(tmp_path / "mush.toml")
     assert len(caught.value.errors) == 1 and caught.value.errors[0].startswith("not valid TOML")
+
+
+def test_the_config_example_in_the_spec_is_valid():
+    import re
+    spec = (Path(__file__).parents[1] / "SPEC.md").read_text(encoding="utf-8")
+    example = re.search(r"## Config: `mush.toml`\n\n```toml\n(.*?)```", spec, re.S)
+    assert example, "SPEC.md has no mush.toml example"
+    assert cfg.validate(tomllib.loads(example.group(1))) == []
