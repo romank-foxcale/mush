@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from mush import config as cfg
-from mush import doctor, team, workspace
+from mush import doctor, notes, team, workspace
 
 # verb -> (help, work package that builds it)
 VERBS = {
@@ -91,6 +91,44 @@ def team_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    the_team = team.Team(config.data)
+    all_notes = notes.load(space)
+    errors = notes.validate(space, all_notes)
+    if args.verb == "note":
+        print("mush note: drafting needs an agent adapter (WP4); write the note in notes/ by hand until then",
+              file=sys.stderr)
+        return 2
+    if args.verb == "notes":
+        area = args.args[0] if args.args else None
+        if area is not None and area not in the_team.areas:
+            print(f"unknown area '{area}'; areas: {', '.join(sorted(the_team.areas)) or '(none)'}", file=sys.stderr)
+            return 1
+        for line in notes.index(the_team, all_notes, area):
+            print(line)
+        for warning in notes.evidence_changed(space, all_notes):
+            print(f"warning: {warning}", file=sys.stderr)
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1 if errors else 0
+    if errors:  # sync never spreads rules from broken notes
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1
+    result = notes.sync(space, the_team, all_notes, dry_run=args.dry_run)
+    for error in result.errors:
+        print(f"error: {error}", file=sys.stderr)
+    for path in result.written:
+        print(f"{'would write' if args.dry_run else 'wrote'} {path}")
+    if not result.errors and not result.written:
+        print("rules are up to date")
+    return 1 if result.errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
@@ -122,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verb == "team":
         return team_command(config, args)
+    if args.verb in ("notes", "sync", "note"):
+        return notes_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2
