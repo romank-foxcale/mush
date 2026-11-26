@@ -1,0 +1,224 @@
+"""Load and validate mush.toml. Every problem is reported at once, each with the key it is about."""
+
+from __future__ import annotations
+
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+FILE = "mush.toml"
+
+CLIS = {"claude", "codex", "cursor"}
+WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
+APIS = {"openai", "anthropic"}
+LIST_ROLES = {"propose", "review", "assess"}
+ONE_ROLES = {"judge", "triage"}
+TEXT_ONLY_ROLES = {"judge", "triage"}  # API agents have no tools (plan D6)
+FLOWS = {"plan", "build", "fix", "review"}
+ENVS = {"none", "mise", "pixi", "nix", "docker"}
+ENGINES = {"docker", "podman"}
+VIA_BUILTIN = {"mcp", "api", "paste"}
+
+SECTIONS = {
+    "defaults": {"base_url"},
+    "agents": None,
+    "roles": LIST_ROLES | ONE_ROLES | {"write"},
+    "flows": None,
+    "repos": None,
+    "workspace": {"lead"},
+    "mushers": None,
+    "areas": None,
+    "sources": None,
+    "sandbox": {"engine"},
+    "dev": {"env"},
+    "gate": {"env", "image", "check", "services"},
+}
+AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env"}
+FLOW_KEYS = {"council", "agent"}
+REPO_KEYS = {"url", "after"}
+MUSHER_KEYS = {"github"}
+AREA_KEYS = {"repo", "in", "paths", "lead"}
+
+
+class ConfigError(Exception):
+    def __init__(self, path: Path, errors: list[str]):
+        self.path, self.errors = path, errors
+        super().__init__(f"{path}: {len(errors)} problem(s)\n" + "\n".join(f"- {e}" for e in errors))
+
+
+@dataclass
+class Config:
+    path: Path | None
+    data: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def root(self) -> Path | None:
+        return self.path.parent if self.path else None
+
+    @property
+    def agents(self) -> dict[str, dict[str, Any]]:
+        return self.data.get("agents", {})
+
+    def base_url(self, agent: str) -> str | None:
+        return self.agents[agent].get("base_url") or self.data.get("defaults", {}).get("base_url")
+
+
+def find(start: Path) -> Path | None:
+    """The nearest mush.toml at or above start."""
+    for folder in (start, *start.parents):
+        if (folder / FILE).is_file():
+            return folder / FILE
+    return None
+
+
+def load(path: Path) -> Config:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))  # Windows editors and PowerShell 5.1 add a BOM
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(path, [f"not valid TOML: {error}"]) from None
+    errors = validate(data)
+    if errors:
+        raise ConfigError(path, errors)
+    return Config(path, data)
+
+
+def _names(value: Any) -> list[str]:
+    return [value] if isinstance(value, str) else list(value) if isinstance(value, list) else []
+
+
+def validate(data: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+
+    def table(key: str) -> dict[str, Any]:
+        value = data.get(key, {})
+        if not isinstance(value, dict):
+            errors.append(f"[{key}] must be a table")
+            return {}
+        return value
+
+    def keys(where: str, value: Any, allowed: set[str]) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            errors.append(f"{where} must be a table")
+            return {}
+        errors.extend(f"{where}: unknown key '{k}'" for k in sorted(set(value) - allowed))
+        return value
+
+    for key in sorted(set(data) - set(SECTIONS)):
+        errors.append(f"unknown section [{key}]")
+    for key, allowed in SECTIONS.items():
+        if allowed is not None and key in data:
+            keys(f"[{key}]", data[key], allowed)
+
+    agents = table("agents")
+    for name, agent in agents.items():
+        agent = keys(f"agents.{name}", agent, AGENT_KEYS)
+        if not agent:
+            continue
+        kinds = [k for k in ("cli", "api") if k in agent]
+        if len(kinds) != 1:
+            errors.append(f"agents.{name}: set exactly one of 'cli' or 'api'")
+        elif "cli" in agent and agent["cli"] not in CLIS:
+            errors.append(f"agents.{name}.cli: '{agent['cli']}' is not one of {sorted(CLIS)}")
+        elif "api" in agent and agent["api"] not in APIS:
+            errors.append(f"agents.{name}.api: '{agent['api']}' is not one of {sorted(APIS)}")
+        if not isinstance(agent.get("model"), str) or not agent.get("model"):
+            errors.append(f"agents.{name}: 'model' is required")
+        if "key_env" in agent and "api" not in agent:
+            errors.append(f"agents.{name}: 'key_env' is only for api agents; CLI agents use their own login")
+
+    def agent_ref(where: str, name: Any) -> None:
+        if name not in agents:
+            errors.append(f"{where}: unknown agent '{name}'")
+
+    roles = table("roles")
+    for role, value in roles.items():
+        if role in LIST_ROLES and not isinstance(value, (str, list)):
+            errors.append(f"roles.{role}: must be an agent name or a list of agent names")
+        if role in ONE_ROLES and not isinstance(value, str):
+            errors.append(f"roles.{role}: must be one agent name")
+        if role == "write":
+            if value != "winner":
+                agent_ref("roles.write", value)
+                if value in agents and agents[value].get("cli") not in WRITING_CLIS:
+                    errors.append(f"roles.write: agent '{value}' cannot write; use a claude or codex agent, or \"winner\"")
+            continue
+        for name in _names(value):
+            agent_ref(f"roles.{role}", name)
+            if name in agents and "api" in agents[name] and role not in TEXT_ONLY_ROLES:
+                errors.append(f"roles.{role}: api agent '{name}' has no file access; api agents may only be {sorted(TEXT_ONLY_ROLES)}")
+
+    for flow, value in table("flows").items():
+        if flow not in FLOWS:
+            errors.append(f"flows.{flow}: unknown flow; flows are {sorted(FLOWS)}")
+            continue
+        value = keys(f"flows.{flow}", value, FLOW_KEYS)
+        if "council" in value and not isinstance(value["council"], bool):
+            errors.append(f"flows.{flow}.council: must be true or false")
+        if "agent" in value:
+            agent_ref(f"flows.{flow}.agent", value["agent"])
+
+    repos = table("repos")
+    for name, repo in repos.items():
+        repo = keys(f"repos.{name}", repo, REPO_KEYS)
+        for dep in repo.get("after", []):
+            if dep not in repos:
+                errors.append(f"repos.{name}.after: unknown repo '{dep}'")
+
+    mushers = table("mushers")
+    for name, musher in mushers.items():
+        keys(f"mushers.{name}", musher, MUSHER_KEYS)
+
+    def musher_ref(where: str, name: Any) -> None:
+        if name not in mushers:
+            errors.append(f"{where}: unknown musher '{name}'")
+
+    if "lead" in data.get("workspace", {}):
+        musher_ref("workspace.lead", data["workspace"]["lead"])
+
+    areas = table("areas")
+    for name, area in areas.items():
+        area = keys(f"areas.{name}", area, AREA_KEYS)
+        if not area:
+            continue
+        if "repo" in area and "in" in area:
+            errors.append(f"areas.{name}: set 'repo' or 'in', not both")
+        if not ({"repo", "in", "paths"} & set(area)):
+            errors.append(f"areas.{name}: needs 'repo', 'in' or 'paths'")
+        if "repo" in area and repos and area["repo"] not in repos:
+            errors.append(f"areas.{name}.repo: unknown repo '{area['repo']}'")
+        if "in" in area and area["in"] not in areas:
+            errors.append(f"areas.{name}.in: unknown area '{area['in']}'")
+        if not isinstance(area.get("paths", []), list):
+            errors.append(f"areas.{name}.paths: must be a list")
+        if "lead" not in area:
+            errors.append(f"areas.{name}: 'lead' is required")
+        else:
+            musher_ref(f"areas.{name}.lead", area["lead"])
+    for name in areas:
+        seen, current = set(), name
+        while isinstance(areas.get(current), dict) and "in" in areas[current] and current not in seen:
+            seen.add(current)
+            current = areas[current]["in"]
+        if current in seen:
+            errors.append(f"areas.{name}: 'in' forms a loop")
+
+    for name, source in table("sources").items():
+        if not isinstance(source, dict):
+            errors.append(f"sources.{name} must be a table")
+            continue
+        via = source.get("via")
+        if via is None:
+            errors.append(f"sources.{name}: 'via' is required")
+        elif via not in VIA_BUILTIN:
+            agent_ref(f"sources.{name}.via", via)
+            if via in agents and "api" in agents[via]:
+                errors.append(f"sources.{name}.via: api agent '{via}' has no connector tools")
+
+    if data.get("sandbox", {}).get("engine", "docker") not in ENGINES:
+        errors.append(f"sandbox.engine: must be one of {sorted(ENGINES)}")
+    for key in ("dev", "gate"):
+        env = data.get(key, {}).get("env", "none") if isinstance(data.get(key), dict) else "none"
+        if env not in ENVS:
+            errors.append(f"{key}.env: '{env}' is not one of {sorted(ENVS)}")
+    return errors

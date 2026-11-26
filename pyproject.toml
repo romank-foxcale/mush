@@ -1,0 +1,23 @@
+[project]
+name = "mush"
+version = "0.0.1"
+description = "Run coding agents as one team: they propose alone, a judge picks, one writes, a gate proves it."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+mush = "mush.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
