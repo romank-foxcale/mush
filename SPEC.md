@@ -260,7 +260,7 @@ Each adapter maps the same fields to its CLI or API:
 | Field | claude | codex | cursor | api |
 |---|---|---|---|---|
 | `model` | `--model` | `-m` | `--model` | request body |
-| `base_url` | `ANTHROPIC_BASE_URL` | custom provider in config | **unknown, spike** | request URL |
+| `base_url` | `ANTHROPIC_BASE_URL` | `-c openai_base_url=...` (the `OPENAI_BASE_URL` variable is ignored) | none: Cursor's own protocol; calls go direct to the Cursor hosts, not through Headroom | request URL |
 | read-only | fixed tool set, no shell | read-only sandbox | read-only snapshot | no tools |
 | write | edit tools in the trail | workspace-write sandbox | not allowed | not allowed |
 | tokens | from CLI output | from CLI output | from CLI output | from response |
@@ -354,11 +354,11 @@ engine = "docker"           # docker | podman
 
 | Call | Mounts | Network |
 |---|---|---|
-| reader (propose, judge, review, assess) | trail read-only | Headroom only |
-| writer, tester | trail read-write | Headroom only |
+| reader (propose, judge, review, assess) | trail read-only | Headroom only (a Cursor agent: the Cursor hosts instead) |
+| writer, tester | trail read-write | Headroom only (a Cursor agent: the Cursor hosts instead) |
 | install (no agent) | trail read-write | package registries only; libraries go into the trail (e.g. `.venv`) |
 | gate (no agent) | a copy of the trail; writable temp and output | none, except the gate's services |
-| collect (task sources) | nothing | Headroom and the connector hosts of that source |
+| collect (task sources) | nothing | Headroom and the connector hosts of that source (`via = "claude"`: `api.anthropic.com`, `mcp-proxy.anthropic.com`) |
 
 - One image holds the pinned agent CLIs (`claude`, `codex`, `cursor-agent`).
 - Logins reach the container as mounted credential files or token variables, read-only.
@@ -375,8 +375,8 @@ A general agent platform, long-running chatting agents, storing secrets, product
 
 ## Open questions (spike)
 
-1. Headroom: exact endpoints and paths for Anthropic- and OpenAI-style clients.
-2. Does `cursor-agent` accept a custom base URL?
+1. ~~Headroom endpoints~~ **Proved 2026-11-26 (S2).** Claude: `ANTHROPIC_BASE_URL=<headroom>`. Codex: `-c openai_base_url=<headroom>/v1` (WebSocket `/v1/responses`). See `notes/headroom-s2.md`.
+2. ~~Cursor base URL~~ **Answered 2026-11-26 (S2).** `cursor-agent --endpoint` exists, but it speaks Cursor's own RPC protocol, which Headroom does not serve. Cursor agents go direct to the Cursor hosts: the one exception to "Headroom only".
 3. mise on native Windows for the current stacks.
 4. Docker bind-mount speed on Windows: copy vs. volume.
 5. Implementation language: Python with `uv` (reuse the CC council runner and providers) — recommended.

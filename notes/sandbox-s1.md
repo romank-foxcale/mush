@@ -11,7 +11,7 @@ S1 (plan `plans/v0.md`) tested the sandbox before WP3 builds it. `spikes/sandbox
 
 - Image: `node:22-bookworm-slim` pinned by digest, with `claude` 2.1.319 and `codex` 0.163.0 from npm, and `cursor-agent` 2026.11.22-e9042b2 from its tarball, checked by sha256. It runs as user `node` (uid 1000).
 - Each call has a read-only root, tmpfs for `/tmp` and the home folder, `--cap-drop ALL`, `no-new-privileges`, and limits on pids, memory and CPU. The only mount is the trail: read-only for readers, read-write for writers.
-- Network: the agent container is on a `--internal` Docker network. Squid 6.13 (`ubuntu/squid`, pinned by digest) is on that network and on an outer network. `HTTPS_PROXY` and `HTTP_PROXY` point to squid. Squid allows only the hosts in its allow list (`dstdomain -n`), and only ports 443, 8000 and 8787. It allows `CONNECT` only to 443.
+- Network: the agent container is on a `--internal` Docker network. Squid 6.13 (`ubuntu/squid`, pinned by digest) is on that network and on an outer network. `HTTPS_PROXY` and `HTTP_PROXY` point to squid. Squid allows only the hosts in its allow list (`dstdomain -n`), and only ports 443, 8000 and 8787. It allows `CONNECT` to the same ports. S2 added 8000 and 8787, for Codex's WebSocket to Headroom (`notes/headroom-s2.md`).
 - Logins: mush copies each login file into the run's temp folder and mounts it read-only at `/run/mush/login`. At start the container copies it into its tmpfs home. Mounting the file directly at its home path makes the parent folder root-owned, and then Codex fails with "Permission denied".
 
 ## Results on the user's Windows machine (Docker Desktop 29.9.3)
@@ -40,7 +40,7 @@ S1 (plan `plans/v0.md`) tested the sandbox before WP3 builds it. `spikes/sandbox
 
 ## Limits and debt
 
-- In S1 only, Codex and Cursor reach their own hosts (`.openai.com`, `.chatgpt.com`, `.cursor.sh`, `.cursor.com`): user decision, 2026-11-26. S2 decides whether they can go through Headroom. Until then, D2 ("Headroom only") is not met for these two CLIs.
+- In S1 only, Codex and Cursor reach their own hosts (`.openai.com`, `.chatgpt.com`, `.cursor.sh`, `.cursor.com`): user decision, 2026-11-26. S2 settled this: Codex goes through Headroom, and Cursor goes direct (`notes/headroom-s2.md`).
 - Blocked side traffic that did not break a call: Claude to `api.anthropic.com` (about 20 requests per run), Codex to `*.oaiusercontent.com`, npm to `registry.npmjs.org`, and Cursor to `http://localhost/getRepositoryInfo`. WP3 must set `NO_PROXY=localhost`.
 - A token that a CLI refreshes in the container is lost when the container stops. Long runs can then fail after the token expires. WP3 decides: a token variable, or write the refreshed file back.
 - The provider sandbox cannot run as a second layer. The Codex `read-only` sandbox needs `bwrap`, and `bwrap` needs user namespaces, which the container does not give with `--cap-drop ALL`. D1 does not change: the provider sandboxes stay off.
