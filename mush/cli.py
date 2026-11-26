@@ -48,6 +48,12 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "next":
+            sub.add_argument("--add", metavar="TASK", help="add a task; it goes to Trello only after you confirm")
+            sub.add_argument("--area", help="with --add: the task's area")
+            sub.add_argument("--owner", help="with --add: the musher who does it (default: the area's lead)")
+            sub.add_argument("--paste", action="store_true", help="also triage text from stdin (notes, messages)")
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
         if verb in FLOW_VERBS:
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
@@ -188,6 +194,61 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 0 if run.data["status"] == "done" else 1
 
 
+def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import sources
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    me = team.whoami(config.data)
+    try:
+        if args.add:
+            return add_task(space, args, sources)
+        if args.dry_run:
+            for name, spec in config.data.get("sources", {}).items():
+                via = spec["via"]
+                tools = "" if via in sources.VIA_LATER | {"paste"} else ": " + ", ".join(sources.tools(name, spec))
+                print(f"would collect {name} via {via}{tools}")
+            return 0
+        pasted = sys.stdin.read() if args.paste else None
+        result = sources.next_tasks(space, flows.real_runtime(space, say=lambda s: print(s, file=sys.stderr)).call,
+                                    me, args.args[0] if args.args else None, pasted)
+    except sources.SourceError as error:
+        print(error, file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result.as_json(), indent=2, ensure_ascii=False))
+    else:
+        print(f"me: {me.name or 'unknown'} ({me.how})")
+        for line in sources.render(result):
+            print(line)
+    return 1 if result.errors else 0
+
+
+def add_task(space: workspace.Workspace, args: argparse.Namespace, sources) -> int:
+    task = sources.add(space, args.add, args.area, args.owner)
+    print(f"added {task.id} to {sources.tasks_file(space)}: {task.title} [{task.area or 'workspace'}] "
+          f"{', '.join(task.owners) or 'no owner'}")
+    boards = {n: s for n, s in space.config.data.get("sources", {}).items() if sources.kind_of(n, s) == "trello"}
+    if not boards or args.dry_run:
+        return 0
+    name, spec = next(iter(boards.items()))
+    question = (f"also create the Trello card {task.title!r} on board {spec.get('board')!r}, list "
+                f"{spec.get('add_list', 'the first open list')!r}? [y/N] ")
+    if not sys.stdin.isatty() or input(question).strip().lower() not in ("y", "yes"):
+        print("kept in local tasks only")
+        return 0
+    link = sources.write_card(space, flows.real_runtime(space).call, name, spec, task)
+    tasks = sources.local_tasks(space)
+    for item in tasks:
+        if item.id == task.id:
+            item.links.append(link)
+    sources.save_local(space, tasks)
+    print(f"created {link}")
+    return 0
+
+
 def status_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -279,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         return review_command(config, args)
     if args.verb in ("plan", "build", "fix"):
         return flow_command(config, args)
+    if args.verb == "next":
+        return next_command(config, args)
     if args.verb == "status":
         return status_command(config, args)
 
