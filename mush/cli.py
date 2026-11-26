@@ -53,7 +53,9 @@ def parser() -> argparse.ArgumentParser:
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
             mode.add_argument("--solo", action="store_true", help="run with one agent for this run")
             sub.add_argument("--agent", help="the agent for a solo run")
-            if verb != "review":  # review <pr> is WP11
+            if verb == "review":
+                sub.add_argument("--repo", help="in a hub: the repo of a PR given by number")
+            else:
                 sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
                 sub.add_argument("--yes", action="store_true", help="approve the judge's plan without asking")
                 sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
@@ -160,6 +162,32 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 0 if status == "done" else 3 if status == "waiting" else 1
 
 
+def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import review
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    if len(args.args) != 1:
+        print("usage: mush review <pr number or URL>", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent)
+    try:
+        if args.dry_run:
+            repo, number = review.pick_repo(space, args.args[0], args.repo)
+            print(f"would review PR #{number} of {repo} at its head")
+            for line in flows.describe(space, "review", opts):
+                print(line)
+            return 0
+        run = review.review(flows.real_runtime(space), args.args[0], opts, args.repo)
+    except (flows.FlowError, workspace.WorkspaceError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"run {run.id}: {run.data['status']}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+    return 0 if run.data["status"] == "done" else 1
+
+
 def status_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -247,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         return gates_command(config, args)
     if args.verb in ("notes", "sync", "note"):
         return notes_command(config, args)
+    if args.verb == "review":
+        return review_command(config, args)
     if args.verb in ("plan", "build", "fix"):
         return flow_command(config, args)
     if args.verb == "status":

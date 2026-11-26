@@ -53,7 +53,14 @@ class Run:
         self.data["updated"] = now()
         tmp = self.folder / "state.json.tmp"
         tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
-        tmp.replace(self.folder / "state.json")
+        for attempt in range(40):  # Windows refuses the replace while a reader (a scanner, `mush status`) has it open
+            try:
+                tmp.replace(self.folder / "state.json")
+                return
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.05)
 
     def event(self, step: str, text: str, say: Callable[[str], None] | None = None) -> None:
         with (self.folder / "events.jsonl").open("a", encoding="utf-8", newline="\n") as file:

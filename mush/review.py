@@ -1,0 +1,140 @@
+"""`mush review <pr>`: the team reviews a pull request at its head; the judge verifies each finding.
+
+The PR head is checked out through `gh` and git as the trail `review-<n>` (detached, read-only for the agents).
+The review flow runs on it; the verdict goes to `.mush/runs/<id>/review.md` with the judge's Refuted list and
+the lead who must approve. Nothing is posted to GitHub.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from mush import trails
+from mush.flows import engine, prompts, scan
+from mush.team import Team
+from mush.workspace import Workspace, WorkspaceError, git, git_out
+
+FIELDS = "number,title,body,url,headRefOid,baseRefName,author,comments"
+URL = re.compile(r"github\.com[/:]([^/]+)/([^/#?]+?)(?:\.git)?/pull/(\d+)")
+
+
+def gh(args: list[str], cwd: Path) -> str:
+    try:
+        result = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace")
+    except OSError:
+        raise WorkspaceError("gh not found: install the GitHub CLI and run `gh auth login`") from None
+    if result.returncode != 0:
+        raise WorkspaceError(f"gh {' '.join(args[:3])} failed: {result.stderr.strip()[-500:]}")
+    return result.stdout
+
+
+@dataclass
+class PullRequest:
+    number: int
+    repo: str
+    title: str
+    url: str
+    head: str
+    text: str  # what the agents read: title, description and comments
+    diff: str
+
+
+def _slug(url: str) -> str:
+    """'owner/name' of a GitHub URL, lower case; '' for another host."""
+    match = re.search(r"github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$", url.strip())
+    return f"{match.group(1)}/{match.group(2)}".lower() if match else ""
+
+
+def pick_repo(workspace: Workspace, pr: str, repo: str | None) -> tuple[str, int]:
+    """(repo name, PR number) from `<n>`, `#<n>` or a PR URL."""
+    repos = workspace.repos()
+    match = URL.search(pr)
+    if match:
+        number = int(match.group(3))
+        wanted = f"{match.group(1)}/{match.group(2)}".lower()
+        if repo is None:
+            for name, base in repos.items():
+                remote = git(base, "remote", "get-url", "origin", check=False).stdout
+                if _slug(remote) == wanted:
+                    repo = name
+            if repo is None:
+                raise WorkspaceError(f"no repo in this workspace has origin {wanted}")
+    elif re.fullmatch(r"#?\d+", pr):
+        number = int(pr.lstrip("#"))
+    else:
+        raise WorkspaceError(f"'{pr}' is not a PR number or URL")
+    if repo is None:
+        if len(repos) != 1:
+            raise WorkspaceError(f"name the repo: --repo one of {', '.join(sorted(repos))}, or give the PR URL")
+        repo = next(iter(repos))
+    if repo not in repos:
+        raise WorkspaceError(f"unknown repo '{repo}'; repos: {', '.join(sorted(repos))}")
+    return repo, number
+
+
+def fetch(workspace: Workspace, repo: str, number: int, run_gh: Callable[[list[str], Path], str] = gh) -> PullRequest:
+    base = workspace.repos()[repo]
+    data = json.loads(run_gh(["pr", "view", str(number), "--json", FIELDS], base))
+    diff = run_gh(["pr", "diff", str(number)], base)
+    comments = "\n\n".join(f"Comment by {c.get('author', {}).get('login', '?')}:\n{c.get('body', '')}"
+                           for c in data.get("comments") or [])
+    text = f"Title: {data['title']}\nURL: {data['url']}\nBase: {data.get('baseRefName', '?')}\n\n" \
+           f"{data.get('body') or '(no description)'}" + (f"\n\n{comments}" if comments else "")
+    return PullRequest(number, repo, data["title"], data["url"], data["headRefOid"], text, diff)
+
+
+def checkout(workspace: Workspace, pr: PullRequest) -> Path:
+    """The trail `review-<n>`: the PR head, detached. A later review of the same PR moves it to the new head."""
+    base = workspace.repos()[pr.repo]
+    git(base, "fetch", "--quiet", "origin", f"+refs/pull/{pr.number}/head:refs/mush/pr/{pr.number}")
+    fetched = git_out(base, "rev-parse", f"refs/mush/pr/{pr.number}")
+    if fetched != pr.head:
+        raise WorkspaceError(f"PR #{pr.number}: GitHub says the head is {pr.head[:12]}, origin gave {fetched[:12]}; "
+                             "try again")
+    name = f"review-{pr.number}"
+    target = trails.path(workspace, name, pr.repo)
+    if (target / ".git").exists():
+        if git_out(target, "status", "--porcelain"):
+            raise WorkspaceError(f"{target} has local changes; a review trail must stay clean")
+        git(target, "checkout", "--quiet", "--detach", pr.head)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        git(base, "worktree", "add", "--quiet", "--detach", str(target), pr.head)
+    return target
+
+
+def report(workspace: Workspace, pr: PullRequest, verdict: str) -> str:
+    """The review: the judge's verdict, a Refuted list in every case, and the approver from the diff's areas."""
+    text = verdict.rstrip() + "\n"
+    if not prompts.section(verdict, "Refuted"):
+        text += "\n## Refuted\n\nNone listed by the judge.\n"
+    team = Team(workspace.config.data)
+    files = [(pr.repo if workspace.hub else None, f) for f in scan.files(pr.diff)]
+    area, lead = team.approver(files) if files else (None, team.workspace_lead())
+    text += f"\n## Approver\n\n{area or 'Whole workspace'}: {lead or 'unknown lead'}\n"
+    return f"# Review of PR #{pr.number}: {pr.title}\n\n{pr.url} at {pr.head[:12]}\n\n{text}"
+
+
+def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | None = None,
+           run_gh: Callable[[list[str], Path], str] = gh):
+    workspace = rt.workspace
+    name, number = pick_repo(workspace, pr_arg, repo)
+    pr = fetch(workspace, name, number, run_gh)
+    folder = checkout(workspace, pr)
+    rt.say(f"PR #{pr.number} {pr.title!r}: {len(scan.files(pr.diff))} file(s), head {pr.head[:12]}, trail {folder}")
+    run = engine.start(rt, "review", f"Review PR #{pr.number} of {name}: {pr.title}", opts,
+                       {"folder": str(folder), "repos": {name: str(folder)}, "pr": pr.text, "diff": pr.diff,
+                        "pr_head": pr.head})
+    if run.data["status"] == "done":
+        verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
+        path = run.folder / "review.md"
+        path.write_text(report(workspace, pr, verdict), encoding="utf-8", newline="\n")
+        rt.say(path.read_text(encoding="utf-8"))
+        rt.say(f"wrote {path}")
+    return run
