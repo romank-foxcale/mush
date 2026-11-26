@@ -7,11 +7,11 @@ import sys
 from pathlib import Path
 
 from mush import config as cfg
-from mush import doctor
+from mush import doctor, workspace
 
 # verb -> (help, work package that builds it)
 VERBS = {
-    "init": ("create or adopt a workspace: empty folder, one repo, or a hub of repos", "WP2"),
+    "init": ("create or adopt a workspace: empty folder, one repo, or a hub of repos (give their URLs)", "WP2"),
     "plan": ("risk audit by the team, then an agreed plan", "WP5"),
     "build": ("open a trail, run the build flow, gate the result", "WP5"),
     "fix": ("diagnose, add a failing test, fix, gate", "WP5"),
@@ -52,6 +52,15 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
     args = parser().parse_args(argv)
+    if args.verb == "init":  # init works on this folder, not on a mush.toml found above it
+        try:
+            actions = workspace.init(Path.cwd(), args.args, dry_run=args.dry_run)
+        except (workspace.WorkspaceError, cfg.ConfigError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        for action in actions:
+            print(f"{'would ' if args.dry_run else ''}{action}")
+        return 0
     try:
         config = load_config(Path.cwd())
     except cfg.ConfigError as error:
