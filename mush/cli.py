@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 from mush import config as cfg
-from mush import doctor, notes, team, workspace
+from mush import doctor, gates, notes, team, workspace
+from mush.gates import check as gate_check
+from mush.gates import lock
 
 # verb -> (help, work package that builds it)
 VERBS = {
@@ -18,6 +20,7 @@ VERBS = {
     "fix": ("diagnose, add a failing test, fix, gate", "WP5"),
     "review": ("the team reviews a pull request; the judge verifies each finding", "WP11"),
     "check": ("run the gates; a pass stamps the tree", "WP6"),
+    "lock": ("write mush.lock: each repo's commit and each gate image", "WP6"),
     "team": ("show the areas, their leads and the hierarchy", "WP8"),
     "next": ("your next tasks, filtered by the areas you lead", "WP10"),
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
@@ -36,6 +39,10 @@ def parser() -> argparse.ArgumentParser:
     for verb, (text, _) in VERBS.items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
+        if verb == "check":
+            sub.add_argument("--skip-target", nargs=2, action="append", metavar=("TARGET", "REASON"), default=[],
+                             help="stamp without this target; the stamp says it is not verified")
+            sub.add_argument("--no-cache", action="store_true", help="run every gate even if a pass is cached")
         if verb == "team":
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
@@ -89,6 +96,38 @@ def team_command(config: cfg.Config, args: argparse.Namespace) -> int:
     target.write_text(new, encoding="utf-8", newline="\n")
     print(f"wrote {target}")
     return 0
+
+
+def gates_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    if args.verb == "lock":
+        if args.dry_run:
+            print(f"would write {lock.path(space)}")
+            return 0
+        path, _ = lock.write(space)
+        print(f"wrote {path}")
+        return 0
+    skips = {target: reason.strip() for target, reason in args.skip_target}
+    if any(not reason for reason in skips.values()):
+        print("--skip-target needs a reason", file=sys.stderr)
+        return 1
+    if len(args.args) > 1:
+        print("mush check takes at most one trail name", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        for repo, folder in gate_check.folders(space, Path.cwd(), args.args[0] if args.args else None).items():
+            for target in gates.targets(config, repo):
+                print(f"would run {repo} {target.name} ({target.env}): {'; '.join(target.checks)} in {folder}")
+        return 0
+    try:
+        ok = gate_check.check(space, Path.cwd(), args.args[0] if args.args else None, skips, not args.no_cache)
+    except workspace.WorkspaceError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0 if ok else 1
 
 
 def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -160,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verb == "team":
         return team_command(config, args)
+    if args.verb in ("check", "lock"):
+        return gates_command(config, args)
     if args.verb in ("notes", "sync", "note"):
         return notes_command(config, args)
 

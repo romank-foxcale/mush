@@ -49,6 +49,7 @@ engine = "docker"
 
 [gate]
 env   = "docker"
+image = "Dockerfile.test"
 check = "pytest -q"
 """
 
@@ -156,3 +157,24 @@ def test_the_config_example_in_the_spec_is_valid():
     example = re.search(r"## Config: `mush.toml`\n\n```toml\n(.*?)```", spec, re.S)
     assert example, "SPEC.md has no mush.toml example"
     assert cfg.validate(tomllib.loads(example.group(1))) == []
+
+
+@pytest.mark.parametrize("text, errors", [
+    ('[gate]\ncheck = ["ruff check .", "pytest -q"]\n[gate.windows]\nenv = "mise"\ncheck = "pytest -q"', []),
+    ('[gate.linux]\nenv = "docker"\nimage = "Dockerfile.test"\ncheck = "pytest"\n[gate.macos]\ncheck = "pytest"', []),
+    ('[gate]\nenv = "mise"', ["gate.check: a command, or a list of commands that must all pass"]),
+    ('[gate]\ncheck = []', ["gate.check: a command, or a list of commands that must all pass"]),
+    ('[gate]\nenv = "docker"\ncheck = "x"', [
+        "gate.image: a docker gate needs an image: a Dockerfile in the repo or a pinned image"]),
+    ('[gate]\ncheck = "x"\nservices = "c.yml"', ['gate.services: only for env = "docker"']),
+    ('[gate]\ncheck = "x"\n[gate.linux]\ncheck = "y"', [
+        "gate: target 'linux' is set twice (the table and [gate.linux])"]),
+    ('[gate.solaris]\ncheck = "x"', ["gate.solaris: unknown target; targets are ['linux', 'macos', 'windows']",
+                                     "gate: needs 'check' or a target table such as [gate.linux]"]),
+    ('[gate]\ncheck = "x"\nenv = "docker"\nimage = "i"\ntarget = "windows"', [
+        "gate: a docker gate runs Linux containers; its target is linux"]),
+    ('[gates.api]\ncheck = "x"', ["[gates.<repo>] is for a hub with [repos]; use [gate]"]),
+    ('[repos]\napi = { url = "u" }\n[gates.web]\ncheck = "x"', ["gates.web: unknown repo 'web'"]),
+])
+def test_gate_config(text, errors):
+    assert errors_of(text) == errors

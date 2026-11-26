@@ -18,6 +18,8 @@ ONE_ROLES = {"judge", "triage"}
 TEXT_ONLY_ROLES = {"judge", "triage"}  # API agents have no tools (plan D6)
 FLOWS = {"plan", "build", "fix", "review"}
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
+TARGETS = {"linux", "windows", "macos"}
+GATE_KEYS = {"env", "image", "check", "services", "target"}
 ENGINES = {"docker", "podman"}
 VIA_BUILTIN = {"mcp", "api", "paste"}
 
@@ -33,7 +35,8 @@ SECTIONS = {
     "sources": None,
     "sandbox": {"engine", "install_hosts"},
     "dev": {"env"},
-    "gate": {"env", "image", "check", "services"},
+    "gate": None,  # checked by _gate (plan D14)
+    "gates": None,
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -236,8 +239,62 @@ def validate(data: dict[str, Any]) -> list[str]:
         errors.append("sandbox.install_hosts: a list of host names, e.g. [\"pypi.org\", \".npmjs.org\"]")
     if data.get("sandbox", {}).get("engine", "docker") not in ENGINES:
         errors.append(f"sandbox.engine: must be one of {sorted(ENGINES)}")
-    for key in ("dev", "gate"):
-        env = data.get(key, {}).get("env", "none") if isinstance(data.get(key), dict) else "none"
-        if env not in ENVS:
-            errors.append(f"{key}.env: '{env}' is not one of {sorted(ENVS)}")
+    dev_env = data.get("dev", {}).get("env", "none") if isinstance(data.get("dev"), dict) else "none"
+    if dev_env not in ENVS:
+        errors.append(f"dev.env: '{dev_env}' is not one of {sorted(ENVS)}")
+    if "gate" in data:
+        errors.extend(_gate("gate", data["gate"]))
+    gates = table("gates")
+    if gates and not repos:
+        errors.append("[gates.<repo>] is for a hub with [repos]; use [gate]")
+    for name, gate in gates.items():
+        if repos and name not in repos:
+            errors.append(f"gates.{name}: unknown repo '{name}'")
+        errors.extend(_gate(f"gates.{name}", gate))
+    return errors
+
+
+def _gate(where: str, gate: Any) -> list[str]:
+    """One repo's gate: the table itself is a target when it has `check`; each sub-table is one more target,
+    named after its platform (plan D14)."""
+    if not isinstance(gate, dict):
+        return [f"{where} must be a table"]
+    errors: list[str] = []
+    subs = {k: v for k, v in gate.items() if isinstance(v, dict)}
+    top = {k: v for k, v in gate.items() if not isinstance(v, dict)}
+    errors.extend(f"{where}: unknown key '{k}'" for k in sorted(set(top) - GATE_KEYS))
+    errors.extend(f"{where}.{k}: unknown target; targets are {sorted(TARGETS)}" for k in sorted(set(subs) - TARGETS))
+    if top:
+        errors.extend(_target(where, top))
+        name = top.get("target", "linux")
+        if name in subs:
+            errors.append(f"{where}: target '{name}' is set twice (the table and [{where}.{name}])")
+    elif not set(subs) & TARGETS:
+        errors.append(f"{where}: needs 'check' or a target table such as [{where}.linux]")
+    for name, sub in subs.items():
+        if name in TARGETS:
+            errors.extend(f"{where}.{name}: unknown key '{k}'" for k in sorted(set(sub) - (GATE_KEYS - {"target"})))
+            errors.extend(_target(f"{where}.{name}", sub))
+    return errors
+
+
+def _target(where: str, gate: dict[str, Any]) -> list[str]:
+    errors = []
+    env = gate.get("env", "none")
+    if env not in ENVS:
+        errors.append(f"{where}.env: '{env}' is not one of {sorted(ENVS)}")
+    if gate.get("target", "linux") not in TARGETS:
+        errors.append(f"{where}.target: '{gate.get('target')}' is not one of {sorted(TARGETS)}")
+    check = gate.get("check")
+    if not (isinstance(check, str) and check.strip()) and not (
+            isinstance(check, list) and check and all(isinstance(c, str) and c.strip() for c in check)):
+        errors.append(f"{where}.check: a command, or a list of commands that must all pass")
+    if env == "docker" and not (isinstance(gate.get("image"), str) and gate["image"]):
+        errors.append(f"{where}.image: a docker gate needs an image: a Dockerfile in the repo or a pinned image")
+    if "image" in gate and env != "docker":
+        errors.append(f"{where}.image: only for env = \"docker\"")
+    if "services" in gate and env != "docker":
+        errors.append(f"{where}.services: only for env = \"docker\"")
+    if env == "docker" and gate.get("target", "linux") != "linux":
+        errors.append(f"{where}: a docker gate runs Linux containers; its target is linux")
     return errors

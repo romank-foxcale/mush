@@ -48,6 +48,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush fix "<bug>"` | Diagnose the root cause, add a failing test, fix, gate. |
 | `mush review <pr>` | Team reviews a PR; the judge verifies each finding. |
 | `mush check` | Run the gates. A pass stamps the tree; push needs a stamp. |
+| `mush lock` | Write `mush.lock`: each repo's commit and each gate image. |
 | `mush team` | Show the areas, their leads and the hierarchy. |
 | `mush note "<text>"` | An agent drafts a note from what was learned; you confirm it. |
 | `mush notes [area]` | The generated index: one line per note. |
@@ -91,11 +92,20 @@ web = { url = "github.com/acme/web", after = ["api"] }
 [dev]
 env = "mise"                # tools on the host for daily coding
 
-[gate]
+[gate]                      # the default gate of every repo; this table is the target "linux"
 env      = "docker"         # none | mise | pixi | nix | docker
 image    = "Dockerfile.test"
-check    = "pytest -q"
+check    = ["ruff check .", "pytest -q"]   # one command, or a list that must all pass
 services = "compose.test.yml"
+
+[gate.windows]              # one more target: every target must pass before a stamp
+env   = "mise"
+check = "pytest -q"
+
+[gates.web]                 # a hub repo's own gate, instead of [gate]
+env   = "docker"
+image = "Dockerfile.test"
+check = "npm test"
 ```
 
 Secrets are never in the file: only the name of an environment variable (`key_env`).
@@ -324,8 +334,8 @@ Default: `mise` for development, `docker` for gates. A native Windows or macOS t
 |---|---|
 | Reproducibility | Images pinned by digest, repo lockfiles, apt snapshot date. `mush check` refuses unpinned `FROM` and installs. *(custom: pin lint)* |
 | Hermetic tests | `--network none --read-only`; dependencies install at build time. |
-| Result cache | Hash of image digest + git tree + command; a stored pass skips the run. *(custom: from the CC verify stamps)* |
-| Locked sources | `mush.lock`: each repo's commit and each image digest; `mush lock` updates it. *(custom)* |
+| Result cache | Hash of the git tree, the Dockerfile text (or the pinned image name), the commands, the dependencies' trees and `mush.lock`; a stored pass skips the run. Two builds of one Dockerfile get different image ids, so the id is no input. A host gate is cached only with its lockfile (`mise.lock`, `pixi.lock`, `flake.lock`); `env = "none"` never. *(custom: from the CC verify stamps)* |
+| Locked sources | `mush.lock`: each repo's commit and each gate's images; `mush lock` updates it. A repo's gate gets its `after` dependencies at their locked commits (or from the same trail), under `.mush-deps/<repo>` and `MUSH_DEP_<REPO>`; `mush check` warns when a clone is not at its locked commit. *(custom)* |
 | Cross-repo builds | `docker buildx bake` in `after` order; Compose for services. |
 | Shared cache | BuildKit registry cache. |
 
