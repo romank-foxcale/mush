@@ -197,6 +197,9 @@ class Flow:
         return invocation, reply
 
     def split(self, path: str) -> tuple[str | None, str]:
+        """(repo, path) of a diff path. A run on one repo of a hub (a review) has repo-relative paths."""
+        if self.data.get("repo"):
+            return self.data["repo"], path
         if self.ws.hub:
             repo, _, rest = path.partition("/")
             return repo, rest

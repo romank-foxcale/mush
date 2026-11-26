@@ -113,6 +113,38 @@ def test_pick_repo(tmp_path, arg, repo, expected):
     assert review.pick_repo(space, arg, repo) == expected
 
 
+def test_a_hub_review_gets_the_rules_of_the_areas_its_diff_touches(tmp_path):
+    """Found by the real review of PR #1: gh gives repo-relative paths, so the hub must not read a repo from them."""
+    remote = make_remote(tmp_path / "remotes" / "api.git")
+    (tmp_path / "hub").mkdir()
+    ws.init(tmp_path / "hub", [str(remote)])
+    hub = tmp_path / "hub"
+    (hub / "mush.toml").write_text((hub / "mush.toml").read_text(encoding="utf-8") + CONFIG.replace(
+        'repo = "app"', 'repo = "api"'), encoding="utf-8")
+    (hub / "notes").mkdir()
+    (hub / "notes" / "db.md").write_text("---\nkind: rule\narea: db\nstatus: active\nsummary: Every migration is "
+                                         "reversible.\n---\n", encoding="utf-8")
+    work = tmp_path / "pr-work"
+    git(tmp_path, "clone", "--quiet", str(remote), str(work))
+    (work / "db").mkdir()
+    (work / "db" / "m.sql").write_text("drop table x;\n", encoding="utf-8")
+    git(work, "add", "-A")
+    git(work, "commit", "--quiet", "-m", "m")
+    git(work, "push", "--quiet", "origin", "HEAD:refs/pull/3/head")
+    head, diff = git_out(work, "rev-parse", "HEAD"), git_out(work, "diff", "origin/main", "HEAD") + "\n"
+
+    def fake_gh(args, cwd):
+        if args[:2] == ["pr", "view"]:
+            return json.dumps({"number": 3, "title": "m", "body": "", "url": "https://github.com/acme/api/pull/3",
+                               "headRefOid": head, "baseRefName": "main", "comments": []})
+        return diff
+    team = agents()
+    run = review.review(runtime(ws.load(hub), team), "3", Options(), "api", fake_gh)
+    assert run.data["status"] == "done"
+    assert "Every migration is reversible." in team.calls[0][2].prompt
+    assert "## Approver\n\ndb: dana" in (run.folder / "review.md").read_text(encoding="utf-8")
+
+
 def test_pick_repo_by_url_in_a_hub(tmp_path):
     remotes = [make_remote(tmp_path / "remotes" / f"{n}.git") for n in ("api", "web")]
     (tmp_path / "hub").mkdir()

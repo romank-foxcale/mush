@@ -130,7 +130,7 @@ def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | No
     rt.say(f"PR #{pr.number} {pr.title!r}: {len(scan.files(pr.diff))} file(s), head {pr.head[:12]}, trail {folder}")
     run = engine.start(rt, "review", f"Review PR #{pr.number} of {name}: {pr.title}", opts,
                        {"folder": str(folder), "repos": {name: str(folder)}, "pr": pr.text, "diff": pr.diff,
-                        "pr_head": pr.head})
+                        "pr_head": pr.head, "repo": name if workspace.hub else None})
     if run.data["status"] == "done":
         verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
         path = run.folder / "review.md"
