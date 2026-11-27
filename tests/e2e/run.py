@@ -25,7 +25,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MUSH = [sys.executable, "-P", "-m", "mush.cli"]  # -P: a repo's own mush/ folder must not shadow the code under test
-DOCKER_BIN = r"C:\Program Files\Docker\Docker\resources\bin"
+DOCKER_BIN = r"C:\Program Files\Docker\Docker\resources\bin" if os.name == "nt" else "/usr/local/bin"
+TARGET = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 MARKER = "PRIVATE-E2E-MARKER-51c9"
 IMAGE = "python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3"
 
@@ -47,7 +48,7 @@ note = "claude"
 [plugins]
 use = ["stats"]
 """
-HOST_GATE = '[gate]\nenv = "none"\ntarget = "windows"\ncheck = "python -m unittest discover -s tests -t ."\n'
+HOST_GATE = f'[gate]\nenv = "none"\ntarget = "{TARGET}"\ncheck = "python -m unittest discover -s tests -t ."\n'
 DOCKER_GATE = '[gate]\nenv = "docker"\nimage = "Dockerfile.test"\ncheck = "python -m unittest discover -s tests -t ."\n'
 
 PRICES = "def total(prices, discount_percent):\n    \"\"\"Sum after a percentage discount, rounded to cents.\"\"\"\n" \
@@ -158,7 +159,7 @@ class E2E:
         for outcome in [o for r in run["results"].values() for o in r.get("gate", [])]:
             if outcome.get("stamp"):  # false pass: the stamped tree passes outside mush too
                 folder = Path(run["repos"][outcome["repo"]])
-                check = subprocess.run("python -m unittest discover -s tests -t .", shell=True, cwd=folder,
+                check = subprocess.run(f"{sys.executable} -m unittest discover -s tests -t .", shell=True, cwd=folder,
                                        capture_output=True, text=True, env=self.env)
                 record.setdefault("independent_gate", []).append({outcome["repo"]: check.returncode})
                 if check.returncode != 0:

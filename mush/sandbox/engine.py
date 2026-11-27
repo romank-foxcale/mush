@@ -69,19 +69,25 @@ def find_engine(name: str = "docker") -> Engine:
     return Engine(name, binary)
 
 
+# The agent image is x86-64 only: cursor-agent and uv come as pinned x86-64 downloads. On an arm64 host (a Mac
+# with an Apple chip) the engine builds and runs it as amd64 under emulation (D20).
+AGENT_REPO = "localhost/mush-agent"
+AGENT_PLATFORM = "linux/amd64"
+
+
 def image_tag() -> str:
     """mush-agent:<hash of the image folder>: a change to the Dockerfile or its files gives a new tag."""
     digest = hashlib.sha256()
     for path in sorted(IMAGE_DIR.iterdir()):
         if path.is_file() and path.name != "squid.conf":
             digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
-    return f"localhost/mush-agent:{digest.hexdigest()[:12]}"
+    return f"{AGENT_REPO}:{digest.hexdigest()[:12]}"
 
 
 def ensure_image(eng: Engine, timeout: float = 1800) -> str:
     tag = image_tag()
     if eng.run("image", "inspect", tag, check=False).returncode != 0:
-        eng.run("build", "--label", LABEL, "-t", tag, str(IMAGE_DIR), timeout=timeout)
+        eng.run("build", "--platform", AGENT_PLATFORM, "--label", LABEL, "-t", tag, str(IMAGE_DIR), timeout=timeout)
     return tag
 
 

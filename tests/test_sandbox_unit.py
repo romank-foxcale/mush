@@ -191,3 +191,14 @@ def test_wsl_login_is_read_and_written_through_wsl(tmp_path, monkeypatch):
     script = calls[-1][0][2]
     assert 'cat > "$HOME/.config/cursor/auth.json.mush-tmp"' in script and "umask 077" in script
     assert calls[-1][1] == b'{"t": 2}'
+
+
+def test_the_agent_image_runs_as_amd64_and_a_gate_image_keeps_the_host_platform(tmp_path):
+    """D20: cursor-agent and uv in the image are x86-64; an Apple-chip Mac must run the image under emulation."""
+    def platform(image, kind=sc.Kind.READER):
+        args = sc.container_args(sc.Call(kind, [], image, trail=tmp_path), DOCKER, "n", "net", None, None)
+        return args[args.index("--platform") + 1] if "--platform" in args else None
+
+    assert platform(image_tag()) == "linux/amd64"
+    assert platform("localhost/mush-gate:abc", sc.Kind.GATE) is None
+    assert platform("localhost/mush-agent-other:1") is None
