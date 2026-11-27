@@ -48,6 +48,8 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "note":
+            sub.add_argument("--yes", action="store_true", help="write the draft without asking")
         if verb == "next":
             sub.add_argument("--add", metavar="TASK", help="add a task; it goes to Trello only after you confirm")
             sub.add_argument("--area", help="with --add: the task's area")
@@ -289,6 +291,46 @@ def status_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush note "<text>"`: the `note` role drafts (a text call), mush checks and shows it, a yes writes it (D10)."""
+    from mush.agents import Access, Request
+    from mush.flows import prompts
+
+    text = " ".join(args.args).strip()
+    if not text:
+        print('usage: mush note "<what was learned>"', file=sys.stderr)
+        return 1
+    roles = config.data.get("roles", {})
+    agent = roles.get("note") or roles.get("judge") or next(iter(config.agents), None)
+    if agent is None:
+        print("no agent: add one to [agents]", file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print(f"would ask {agent} to draft a note; nothing is written")
+        return 0
+    runtime = flows.real_runtime(space, say=lambda s: print(s, file=sys.stderr))
+
+    def drafter(prompt: str) -> str:
+        reply = runtime.call(agent, Request(prompts.build("note", [("Input", prompt)]), None, Access.TEXT, timeout=600))
+        if not reply.ok:
+            raise ValueError(f"the note call failed: {reply.error[:300]}")
+        return reply.text
+
+    def confirm(question: str) -> bool:
+        if args.yes:
+            return True
+        return sys.stdin.isatty() and input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+    try:
+        written = notes.note_flow(space, text, drafter, confirm)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"wrote {path}; run `mush sync` to spread it")
+    return 0
+
+
 def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -298,9 +340,7 @@ def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     all_notes = notes.load(space)
     errors = notes.validate(space, all_notes)
     if args.verb == "note":
-        print("mush note: drafting needs an agent adapter (WP4); write the note in notes/ by hand until then",
-              file=sys.stderr)
-        return 2
+        return note_command(space, config, args)
     if args.verb == "notes":
         area = args.args[0] if args.args else None
         if area is not None and area not in the_team.areas:
