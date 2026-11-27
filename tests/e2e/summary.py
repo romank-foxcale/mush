@@ -29,11 +29,11 @@ def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    with open(sys.argv[1]) as file:
+    with open(sys.argv[1], encoding="utf-8") as file:
         data = json.load(file)
     text = table(data)
     if len(sys.argv) == 3:
-        with open(sys.argv[2], "w") as file:
+        with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
     else:
         print(text, end="")
