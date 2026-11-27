@@ -42,15 +42,19 @@ from mush.workspace import Workspace, git_out
 
 BUILTIN = Path(__file__).parent / "builtin"
 FLOWS = ("plan", "build", "fix", "review")
-KINDS = ("ask", "judge", "approve", "write", "gate")
+KINDS = ("ask", "judge", "approve", "write", "gate", "interview")
 ASK_ROLES = {"propose", "investigate", "assess", "review", "security"}
 JUDGE_ROLES = {"judge", "review-judge", "assess-judge"}
 WRITE_ROLES = {"write", "test-first"}
+INTERVIEW_ROLES = {"planner"}
 SOURCE = {"propose": "propose", "investigate": "propose", "assess": "assess", "review": "review",
-          "security": "review", "judge": "judge", "review-judge": "judge", "assess-judge": "judge"}
+          "security": "review", "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "planner": "planner"}
 LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment", "review": "Review",
          "security": "Review"}
 SEVERITY = ["none", "low", "medium", "high"]
+# manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
+INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
+                    "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
 RESUMABLE = ("waiting", "running", "blocked")  # running: the process ended without a status
 TAIL = 6000
 
@@ -79,6 +83,9 @@ class Runtime:
     gate: Callable[[Workspace, str], GateRun]
     confirm: Callable[[str], bool | None]  # None: nobody can answer (not a terminal)
     say: Callable[[str], None] = print
+    # (trail folder, manifest dir relative to it, command) -> (ok, output); None: nothing is installed
+    install: Callable[[Path, str, str], tuple[bool, str]] | None = None
+    ask: Callable[[str], str | None] | None = None  # a free-text answer from the person; None: nobody to ask
 
 
 @dataclass
@@ -106,7 +113,8 @@ def load_steps(workspace: Workspace, flow: str) -> list[dict]:
             errors.append(f"step {n}: its first key must be one of {', '.join(KINDS)}")
             continue
         value = step[kind]
-        allowed = {"ask": ASK_ROLES, "judge": JUDGE_ROLES, "write": WRITE_ROLES}.get(kind)
+        allowed = {"ask": ASK_ROLES, "judge": JUDGE_ROLES, "write": WRITE_ROLES,
+                   "interview": INTERVIEW_ROLES}.get(kind)
         if allowed and value not in allowed:
             errors.append(f"step {n}: {kind} = {value!r}; one of {', '.join(sorted(allowed))}")
         if "judge" in step and kind == "ask" and step.get("judge") not in JUDGE_ROLES:
@@ -328,6 +336,58 @@ class Flow:
             self.event(role, f"wrote {self.run.folder / name}")
         return result
 
+    def interview(self, i: int, step: dict) -> dict:
+        """The planner asks only what the code and the register cannot answer; the answers come back to it.
+        With --yes, or in the last round, it must decide and list its assumptions. Answers are kept in the run, so
+        a resumed run does not ask them again."""
+        label = f"{i + 1} {step['interview']}"
+        qa: list[dict] = self.data.setdefault("interview", {}).setdefault(str(i), [])
+        pending: list[str] = self.data.setdefault("interview_pending", {}).setdefault(str(i), [])
+        rounds = int(step.get("rounds", 2))
+        agent = self.planner()
+        self.answer(pending, qa)  # a resumed run asks only the questions left open
+        for round_ in range(rounds + 1):
+            alone = self.opts.yes or round_ == rounds
+            sections = [*self.base_sections(), ("Risk register", self.latest("verdict") or "None"),
+                        ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
+                        ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
+                         else "Available for up to 5 short questions.")]
+            _, reply = self.call("planner", agent, prompts.build("planner", sections), self.access(agent))
+            if not reply.ok:
+                raise Stop("failed", f"the planner failed: {reply.error[:300]}")
+            head = prompts.header("planner", reply.text)
+            text = prompts.clean(reply.text)
+            if head == "PLAN: READY":
+                path = self.run.folder / "plan.md"
+                path.write_text(f"# Plan: {self.data['task']}\n\n" + text.split("\n", 1)[-1].strip() + "\n",
+                                encoding="utf-8", newline="\n")
+                self.event(label, f"wrote {path}")
+                return {"instructions": path.read_text(encoding="utf-8"), "output": str(path)}
+            if head is None or alone:
+                raise Stop("failed", "the planner gave no plan" + ("" if head else " and no QUESTIONS line"))
+            questions = [line.split(":", 1)[1].strip() for line in text.splitlines()[1:]
+                         if re.match(r"Q\d+:", line.strip())][:5]
+            self.event(label, f"{len(questions)} question(s) for the person")
+            pending[:] = questions
+            self.answer(pending, qa)
+        raise Stop("failed", "the planner gave no plan")
+
+    def answer(self, pending: list[str], qa: list[dict]) -> None:
+        while pending:
+            answer = self.rt.ask(pending[0]) if self.rt.ask else None
+            if answer is None:
+                self.run.save()
+                raise Stop("waiting", f"the planner has questions; resume with `mush plan --resume {self.run.id}` "
+                                      "in a terminal, or add --yes to let it decide")
+            qa.append({"q": pending.pop(0), "a": answer or "(no answer: decide yourself)"})
+            self.run.save()
+
+    def planner(self) -> str:
+        if not self.council:
+            return self.data["agent"]
+        roles = self.config.data.get("roles", {})
+        return roles.get("planner") or roles.get("judge") or next(n for n, a in self.config.agents.items() if "cli" in a)
+
     def approve(self, i: int, step: dict) -> dict:
         text = self.latest("instructions") or self.latest("verdict") or ""
         self.rt.say(f"\n{text}\n")
@@ -335,7 +395,7 @@ class Flow:
         if self.data["flow"] == "plan":
             areas = prompts.section(text, "Areas")
             if areas:
-                self.rt.say(f"The judge names these areas; each lead must agree:\n{areas}")
+                self.rt.say(f"The plan names these areas; each lead must agree:\n{areas}")
         self.ask_person(f"{i + 1} approve", "approve and continue?", self.opts.yes)
         return {"approved": True}
 
@@ -385,6 +445,10 @@ class Flow:
             if head and head.endswith("STOPPED"):
                 why = prompts.section(reply.text, "Why") or prompts.section(reply.text, "Not done")
                 raise Stop("stopped", f"the {role} agent stopped: {why[:500]}")
+            dependencies = prompts.lines_with(reply.text, "DEPENDENCY:") if reply.ok else []
+            installed, manual, install_error = self.install(label, dependencies, diff)
+            if installed:
+                diff = agents.diff(self.folder)  # the lockfiles changed
             hits = scan.secrets(diff)
             if hits:
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
@@ -393,7 +457,9 @@ class Flow:
             if role == "test-first":
                 return self.red(label, reply, diff)
             note = head or (f"the writer failed: {reply.error[:300]}" if not reply.ok else "no RESULT line")
-            if not diff.strip():
+            if install_error:
+                gate = GateRun(False, install_error)
+            elif not diff.strip():
                 gate = GateRun(False, "the writer changed nothing")
             elif step.get("gate"):
                 gate = self.gate_run(label, block=True)
@@ -409,10 +475,39 @@ class Flow:
                 if outside:
                     self.event(label, "the diff leaves the named areas: " + ", ".join(outside))
                 return {"writer": writer, "diff": diff, "flags": flags, "outside": outside,
-                        "dependencies": prompts.lines_with(reply.text, "DEPENDENCY:"),
+                        "dependencies": dependencies, "installed": installed, "manual": manual,
                         "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
             self.event(label, "the gate failed" if diff.strip() else "nothing changed")
         raise Stop("failed", f"the gate failed after {len(attempts)} attempt(s); the edits stay in the trail")
+
+    def install(self, label: str, lines: list[str], diff: str) -> tuple[list[str], list[str], str]:
+        """Update the lockfile of each manifest a `DEPENDENCY:` line names, in an install container that reaches
+        only the package registries (D19). Returns (manifests installed, manifests left to the person, error)."""
+        manifests = sorted({line.split()[0] for line in lines if line.split()})
+        if not manifests:
+            return [], [], ""
+        commands = {**INSTALL_COMMANDS, **self.config.data.get("sandbox", {}).get("install", {})}
+        changed = set(scan.files(diff))
+        installed, manual = [], []
+        for manifest in manifests:
+            path = Path(manifest)
+            if path.is_absolute() or ".." in path.parts or manifest not in changed:
+                return installed, manual, f"DEPENDENCY names {manifest}, which is not a manifest the writer changed"
+            command = commands.get(path.name)
+            if command is None or self.rt.install is None:
+                manual.append(manifest)
+                self.event(label, f"{manifest}: no install command; its lockfile is left to the person")
+                continue
+            self.event(label, f"installing for {manifest}: {command}")
+            try:
+                ok, output = self.rt.install(self.folder, path.parent.as_posix(), command)
+            except Exception as error:
+                ok, output = False, f"{type(error).__name__}: {error}"
+            if not ok:
+                self.event(label, f"install failed for {manifest}")
+                return installed, manual, f"install for {manifest} failed ({command}):\n{tail(output)}"
+            installed.append(manifest)
+        return installed, manual, ""
 
     def red(self, label: str, reply: Reply, diff: str) -> dict:
         """The reproduction test exists, touches only test files, and fails on the current code, by name."""
@@ -498,8 +593,10 @@ class Flow:
         self.unblock()
         for flag in self.latest("flags") or []:
             self.rt.say(f"flag: {flag}")
-        for line in self.latest("dependencies") or []:
-            self.rt.say(f"dependency changed (not installed by mush; the gate image or lockfile must have it): {line}")
+        for manifest in self.latest("installed") or []:
+            self.rt.say(f"dependency changed in {manifest}; mush updated its lockfile")
+        for manifest in self.latest("manual") or []:
+            self.rt.say(f"dependency changed in {manifest}; update its lockfile yourself (no install command)")
         if self.data.get("trail"):
             self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff, commit and push")
         self.run.finish("done")

@@ -1,6 +1,7 @@
-# plan: assess xN -> judge -> risk register -> the leads of the touched areas agree
+# plan: assess xN -> judge -> risk register -> interview (the planner asks only what the code cannot answer) -> the leads agree
 steps = [
   { ask = "assess" },
   { judge = "assess-judge" },
+  { interview = "planner", rounds = 2 },
   { approve = true },
 ]

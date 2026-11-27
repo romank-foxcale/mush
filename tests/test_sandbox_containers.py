@@ -127,3 +127,22 @@ def test_refreshed_login_comes_back_to_the_host(eng, image, headroom, tmp_path):
     assert '{"token": "old"}' in result.stdout, result
     assert result.login == "refreshed login written back"
     assert login.read_text(encoding="utf-8") == '{"token": "new"}'
+
+
+def test_install_updates_a_python_lockfile_through_the_registries_only(eng, image, tmp_path):
+    """D19: the install phase runs `uv lock` in the image (pinned uv and Pythons), reaching PyPI and nothing else."""
+    from mush import config as cfg
+    from mush import workspace as ws
+    from mush.flows import real_runtime
+
+    ws.init(tmp_path, [])
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "0.1.0"\nrequires-python = ">=3.12"\ndependencies = ["six==1.16.0"]\n',
+        encoding="utf-8")
+    runtime = real_runtime(ws.Workspace(tmp_path, cfg.Config(tmp_path / "mush.toml", {})), say=lambda s: None)
+    ok, output = runtime.install(tmp_path, "app", "uv lock && { curl -s -o /dev/null -w 'other=%{http_connect}' "
+                                                 "-m 10 https://example.com || true; }")
+    assert ok, output
+    assert 'name = "six"' in (tmp_path / "app" / "uv.lock").read_text(encoding="utf-8")
+    assert "other=403" in output

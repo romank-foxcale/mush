@@ -295,7 +295,7 @@ steps = [
 
 | Flow | Steps |
 |---|---|
-| `plan` | `assess` ×N → judge → risk register → plan interview |
+| `plan` | `assess` ×N → judge → risk register → plan interview (the planner asks only what the code cannot answer; `--yes` lets it decide) |
 | `build` | `propose` ×N → judge → approve → write → gate → security review |
 | `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | `review` ×N → judge verifies each finding → one review |
@@ -367,7 +367,7 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 |---|---|---|
 | reader (propose, judge, review, assess) | trail read-only | Headroom only (a Cursor agent: the Cursor hosts instead) |
 | writer, tester | trail read-write | Headroom only (a Cursor agent: the Cursor hosts instead) |
-| install (no agent) | trail read-write | package registries only; libraries go into the trail (e.g. `.venv`) |
+| install (no agent) | trail read-write | package registries only; after a writer's `DEPENDENCY:` line it updates the lockfile (`uv lock`, `npm install --package-lock-only`; `[sandbox] install` adds commands) |
 | gate (no agent) | a copy of the trail; writable temp and output | none, except the gate's services |
 | collect (task sources) | nothing | Headroom and the connector hosts of that source (`via = "claude"`: `api.anthropic.com`, `mcp-proxy.anthropic.com`) |
 
