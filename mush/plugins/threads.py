@@ -174,6 +174,8 @@ def threads(ctx: Context, pr_arg: str, repo_arg: str | None, run_gh: github.Gh =
     run = runs.new(workspace, "threads", f"Threads of PR #{number} of {repo}: {pr.title}", None,
                    {"pr_head": head.head, "verdicts": {}})
     record = Recorder(run)
+    for warning in pr.truncated:  # a part of the PR is not judged; say so, never drop it silently
+        run.event("warning", warning, rt.say)
     rt.say(f"PR #{number}: {len(conversations)} conversation(s), sceptics {', '.join(sceptics)}, judge {judge}")
     outcomes = []
     for conversation in conversations:

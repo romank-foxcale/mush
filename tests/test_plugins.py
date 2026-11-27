@@ -302,3 +302,16 @@ def test_config_checks_plugins_use():
         'plugins.use: a list of plugin names, e.g. ["stats", "learn", "threads"]']
     assert cfg.validate({"plugins": {"use": ["stats"]}, "agents": {"g": {"api": "openai", "model": "m"}},
                          "roles": {"learn": "g"}}) == []
+
+
+def test_a_pr_longer_than_one_page_is_reported_not_dropped_silently(pr_space):
+    space, fake_gh = pr_space
+    long = json.loads(json.dumps(THREADS))
+    long["reviewThreads"]["pageInfo"] = {"hasNextPage": True}
+    long["reviewThreads"]["nodes"][1]["comments"]["pageInfo"] = {"hasNextPage": True}
+    said = []
+    run = threads.threads(ctx_for(space, Team(sceptic=sceptic, judge=judge), said=said), "7", None,
+                          with_gh(fake_gh, lambda a: {"repository": {"pullRequest": long}}, []), confirm=lambda q: None)
+    assert "[warning] PR #7: only the first 100 reviewThreads were read" in said
+    assert "[warning] PR #7: thread(s) T2 have more than 50 comments; only the first 50 were read" in said
+    assert sum(e["step"] == "warning" for e in run.events()) == 2
