@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from mush.sandbox import logins
-from mush.sandbox.engine import IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
+from mush.sandbox.engine import AGENT_PLATFORM, AGENT_REPO, IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
 
 HOME = "/home/node"
 INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
@@ -126,6 +126,8 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--pids-limit", str(limits.pids), "--memory", limits.memory, "--cpus", limits.cpus,
             "-e", f"HOME={HOME}", *eng.user_args()]
+    if call.image.startswith(AGENT_REPO + ":"):  # a gate image keeps the host's own platform
+        args += ["--platform", AGENT_PLATFORM]
     env: dict[str, str | None] = {**QUIET, **call.env}
     if proxy:
         env.update({"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy, "http_proxy": proxy,
