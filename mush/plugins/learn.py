@@ -125,6 +125,9 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     for repo in chosen_repos:
         prs += github.merged(known[repo], repo, last, run_gh)
     chosen = accepted(workspace, prs)
+    for pr in prs:
+        for warning in pr.truncated:
+            rt.say(f"warning: {warning}")
     rt.say(f"{len(prs)} merged PR(s), {len(chosen)} accepted review comment(s)")
     if len(chosen) < 2:
         rt.say("too few accepted comments for a rule (a rule needs two); nothing to learn")
