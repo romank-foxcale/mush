@@ -21,16 +21,25 @@ def real_gate(workspace: Workspace, trail: str) -> GateRun:
     return GateRun(ok, "\n".join(lines), outcomes)
 
 
-def terminal_confirm(question: str) -> bool | None:
+def read_line(prompt: str) -> str | None:
+    """One line typed by the person, or None when nobody can answer. On Windows the null device (`< NUL`,
+    `< /dev/null` in Git Bash) counts as a terminal, so the end of input also means nobody is there."""
     if not sys.stdin.isatty():
         return None
-    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    try:
+        return input(prompt)
+    except EOFError:
+        return None
+
+
+def terminal_confirm(question: str) -> bool | None:
+    answer = read_line(f"{question} [y/N] ")
+    return None if answer is None else answer.strip().lower() in ("y", "yes")
 
 
 def terminal_ask(question: str) -> str | None:
-    if not sys.stdin.isatty():
-        return None
-    return input(f"{question}\n> ").strip()
+    answer = read_line(f"{question}\n> ")
+    return None if answer is None else answer.strip()
 
 
 def real_runtime(workspace: Workspace, say=print) -> Runtime:
