@@ -269,4 +269,32 @@ def test_cli_notes_and_sync(tmp_path: Path, monkeypatch, capsys):
     (w.root / "notes" / "bad.md").write_text(note(kind="idea"), encoding="utf-8")
     assert cli.main(["sync"]) == 1
     assert "error: notes/bad.md: kind must be one of" in capsys.readouterr().err
-    assert cli.main(["note", "x"]) == 2
+    assert cli.main(["note", "x"]) == 1  # this workspace has no agent
+    assert "no agent" in capsys.readouterr().err
+
+
+def test_mush_note_drafts_through_the_note_role_and_writes_after_yes(tmp_path, monkeypatch, capsys):
+    from mush import cli, flows
+    from mush.agents import Access, Reply
+    from mush import workspace as ws_
+
+    ws_.init(tmp_path, [])
+    (tmp_path / "mush.toml").write_text('[agents]\nglm = { api = "openai", model = "m", key_env = "K" }\n'
+                                        '[roles]\nnote = "glm"\n', encoding="utf-8")
+    calls = []
+
+    def call(agent, request):
+        calls.append((agent, request))
+        return Reply(agent, "NOTE: notes/use-utf8.md\n\n---\nkind: rule\nstatus: active\nsummary: Open text files "
+                     "as UTF-8.\nevidence: []\n---\n\nWindows uses another code page.\n", "", None, 0, 0.1, [])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(flows, "real_runtime", lambda space, say=None: type("R", (), {"call": staticmethod(call)})())
+    assert cli.main(["note", "always open files as utf-8"]) == 0  # no terminal: shown, not written
+    assert not (tmp_path / "notes" / "use-utf8.md").exists()
+    assert cli.main(["note", "--yes", "always open files as utf-8"]) == 0
+    assert (tmp_path / "notes" / "use-utf8.md").read_text(encoding="utf-8").startswith("---\nkind: rule")
+    agent, request = calls[0]
+    assert agent == "glm" and request.access is Access.TEXT and request.prompt.startswith("# Note drafter")
+    assert "BEGIN TEXT\nalways open files as utf-8\nEND TEXT" in request.prompt
+    assert "wrote" in capsys.readouterr().out

@@ -125,9 +125,9 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     for repo in chosen_repos:
         prs += github.merged(known[repo], repo, last, run_gh)
     chosen = accepted(workspace, prs)
-    for pr in prs:
-        for warning in pr.truncated:
-            rt.say(f"warning: {warning}")
+    warnings = [w for pr in prs for w in pr.truncated]
+    for warning in warnings:
+        rt.say(f"warning: {warning}")
     rt.say(f"{len(prs)} merged PR(s), {len(chosen)} accepted review comment(s)")
     if len(chosen) < 2:
         rt.say("too few accepted comments for a rule (a rule needs two); nothing to learn")
@@ -138,6 +138,8 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     if agent is None:
         raise WorkspaceError("no agent: set [roles] learn")
     run = runs.new(workspace, "learn", f"learn from {len(prs)} merged PR(s)", None, {})
+    for warning in warnings:  # kept in the run, as `mush threads` does (found by mush review of PR #4)
+        run.event("warning", warning)
     reply = rt.call(agent, Request(prompt(workspace, chosen, all_notes), None, Access.TEXT, timeout=900))
     Recorder(run)("learn", reply)
     if not reply.ok:

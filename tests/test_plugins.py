@@ -315,3 +315,21 @@ def test_a_pr_longer_than_one_page_is_reported_not_dropped_silently(pr_space):
     assert "[warning] PR #7: only the first 100 reviewThreads were read" in said
     assert "[warning] PR #7: thread(s) T2 have more than 50 comments; only the first 50 were read" in said
     assert sum(e["step"] == "warning" for e in run.events()) == 2
+
+
+def test_learn_keeps_page_warnings_in_its_run(learn_space):
+    """Found by `mush review` of PR #4: learn printed the warnings but did not record them."""
+    space, gh = learn_space
+    long = json.loads(json.dumps(MERGED))
+    long[0]["comments"]["pageInfo"] = {"hasNextPage": True}
+
+    def run_gh(args, cwd):
+        if args[:2] == ["api", "graphql"]:
+            return json.dumps({"data": {"repository": {"pullRequests": {"nodes": long}}}})
+        return gh(args, cwd)
+    learn.learn(plugins.Context(space, lambda: runtime(space, Team(learn=learner))), 20, None, run_gh,
+                confirm=lambda q: None)
+    from mush.flows import runs
+    run = next(r for r in runs.all_runs(space) if r.data["flow"] == "learn")
+    assert [e["text"] for e in run.events() if e["step"] == "warning"] == [
+        "PR #11: only the first 100 comments were read"]
