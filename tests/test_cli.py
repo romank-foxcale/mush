@@ -139,3 +139,18 @@ def test_fetch_reads_a_real_server():
     finally:
         server.shutdown()
     assert doctor.fetch(f"http://127.0.0.1:{port}/health", timeout=2)[0] is None
+
+
+def test_a_null_device_that_looks_like_a_terminal_means_nobody_answers(monkeypatch):
+    """Windows reports NUL as a terminal; `mush threads 3 < /dev/null` crashed with EOFError (found in a real run)."""
+    import io
+
+    from mush import flows
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert flows.terminal_confirm("post?") is None
+    assert flows.terminal_ask("which version?") is None
+    monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert flows.terminal_confirm("post?") is True

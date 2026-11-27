@@ -26,6 +26,7 @@ HEADERS = {
     "review-judge": r"VERDICT: (CLEAN|\d+ finding\(s\))",
     "assess": r"RISKS: \d+",
     "assess-judge": r"VERDICT: (GO|GO-WITH-CONDITIONS|NO-GO)",
+    "planner": r"QUESTIONS: [1-5]|PLAN: READY",
 }
 
 

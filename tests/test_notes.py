@@ -298,3 +298,12 @@ def test_mush_note_drafts_through_the_note_role_and_writes_after_yes(tmp_path, m
     assert agent == "glm" and request.access is Access.TEXT and request.prompt.startswith("# Note drafter")
     assert "BEGIN TEXT\nalways open files as utf-8\nEND TEXT" in request.prompt
     assert "wrote" in capsys.readouterr().out
+
+
+def test_a_draft_without_a_status_line_becomes_active_and_other_statuses_still_fail():
+    from mush.notes import parse_draft
+
+    draft = parse_draft("NOTE: notes/x.md\n\n---\nkind: rule\nsummary: Do x.\nevidence: []\n---\n\nWhy.\n")
+    assert draft.text.startswith("---\nkind: rule\nstatus: active\nsummary: Do x.\n")
+    kept = parse_draft("NOTE: notes/x.md\n\n---\nkind: rule\nstatus: superseded\nsummary: Do x.\n---\n\nWhy.\n")
+    assert "status: superseded" in kept.text and "status: active" not in kept.text

@@ -293,6 +293,19 @@ class Draft:
     text: str = ""
 
 
+def with_status(text: str) -> str:
+    """A new note is always active, so a draft without a status line gets `status: active` after its kind (a small
+    model left the line out in a real run). Any other status stays and fails the check."""
+    lines = text.split("\n")
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        return text
+    end = lines.index("---", 1)
+    if any(line.partition(":")[0].strip() == "status" for line in lines[1:end]):
+        return text
+    at = next((n + 1 for n in range(1, end) if lines[n].partition(":")[0].strip() == "kind"), end)
+    return "\n".join([*lines[:at], "status: active", *lines[at:]])
+
+
 def parse_draft(reply: str) -> Draft:
     lines = strip_fence(reply).replace("\r\n", "\n").split("\n")
     first = lines[0].strip() if lines else ""
@@ -311,7 +324,7 @@ def parse_draft(reply: str) -> Draft:
         else:
             raise ValueError(f"unexpected header line: {lines[i][:80]!r}")
         i += 1
-    draft.text = "\n".join(lines[i:]).strip() + "\n"
+    draft.text = with_status("\n".join(lines[i:]).strip() + "\n")
     return draft
 
 

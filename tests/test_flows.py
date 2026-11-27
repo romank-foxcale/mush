@@ -122,11 +122,13 @@ def publish(space, message):
     git(space.root, "fetch", "--quiet")
 
 
-def runtime(space, agents, gate=None, answers=None, said=None):
+def runtime(space, agents, gate=None, answers=None, said=None, install=None, replies=None):
+    """replies: free-text answers for the plan interview; None means nobody is there to ask."""
     answers = list(answers or [])
     said = said if said is not None else []
+    ask = None if replies is None else (lambda q, r=list(replies): r.pop(0) if r else None)
     return Runtime(space, agents, gate or gate_on(feature_done),
-                   lambda q: answers.pop(0) if answers else None, said.append)
+                   lambda q: answers.pop(0) if answers else None, said.append, install, ask)
 
 
 def build_agents(**overrides):
@@ -400,16 +402,137 @@ def test_test_first_may_change_only_tests(space):
 # ------------------------------------------------------------------ plan and review
 
 
-def test_plan_writes_the_register(space):
-    agents = Agents(assess="RISKS: 1\n\n## Risks\n\n| R1 |\n",
-                    assess_judge="VERDICT: GO\n\n## Summary\n\nfine\n\n## Areas\n\n- db\n")
+PLAN = "PLAN: READY\n\n## Goal\n\nmove it\n\n## Acceptance checks\n\n- a test\n\n## Areas\n\n- db (dana)\n"
+
+
+def plan_agents(planner=PLAN):
+    return Agents(assess="RISKS: 1\n\n## Risks\n\n| R1 |\n",
+                  assess_judge="VERDICT: GO\n\n## Summary\n\nfine\n\n## Areas\n\n- db\n", planner=planner)
+
+
+def test_plan_writes_the_register_and_the_plan(space):
+    agents = plan_agents()
     said = []
     run = engine.start(runtime(space, agents, said=said), "plan", "move the db", Options(yes=True))
-    assert run.data["status"] == "done"
-    assert agents.roles() == ["assess", "assess", "assess-judge"]
+    assert run.data["status"] == "done", run.data["reason"]
+    assert agents.roles() == ["assess", "assess", "assess-judge", "planner"]
     assert agents.calls[0][2].trail == space.root
     assert Path(run.data["results"]["1"]["output"]).read_text(encoding="utf-8").startswith("VERDICT: GO")
-    assert any("each lead must agree" in line for line in said)
+    plan = Path(run.data["results"]["2"]["output"]).read_text(encoding="utf-8")
+    assert plan.startswith("# Plan: move the db\n\n## Goal") and "PLAN: READY" not in plan
+    prompt = agents.calls[3][2].prompt
+    assert "## Risk register\n\nVERDICT: GO" in prompt and "Not available: ask nothing" in prompt  # --yes
+    assert any("each lead must agree:\n- db (dana)" in line for line in said)
+
+
+def asking(answered_plan=PLAN):
+    def planner(agent, request, n):
+        if "A: Postgres 16" in request.prompt:
+            return answered_plan
+        return "QUESTIONS: 2\nQ1: Which database version runs in production?\nQ2: May the move take downtime?"
+    return planner
+
+
+def test_the_interview_asks_the_person_and_passes_the_answers_back(space):
+    agents = plan_agents(asking())
+    run = engine.start(runtime(space, agents, answers=[True], replies=["Postgres 16", "no"]), "plan", "move the db",
+                       Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    assert agents.roles().count("planner") == 2
+    second = agents.calls[-1][2].prompt
+    assert "Q: Which database version runs in production?\nA: Postgres 16" in second
+    assert "Q: May the move take downtime?\nA: no" in second
+    assert "Available for up to 5 short questions." in agents.calls[-2][2].prompt
+
+
+def test_the_interview_waits_without_a_terminal_and_resumes_without_asking_again(space):
+    agents = plan_agents(asking())
+    run = engine.start(runtime(space, agents, replies=["Postgres 16"]), "plan", "move the db", Options())
+    assert run.data["status"] == "waiting" and "the planner has questions" in run.data["reason"]
+    assert run.data["interview"]["2"] == [{"q": "Which database version runs in production?", "a": "Postgres 16"}]
+    run = engine.resume(runtime(space, agents, answers=[True], replies=["no"]), "plan", run.id, Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    assert [x["a"] for x in run.data["interview"]["2"]] == ["Postgres 16", "no"]
+    assert agents.roles().count("planner") == 2  # once before the wait, once with both answers
+
+
+def test_a_planner_that_keeps_asking_must_decide_in_the_last_round(space):
+    def stubborn(agent, request, n):
+        return PLAN if "Not available" in request.prompt else "QUESTIONS: 1\nQ1: Why?"
+    agents = plan_agents(stubborn)
+    run = engine.start(runtime(space, agents, answers=[True], replies=["x"] * 5), "plan", "t", Options())
+    assert run.data["status"] == "done" and agents.roles().count("planner") == 3  # rounds = 2, then decide
+    agents = plan_agents("QUESTIONS: 1\nQ1: Why?")
+    run = engine.start(runtime(space, agents, replies=["x"] * 5), "plan", "t2", Options(yes=True))
+    assert run.data["status"] == "failed" and run.data["reason"] == "the planner gave no plan"
+
+
+# ------------------------------------------------------------------ install of DEPENDENCY lines
+
+
+def dependency_writer(manifest="pyproject.toml", line=None):
+    def write(agent, request, n):
+        (request.trail / manifest).write_text("[project]\nname = 'x'\ndependencies = ['six']\n", encoding="utf-8")
+        (request.trail / "feature.txt").write_text("done", encoding="utf-8")
+        return f"RESULT: DONE\nDEPENDENCY: {line or manifest + ' six >=1.16'}\n"
+    return write
+
+
+def fake_install(results):
+    calls = []
+
+    def install(folder, where, command):
+        calls.append((folder, where, command))
+        ok = results.pop(0) if results else True
+        if ok:
+            (folder / "uv.lock").write_text("lock", encoding="utf-8")
+        return ok, "" if ok else "error: no solution for six"
+    install.calls = calls
+    return install
+
+
+def test_a_dependency_line_updates_the_lockfile_before_the_gate(space):
+    install = fake_install([True])
+    gate = gate_on(lambda f: ((f / "uv.lock").exists(), "uv.lock missing"))
+    said = []
+    run = engine.start(runtime(space, build_agents(write=dependency_writer()), gate, said=said, install=install),
+                       "build", "x", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert install.calls == [(Path(run.data["folder"]), ".", "uv lock")]
+    result = run.data["results"]["3"]
+    assert result["installed"] == ["pyproject.toml"] and "uv.lock" in scan.files(result["diff"])
+    assert "dependency changed in pyproject.toml; mush updated its lockfile" in said
+
+
+def test_a_failed_install_goes_to_the_next_attempt(space):
+    install = fake_install([False, True])
+    agents = build_agents(write=dependency_writer())
+    run = engine.start(runtime(space, agents, install=install), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done"
+    second = [r for role, _, r in agents.calls if role == "write"][1].prompt
+    assert "install for pyproject.toml failed (uv lock):" in second and "no solution for six" in second
+
+
+def test_unknown_manifests_are_left_to_the_person_and_a_bad_line_fails_the_attempt(space):
+    said = []
+    run = engine.start(runtime(space, build_agents(write=dependency_writer("Cargo.toml")), said=said,
+                               install=fake_install([])), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done" and run.data["results"]["3"]["manual"] == ["Cargo.toml"]
+    assert "dependency changed in Cargo.toml; update its lockfile yourself (no install command)" in said
+    agents = build_agents(write=dependency_writer(line="../outside/pyproject.toml six 1"))
+    run = engine.start(runtime(space, agents, install=fake_install([])), "build", "y", Options(yes=True))
+    assert run.data["status"] == "failed"
+    assert "is not a manifest the writer changed" in run.data["attempts"]["3"][0]["gate"]
+
+
+def test_sandbox_install_config_adds_a_command(space):
+    (space.root / "mush.toml").write_text(CONFIG + '\n[sandbox]\ninstall = { "Cargo.toml" = "cargo generate-lockfile" }\n',
+                                          encoding="utf-8")
+    space = ws.load(space.root)
+    install = fake_install([True])
+    engine.start(runtime(space, build_agents(write=dependency_writer("Cargo.toml")), install=install), "build", "x",
+                 Options(yes=True))
+    assert install.calls[0][2] == "cargo generate-lockfile"
 
 
 def test_review_flow_verdict(space):

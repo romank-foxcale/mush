@@ -24,6 +24,18 @@ RUN curl -fsSL -o /tmp/cursor.tgz "https://downloads.cursor.com/lab/${CURSOR_VER
  && ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent \
  && rm /tmp/cursor.tgz
 
+# uv for the install phase: it updates a Python lockfile after a writer changed pyproject.toml (plan D19).
+ARG UV_VERSION=0.13.1
+ARG UV_SHA256=eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+ && echo "${UV_SHA256}  /tmp/uv.tgz" | sha256sum -c - \
+ && tar --strip-components=1 -xzf /tmp/uv.tgz -C /usr/local/bin uv-x86_64-unknown-linux-gnu/uv \
+ && rm /tmp/uv.tgz
+# uv lock needs an interpreter that fits requires-python; uv pins these builds. No downloads at run time.
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
+RUN uv python install 3.11 3.12 3.13 && chmod -R a+rX /opt/uv-python && rm -rf /root/.cache
+ENV UV_PYTHON_DOWNLOADS=never UV_CACHE_DIR=/tmp/uv-cache
+
 COPY entry.sh /usr/local/bin/mush-entry
 RUN chmod 0755 /usr/local/bin/mush-entry
 USER node

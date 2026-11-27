@@ -14,7 +14,7 @@ CLIS = {"claude", "codex", "cursor"}
 WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
 APIS = {"openai", "anthropic"}
 LIST_ROLES = {"propose", "review", "assess"}
-ONE_ROLES = {"judge", "triage", "learn", "note"}
+ONE_ROLES = {"judge", "triage", "learn", "note", "planner"}
 TEXT_ONLY_ROLES = {"judge", "triage", "learn", "note"}  # API agents have no tools (plan D6)
 FLOWS = {"plan", "build", "fix", "review"}
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
@@ -33,7 +33,7 @@ SECTIONS = {
     "mushers": None,
     "areas": None,
     "sources": None,
-    "sandbox": {"engine", "install_hosts"},
+    "sandbox": {"engine", "install_hosts", "install"},
     "plugins": {"use"},
     "dev": {"env"},
     "gate": None,  # checked by _gate (plan D14)
@@ -238,6 +238,11 @@ def validate(data: dict[str, Any]) -> list[str]:
     hosts = data.get("sandbox", {}).get("install_hosts", []) if isinstance(data.get("sandbox"), dict) else []
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h and "/" not in h for h in hosts):
         errors.append("sandbox.install_hosts: a list of host names, e.g. [\"pypi.org\", \".npmjs.org\"]")
+    install = data.get("sandbox", {}).get("install", {}) if isinstance(data.get("sandbox"), dict) else {}
+    if not isinstance(install, dict) or not all(isinstance(k, str) and isinstance(v, str) and v.strip()
+                                                for k, v in install.items()):
+        errors.append('sandbox.install: a table of manifest file name = command, e.g. { "Cargo.toml" = '
+                      '"cargo generate-lockfile" }')
     use = data.get("plugins", {}).get("use", []) if isinstance(data.get("plugins"), dict) else []
     if not isinstance(use, list) or not all(isinstance(u, str) and u for u in use):
         errors.append("plugins.use: a list of plugin names, e.g. [\"stats\", \"learn\", \"threads\"]")

@@ -129,10 +129,11 @@ def team_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if args.dry_run:
         return 0
     if not args.yes:
-        if not sys.stdin.isatty():
+        answer = flows.terminal_confirm(f"write {target}?")
+        if answer is None:
             print("not written; run again with --yes to write it", file=sys.stderr)
             return 1
-        if input(f"write {target}? [y/N] ").strip().lower() not in ("y", "yes"):
+        if not answer:
             print("not written")
             return 1
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -264,7 +265,7 @@ def add_task(space: workspace.Workspace, args: argparse.Namespace, sources) -> i
     name, spec = next(iter(boards.items()))
     question = (f"also create the Trello card {task.title!r} on board {spec.get('board')!r}, list "
                 f"{spec.get('add_list', 'the first open list')!r}? [y/N] ")
-    if not sys.stdin.isatty() or input(question).strip().lower() not in ("y", "yes"):
+    if not flows.terminal_confirm(question.removesuffix(" [y/N] ")):
         print("kept in local tasks only")
         return 0
     link = sources.write_card(space, flows.real_runtime(space).call, name, spec, task)
@@ -319,7 +320,7 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     def confirm(question: str) -> bool:
         if args.yes:
             return True
-        return sys.stdin.isatty() and input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+        return bool(flows.terminal_confirm(question))
 
     try:
         written = notes.note_flow(space, text, drafter, confirm)
