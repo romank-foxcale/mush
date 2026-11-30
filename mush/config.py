@@ -300,6 +300,12 @@ def _target(where: str, gate: dict[str, Any]) -> list[str]:
         errors.append(f"{where}.check: a command, or a list of commands that must all pass")
     if env == "docker" and not (isinstance(gate.get("image"), str) and gate["image"]):
         errors.append(f"{where}.image: a docker gate needs an image: a Dockerfile in the repo or a pinned image")
+    image = gate.get("image")
+    if isinstance(image, str) and image.startswith("hub:"):
+        rel = image[4:]
+        if not rel or rel.startswith(("/", "\\")) or Path(rel).is_absolute() or ".." in Path(rel).parts:
+            errors.append(f"{where}.image: \"hub:<path>\" names a Dockerfile inside the workspace, e.g. "
+                          "\"hub:gates/api/Dockerfile\"")
     if "image" in gate and env != "docker":
         errors.append(f"{where}.image: only for env = \"docker\"")
     if "services" in gate and env != "docker":

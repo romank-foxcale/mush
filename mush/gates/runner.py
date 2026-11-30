@@ -75,16 +75,44 @@ def cache_key(target: Target, tree: str, deps: dict[str, str], image_id: str | N
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def image_input(target: Target, copy: Path) -> str | None:
-    """What decides a docker gate's image. Two builds of the same Dockerfile get different image ids, so the id
-    is no cache input. The pin lint makes the Dockerfile's text (pinned FROM and installs) and its context (the
-    tree, already in the key) decide the image; a named image is pinned by digest."""
+HUB = "hub:"  # image = "hub:<path>": a Dockerfile kept in the workspace, for a repo the team does not change
+
+
+def dockerfile(workspace: Workspace, target: Target, copy: Path) -> tuple[Path, Path] | None:
+    """(Dockerfile, build context) of a docker gate, or None for a named image. A Dockerfile in the repo builds
+    with the repo copy as its context; `hub:<path>` builds with the Dockerfile's own folder in the workspace."""
     if target.env != "docker" or not target.image:
         return None
-    dockerfile = copy / target.image
-    if dockerfile.is_file():
-        return "dockerfile:" + hashlib.sha256(dockerfile.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    return "image:" + target.image
+    if target.image.startswith(HUB):
+        path = workspace.root / target.image[len(HUB):]
+        if not path.is_file():
+            raise GateError(f"{target.image}: no such file in {workspace.root}")
+        return path, path.parent
+    path = copy / target.image
+    return (path, copy) if path.is_file() else None
+
+
+def _folder_digest(folder: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return digest.hexdigest()
+
+
+def image_input(workspace: Workspace, target: Target, copy: Path) -> str | None:
+    """What decides a docker gate's image. Two builds of the same Dockerfile get different image ids, so the id
+    is no cache input. The pin lint makes the Dockerfile's text (pinned FROM and installs) and its context decide
+    the image: the repo tree (already in the key), or for a hub Dockerfile its whole folder; a named image is
+    pinned by digest."""
+    if target.env != "docker" or not target.image:
+        return None
+    found = dockerfile(workspace, target, copy)
+    if found is None:
+        return "image:" + target.image
+    path, context = found
+    text = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    return "dockerfile:" + text + (f" context:{_folder_digest(context)}" if context != copy else "")
 
 
 def cacheable(target: Target, copy: Path) -> bool:
@@ -102,15 +130,16 @@ def _tail(text: str) -> str:
     return text if len(text) <= TAIL else "…" + text[-TAIL:]
 
 
-def _image(eng: Engine, target: Target, copy: Path) -> str:
+def _image(workspace: Workspace, eng: Engine, target: Target, copy: Path) -> str:
     """Build the gate's Dockerfile (after the pin lint) or check its pinned image; returns the image id."""
-    dockerfile = copy / str(target.image)
-    if dockerfile.is_file():
-        problems = pins.lint(dockerfile.read_text(encoding="utf-8-sig"))
+    found = dockerfile(workspace, target, copy)
+    if found is not None:
+        path, context = found
+        problems = pins.lint(path.read_text(encoding="utf-8-sig"))
         if problems:
             raise GateError(f"{target.image}: not pinned:\n" + "\n".join(f"  {p}" for p in problems))
         tag = f"localhost/mush-gate-{re.sub(r'[^a-z0-9]', '-', target.repo.lower())}-{target.name}:latest"
-        eng.run("build", "--label", LABEL, "-f", str(dockerfile), "-t", tag, str(copy), timeout=3600)
+        eng.run("build", "--label", LABEL, "-f", str(path), "-t", tag, str(context), timeout=3600)
         return eng.run("image", "inspect", "--format", "{{.Id}}", tag).stdout.strip()
     problem = pins.image_ref_error(str(target.image))
     if problem:
@@ -201,12 +230,15 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
                 raise GateError("a docker gate needs a container engine")
         except (GateError, SandboxError, source.SourceError) as error:
             return TargetResult(target, tree, "error", detail=str(error))
-        key = (cache_key(target, tree, dep_trees, image_input(target, copy), lock_text)
-               if cacheable(target, copy) else None)
+        try:
+            key = (cache_key(target, tree, dep_trees, image_input(workspace, target, copy), lock_text)
+                   if cacheable(target, copy) else None)
+        except GateError as error:
+            return TargetResult(target, tree, "error", detail=str(error))
         if use_cache and key and _cache_file(workspace, key).is_file():
             return TargetResult(target, tree, "cached", key=key, detail="a pass with the same inputs is cached")
         try:
-            image = _image(eng, target, copy) if target.env == "docker" and eng else None
+            image = _image(workspace, eng, target, copy) if target.env == "docker" and eng else None
         except (GateError, SandboxError) as error:
             return TargetResult(target, tree, "error", detail=str(error), key=key)
 

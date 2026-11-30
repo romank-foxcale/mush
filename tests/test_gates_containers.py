@@ -125,3 +125,22 @@ def test_stale_sources_fail_inside_the_container(tmp_path, eng, monkeypatch):
     monkeypatch.setattr(source, "copy", stale)
     ok, lines = run_check(w, eng, use_cache=False)
     assert not ok and f"exit {runner.STALE}" in "\n".join(lines) and "stale or missing sources" in "\n".join(lines)
+
+
+def test_a_hub_dockerfile_builds_from_its_own_folder_and_its_files_decide_the_cache(tmp_path, eng):
+    """image = "hub:<path>": the Dockerfile and its context live in the workspace, not in the repo (a repo the
+    team does not change). The folder is git-ignored here, so only its own hash can make the cached pass stale."""
+    w = repo(tmp_path, ["grep -q v1 /marker.txt"], image="hub:gates/app/Dockerfile")
+    gates_dir = w.root / "gates" / "app"
+    gates_dir.mkdir(parents=True)
+    (gates_dir / "Dockerfile").write_text(DOCKERFILE + "COPY marker.txt /marker.txt\n", encoding="utf-8")
+    (gates_dir / "marker.txt").write_text("v1\n", encoding="utf-8")
+    (w.root / ".gitignore").write_text((w.root / ".gitignore").read_text(encoding="utf-8") + "gates/\n",
+                                       encoding="utf-8")
+    git(w.root, "commit", "--quiet", "-am", "ignore gates")
+    ok, lines = run_check(w, eng)
+    assert ok, lines
+    assert "ok   app linux (docker): cached pass" in run_check(w, eng)[1]
+    (gates_dir / "marker.txt").write_text("v2\n", encoding="utf-8")  # only the hub folder changed
+    ok, lines = run_check(w, eng)
+    assert not ok and "ok   app linux (docker): cached pass" not in lines
