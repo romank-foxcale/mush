@@ -92,7 +92,7 @@ def test_agent_needs_exactly_one_kind():
 def test_api_agent_only_in_text_roles():
     text = '[agents]\nglm = { api = "openai", model = "m" }\n[roles]\npropose = ["glm"]\njudge = "glm"\n'
     assert errors_of(text) == [
-        "roles.propose: api agent 'glm' has no file access; api agents may only be ['judge', 'learn', 'note', 'triage']"]
+        "roles.propose: api agent 'glm' has no file access; api agents may only be ['digest', 'judge', 'learn', 'note', 'triage']"]
 
 
 def test_cursor_cannot_be_the_fixed_writer():

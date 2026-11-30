@@ -599,6 +599,13 @@ class Flow:
             self.rt.say(f"dependency changed in {manifest}; update its lockfile yourself (no install command)")
         if self.data.get("trail"):
             self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff, commit and push")
+        plan = self.run.folder / "plan.md"
+        if self.data["flow"] == "plan" and plan.is_file():  # approved: share it with the team (mush.plans)
+            from mush import plans
+
+            saved = plans.save(self.ws, self.run.id, self.data["task"], plan, self.run.folder / "register.md")
+            self.data["saved_plan"] = str(saved)
+            self.event("plan", f"saved {saved}; commit it")
         self.run.finish("done")
         self.event("done", "the run finished")
 

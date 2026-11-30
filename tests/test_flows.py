@@ -423,6 +423,19 @@ def test_plan_writes_the_register_and_the_plan(space):
     prompt = agents.calls[3][2].prompt
     assert "## Risk register\n\nVERDICT: GO" in prompt and "Not available: ask nothing" in prompt  # --yes
     assert any("each lead must agree:\n- db (dana)" in line for line in said)
+    saved = Path(run.data["saved_plan"])  # the approved plan is shared in plans/active/, with its register
+    assert saved.parent == space.root / "plans" / "active" and saved.name.endswith("-move-the-db.md")
+    text = saved.read_text(encoding="utf-8")
+    assert text.startswith(plan.rstrip()) and f"Run: `{run.id}`" in text and "## Risk register\n\nVERDICT: GO" in text
+    again = engine.start(runtime(space, plan_agents()), "plan", "move the db", Options(yes=True))
+    assert Path(again.data["saved_plan"]).name.endswith("-move-the-db-2.md")  # never overwrites
+    assert saved.read_text(encoding="utf-8") == text
+
+
+def test_a_plan_that_is_not_approved_is_not_saved(space):
+    run = engine.start(runtime(space, plan_agents(), answers=[False]), "plan", "move the db", Options())
+    assert run.data["status"] != "done" and "saved_plan" not in run.data
+    assert not (space.root / "plans").exists()
 
 
 def asking(answered_plan=PLAN):

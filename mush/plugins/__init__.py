@@ -1,7 +1,7 @@
 """Plugins: verbs outside the core (SPEC: Plugins). A workspace turns one on with `[plugins] use = ["<name>"]`.
 
 A plugin is a `Plugin` object: a verb name, a help line, a function that adds its arguments, and a function that
-runs it. The built-in plugins live in this package (`stats`, `learn`, `threads`). Another package adds one through
+runs it. The built-in plugins live in this package (`stats`, `learn`, `threads`, `data`, `sessions`). Another package adds one through
 the entry point group `mush.plugins`, whose value is a `Plugin` object:
 
     [project.entry-points."mush.plugins"]
@@ -25,7 +25,7 @@ from mush.config import Config
 from mush.flows import Runtime, runs
 from mush.workspace import Workspace
 
-BUILTIN = ("stats", "learn", "threads")
+BUILTIN = ("stats", "learn", "threads", "data", "sessions")
 GROUP = "mush.plugins"
 
 

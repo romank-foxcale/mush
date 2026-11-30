@@ -291,7 +291,7 @@ def test_external_plugins_load_and_bad_ones_are_skipped(monkeypatch):
     monkeypatch.setattr(plugins.metadata, "entry_points", lambda group: [
         Entry("maps", good), Entry("broken", ImportError("no module")), Entry("clash", clash), Entry("odd", 42)])
     found, problems = plugins.available({"check"})
-    assert set(found) == {"stats", "learn", "threads", "maps"}
+    assert set(found) == {"stats", "learn", "threads", "data", "sessions", "maps"}
     assert problems == ["plugin 'broken' does not load: no module",
                         "plugin 'clash' takes the verb 'check', which exists; skipped",
                         "plugin 'odd' is not a mush.plugins.Plugin"]
