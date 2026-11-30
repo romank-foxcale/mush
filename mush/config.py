@@ -41,7 +41,7 @@ SECTIONS = {
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
-REPO_KEYS = {"url", "after"}
+REPO_KEYS = {"url", "after", "branch"}
 MUSHER_KEYS = {"github"}
 AREA_KEYS = {"repo", "in", "paths", "lead"}
 
@@ -171,6 +171,8 @@ def validate(data: dict[str, Any]) -> list[str]:
     repos = table("repos")
     for name, repo in repos.items():
         repo = keys(f"repos.{name}", repo, REPO_KEYS)
+        if "branch" in repo and not (isinstance(repo["branch"], str) and repo["branch"].strip()):
+            errors.append(f"repos.{name}.branch: the branch that trails start from, e.g. \"develop\"")
         for dep in repo.get("after", []):
             if dep not in repos:
                 errors.append(f"repos.{name}.after: unknown repo '{dep}'")
