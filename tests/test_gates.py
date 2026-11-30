@@ -312,3 +312,10 @@ def test_a_hub_dockerfile_path_stays_in_the_workspace(image):
 
     errors = cfg.validate({"gate": {"env": "docker", "image": image, "check": "true"}})
     assert any('"hub:<path>" names a Dockerfile inside the workspace' in e for e in errors), errors
+
+
+def test_dry_run_check_in_a_hub_without_a_trail_says_why(tmp_path, monkeypatch, capsys):
+    w = hub(tmp_path)
+    monkeypatch.chdir(w.root)
+    assert cli.main(["--dry-run", "check"]) == 1
+    assert "a hub has no code of its own: name a trail" in capsys.readouterr().err
