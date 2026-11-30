@@ -14,8 +14,8 @@ CLIS = {"claude", "codex", "cursor"}
 WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
 APIS = {"openai", "anthropic"}
 LIST_ROLES = {"propose", "review", "assess"}
-ONE_ROLES = {"judge", "triage", "learn", "note", "planner"}
-TEXT_ONLY_ROLES = {"judge", "triage", "learn", "note"}  # API agents have no tools (plan D6)
+ONE_ROLES = {"judge", "triage", "learn", "note", "planner", "digest"}
+TEXT_ONLY_ROLES = {"judge", "triage", "learn", "note", "digest"}  # API agents have no tools (plan D6)
 FLOWS = {"plan", "build", "fix", "review"}
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
 TARGETS = {"linux", "windows", "macos"}
@@ -38,6 +38,8 @@ SECTIONS = {
     "dev": {"env"},
     "gate": None,  # checked by _gate (plan D14)
     "gates": None,
+    "data": None,  # checked by _data (the data plugin)
+    "sessions": {"quiet_minutes", "max_chars"},
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -260,6 +262,44 @@ def validate(data: dict[str, Any]) -> list[str]:
         if repos and name not in repos:
             errors.append(f"gates.{name}: unknown repo '{name}'")
         errors.extend(_gate(f"gates.{name}", gate))
+    if "data" in data:
+        errors.extend(_data(data["data"]))
+    sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
+    for key in ("quiet_minutes", "max_chars"):
+        if key in sessions and (not isinstance(sessions[key], int) or isinstance(sessions[key], bool)
+                                or sessions[key] < 0):
+            errors.append(f"sessions.{key}: a whole number, 0 or more")
+    return errors
+
+
+DATA_KEYS = {"path", "budget_gb", "sensitive", "rebuild"}
+
+
+def _data(value: Any) -> list[str]:
+    """[data]: `backup` (a folder outside the workspace) and one table per local data set."""
+    if not isinstance(value, dict):
+        return ["[data] must be a table"]
+    errors = []
+    if "backup" in value and not (isinstance(value["backup"], str) and value["backup"].strip()):
+        errors.append("data.backup: a folder for `mush data backup`, e.g. \"~/mush-backups\"")
+    for name, entry in value.items():
+        if name == "backup":
+            continue
+        if not isinstance(entry, dict):
+            errors.append(f"data.{name}: a table with 'path'")
+            continue
+        errors.extend(f"data.{name}: unknown key '{k}'" for k in sorted(set(entry) - DATA_KEYS))
+        path = entry.get("path")
+        if not (isinstance(path, str) and path.strip()) or path.startswith(("/", "\\")) or Path(path).is_absolute() \
+                or ".." in Path(path).parts:
+            errors.append(f"data.{name}.path: a folder inside the workspace, e.g. \".mush/data/{name}\"")
+        budget = entry.get("budget_gb")
+        if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget <= 0):
+            errors.append(f"data.{name}.budget_gb: a number above 0")
+        if "sensitive" in entry and not isinstance(entry["sensitive"], bool):
+            errors.append(f"data.{name}.sensitive: true or false")
+        if "rebuild" in entry and not isinstance(entry["rebuild"], str):
+            errors.append(f"data.{name}.rebuild: how to make the data again, as text")
     return errors
 
 

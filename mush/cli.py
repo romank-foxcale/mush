@@ -368,6 +368,22 @@ def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 1 if result.errors else 0
 
 
+def remind_sessions(config: cfg.Config) -> None:
+    """With the sessions plugin on: one line on stderr when agent sessions wait to be digested."""
+    from mush import plugins
+
+    if "sessions" not in plugins.enabled(config):
+        return
+    from mush.plugins import sessions
+
+    try:
+        line = sessions.reminder(workspace.Workspace(config.root, config))
+    except (OSError, ValueError):  # a reminder never stops a verb
+        return
+    if line:
+        print(line, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
@@ -397,6 +413,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{'ok  ' if check.ok else 'FAIL'} {check.name}: {check.detail}")
         return 0 if all(check.ok for check in results) else 1
 
+    if config.root is not None and args.verb not in ("doctor", "sessions"):
+        remind_sessions(config)
     if args.verb == "team":
         return team_command(config, args)
     if args.verb in ("check", "lock"):

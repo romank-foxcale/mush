@@ -36,7 +36,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | team | your agents |
 | lead dog | the judge |
 | trail | a feature branch / worktree set |
-| `.mush/` | local state: runs, cache, worktrees (git-ignored) |
+| `.mush/` | local state: runs, cache, worktrees, data sets (git-ignored) |
 
 ## Verbs
 
@@ -314,6 +314,17 @@ steps = [
 
 The verbs are identical in all three modes.
 
+What a workspace keeps (in the hub for N repos, in the repo for 0 or 1):
+
+| Folder | Holds | Shared |
+|---|---|---|
+| `notes/` | rules, decisions, debts | committed |
+| `plans/active/`, `plans/completed/` | plans: a `mush plan` run that the leads approve is copied here with its risk register | committed |
+| `docs/` | the project's own documents, research, specs | committed |
+| `.mush/` | clones, trails, runs, gate cache, local tasks, data sets | local, git-ignored |
+
+One project is one workspace. Projects never share a `.mush/`, and an agent sees only one trail of one workspace, so the work of one project cannot reach another.
+
 ## Gates and environments
 
 The harness puts one prefix before the gate command:
@@ -379,6 +390,11 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 ## Plugins (not in the core)
 
 Review lessons (`mush learn`), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it. A workspace turns a plugin on with `[plugins] use = ["stats", "learn", "threads"]`. Built in: `mush stats` (wins, gate passes and tokens per agent), `mush learn` (accepted review comments become rule notes, each after a yes), `mush threads <pr>` or `mush review <pr> --threads` (two sceptics per conversation, a judge on a split, a drafted reply posted only after a yes). Other packages add plugins through the entry point group `mush.plugins`.
+
+Two built-in plugins keep what a session knows after it ends:
+
+- `mush data [list|backup|verify] [name]`: local data sets that git must not hold (vectors, indexes, caches of client documents), declared as `[data.<name>]` with a `path` in the workspace (usually `.mush/data/<name>`), an optional `budget_gb`, `sensitive` and `rebuild`. `backup` copies new and changed files to `[data] backup` (a folder outside the workspace) with a manifest of hashes, and never deletes there; `verify` checks the copy against its hashes and the workspace. No agent container mounts a data set.
+- `mush sessions`: Claude Code and Codex save every session on disk; a session can end at any time, so mush reads them later instead of at their end. It finds the sessions whose working folder is in the workspace, quiet for `[sessions] quiet_minutes` (default 10), and not read yet. The `digest` role (a text role; default: the `note` agent) lists the durable facts and open tasks from the person's and the agent's words; tool output is left out and known secret patterns are redacted. Each fact goes through the `mush note` flow and each task into the local tasks, each after a yes. mush keeps only how far each file was read, never the text. With the plugin on, every verb prints one line when sessions wait; `mush sessions --pending` prints it for a SessionStart hook.
 
 ## Non-goals
 
