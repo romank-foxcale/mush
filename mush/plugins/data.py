@@ -165,7 +165,7 @@ def verify(workspace: Workspace, item: DataSet) -> list[str]:
 
 
 def gb(n: int) -> str:
-    return f"{n / 1e9:.2f} GB"
+    return f"{n / 1e9:.2f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
 
 
 def arguments(parser: argparse.ArgumentParser) -> None:

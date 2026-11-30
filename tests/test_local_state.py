@@ -90,7 +90,7 @@ def test_data_list_shows_size_budget_and_backup(data_space, capsys):
     space, _, _ = data_space
     assert data.run(plugins.Context(space, None), args()) == 0
     out = capsys.readouterr().out
-    assert "vectors" in out and "0.00 GB of 1e-06 GB sensitive OVER BUDGET" in out and "backup: never" in out
+    assert "vectors" in out and "0.0 MB of 1e-06 GB sensitive OVER BUDGET" in out and "backup: never" in out
     assert "rebuild: embed again" in out
 
 
