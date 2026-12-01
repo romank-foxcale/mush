@@ -332,3 +332,13 @@ def test_dry_run_check_in_a_hub_without_a_trail_says_why(tmp_path, monkeypatch, 
     monkeypatch.chdir(w.root)
     assert cli.main(["--dry-run", "check"]) == 1
     assert "a hub has no code of its own: name a trail" in capsys.readouterr().err
+
+
+def test_a_host_check_runs_in_the_long_form_of_its_folder(tmp_path):
+    """On Windows %TEMP% can be an 8.3 short path; tools such as vitest fail below a working folder in that form."""
+    probe = ("import os, sys; from pathlib import Path; here = os.getcwd(); "
+             "sys.exit(0 if here == str(Path(here).resolve()) and '~' not in here else 1)\n")
+    w = repo(tmp_path, gate=f'[gate]\ntarget = "{gates.HOST_TARGET}"\ncheck = "python probe.py"\n',
+             files={"probe.py": probe})
+    ok, lines = run_check(w)
+    assert ok, lines

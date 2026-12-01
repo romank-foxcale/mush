@@ -210,7 +210,9 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
 
     tree = source.tree(folder)
     with tempfile.TemporaryDirectory(prefix="mush-g-") as tmp:  # short: Windows path limits (M34)
-        work = Path(tmp)
+        # The long form: on Windows %TEMP% can be a short 8.3 path (C:\Users\ABCDEF~1\...), and some tools (vite,
+        # vitest) then fail to find files below a working folder given in that form.
+        work = Path(tmp).resolve()
         copy, out = work / "src", work / "out"
         out.mkdir()
         try:
