@@ -202,3 +202,18 @@ def test_the_agent_image_runs_as_amd64_and_a_gate_image_keeps_the_host_platform(
     assert platform(image_tag()) == "linux/amd64"
     assert platform("localhost/mush-gate:abc", sc.Kind.GATE) is None
     assert platform("localhost/mush-agent-other:1") is None
+
+
+def test_the_proxy_log_is_read_until_it_stops_growing(monkeypatch):
+    """squid writes a request's line after the request ends; one read right after the agent exits can miss it."""
+    from types import SimpleNamespace
+
+    from mush.sandbox import call as sc
+
+    line = "1 0 10.0.0.2 TCP_DENIED/403 0 CONNECT example.com:443 - HIER_NONE/- -"
+    reads = iter(["", line + "\n", line + "\n"])
+    eng = SimpleNamespace(run=lambda *a, check=True: SimpleNamespace(stdout=next(reads)))
+    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    proxy = sc._Proxy.__new__(sc._Proxy)
+    proxy.eng, proxy.name = eng, "p"
+    assert proxy.log() == ["TCP_DENIED/403 CONNECT example.com:443"]
