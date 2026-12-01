@@ -281,3 +281,41 @@ def test_cli_check_and_lock(tmp_path, monkeypatch, capsys):
     assert cli.main(["check", "--skip-target", OTHER, "CI runs it"]) == 0
     assert cli.main(["lock"]) == 0 and (w.root / "mush.lock").is_file()
     assert json.dumps(tomllib.loads((w.root / "mush.lock").read_text(encoding="utf-8"))) == "{}"
+
+
+def test_a_hub_dockerfile_is_found_in_the_workspace_and_its_folder_is_a_cache_input(tmp_path):
+    w = repo(tmp_path)
+    target = gates.Target("app", "linux", "docker", ("true",), "hub:gates/app/Dockerfile", None)
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    with pytest.raises(runner.GateError, match="hub:gates/app/Dockerfile: no such file"):
+        runner.dockerfile(w, target, copy)
+    folder = w.root / "gates" / "app"
+    folder.mkdir(parents=True)
+    (folder / "Dockerfile").write_text("FROM busybox@sha256:" + "a" * 64 + "\nCOPY req.lock /r\n", encoding="utf-8")
+    (folder / "req.lock").write_text("six==1\n", encoding="utf-8")
+    assert runner.dockerfile(w, target, copy) == (folder / "Dockerfile", folder)
+    first = runner.image_input(w, target, copy)
+    (folder / "req.lock").write_text("six==2\n", encoding="utf-8")
+    assert runner.image_input(w, target, copy) != first
+    in_repo = gates.Target("app", "linux", "docker", ("true",), "Dockerfile.test", None)
+    (copy / "Dockerfile.test").write_text("FROM x@sha256:" + "b" * 64 + "\n", encoding="utf-8")
+    assert runner.dockerfile(w, in_repo, copy) == (copy / "Dockerfile.test", copy)
+    assert lock.images(w, "app", copy) == {}  # the workspace's own gate is a host gate
+    w.config.data["gate"] = {"env": "docker", "image": "hub:gates/app/Dockerfile", "check": "true"}
+    assert lock.images(w, "app", copy) == {"app/linux": ["busybox@sha256:" + "a" * 64]}
+
+
+@pytest.mark.parametrize("image", ["hub:", "hub:/abs/Dockerfile", "hub:../out/Dockerfile"])
+def test_a_hub_dockerfile_path_stays_in_the_workspace(image):
+    from mush import config as cfg
+
+    errors = cfg.validate({"gate": {"env": "docker", "image": image, "check": "true"}})
+    assert any('"hub:<path>" names a Dockerfile inside the workspace' in e for e in errors), errors
+
+
+def test_dry_run_check_in_a_hub_without_a_trail_says_why(tmp_path, monkeypatch, capsys):
+    w = hub(tmp_path)
+    monkeypatch.chdir(w.root)
+    assert cli.main(["--dry-run", "check"]) == 1
+    assert "a hub has no code of its own: name a trail" in capsys.readouterr().err

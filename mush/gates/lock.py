@@ -41,9 +41,14 @@ def images(workspace: Workspace, repo: str, folder: Path) -> dict[str, list[str]
     for target in gates.targets(workspace.config, repo):
         if target.env != "docker" or not target.image:
             continue
-        dockerfile = folder / target.image
-        found[f"{repo}/{target.name}"] = (pins.from_images(dockerfile.read_text(encoding="utf-8-sig"))
-                                          if dockerfile.is_file() else [target.image])
+        from mush.gates.runner import GateError, dockerfile
+
+        try:
+            file = dockerfile(workspace, target, folder)
+        except GateError:
+            file = None
+        found[f"{repo}/{target.name}"] = (pins.from_images(file[0].read_text(encoding="utf-8-sig"))
+                                          if file else [target.image])
     return found
 
 

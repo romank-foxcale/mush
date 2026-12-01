@@ -162,7 +162,12 @@ def gates_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print("mush check takes at most one trail name", file=sys.stderr)
         return 1
     if args.dry_run:
-        for repo, folder in gate_check.folders(space, Path.cwd(), args.args[0] if args.args else None).items():
+        try:
+            chosen = gate_check.folders(space, Path.cwd(), args.args[0] if args.args else None)
+        except workspace.WorkspaceError as error:
+            print(error, file=sys.stderr)
+            return 1
+        for repo, folder in chosen.items():
             for target in gates.targets(config, repo):
                 print(f"would run {repo} {target.name} ({target.env}): {'; '.join(target.checks)} in {folder}")
         return 0
