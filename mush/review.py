@@ -41,7 +41,7 @@ class PullRequest:
     title: str
     url: str
     head: str
-    text: str  # what the agents read: title, description and comments
+    text: str  # what the agents read: title, description, comments and review comments on lines
     diff: str
 
 
@@ -78,12 +78,32 @@ def pick_repo(workspace: Workspace, pr: str, repo: str | None) -> tuple[str, int
     return repo, number
 
 
-def fetch(workspace: Workspace, repo: str, number: int, run_gh: Callable[[list[str], Path], str] = gh) -> PullRequest:
+def inline_comments(url: str, number: int, base: Path, run_gh: Callable[[list[str], Path], str]) -> list[str]:
+    """The PR's review comments on lines of the diff, every page; `gh pr view` does not return them."""
+    match = URL.search(url)
+    if not match:
+        return []
+    out = run_gh(["api", f"repos/{match.group(1)}/{match.group(2)}/pulls/{number}/comments", "--paginate",
+                  "--jq", ".[] | {login: .user.login, path, line, original_line, body}"], base)
+    found = []
+    for raw in out.splitlines():
+        if raw.strip():
+            c = json.loads(raw)
+            line = c.get("line") or c.get("original_line")
+            where = f"{c.get('path', '?')}:{line}" if line else c.get("path", "?")
+            found.append(f"Review comment by {c.get('login') or '?'} on {where}:\n{c.get('body') or ''}")
+    return found
+
+
+def fetch(workspace: Workspace, repo: str, number: int, run_gh: Callable[[list[str], Path], str] = gh,
+          inline: bool = True) -> PullRequest:
+    """inline=False: leave out the review comments on lines (`mush threads` reads them as threads itself)."""
     base = workspace.repos()[repo]
     data = json.loads(run_gh(["pr", "view", str(number), "--json", FIELDS], base))
     diff = run_gh(["pr", "diff", str(number)], base)
-    comments = "\n\n".join(f"Comment by {c.get('author', {}).get('login', '?')}:\n{c.get('body', '')}"
-                           for c in data.get("comments") or [])
+    comments = "\n\n".join([*(f"Comment by {c.get('author', {}).get('login', '?')}:\n{c.get('body', '')}"
+                              for c in data.get("comments") or []),
+                            *(inline_comments(data["url"], number, base, run_gh) if inline else [])])
     text = f"Title: {data['title']}\nURL: {data['url']}\nBase: {data.get('baseRefName', '?')}\n\n" \
            f"{data.get('body') or '(no description)'}" + (f"\n\n{comments}" if comments else "")
     return PullRequest(number, repo, data["title"], data["url"], data["headRefOid"], text, diff)

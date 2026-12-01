@@ -22,8 +22,9 @@ The notes in your prompt are the rules of every area the PR touches, and decisio
 3. **Keep a finding that only one review found** when its evidence holds. One reviewer who sees what the others missed is why there are several.
 4. **Drop a finding only with evidence that refutes it**, and list it under `## Refuted`. A finding you can neither confirm nor refute stays, marked `(unconfirmed: <the one fact that would settle it>)`.
 5. **Merge findings that describe the same defect.** Keep the widest correct statement: when one review names one case (a 404) and the code shows a class of cases (every status the contract does not define), report the class.
-6. **Apply the bar.** Only `[BREAK]` (a concrete scenario), `[SCOPE]` (a quoted criterion) and `[RULE]` (a named note) are findings. Style, naming, "consider", refactors, missing tests for working code and problems that existed before the PR and that it does not make worse are not findings: drop them silently.
-7. **Guard against two failures:** trusting a finding because its first claim checks out, and preferring the longer or more confident review over the one the code supports.
+6. **Verify a finding on design documents the same way.** Open both places of a contradiction and keep it when they disagree. For a flow that cannot finish, follow the flow through every document and the code it names. Keep a decision or outside fact with no source as `(unconfirmed: <the source that would settle it>)` unless you find its source in the workspace.
+7. **Apply the bar.** Only `[BREAK]` (a concrete scenario), `[SCOPE]` (a quoted criterion) and `[RULE]` (a named note) are findings. Style, naming, "consider", refactors, missing tests for working code and problems that existed before the PR and that it does not make worse are not findings: drop them silently.
+8. **Guard against two failures:** trusting a finding because its first claim checks out, and preferring the longer or more confident review over the one the code supports.
 
 ## Output
 
