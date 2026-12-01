@@ -92,6 +92,18 @@ def dockerfile(workspace: Workspace, target: Target, copy: Path) -> tuple[Path, 
     return (path, copy) if path.is_file() else None
 
 
+def services_file(workspace: Workspace, target: Target, copy: Path) -> Path | None:
+    """The gate's compose file: in the repo copy, or `hub:<path>` in the workspace."""
+    if not target.services:
+        return None
+    if target.services.startswith(HUB):
+        path = workspace.root / target.services[len(HUB):]
+        if not path.is_file():
+            raise GateError(f"{target.services}: no such file in {workspace.root}")
+        return path
+    return copy / target.services
+
+
 def _folder_digest(folder: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
@@ -113,6 +125,13 @@ def image_input(workspace: Workspace, target: Target, copy: Path) -> str | None:
     path, context = found
     text = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     return "dockerfile:" + text + (f" context:{_folder_digest(context)}" if context != copy else "")
+
+
+def services_input(workspace: Workspace, target: Target, copy: Path) -> str | None:
+    """A hub compose file is outside the tested tree, so its folder is a cache input of its own."""
+    if not target.services or not target.services.startswith(HUB):
+        return None
+    return "services:" + _folder_digest(services_file(workspace, target, copy).parent)
 
 
 def cacheable(target: Target, copy: Path) -> bool:
@@ -234,8 +253,10 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
         except (GateError, SandboxError, source.SourceError) as error:
             return TargetResult(target, tree, "error", detail=str(error))
         try:
-            key = (cache_key(target, tree, dep_trees, image_input(workspace, target, copy), lock_text)
-                   if cacheable(target, copy) else None)
+            inputs = " ".join(x for x in (image_input(workspace, target, copy),
+                                           services_input(workspace, target, copy)) if x) or None
+            key = (cache_key(target, tree, dep_trees, inputs, lock_text) if cacheable(target, copy) else None)
+            compose = services_file(workspace, target, copy)
         except GateError as error:
             return TargetResult(target, tree, "error", detail=str(error))
         if use_cache and key and _cache_file(workspace, key).is_file():
@@ -245,7 +266,7 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
         except (GateError, SandboxError) as error:
             return TargetResult(target, tree, "error", detail=str(error), key=key)
 
-        services = _Services(eng, copy / target.services, work) if target.services and eng else None
+        services = _Services(eng, compose, work) if compose and eng else None
         results: list[CheckResult] = []
         try:
             network = services.start() if services else None

@@ -324,7 +324,7 @@ def test_a_hub_dockerfile_path_stays_in_the_workspace(image):
     from mush import config as cfg
 
     errors = cfg.validate({"gate": {"env": "docker", "image": image, "check": "true"}})
-    assert any('"hub:<path>" names a Dockerfile inside the workspace' in e for e in errors), errors
+    assert any('"hub:<path>" names a file inside the workspace' in e for e in errors), errors
 
 
 def test_dry_run_check_in_a_hub_without_a_trail_says_why(tmp_path, monkeypatch, capsys):
@@ -342,3 +342,20 @@ def test_a_host_check_runs_in_the_long_form_of_its_folder(tmp_path):
              files={"probe.py": probe})
     ok, lines = run_check(w)
     assert ok, lines
+
+def test_a_hub_compose_file_is_found_and_is_a_cache_input(tmp_path):
+    w = repo(tmp_path)
+    target = gates.Target("app", "linux", "docker", ("true",), "Dockerfile.test", "hub:gates/app/compose.yml")
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    with pytest.raises(runner.GateError, match="no such file"):
+        runner.services_file(w, target, copy)
+    (w.root / "gates" / "app").mkdir(parents=True)
+    (w.root / "gates" / "app" / "compose.yml").write_text("services: {}\n", encoding="utf-8")
+    assert runner.services_file(w, target, copy) == w.root / "gates" / "app" / "compose.yml"
+    first = runner.services_input(w, target, copy)
+    (w.root / "gates" / "app" / "init.sql").write_text("select 1;\n", encoding="utf-8")
+    assert runner.services_input(w, target, copy) != first
+    in_repo = gates.Target("app", "linux", "docker", ("true",), "Dockerfile.test", "compose.yml")
+    assert runner.services_file(w, in_repo, copy) == copy / "compose.yml"
+    assert runner.services_input(w, in_repo, copy) is None

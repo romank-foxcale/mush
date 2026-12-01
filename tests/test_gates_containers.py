@@ -155,3 +155,23 @@ def test_git_works_on_the_copy_inside_the_container(tmp_path, eng):
              dockerfile=f"FROM {GIT_IMAGE}\nENTRYPOINT []\n")
     ok, lines = run_check(w, eng)
     assert ok, lines
+
+def test_hub_services_are_reachable_and_their_file_decides_the_cache(tmp_path, eng):
+    """services = "hub:<path>": the compose file lives in the workspace, not in the repo."""
+    w = repo(tmp_path, ["wget -q -O - http://web:8080/ | grep -q service-ok"])
+    gate = (w.root / "mush.toml").read_text(encoding="utf-8") + 'services = "hub:gates/app/compose.yml"\n'
+    (w.root / "mush.toml").write_text(gate, encoding="utf-8")
+    (w.root / "gates" / "app").mkdir(parents=True)
+    (w.root / "gates" / "app" / "compose.yml").write_text(COMPOSE, encoding="utf-8")
+    (w.root / "compose.test.yml").unlink()  # nothing in the repo
+    (w.root / ".gitignore").write_text((w.root / ".gitignore").read_text(encoding="utf-8") + "gates/\n",
+                                       encoding="utf-8")
+    git(w.root, "add", "-A")
+    git(w.root, "commit", "--quiet", "-m", "hub services")
+    w = ws.load(w.root)
+    ok, lines = run_check(w, eng)
+    assert ok, lines
+    assert "ok   app linux (docker): cached pass" in run_check(w, eng)[1]
+    (w.root / "gates" / "app" / "compose.yml").write_text(COMPOSE.replace("service-ok", "changed"), encoding="utf-8")
+    ok, lines = run_check(w, eng)
+    assert not ok and "ok   app linux (docker): cached pass" not in lines
