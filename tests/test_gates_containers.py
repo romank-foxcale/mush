@@ -144,3 +144,14 @@ def test_a_hub_dockerfile_builds_from_its_own_folder_and_its_files_decide_the_ca
     (gates_dir / "marker.txt").write_text("v2\n", encoding="utf-8")  # only the hub folder changed
     ok, lines = run_check(w, eng)
     assert not ok and "ok   app linux (docker): cached pass" not in lines
+
+
+GIT_IMAGE = "alpine/git@sha256:c0280cf9572316299b08544065d3bf35db65043d5e3963982ec50647d2746e26"
+
+
+def test_git_works_on_the_copy_inside_the_container(tmp_path, eng):
+    """The copy belongs to another user in the container; mush sets safe.directory, so git answers."""
+    w = repo(tmp_path, ["git ls-files | grep -qx app.py", "test -z \"$(git status --porcelain)\""],
+             dockerfile=f"FROM {GIT_IMAGE}\nENTRYPOINT []\n")
+    ok, lines = run_check(w, eng)
+    assert ok, lines

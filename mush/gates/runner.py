@@ -226,6 +226,7 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
                     dep_trees[dep.name] = lock.dependency(workspace, dep.name, place)
                 inside = f"/trail/{source.DEPS}/{dep.name}" if target.env == "docker" else str(place)
                 env[env_name(dep.name)] = inside
+            env.update(source.GATE_GIT)
             if target.env == "docker" and eng is None:
                 raise GateError("a docker gate needs a container engine")
         except (GateError, SandboxError, source.SourceError) as error:
