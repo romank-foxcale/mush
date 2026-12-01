@@ -146,8 +146,21 @@ def test_tree_and_copy_follow_what_git_would_commit(tmp_path):
     nonce = source.copy(w.root, copy)
     names = sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file())
     assert "new.py" in names and "ok.py" not in names and "build/out.bin" not in names
-    assert not any(n.startswith(".git/") for n in names)
     assert (copy / source.MARKER).read_text(encoding="utf-8") == nonce and len(nonce) == 32
+    # the copy is a git repo whose one commit is exactly the tested tree: no history, no marker
+    assert git(copy, "rev-parse", "HEAD^{tree}").stdout.strip() == source.tree(w.root)
+    assert git(copy, "rev-list", "--count", "HEAD").stdout.strip() == "1"
+    tracked = sorted(git(copy, "ls-files").stdout.split())
+    assert tracked == sorted(n for n in names if not n.startswith(".git/") and n != source.MARKER)
+    assert git(copy, "status", "--porcelain").stdout == ""
+
+
+def test_a_check_can_ask_git_about_the_tested_files(tmp_path):
+    ls = ("import subprocess, sys; out = subprocess.run(['git', 'ls-files'], capture_output=True, text=True); "
+          "sys.exit(0 if out.returncode == 0 and 'app.py' in out.stdout.split() else 1)\n")
+    w = repo(tmp_path, gate=f'[gate]\ntarget = "{gates.HOST_TARGET}"\ncheck = "python ls.py"\n', files={"ls.py": ls})
+    ok, lines = run_check(w)
+    assert ok, lines
 
 
 def test_tree_of_a_repo_with_no_commit(tmp_path):
@@ -319,3 +332,13 @@ def test_dry_run_check_in_a_hub_without_a_trail_says_why(tmp_path, monkeypatch, 
     monkeypatch.chdir(w.root)
     assert cli.main(["--dry-run", "check"]) == 1
     assert "a hub has no code of its own: name a trail" in capsys.readouterr().err
+
+
+def test_a_host_check_runs_in_the_long_form_of_its_folder(tmp_path):
+    """On Windows %TEMP% can be an 8.3 short path; tools such as vitest fail below a working folder in that form."""
+    probe = ("import os, sys; from pathlib import Path; here = os.getcwd(); "
+             "sys.exit(0 if here == str(Path(here).resolve()) and '~' not in here else 1)\n")
+    w = repo(tmp_path, gate=f'[gate]\ntarget = "{gates.HOST_TARGET}"\ncheck = "python probe.py"\n',
+             files={"probe.py": probe})
+    ok, lines = run_check(w)
+    assert ok, lines
