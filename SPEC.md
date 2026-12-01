@@ -339,7 +339,7 @@ The harness puts one prefix before the gate command:
 
 Default: `mise` for development, `docker` for gates. A native Windows or macOS target uses a host gate (`env = "mise"`) or CI.
 
-A docker gate's `image` is a Dockerfile in the repo, a pinned image name, or `hub:<path>`: a Dockerfile kept in the workspace, for a repo the team does not change. It builds with its own folder as the context, and every file in that folder is a cache input.
+A docker gate's `image` is a Dockerfile in the repo, a pinned image name, or `hub:<path>`: a Dockerfile kept in the workspace, for a repo the team does not change. It builds with its own folder as the context, and every file in that folder is a cache input. `services` takes `hub:<path>` the same way: a compose file in the workspace, whose folder is a cache input.
 
 ### Closing the gaps to Nix
 
