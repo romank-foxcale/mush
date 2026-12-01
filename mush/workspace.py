@@ -104,14 +104,21 @@ def _write_config(root: Path, repos: dict[str, str], actions: list[str], dry_run
 
 
 def clone_missing(workspace: Workspace, actions: list[str], dry_run: bool = False) -> None:
+    """Clone each missing repo. A repo with `branch` gets it as origin's HEAD, so trails start from it."""
     for name, path in workspace.repos().items():
-        if (path / ".git").exists():
-            continue
-        url = clone_url(workspace.config.data["repos"][name]["url"], workspace.root)
-        actions.append(f"clone {url} into {path}")
-        if not dry_run:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            git(workspace.root, "clone", "--quiet", url, str(path))
+        spec = workspace.config.data["repos"][name]
+        branch = spec.get("branch")
+        if not (path / ".git").exists():
+            url = clone_url(spec["url"], workspace.root)
+            actions.append(f"clone {url} into {path}" + (f" on {branch}" if branch else ""))
+            if not dry_run:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                git(workspace.root, "clone", "--quiet", *(["--branch", branch] if branch else []), url, str(path))
+        if branch and not dry_run:
+            current = git(path, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
+            if current.stdout.strip() != f"origin/{branch}":
+                git(path, "remote", "set-head", "origin", branch)
+                actions.append(f"set {name}'s base branch to {branch}")
 
 
 def _hooks(workspace: Workspace, actions: list[str], dry_run: bool = False) -> list[str]:

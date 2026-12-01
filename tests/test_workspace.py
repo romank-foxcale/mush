@@ -54,6 +54,41 @@ def test_hub_clones_each_repo(tmp_path: Path):
     assert git_out(hub, "status", "--porcelain") == "?? .gitignore\n?? mush.toml"  # clones are ignored
 
 
+def test_a_repo_branch_is_the_base_of_its_trails_and_the_lock(tmp_path: Path):
+    from mush import trails
+    from mush.gates import lock
+
+    api = make_remote(tmp_path / "remotes" / "api.git")
+    work = tmp_path / "remotes" / "api.git-work"
+    git(work, "switch", "--quiet", "-c", "develop")
+    (work / "dev.txt").write_text("dev\n", encoding="utf-8")
+    git(work, "add", "-A")
+    git(work, "commit", "--quiet", "-m", "dev")
+    git(work, "push", "--quiet", str(api), "develop")
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    git(hub, "init", "--quiet")
+    (hub / "mush.toml").write_text(f'[repos]\napi = {{ url = "{api.as_posix()}", branch = "develop" }}\n',
+                                   encoding="utf-8")
+    actions = ws.init(hub, [])
+    assert any(a.endswith(" on develop") for a in actions)
+    workspace = ws.load(hub)
+    base = workspace.repos()["api"]
+    assert trails.default_branch(base) == "origin/develop"
+    opened = trails.open_trail(workspace, "feat")
+    assert (opened["api"] / "dev.txt").is_file()  # the trail starts from develop, not from the default main
+    assert lock.default_commit(base) == git_out(base, "rev-parse", "origin/develop")  # mush.lock pins develop
+    git(base, "remote", "set-head", "origin", "main")  # a clone made before the key was set
+    assert "set api's base branch to develop" in ws.init(hub, [])
+
+
+def test_a_repo_branch_must_be_a_name():
+    from mush import config as cfg
+
+    assert cfg.validate({"repos": {"api": {"url": "x", "branch": ""}}}) == [
+        'repos.api.branch: the branch that trails start from, e.g. "develop"']
+
+
 def test_hub_init_again_clones_only_missing(tmp_path: Path):
     api = make_remote(tmp_path / "remotes" / "api.git")
     hub = tmp_path / "hub"
