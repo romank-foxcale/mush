@@ -154,7 +154,7 @@ def threads(ctx: Context, pr_arg: str, repo_arg: str | None, run_gh: github.Gh =
     repo, number = review.pick_repo(workspace, pr_arg, repo_arg)
     base = workspace.repos()[repo]
     pr = github.one(base, repo, number, run_gh)
-    head = review.fetch(workspace, repo, number, run_gh)
+    head = review.fetch(workspace, repo, number, run_gh, inline=False)
     folder = review.checkout(workspace, head)
     conversations = [c for c in pr.conversations if not only or c.key.rsplit("/", 1)[1] in only]
     names = github.labels(pr, "Commenter")
