@@ -113,7 +113,8 @@ def clone_missing(workspace: Workspace, actions: list[str], dry_run: bool = Fals
             actions.append(f"clone {url} into {path}" + (f" on {branch}" if branch else ""))
             if not dry_run:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                git(workspace.root, "clone", "--quiet", *(["--branch", branch] if branch else []), url, str(path))
+                git(workspace.root, "clone", "--quiet", "--config", "core.autocrlf=false",
+                    *(["--branch", branch] if branch else []), url, str(path))
         if branch and not dry_run:
             current = git(path, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
             if current.stdout.strip() != f"origin/{branch}":
@@ -121,10 +122,38 @@ def clone_missing(workspace: Workspace, actions: list[str], dry_run: bool = Fals
                 actions.append(f"set {name}'s base branch to {branch}")
 
 
+def line_endings(workspace: Workspace, actions: list[str], dry_run: bool = False) -> None:
+    """Hub clones keep files as committed: `core.autocrlf=false` (Git for Windows sets true system-wide, which turns LF
+    into CRLF on checkout, so a Linux gate would test other bytes than the commit). A clone made before this, and
+    its trails, get their files rewritten from git when they have no changes; one with changes gets a warning."""
+    if not workspace.hub:
+        return
+    for name, base in workspace.repos().items():
+        if not (base / ".git").exists():
+            continue
+        if git(base, "config", "--local", "--get", "core.autocrlf", check=False).stdout.strip() == "false":
+            continue
+        actions.append(f"keep {name}'s files as committed (core.autocrlf=false)")
+        if dry_run:
+            continue
+        listed = git(base, "worktree", "list", "--porcelain").stdout
+        folders = [Path(line[9:]) for line in listed.splitlines() if line.startswith("worktree ")]
+        # before the switch: afterwards every CRLF file would look changed
+        changed = {f for f in folders if git(f, "status", "--porcelain", check=False).stdout.strip()}
+        git(base, "config", "--local", "core.autocrlf", "false")
+        for folder in folders:
+            if folder in changed:
+                actions.append(f"warning: {folder} has changes; its files keep their line endings until rewritten")
+                continue
+            git(folder, "rm", "--cached", "-r", "--quiet", ".")
+            git(folder, "reset", "--hard", "--quiet")
+
+
 def _hooks(workspace: Workspace, actions: list[str], dry_run: bool = False) -> list[str]:
-    """Install or update the git hooks (WP7); keeps actions empty when they are current."""
+    """Install or update the git hooks (WP7) and the clones' line endings; keeps actions empty when both are current."""
     from mush import githooks  # githooks imports this module
 
+    line_endings(workspace, actions, dry_run)
     actions.extend(githooks.install_all(workspace, dry_run))
     return actions
 

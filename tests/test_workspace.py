@@ -142,3 +142,34 @@ def test_dotted_repo_name_is_quoted(tmp_path: Path):
     (tmp_path / "hub").mkdir()
     ws.init(tmp_path / "hub", [str(remote)])
     assert set(ws.load(tmp_path / "hub").repos()) == {"my.app"}
+
+
+def test_hub_clones_keep_files_as_committed_even_with_autocrlf(tmp_path):
+    """Git for Windows sets core.autocrlf=true system-wide; a Linux gate must still test the committed bytes."""
+    import os
+
+    from mush import trails
+
+    with open(os.environ["GIT_CONFIG_GLOBAL"], "a", encoding="utf-8") as config:
+        config.write("[core]\n\tautocrlf = true\n")
+    api = make_remote(tmp_path / "remotes" / "api.git", {"data.txt": "a\nb\n"})
+    hub = tmp_path / "hub"
+    hub.mkdir()
+    ws.init(hub, [str(api)])
+    base = ws.load(hub).repos()["api"]
+    assert (base / "data.txt").read_bytes() == b"a\nb\n"
+    # a clone made before mush set this: its files and a clean trail are rewritten; a trail with changes is kept
+    git(base, "config", "--unset", "core.autocrlf")
+    git(base, "rm", "--cached", "-r", "--quiet", ".")
+    git(base, "reset", "--hard", "--quiet")
+    assert (base / "data.txt").read_bytes() == b"a\r\nb\r\n"
+    clean = trails.open_trail(ws.load(hub), "clean")["api"]
+    dirty = trails.open_trail(ws.load(hub), "dirty")["api"]
+    (dirty / "new.txt").write_text("mine\n", encoding="utf-8")
+    assert (clean / "data.txt").read_bytes() == b"a\r\nb\r\n"
+    actions = ws.init(hub, [])
+    assert "keep api's files as committed (core.autocrlf=false)" in actions
+    assert any(a.startswith("warning:") and "dirty" in a for a in actions)
+    assert (base / "data.txt").read_bytes() == b"a\nb\n" and (clean / "data.txt").read_bytes() == b"a\nb\n"
+    assert (dirty / "new.txt").is_file()
+    assert not any("core.autocrlf" in a for a in ws.init(hub, []))  # done once
