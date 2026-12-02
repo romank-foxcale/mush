@@ -343,6 +343,19 @@ def test_a_host_check_runs_in_the_long_form_of_its_folder(tmp_path):
     ok, lines = run_check(w)
     assert ok, lines
 
+
+def test_a_host_check_finds_the_workspace_through_mush_workspace(tmp_path):
+    """A host check runs in a temporary copy of the tree, so a tool kept in the workspace (a Python environment
+    under .mush/env/, a script under gates/) is out of its reach without the workspace root."""
+    probe = ("import os, sys; from pathlib import Path; root = Path(os.environ['MUSH_WORKSPACE']); "
+             "sys.exit(0 if (root / '.mush' / 'tool.txt').read_text() == 'here' and Path.cwd() != root else 1)\n")
+    w = repo(tmp_path, gate=f'[gate]\ntarget = "{gates.HOST_TARGET}"\ncheck = "python probe.py"\n',
+             files={"probe.py": probe})
+    w.state.mkdir(exist_ok=True)
+    (w.state / "tool.txt").write_text("here", encoding="utf-8")  # .mush/ is git-ignored: not in the copy
+    ok, lines = run_check(w)
+    assert ok, lines
+
 def test_a_hub_compose_file_is_found_and_is_a_cache_input(tmp_path):
     w = repo(tmp_path)
     target = gates.Target("app", "linux", "docker", ("true",), "Dockerfile.test", "hub:gates/app/compose.yml")

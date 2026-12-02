@@ -76,6 +76,7 @@ def cache_key(target: Target, tree: str, deps: dict[str, str], image_id: str | N
 
 
 HUB = "hub:"  # image = "hub:<path>": a Dockerfile kept in the workspace, for a repo the team does not change
+WORKSPACE_VAR = "MUSH_WORKSPACE"  # a host check gets the workspace root here, e.g. for a tool environment kept in it
 
 
 def dockerfile(workspace: Workspace, target: Target, copy: Path) -> tuple[Path, Path] | None:
@@ -248,6 +249,8 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
                 inside = f"/trail/{source.DEPS}/{dep.name}" if target.env == "docker" else str(place)
                 env[env_name(dep.name)] = inside
             env.update(source.GATE_GIT)
+            if target.env != "docker":  # a host check runs in a temporary copy: this is how it finds hub files
+                env[WORKSPACE_VAR] = str(workspace.root)
             if target.env == "docker" and eng is None:
                 raise GateError("a docker gate needs a container engine")
         except (GateError, SandboxError, source.SourceError) as error:
