@@ -199,6 +199,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 1
     status = run.data["status"]
     print(f"run {run.id}: {status}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+    for warning in run.data.get("warnings", []):
+        print(f"warning: {warning}", file=sys.stderr)
     return 0 if status == "done" else 3 if status == "waiting" else 1
 
 
@@ -225,6 +227,8 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(error, file=sys.stderr)
         return 1
     print(f"run {run.id}: {run.data['status']}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+    for warning in run.data.get("warnings", []):
+        print(f"warning: {warning}", file=sys.stderr)
     return 0 if run.data["status"] == "done" else 1
 
 
