@@ -113,28 +113,44 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
     raise AgentError(f"unknown cli '{cli}'")
 
 
-def diff(trail: Path) -> str:
+def _repos(trail: Path) -> list[tuple[Path, str]]:
+    """(worktree, path prefix) of each repo: one for a repo trail, one per worktree for a hub trail."""
+    if (trail / ".git").exists():
+        return [(trail, "")]
+    return [(repo, f"{repo.name}/") for repo in sorted(trail.iterdir()) if (repo / ".git").exists()]
+
+
+def diff(trail: Path, since: dict[str, str] | None = None) -> str:
     """Every change in the trail against HEAD, new files included, without touching the trail's index. A hub
-    trail (a folder of worktrees) gives each repo's diff with paths under <repo>/."""
-    if not (trail / ".git").exists():
-        return "".join(_diff(repo, f"{repo.name}/") for repo in sorted(trail.iterdir()) if (repo / ".git").exists())
-    return _diff(trail, "")
+    trail (a folder of worktrees) gives each repo's diff with paths under <repo>/. With `since` (a `snapshot`),
+    only the changes made after that snapshot: edits that were in the trail before a step are not the step's."""
+    return "".join(_diff(repo, prefix, (since or {}).get(prefix, "HEAD")) for repo, prefix in _repos(trail))
 
 
-def _diff(trail: Path, prefix: str) -> str:
+def snapshot(trail: Path) -> dict[str, str]:
+    """The trail as it is on disk now, committed or not: a git tree per repo prefix, for `diff(since=...)`."""
+    return {prefix: _index(repo, "write-tree").strip() for repo, prefix in _repos(trail)}
+
+
+def _diff(trail: Path, prefix: str, base: str) -> str:
+    return _index(trail, "diff", "--cached", "--binary", f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}", base)
+
+
+def _index(trail: Path, *args: str) -> str:
+    """Run git on a temporary index that holds HEAD plus every file on disk (new ones too, not ignored ones)."""
     with tempfile.TemporaryDirectory(prefix="mush-index-") as tmp:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
 
-        def git(*args: str) -> str:
-            result = subprocess.run(["git", "-c", "core.longpaths=true", *args], cwd=trail, env=env,
+        def git(*cmd: str) -> str:
+            result = subprocess.run(["git", "-c", "core.longpaths=true", *cmd], cwd=trail, env=env,
                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
             if result.returncode != 0:
-                raise AgentError(f"git {args[0]} failed in {trail}: {result.stderr.strip()}")
+                raise AgentError(f"git {cmd[0]} failed in {trail}: {result.stderr.strip()}")
             return result.stdout
 
         git("read-tree", "HEAD")
         git("add", "-A")
-        return git("diff", "--cached", "--binary", f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}", "HEAD")
+        return git(*args)
 
 
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:

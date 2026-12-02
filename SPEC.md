@@ -305,6 +305,8 @@ steps = [
 
 **Every reply counts or says why.** Each role's reply starts with a fixed format line. Text before that line is cut. A reply with no such line is asked once more with a format reminder; if it still has none, it is dropped and kept in the run folder (`dropped-<call>.md`). When a council judges fewer replies than it asked for, the report starts with a "council degraded" warning, so a half council never reads like a full one.
 
+**A writer is judged on its own edits.** A trail can hold work that is not committed yet. A write step compares the trail after the agent with the trail just before it, so "the test-first agent changed only tests" and "the writer changed nothing" are about that agent's edits only. The diff the run reports and the gate still cover the whole trail against its last commit.
+
 **One provider only.** A council does not need several providers: `propose = ["sol", "luna"]` with `judge = "luna"` mixes models of one provider. `propose = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
 
 ## Workspaces
