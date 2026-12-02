@@ -129,8 +129,9 @@ def checkout(workspace: Workspace, pr: PullRequest) -> Path:
     return target
 
 
-def report(workspace: Workspace, pr: PullRequest, verdict: str) -> str:
-    """The review: the judge's verdict, a Refuted list in every case, and the approver from the diff's areas."""
+def report(workspace: Workspace, pr: PullRequest, verdict: str, warnings: str = "") -> str:
+    """The review: the run's warnings (a degraded council), the judge's verdict, a Refuted list in every case, and
+    the approver from the diff's areas."""
     text = verdict.rstrip() + "\n"
     if not prompts.section(verdict, "Refuted"):
         text += "\n## Refuted\n\nNone listed by the judge.\n"
@@ -138,7 +139,7 @@ def report(workspace: Workspace, pr: PullRequest, verdict: str) -> str:
     files = [(pr.repo if workspace.hub else None, f) for f in scan.files(pr.diff)]
     area, lead = team.approver(files) if files else (None, team.workspace_lead())
     text += f"\n## Approver\n\n{area or 'Whole workspace'}: {lead or 'unknown lead'}\n"
-    return f"# Review of PR #{pr.number}: {pr.title}\n\n{pr.url} at {pr.head[:12]}\n\n{text}"
+    return f"# Review of PR #{pr.number}: {pr.title}\n\n{pr.url} at {pr.head[:12]}\n\n{warnings}{text}"
 
 
 def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | None = None,
@@ -154,7 +155,7 @@ def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | No
     if run.data["status"] == "done":
         verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
         path = run.folder / "review.md"
-        path.write_text(report(workspace, pr, verdict), encoding="utf-8", newline="\n")
+        path.write_text(report(workspace, pr, verdict, engine.warning_lines(run.data)), encoding="utf-8", newline="\n")
         rt.say(path.read_text(encoding="utf-8"))
         rt.say(f"wrote {path}")
     return run

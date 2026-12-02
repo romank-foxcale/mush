@@ -124,6 +124,11 @@ def load_steps(workspace: Workspace, flow: str) -> list[dict]:
     return steps
 
 
+def warning_lines(data: dict) -> str:
+    """The run's warnings as a quote at the top of a report: a degraded council must not read like a full one."""
+    return "".join(f"> **Warning:** {w}\n" for w in data.get("warnings", [])) + ("\n" if data.get("warnings") else "")
+
+
 def kind_of(step: object) -> str | None:
     """A step's kind is its first key; later keys are its options (`gate = true` on a write step)."""
     first = next(iter(step), None) if isinstance(step, dict) else None
@@ -250,18 +255,15 @@ class Flow:
         who = self.agents_for(role)
         self.event(label, f"asking {len(who)} agent(s) in parallel")
         with ThreadPoolExecutor(max_workers=len(who)) as pool:
-            results = list(pool.map(lambda agent: self.call(role, agent, prompt, self.access(agent)), who))
-        replies = []
-        for invocation, reply in results:
-            if not reply.ok:
-                self.event(label, f"{invocation} dropped: {reply.error[:200]}")
-            elif prompts.header(role, reply.text) is None:
-                self.event(label, f"{invocation} dropped: the reply does not start with the {role} format")
-            else:
-                replies.append({"id": invocation, "agent": reply.agent, "text": prompts.clean(reply.text)})
+            replies = [r for r in pool.map(lambda agent: self.one_reply(label, role, agent, prompt), who) if r]
         if not replies:
             raise Stop("failed", f"no valid {role} reply")
         self.event(label, f"{len(replies)} valid repl{'y' if len(replies) == 1 else 'ies'}")
+        if self.council and len(replies) < len(who):
+            warning = (f"council degraded at step {label}: {len(replies)} of {len(who)} {role} replies counted; "
+                       f"the dropped ones are kept in {self.run.folder}")
+            self.data.setdefault("warnings", []).append(warning)
+            self.event(label, warning)
         result: dict = {"role": role, "replies": replies}
         if role == "security":
             result["severity"] = max((prompts.header(role, r["text"]).split()[-1] for r in replies), key=SEVERITY.index)
@@ -270,6 +272,30 @@ class Flow:
                 result["summary"] = self.summarize(i, step["judge"], replies, diff or "")
             self.event(label, f"highest severity: {result['severity']}")
         return result
+
+    def one_reply(self, label: str, role: str, agent: str, prompt: str) -> dict | None:
+        """One agent's usable reply, or None. A reply with no format line is asked once more with a reminder; a
+        reply that is still unusable is kept in the run folder (dropped-<invocation>.md), never only counted."""
+        for attempt in (1, 2):
+            invocation, reply = self.call(role, agent, prompt if attempt == 1 else prompt + prompts.format_reminder(role),
+                                          self.access(agent))
+            if not reply.ok:
+                self.keep_dropped(invocation, reply.text, reply.error)
+                self.event(label, f"{invocation} dropped: {reply.error[:200]}")
+                return None
+            body = prompts.from_header(role, reply.text)
+            if body is not None:
+                if body != prompts.clean(reply.text):
+                    self.event(label, f"{invocation}: cut the text before the {role} format line")
+                return {"id": invocation, "agent": reply.agent, "text": body}
+            self.keep_dropped(invocation, reply.text, f"no line in the {role} format")
+            self.event(label, f"{invocation} has no line in the {role} format"
+                       + ("; asking once more with a format reminder" if attempt == 1 else "; dropped"))
+        return None
+
+    def keep_dropped(self, invocation: str, text: str, why: str) -> None:
+        path = self.run.folder / f"dropped-{invocation}.md"
+        path.write_text(f"# Dropped: {invocation}\n\nWhy: {why[:500]}\n\n---\n\n{text}\n", encoding="utf-8", newline="\n")
 
     def labelled(self, replies: list[dict]) -> list[tuple[str, dict]]:
         order = list(replies)
@@ -331,7 +357,8 @@ class Flow:
     def after_judge(self, role: str, result: dict) -> dict:
         if role in ("assess-judge", "review-judge"):
             name = "register.md" if role == "assess-judge" else "review.md"
-            (self.run.folder / name).write_text(result["verdict"] + "\n", encoding="utf-8", newline="\n")
+            (self.run.folder / name).write_text(warning_lines(self.data) + result["verdict"] + "\n", encoding="utf-8",
+                                                newline="\n")
             result["output"] = str(self.run.folder / name)
             self.event(role, f"wrote {self.run.folder / name}")
         return result

@@ -1,6 +1,7 @@
 """WP11: `mush review <pr>` on a fixture PR with fake agents and a fake gh."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -98,6 +99,49 @@ def test_solo_review_has_no_judge(tmp_path):
     run = review.review(runtime(space, team), "7", Options(council=False, agent="a"), run_gh=fake_gh)
     assert run.data["status"] == "done" and team.roles() == ["review"]
     assert "FINDINGS: 1" in (run.folder / "review.md").read_text(encoding="utf-8")
+
+
+GOOD = "FINDINGS: 1\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\n"
+
+
+def judge_reviews(team) -> int:
+    prompt = next(r.prompt for role, _, r in team.calls if role == "review-judge")
+    return len(re.findall(r"^BEGIN REVIEW [A-Z]$", prompt, re.M))
+
+
+def test_text_before_the_format_line_is_cut_not_the_review_dropped(tmp_path):
+    """Real council review of pv-edge PR #12 (2026-12-02): one agent's review was dropped for its first line, and
+    the judge saw one review of two."""
+    space, fake_gh, _ = make_pr(tmp_path)
+    team = Agents(review=lambda agent, request, n: ("I have read the diff and the PR.\n\n" if agent == "c" else "") + GOOD,
+                  review_judge=JUDGE)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "done" and judge_reviews(team) == 2 and "warnings" not in run.data
+    assert all(r["text"].startswith("FINDINGS: 1") for r in run.data["results"]["0"]["replies"])
+    assert team.roles().count("review") == 2  # no second call needed
+
+
+def test_a_reply_without_the_format_is_asked_once_more_and_kept(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    team = Agents(review=lambda agent, request, n: GOOD if agent == "a" or "# Format" in request.prompt
+                  else "Here is my review: the migration drops a table.", review_judge=JUDGE)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "done" and judge_reviews(team) == 2 and "warnings" not in run.data
+    retry = [r for role, agent, r in team.calls if role == "review" and agent == "c"]
+    assert len(retry) == 2 and "`FINDINGS: \\d+`" in retry[1].prompt
+    kept = list(run.folder.glob("dropped-review-c-*.md"))
+    assert len(kept) == 1 and "Here is my review" in kept[0].read_text(encoding="utf-8")
+
+
+def test_a_council_with_a_dropped_review_says_so_at_the_top(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    team = Agents(review=lambda agent, request, n: GOOD if agent == "a" else "No format, twice.", review_judge=JUDGE)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "done" and judge_reviews(team) == 1
+    assert run.data["warnings"] and "1 of 2 review replies counted" in run.data["warnings"][0]
+    text = (run.folder / "review.md").read_text(encoding="utf-8")
+    assert text.split("\n\n")[2].startswith("> **Warning:** council degraded at step 1 review: 1 of 2")
+    assert len(list(run.folder.glob("dropped-review-c-*.md"))) == 2  # both attempts are kept
 
 
 def test_a_stale_head_or_a_dirty_trail_is_refused(tmp_path):

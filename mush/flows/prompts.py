@@ -2,7 +2,8 @@
 
 A prompt is the role file (`mush/roles/<role>.md`) with its skills, then the input: rules, task and data. Every
 call starts with an empty context (D1), so the prompt carries everything. Each role's reply starts with a fixed
-first line; a reply without it is dropped, not guessed at.
+first line. Text before that line is cut; a reply with no such line is asked once more with a format reminder, then
+dropped and kept in the run folder, never guessed at.
 """
 
 from __future__ import annotations
@@ -74,6 +75,25 @@ def header(role: str, text: str) -> str | None:
     lines = clean(text).splitlines()
     first = lines[0].strip() if lines else ""
     return first if re.fullmatch(HEADERS[role], first) else None
+
+
+def from_header(role: str, text: str) -> str | None:
+    """The reply from its format line on, or None when no line has the role's format.
+
+    An agent sometimes writes a sentence before the format line ("I have read the diff. FINDINGS: 3 ..."): the
+    format line is exact, so the text before it is cut, not the reply dropped (real council review, 2026-12-02)."""
+    lines = clean(text).splitlines()
+    for n, line in enumerate(lines):
+        if re.fullmatch(HEADERS[role], line.strip()):
+            return "\n".join([line.strip(), *lines[n + 1:]]).strip()
+    return None
+
+
+def format_reminder(role: str) -> str:
+    """Added to the prompt when a reply is asked again because it had no format line."""
+    return (f"\n\n# Format\n\nYour first reply had no line in the format of this role, so it could not be used. "
+            f"Reply again. The first line of your reply must match the pattern `{HEADERS[role]}`, with nothing "
+            f"before it: no sentence, no heading, no code fence.\n")
 
 
 def section(text: str, title: str) -> str:

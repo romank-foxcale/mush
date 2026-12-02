@@ -235,8 +235,11 @@ def test_judge_reject_and_invalid_replies(space):
                           judge="VERDICT: REJECT\n\n## Reasoning\n\nno evidence\n")
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "rejected" and "no evidence" in run.data["reason"]
-    assert "BEGIN PROPOSAL B" not in agents.calls[2][2].prompt  # only the valid proposal reached the judge
-    assert any("does not start with the propose format" in e["text"] for e in run.events())
+    judge_prompt = next(r.prompt for role, _, r in agents.calls if role == "judge")
+    assert "BEGIN PROPOSAL B" not in judge_prompt  # only the valid proposal reached the judge
+    assert agents.roles().count("propose") == 3  # the reply without a format line is asked once more
+    assert any("has no line in the propose format; dropped" in e["text"] for e in run.events())
+    assert any("council degraded at step 1 propose: 1 of 2" in w for w in run.data["warnings"])
 
 
 def test_waiting_for_approval_resumes_without_asking_again_and_refuses_changed_inputs(space):
