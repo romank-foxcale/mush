@@ -483,6 +483,35 @@ def test_a_planner_that_keeps_asking_must_decide_in_the_last_round(space):
     assert run.data["status"] == "failed" and run.data["reason"] == "the planner gave no plan"
 
 
+def test_text_before_the_planner_format_line_is_cut_not_the_plan_lost(space):
+    """Real plan run, 2026-12-02: the planner wrote a sentence before PLAN: READY and the whole plan was lost."""
+    agents = plan_agents("I have read the register and the answers.\n\n" + PLAN)
+    run = engine.start(runtime(space, agents, answers=[True]), "plan", "move db", Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    assert agents.roles().count("planner") == 1  # no second call needed
+    text = (run.folder / "plan.md").read_text(encoding="utf-8")
+    assert "## Goal\n\nmove it" in text and "I have read" not in text
+
+
+def test_a_planner_reply_without_the_format_is_asked_once_more_and_kept(space):
+    agents = plan_agents(lambda agent, request, n: PLAN if "# Format" in request.prompt else "Here is the plan: move it.")
+    run = engine.start(runtime(space, agents, answers=[True]), "plan", "move db", Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    retry = [r for role, _, r in agents.calls if role == "planner"]
+    assert len(retry) == 2 and "`QUESTIONS: [1-5]|PLAN: READY`" in retry[1].prompt
+    kept = list(run.folder.glob("dropped-planner-*.md"))
+    assert len(kept) == 1 and "Here is the plan" in kept[0].read_text(encoding="utf-8")
+
+
+def test_a_planner_without_the_format_twice_fails_and_keeps_both_replies(space):
+    agents = plan_agents("No format, twice.")
+    run = engine.start(runtime(space, agents, answers=[True]), "plan", "move db", Options())
+    assert run.data["status"] == "failed" and "no QUESTIONS line" in run.data["reason"]
+    assert str(run.folder) in run.data["reason"]
+    assert agents.roles().count("planner") == 2
+    assert len(list(run.folder.glob("dropped-planner-*.md"))) == 2
+
+
 # ------------------------------------------------------------------ install of DEPENDENCY lines
 
 
