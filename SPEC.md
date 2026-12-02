@@ -52,7 +52,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush team` | Show the areas, their leads and the hierarchy. |
 | `mush note "<text>"` | An agent drafts a note from what was learned; you confirm it. |
 | `mush notes [area]` | The generated index: one line per note. |
-| `mush sync` | Write the active rules into one generated block of `AGENTS.md`. |
+| `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 
 Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`. A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
@@ -194,6 +194,7 @@ Why, and the limits. A debt note names the condition for its removal.
 
 - **Scope:** a change gets the rules of every area it touches and of their parents. A change in `backend/db/` gets `db`, `backend` and workspace rules, not `fe` rules.
 - **Same for every agent:** mush puts the rules into each role prompt itself. `mush sync` writes them into one generated block of `AGENTS.md` for interactive sessions (Claude Code reads it through `CLAUDE.md`, Codex directly).
+- **Mush first in chat:** an interactive agent picks a tool by matching the request against its skills, so a generic review skill or a personal assistant can win over mush. The generated block starts with a "Use mush first" table (job → verb, with the enabled plugins), and `mush sync` writes `.claude/skills/mush/SKILL.md` with the same table, so Claude Code's skill matching finds mush first. Sync rewrites that skill, never a `SKILL.md` it did not write.
 - **Review:** the review judge reports a finding that breaks a rule as `[RULE]` and names the note.
 - **Ownership:** a new decision in an area needs that area's lead.
 - **Strongest form wins:** when a lint or test can enforce a rule, mush offers to add that check; the note's evidence then points to the check.

@@ -26,7 +26,7 @@ VERBS = {
     "next": ("your next tasks, filtered by the areas you lead", "WP10"),
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
     "notes": ("list the notes", "WP9"),
-    "sync": ("write the active rules into AGENTS.md", "WP9"),
+    "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
@@ -373,6 +373,29 @@ def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     return 1 if result.errors else 0
 
 
+def init_sync(folder: Path, dry_run: bool) -> int:
+    """After init: write the guide to the mush verbs and the rules (`mush sync`), so the first agent session in the
+    workspace already finds mush. A dry run only says so; broken notes keep the files as they are."""
+    if dry_run:
+        print("would write the guide to the mush verbs and the rules into AGENTS.md, and the mush skill (`mush sync`)")
+        return 0
+    config = load_config(folder)
+    if config.root is None:
+        return 0
+    space = workspace.Workspace(config.root, config)
+    all_notes = notes.load(space)
+    errors = notes.validate(space, all_notes)
+    if errors:
+        print("not synced: the notes have errors; fix them and run `mush sync`", file=sys.stderr)
+        return 0
+    result = notes.sync(space, team.Team(config.data), all_notes)
+    for error in result.errors:
+        print(f"error: {error}", file=sys.stderr)
+    for path in result.written:
+        print(f"wrote {path}")
+    return 1 if result.errors else 0
+
+
 def remind_sessions(config: cfg.Config) -> None:
     """With the sessions plugin on: one line on stderr when agent sessions wait to be digested."""
     from mush import plugins
@@ -401,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for action in actions:
             print(f"{'would ' if args.dry_run else ''}{action}")
-        return 0
+        return init_sync(Path.cwd(), args.dry_run)
     try:
         config = load_config(Path.cwd())
     except cfg.ConfigError as error:
