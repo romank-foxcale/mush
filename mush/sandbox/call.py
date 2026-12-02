@@ -179,17 +179,21 @@ class _Proxy:
             time.sleep(0.25)
         raise SandboxError("the proxy did not start in 30 s")
 
-    def log(self, settle: float = 5.0) -> list[str]:
-        """squid writes a request's line after the request ends, so read until the log stops growing (at most
-        `settle` seconds): one read right after the agent exits can miss its last lines."""
-        lines, deadline = None, time.monotonic() + settle
+    def log(self, settle: float = 5.0, quiet: float = 2.0) -> list[str]:
+        """squid writes a request's line after the request ends, so read until the log has not changed for `quiet`
+        seconds (at most `settle` seconds in all). Two equal reads 0.5 s apart were not enough: squid sometimes
+        wrote the last line later, and the CI sandbox test missed its TCP_DENIED line (2026-12-01 and 12-02)."""
+        start = time.monotonic()
+        lines = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
+        changed = start
         while True:
-            now = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
-            if now == lines or time.monotonic() > deadline:
-                lines = now
+            now = time.monotonic()
+            if now - changed >= quiet or now - start >= settle:
                 break
-            lines = now
             time.sleep(0.5)
+            read = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
+            if read != lines:
+                lines, changed = read, time.monotonic()
         out = []
         for line in lines.splitlines():
             parts = line.split()
