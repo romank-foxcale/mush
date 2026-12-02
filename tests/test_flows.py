@@ -402,6 +402,46 @@ def test_test_first_may_change_only_tests(space):
     assert run.data["status"] == "stopped" and "not tests: calc.py" in run.data["reason"]
 
 
+def dirty_trail(space, name="t"):
+    """A trail with work that is not committed yet: an edited file and a new one, neither of them a test."""
+    folder = trails.open_trail(space, name)["app"]
+    (folder / "README.md").write_text("hi there\n", encoding="utf-8")
+    (folder / "draft.py").write_text("x = 1\n", encoding="utf-8")
+    return folder
+
+
+def test_test_first_is_judged_on_its_own_changes_not_on_earlier_work(space):
+    """Real fix run 20261202-165904-fix-28d5 (di workspace): the trail had a draft that was not committed, and the
+    test-first agent was stopped for "changing" the draft's files, which it never touched."""
+    space = fix_space(space)
+    dirty_trail(space)
+    run = engine.start(runtime(space, fix_agents(), gate_on(calc_gate)), "fix", "x", Options(yes=True, trail="t"))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert "FAILED tests/test_calc.py::test_add" in run.data["results"]["4"]["red"]
+
+
+def test_test_first_on_a_dirty_trail_still_may_change_only_tests(space):
+    space = fix_space(space)
+    dirty_trail(space)
+
+    def both(agent, request, n):
+        repro_test(agent, request, n)
+        (request.trail / "draft.py").write_text("x = 2\n", encoding="utf-8")  # a file of the earlier work
+        return "RESULT: DONE\nTEST: tests/test_calc.py test_add\n"
+    run = engine.start(runtime(space, fix_agents(**{"test_first": both}), gate_on(calc_gate)), "fix", "x",
+                       Options(yes=True, trail="t"))
+    assert run.data["status"] == "stopped" and run.data["reason"].endswith("not tests: draft.py")
+
+
+def test_a_writer_that_changes_nothing_on_a_dirty_trail_is_told_so(space):
+    space = fix_space(space)
+    dirty_trail(space)
+    agents = fix_agents(write="RESULT: DONE\n")
+    run = engine.start(runtime(space, agents, gate_on(calc_gate)), "fix", "x", Options(yes=True, trail="t"))
+    assert run.data["status"] == "failed"
+    assert [a["gate"] for a in run.data["attempts"]["5"]] == ["the writer changed nothing"] * 3
+
+
 # ------------------------------------------------------------------ plan and review
 
 

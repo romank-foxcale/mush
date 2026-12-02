@@ -484,8 +484,10 @@ class Flow:
                     f"### Attempt {a['n']}\n\nResult: {a['result']}\n\nGate output:\n\n```\n{a['gate']}\n```"
                     for a in attempts)))
             self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
+            before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
             _, reply = self.call(role, writer, prompts.build(role, sections), Access.WRITE)
             diff = agents.diff(self.folder)
+            own = agents.diff(self.folder, since=before)
             head = prompts.header(role, reply.text) if reply.ok else None
             if head and head.endswith("STOPPED"):
                 why = prompts.section(reply.text, "Why") or prompts.section(reply.text, "Not done")
@@ -494,17 +496,18 @@ class Flow:
             installed, manual, install_error = self.install(label, dependencies, diff)
             if installed:
                 diff = agents.diff(self.folder)  # the lockfiles changed
+                own = agents.diff(self.folder, since=before)
             hits = scan.secrets(diff)
             if hits:
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
             if test and file_hash(self.folder / test["path"]) != test["sha"]:
                 raise Stop("stopped", f"the writer changed the reproduction test {test['path']}")
             if role == "test-first":
-                return self.red(label, reply, diff)
+                return self.red(label, reply, own)
             note = head or (f"the writer failed: {reply.error[:300]}" if not reply.ok else "no RESULT line")
             if install_error:
                 gate = GateRun(False, install_error)
-            elif not diff.strip():
+            elif not own.strip():
                 gate = GateRun(False, "the writer changed nothing")
             elif step.get("gate"):
                 gate = self.gate_run(label, block=True)
@@ -522,7 +525,7 @@ class Flow:
                 return {"writer": writer, "diff": diff, "flags": flags, "outside": outside,
                         "dependencies": dependencies, "installed": installed, "manual": manual,
                         "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
-            self.event(label, "the gate failed" if diff.strip() else "nothing changed")
+            self.event(label, "the gate failed" if own.strip() else "nothing changed")
         raise Stop("failed", f"the gate failed after {len(attempts)} attempt(s); the edits stay in the trail")
 
     def install(self, label: str, lines: list[str], diff: str) -> tuple[list[str], list[str], str]:
