@@ -379,25 +379,43 @@ class Flow:
                         ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
                         ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
                          else "Available for up to 5 short questions.")]
-            _, reply = self.call("planner", agent, prompts.build("planner", sections), self.access(agent))
-            if not reply.ok:
-                raise Stop("failed", f"the planner failed: {reply.error[:300]}")
-            head = prompts.header("planner", reply.text)
-            text = prompts.clean(reply.text)
+            text = self.planner_reply(label, agent, prompts.build("planner", sections))
+            head = prompts.header("planner", text)
             if head == "PLAN: READY":
                 path = self.run.folder / "plan.md"
                 path.write_text(f"# Plan: {self.data['task']}\n\n" + text.split("\n", 1)[-1].strip() + "\n",
                                 encoding="utf-8", newline="\n")
                 self.event(label, f"wrote {path}")
                 return {"instructions": path.read_text(encoding="utf-8"), "output": str(path)}
-            if head is None or alone:
-                raise Stop("failed", "the planner gave no plan" + ("" if head else " and no QUESTIONS line"))
+            if alone:
+                raise Stop("failed", "the planner gave no plan")
             questions = [line.split(":", 1)[1].strip() for line in text.splitlines()[1:]
                          if re.match(r"Q\d+:", line.strip())][:5]
             self.event(label, f"{len(questions)} question(s) for the person")
             pending[:] = questions
             self.answer(pending, qa)
         raise Stop("failed", "the planner gave no plan")
+
+    def planner_reply(self, label: str, agent: str, prompt: str) -> str:
+        """The planner's reply from its format line on. Like one_reply: text before the format line is cut, a reply
+        with no format line is asked once more with a reminder, and every unusable reply is kept in the run folder
+        (real plan run, 2026-12-02: a 17k-token plan was lost because of its first line)."""
+        for attempt in (1, 2):
+            invocation, reply = self.call("planner", agent,
+                                          prompt if attempt == 1 else prompt + prompts.format_reminder("planner"),
+                                          self.access(agent))
+            if not reply.ok:
+                self.keep_dropped(invocation, reply.text, reply.error)
+                raise Stop("failed", f"the planner failed: {reply.error[:300]}")
+            body = prompts.from_header("planner", reply.text)
+            if body is not None:
+                if body != prompts.clean(reply.text):
+                    self.event(label, f"{invocation}: cut the text before the planner format line")
+                return body
+            self.keep_dropped(invocation, reply.text, "no line in the planner format")
+            self.event(label, f"{invocation} has no line in the planner format"
+                       + ("; asking once more with a format reminder" if attempt == 1 else ""))
+        raise Stop("failed", f"the planner gave no plan and no QUESTIONS line; its replies are kept in {self.run.folder}")
 
     def answer(self, pending: list[str], qa: list[dict]) -> None:
         while pending:
