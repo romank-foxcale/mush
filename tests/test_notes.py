@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_remote
-from mush import cli, notes, trails
+from mush import cli, guide, notes, trails
 from mush import workspace as ws
 from mush.team import Team
 from mush.workspace import git
@@ -137,6 +137,40 @@ def test_sync_writes_the_block_and_keeps_the_rest(tmp_path: Path):
     assert notes.sync(w, t, notes.load(w)).written == []  # nothing changed
 
 
+def test_sync_sends_agents_to_the_mush_verbs(tmp_path: Path):
+    """A chat agent asked to review a PR or for its tasks used other skills and never mush (2026-12-02): AGENTS.md
+    and a Claude Code skill now name the verb for each job."""
+    w = space(tmp_path, {}, AREAS + '\n[plugins]\nuse = ["threads"]\n')
+    result = notes.sync(w, Team(w.config.data), [])
+    assert result.errors == []
+    agents = (w.root / "AGENTS.md").read_text(encoding="utf-8")
+    use, rules = agents.index("## Use mush first"), agents.index("## Rules")
+    assert agents.index(notes.BEGIN) < use < rules < agents.index(notes.END)
+    for command in ("`mush review <pr>`", "`mush next [area]`", "`mush check [trail]`", "`mush build", "`mush fix",
+                    "`mush plan", "`mush threads`"):
+        assert command in agents, command
+    assert "`mush data`" not in agents  # only the plugins this workspace turned on
+
+    skill = (w.root / guide.SKILL).read_text(encoding="utf-8")
+    front = skill.split("---")[1]
+    assert "name: mush" in front and all(w_ in front for w_ in ("review", "tasks", "check", "fix a bug"))
+    assert guide.MARKER in skill and "`mush review <pr>`" in skill
+    assert notes.sync(w, Team(w.config.data), []).written == []  # nothing changed
+
+
+def test_sync_keeps_a_skill_it_did_not_write(tmp_path: Path):
+    w = space(tmp_path, {".claude/skills/mush/SKILL.md": "my own skill\n"})
+    notes.sync(w, Team(w.config.data), [])
+    assert (w.root / guide.SKILL).read_text(encoding="utf-8") == "my own skill\n"
+
+
+def test_cli_init_writes_the_guide(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["init"]) == 0
+    assert "## Use mush first" in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert (tmp_path / guide.SKILL).is_file()
+
+
 def test_existing_claude_md_is_not_touched(tmp_path: Path):
     w = space(tmp_path, {"CLAUDE.md": "my own\n"})
     notes.sync(w, Team(w.config.data), [])
@@ -165,6 +199,7 @@ def test_trail_session_gets_workspace_and_area_rules(tmp_path: Path):
     assert all(m in backend_part for m in ("WS-RULE-MARKER", "BACKEND-RULE-MARKER", "DB-RULE-MARKER"))
     assert "FE-RULE-MARKER" not in backend_part
     assert "WS-RULE-MARKER" in web_part and "FE-RULE-MARKER" in web_part and "DB-RULE-MARKER" not in web_part
+    assert "## Use mush first" in trail_md.split("## Rules for backend/")[0]  # trail sessions find the verbs too
     assert (trails.root(w, "feat") / "CLAUDE.md").read_text(encoding="utf-8") == "@AGENTS.md\n"
     backend_rules = (opened["backend"] / notes.TRAIL_RULES).read_text(encoding="utf-8")
     assert "DB-RULE-MARKER" in backend_rules and "FE-RULE-MARKER" not in backend_rules
