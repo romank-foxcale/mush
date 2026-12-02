@@ -204,16 +204,40 @@ def test_the_agent_image_runs_as_amd64_and_a_gate_image_keeps_the_host_platform(
     assert platform("localhost/mush-agent-other:1") is None
 
 
-def test_the_proxy_log_is_read_until_it_stops_growing(monkeypatch):
-    """squid writes a request's line after the request ends; one read right after the agent exits can miss it."""
+NL = chr(10)
+DENIED = "1 0 10.0.0.2 TCP_DENIED/403 0 CONNECT example.com:443 - HIER_NONE/- -"
+
+
+def proxy_with_reads(monkeypatch, reads):
+    """A proxy whose access.log reads come from `reads` (the last one repeats), on a clock that only sleep moves."""
     from types import SimpleNamespace
 
-    from mush.sandbox import call as sc
-
-    line = "1 0 10.0.0.2 TCP_DENIED/403 0 CONNECT example.com:443 - HIER_NONE/- -"
-    reads = iter(["", line + "\n", line + "\n"])
-    eng = SimpleNamespace(run=lambda *a, check=True: SimpleNamespace(stdout=next(reads)))
-    monkeypatch.setattr(sc.time, "sleep", lambda s: None)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(sc.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(sc.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    queue = list(reads)
+    eng = SimpleNamespace(run=lambda *a, check=True: SimpleNamespace(stdout=queue.pop(0) if len(queue) > 1 else queue[0]))
     proxy = sc._Proxy.__new__(sc._Proxy)
     proxy.eng, proxy.name = eng, "p"
+    return proxy, clock
+
+
+def test_the_proxy_log_is_read_until_it_stops_growing(monkeypatch):
+    """squid writes a request's line after the request ends; one read right after the agent exits can miss it."""
+    proxy, _ = proxy_with_reads(monkeypatch, ["", DENIED + NL])
     assert proxy.log() == ["TCP_DENIED/403 CONNECT example.com:443"]
+
+
+def test_two_equal_reads_do_not_end_the_wait_for_a_late_line(monkeypatch):
+    """CI sandbox job, 2026-12-01 and 12-02: squid wrote the TCP_DENIED line more than 0.5 s after the agent
+    exited, two empty reads in a row ended the wait, and the line was missed."""
+    proxy, _ = proxy_with_reads(monkeypatch, ["", "", DENIED + NL])
+    assert proxy.log() == ["TCP_DENIED/403 CONNECT example.com:443"]
+
+
+def test_a_quiet_log_is_read_for_quiet_seconds_and_a_busy_one_for_settle_at_most(monkeypatch):
+    proxy, clock = proxy_with_reads(monkeypatch, [""])
+    assert proxy.log(settle=5.0, quiet=2.0) == [] and clock["t"] == 2.0
+    growing = [DENIED + NL * n for n in range(1, 40)]
+    proxy, clock = proxy_with_reads(monkeypatch, growing)
+    assert proxy.log(settle=5.0, quiet=2.0) and clock["t"] == 5.0
