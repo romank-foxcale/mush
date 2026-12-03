@@ -344,6 +344,25 @@ class Flow:
             self.event(label, warning)
         return replies
 
+    def gather_jobs(self, label: str, role: str, asks: list[tuple[str, str, str]]) -> tuple[list[dict], list[str]]:
+        """Like gather, for asks that each have their own job. A job whose agent gave no usable reply is asked once
+        more from another agent of the list (one that replied first). Returns the replies and the jobs that still
+        have none: a missing job is never counted as an agreement (real run 2026-12-03: a critic timed out, the
+        other agreed, and the plan went on as if both had)."""
+        replies = self.gather(label, role, asks, required=False)
+        done = {r["agent"] for r in replies}
+        missing = [(agent, prompt, job) for agent, prompt, job in asks if job not in {r.get("job") for r in replies}]
+        if missing:
+            others = list(dict.fromkeys([*done, *(a for a, _, _ in asks)]))
+            retry = [(next((o for o in others if o != agent), agent), prompt, job) for agent, prompt, job in missing]
+            self.event(label, "asking again for " + ", ".join(f"{job} ({agent})" for agent, _, job in retry))
+            replies += self.gather(f"{label} again", role, retry, required=False)
+        left = [job for _, _, job in asks if job not in {r.get("job") for r in replies}]
+        for job in left:
+            self.data.setdefault("missing", []).append(f"{role} {job} at step {label}")
+            self.event(label, f"{job} has no reply: it did not run")
+        return replies, left
+
     def one_reply(self, label: str, role: str, agent: str, prompt: str, job: str | None = None) -> dict | None:
         """One agent's usable reply, or None. A reply with no format line is asked once more with a reminder; a
         reply that is still unusable is kept in the run folder (dropped-<invocation>.md), never only counted."""
@@ -531,18 +550,17 @@ class Flow:
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or ""))]
         asks = [(agent, prompts.build("critique", [*sections, ("Your job", CRITIC_JOBS[k % len(CRITIC_JOBS)])]),
                  CRITIC_JOBS[k % len(CRITIC_JOBS)]) for k, agent in enumerate(critics)]
-        replies = self.gather(label, "critique", asks, required=False)
-        if not replies:
-            self.data.setdefault("warnings", []).append(f"no plan critique counted at step {label}")
-        return {"role": "critique", "replies": replies}
+        replies, missing = self.gather_jobs(label, "critique", asks)
+        return {"role": "critique", "replies": replies, "missing": missing}
 
     def plan_judge(self, label: str) -> dict:
         """The judge merges the plan and the critiques into one plan. No judge call when every critic agrees."""
         replies = self.latest("replies") or []
+        missing = self.latest("missing") or []
         if not self.council or not replies or all(prompts.header("critique", r["text"]) == "CRITIQUE: AGREE"
                                                   for r in replies):
-            self.event(label, "skipped: " + ("solo" if not self.council else "no critique" if not replies
-                                             else "every critic agrees"))
+            why = "solo" if not self.council else "no critique" if not replies else                 "every critic that replied agrees" if missing else "every critic agrees"
+            self.event(label, f"skipped: {why}")
             return {"skipped": True}
         labelled = self.labelled(replies)
         data = "\n\n".join(prompts.block("CRITIQUE", letter, r["text"]) for letter, r in labelled)
@@ -566,6 +584,8 @@ class Flow:
     def approve(self, i: int, step: dict) -> dict:
         text = self.latest("instructions") or self.latest("verdict") or ""
         self.rt.say(f"\n{text}\n")
+        for item in self.data.get("missing", []):
+            self.rt.say(f"not checked: {item} (no agent gave a usable reply)")
         if self.data.get("size"):
             self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M: one critic, three "
                         "reviewers; L: two critics, three reviewers and a gap pass). `--size` sets it yourself.")
@@ -800,15 +820,17 @@ class Flow:
         start = self.offset()
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)
-        replies = self.gather(tag, "check", [
+        replies, _ = self.gather_jobs(tag, "check", [
             (agent, prompts.build("check", [*prefix, *self.job_sections(job), ("Your job", job)]), job)
             for agent, job in pairs])
+        if not replies:
+            raise Stop("failed", f"no review job gave a usable reply at {tag}")
         if size == "L" and self.council:
             agent = who[(start + len(pairs)) % len(who)]
             reviews = "\n\n".join(prompts.block("CHECK", letter, r["text"]) for letter, r in self.labelled(replies))
             prompt = prompts.build("check", [*prefix, *self.job_sections("GAP PASS"), ("Reviews", reviews),
                                              ("Your job", "GAP PASS")])
-            gap = self.gather(f"{tag} gap", "check", [(agent, prompt, "GAP PASS")], required=False)
+            gap, _ = self.gather_jobs(f"{tag} gap", "check", [(agent, prompt, "GAP PASS")])
             replies += gap
         return replies
 
@@ -962,6 +984,10 @@ class Flow:
             self.rt.say(f"\n{self.latest('summary')}\n")
             # --yes never accepts a high finding: the person decides (judge role, Security summary)
             self.ask_person("security", "the security review rates a finding high; accept the change anyway?", False)
+        if self.data["flow"] == "build" and self.data.get("missing"):
+            # like a high security finding: --yes never accepts a check that did not run
+            self.ask_person("missing", "these checks did not run: " + "; ".join(self.data["missing"])
+                            + ". Accept the change without them?", False)
         outside = self.latest("outside") or []
         if outside:
             self.ask_person("areas", f"the diff leaves the named areas: {', '.join(outside)}; "
