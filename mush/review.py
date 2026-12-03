@@ -1,8 +1,9 @@
 """`mush review <pr>`: the team reviews a pull request at its head; the judge verifies each finding.
 
 The PR head is checked out through `gh` and git as the trail `review-<n>` (detached, read-only for the agents).
-The review flow runs on it; the verdict goes to `.mush/runs/<id>/review.md` with the judge's Refuted list and
-the lead who must approve. Nothing is posted to GitHub.
+The review flow runs on it; the verdict goes to `.mush/runs/<id>/review.md` with the judge's Refuted list, the
+lead who must approve and, last, the judge's comment drafts (also alone in `comments.md`), in the language of
+`[flows] review.comments`. Nothing is posted to GitHub.
 """
 
 from __future__ import annotations
@@ -129,9 +130,25 @@ def checkout(workspace: Workspace, pr: PullRequest) -> Path:
     return target
 
 
+def comments_language(workspace: Workspace) -> str:
+    """`[flows] review.comments`: the language of the drafted review comments; English by default."""
+    return str(workspace.config.data.get("flows", {}).get("review", {}).get("comments") or "English")
+
+
+def split_comments(verdict: str) -> tuple[str, str]:
+    """(the verdict without its `## Comments` section, the drafts in it, or '' when there are none)."""
+    match = re.search(r"^## Comments[ \t]*\n(.*?)(?=^## |\Z)", verdict, re.M | re.S)
+    if not match:
+        return verdict, ""
+    drafts = match.group(1).strip()
+    rest = (verdict[:match.start()] + verdict[match.end():]).rstrip() + "\n"
+    return rest, "" if drafts.lower() in ("", "none") else drafts
+
+
 def report(workspace: Workspace, pr: PullRequest, verdict: str, warnings: str = "") -> str:
-    """The review: the run's warnings (a degraded council), the judge's verdict, a Refuted list in every case, and
-    the approver from the diff's areas."""
+    """The review: the run's warnings (a degraded council), the judge's verdict, a Refuted list in every case, the
+    approver from the diff's areas, and last the comment drafts to copy into GitHub."""
+    verdict, drafts = split_comments(verdict)
     text = verdict.rstrip() + "\n"
     if not prompts.section(verdict, "Refuted"):
         text += "\n## Refuted\n\nNone listed by the judge.\n"
@@ -139,6 +156,7 @@ def report(workspace: Workspace, pr: PullRequest, verdict: str, warnings: str = 
     files = [(pr.repo if workspace.hub else None, f) for f in scan.files(pr.diff)]
     area, lead = team.approver(files) if files else (None, team.workspace_lead())
     text += f"\n## Approver\n\n{area or 'Whole workspace'}: {lead or 'unknown lead'}\n"
+    text += f"\n## Comments\n\n{drafts or 'None drafted.'}\n"
     return f"# Review of PR #{pr.number}: {pr.title}\n\n{pr.url} at {pr.head[:12]}\n\n{warnings}{text}"
 
 
@@ -153,11 +171,15 @@ def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | No
     run = engine.start(rt, "review", f"Review PR #{pr.number} of {name}: {pr.title}", opts,
                        {"folder": str(folder), "repos": {name: str(folder)}, "pr": pr.text, "diff": pr.diff,
                         "pr_head": pr.head, "repo": name if workspace.hub else None,
+                        "comments": comments_language(workspace),
                         **({"known": known} if known else {})})
     if run.data["status"] == "done":
         verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
         path = run.folder / "review.md"
         path.write_text(report(workspace, pr, verdict, engine.warning_lines(run.data)), encoding="utf-8", newline="\n")
+        _, drafts = split_comments(verdict)
+        if drafts:
+            (run.folder / "comments.md").write_text(drafts + "\n", encoding="utf-8", newline="\n")
         rt.say(path.read_text(encoding="utf-8"))
         rt.say(f"wrote {path}")
     return run

@@ -424,7 +424,8 @@ class Flow:
         sections = self.base_sections(self.data.get("diff") if role == "review-judge" else None)
         if role == "review-judge":
             sections += [("Pull request", prompts.block("PR", "", self.data.get("pr", ""))),
-                         ("Diff", prompts.block("DIFF", "", self.data.get("diff", ""))), *self.known()]
+                         ("Diff", prompts.block("DIFF", "", self.data.get("diff", ""))), *self.known(),
+                         ("Comment language", self.data.get("comments") or "English")]
         sections.append((f"{word}s", data))
         agent = self.agents_for(role)[0]
         self.event(label, f"judging {len(labelled)} anonymous {word.lower()}(s)")
