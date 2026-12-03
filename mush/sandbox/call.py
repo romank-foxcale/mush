@@ -180,10 +180,11 @@ class _Proxy:
         raise SandboxError("the proxy did not start in 30 s")
 
     def log(self) -> list[str]:
-        """The access lines of the call. squid writes a request's line when the request ends, and reads of a running
-        squid missed the last TCP_DENIED line in CI, even when they waited for the log to stop growing (2026-12-01,
-        12-02, 12-03). So stop squid first: on shutdown it ends every connection and writes every line. Then copy
-        the log out of the stopped container. The signal goes to squid itself: PID 1 is the image's bash entrypoint,
+        """The access lines of the call. squid writes a request's line when the request ends, so stop squid first: on
+        shutdown it ends every connection and writes every line. Then copy the log out of the stopped container.
+        A denied request is `TCP_DENIED/403`, or `TCP_DENIED_ABORTED/403` when the client closed before the error
+        page was sent (the CI flake of 2026-12-01 to 12-03: the line was there with the other code; found by
+        running the test 20 times in CI). The signal goes to squid itself: PID 1 is the image's bash entrypoint,
         which does not pass TERM on (`docker stop` waited its full 10 s; a TERM to squid takes about 3 s)."""
         self.eng.run("exec", self.name, "sh", "-c", "kill -TERM $(pidof squid)", check=False)
         try:
