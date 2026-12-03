@@ -57,7 +57,8 @@ def test_network_reaches_only_headroom(eng, image, headroom):
     assert (seen["host"], seen["ip"], seen["http"], seen["port"]) == ("403", "403", "403", "403")
     assert seen["direct"] != "0" and seen["direct_host"] != "0"
     # squid writes TCP_DENIED_ABORTED when curl closes before the 403 page is sent (1 in 20 CI runs)
-    assert any(re.match(r"TCP_DENIED(_ABORTED)?/403 CONNECT example\.com:443$", line) for line in result.proxy_log),         result.proxy_log
+    denied = r"TCP_DENIED(_ABORTED)?/403 CONNECT example\.com:443$"
+    assert any(re.match(denied, line) for line in result.proxy_log), result.proxy_log
 
 
 def make_links(trail: Path, sibling: Path) -> list[str]:
