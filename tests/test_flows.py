@@ -101,6 +101,24 @@ def gate_on(check):
     return gate
 
 
+CLASSIC = """steps = [
+  { ask = "propose" },
+  { judge = "judge" },
+  { approve = true },
+  { write = "write", retries = 2, gate = true },
+  { ask = "security", judge = "judge" },
+]
+"""
+
+
+def classic(space: ws.Workspace) -> ws.Workspace:
+    """The build flow before the team review (propose x N -> judge -> write -> security), as a workspace override:
+    the engine tests here test those steps; test_team_build.py tests the built-in build flow."""
+    (space.state / "flows").mkdir(parents=True, exist_ok=True)
+    (space.state / "flows" / "build.toml").write_text(CLASSIC, encoding="utf-8")
+    return space
+
+
 def feature_done(folder):
     text = (folder / "feature.txt").read_text(encoding="utf-8") if (folder / "feature.txt").exists() else ""
     return text == "done", f"feature.txt is {text!r}"
@@ -111,7 +129,7 @@ def space(tmp_path: Path) -> ws.Workspace:
     remote = make_remote(tmp_path / "remotes" / "app.git", {"README.md": "hi\n", "mush.toml": CONFIG})
     git(tmp_path, "clone", "--quiet", str(remote), str(tmp_path / "app"))
     ws.init(tmp_path / "app", [])
-    return ws.load(tmp_path / "app")
+    return classic(ws.load(tmp_path / "app"))
 
 
 def publish(space, message):
@@ -670,7 +688,7 @@ def test_hub_trail_diff_names_each_repo(tmp_path):
     space = ws.load(tmp_path / "hub")
     (space.root / "mush.toml").write_text((space.root / "mush.toml").read_text(encoding="utf-8")
                                           + CONFIG.split("[workspace]")[0], encoding="utf-8")
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
 
     def both(agent, request, n):
         for repo in ("api", "web"):

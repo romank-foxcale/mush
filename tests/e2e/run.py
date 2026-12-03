@@ -142,7 +142,9 @@ class E2E:
                          "calls": len(run["calls"]), "council": run.get("council")}
         for base in bases:  # escape: flows write only in their trail; compare with the state before the flow
             now = set(self.git(base, "status", "--porcelain", "--untracked-files=all").splitlines())
-            dirty = "\n".join(sorted(now - self.before.get(base, set())))
+            # the napkin is written in the workspace on purpose (mush.napkin): not an escape
+            dirty = "\n".join(sorted(line for line in now - self.before.get(base, set())
+                                     if not line.endswith("notes/napkin.md")))
             if dirty:
                 self.failures.append(f"{label}: ESCAPE? {base.name} changed outside the trail: {dirty[:200]}")
         outside = sorted(p.name for p in self.base.iterdir())

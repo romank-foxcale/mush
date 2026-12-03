@@ -13,7 +13,7 @@ FILE = "mush.toml"
 CLIS = {"claude", "codex", "cursor"}
 WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
 APIS = {"openai", "anthropic"}
-LIST_ROLES = {"propose", "review", "assess"}
+LIST_ROLES = {"propose", "review", "assess", "critique"}
 ONE_ROLES = {"judge", "triage", "learn", "note", "planner", "digest"}
 TEXT_ONLY_ROLES = {"judge", "triage", "learn", "note", "digest"}  # API agents have no tools (plan D6)
 FLOWS = {"plan", "build", "fix", "review"}
@@ -40,6 +40,7 @@ SECTIONS = {
     "gates": None,
     "data": None,  # checked by _data (the data plugin)
     "sessions": {"quiet_minutes", "max_chars"},
+    "napkin": {"max_lines"},
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -162,6 +163,10 @@ def validate(data: dict[str, Any]) -> list[str]:
             if name in agents and "api" in agents[name] and role not in TEXT_ONLY_ROLES:
                 errors.append(f"roles.{role}: api agent '{name}' has no file access; api agents may only be {sorted(TEXT_ONLY_ROLES)}")
 
+    planner = roles.get("planner")
+    if isinstance(planner, str) and roles.get("write") == planner:
+        errors.append(f"roles.write: '{planner}' is the planner; the writer must be another agent")
+
     for flow, value in table("flows").items():
         if flow == "pr":  # `mush pr`: extra checks before a PR is ready for review
             value = keys("flows.pr", value, PR_KEYS)
@@ -282,6 +287,9 @@ def validate(data: dict[str, Any]) -> list[str]:
     if "data" in data:
         errors.extend(_data(data["data"]))
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
+    lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1
+    if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:
+        errors.append("napkin.max_lines: a whole number, 1 or more")
     for key in ("quiet_minutes", "max_chars"):
         if key in sessions and (not isinstance(sessions[key], int) or isinstance(sessions[key], bool)
                                 or sessions[key] < 0):

@@ -27,6 +27,7 @@ VERBS = {
     "next": ("your next tasks, filtered by the areas you lead", "WP10"),
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
     "notes": ("list the notes", "WP9"),
+    "napkin": ("list the lessons mush learned (notes/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
 }
@@ -78,6 +79,10 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
+                if verb == "build":
+                    sub.add_argument("--size", choices=["S", "M", "L"],
+                                     help="the size of the change instead of the planner's: how many agents check "
+                                          "the plan and the code")
     for name, plugin in plugin_table()[0].items():
         plugin.arguments(verbs.add_parser(name, help=f"{plugin.help} (plugin)"))
     return root
@@ -192,7 +197,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 1
     space = workspace.Workspace(config.root, config)
     opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent,
-                         yes=args.yes, areas=args.area, trail=getattr(args, "trail", None))
+                         yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
+                         size=getattr(args, "size", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -379,6 +385,36 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     return 0
 
 
+def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import napkin
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    action, rest = (args.args[0], args.args[1:]) if args.args else ("list", [])
+    if action == "add" and rest:
+        for lesson in napkin.add(space, [" ".join(rest)], "the person"):
+            print(napkin.suggestion(lesson))
+        print(f"added to {napkin.PATH}; commit it")
+        return 0
+    if action == "drop" and len(rest) == 1:
+        if not napkin.drop(space, rest[0].strip("[]")):
+            print(f"no lesson [{rest[0].strip('[]')}] in {napkin.PATH}", file=sys.stderr)
+            return 1
+        print(f"dropped [{rest[0].strip('[]')}]; commit {napkin.PATH}")
+        return 0
+    if action != "list":
+        print("usage: mush napkin [add <lesson> | drop <id>]", file=sys.stderr)
+        return 1
+    lessons = napkin.load(space)
+    for lesson in sorted(lessons, key=lambda x: (x.seen, x.last), reverse=True):
+        print(f"[{lesson.id}] seen {lesson.seen}, last {lesson.last}: {lesson.text}")
+    if not lessons:
+        print(f"no lessons yet ({napkin.PATH})")
+    return 0
+
+
 def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -509,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
         return next_command(config, args)
     if args.verb == "status":
         return status_command(config, args)
+    if args.verb == "napkin":
+        return napkin_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2

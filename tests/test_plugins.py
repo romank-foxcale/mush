@@ -187,7 +187,9 @@ def learner(agent, prompt, n):
          "check_idea": "", "comments": keys[1:3]},
         {"name": "one-comment", "summary": "Only one.", "why": "", "area": None, "route": "note", "check_idea": "",
          "comments": keys[:1]},
-        {"name": "Bad Name", "summary": "x", "area": "nope", "route": "x", "comments": keys}]})
+        {"name": "Bad Name", "summary": "x", "area": "nope", "route": "x", "comments": keys}],
+        "lessons": [{"lesson": "Close what you open on every path.", "comments": keys[2:3]},
+                    {"lesson": "Backed by no known comment.", "comments": ["nope#1/T1"]}]})
 
 
 @pytest.fixture
@@ -227,6 +229,9 @@ def test_learn_writes_only_confirmed_valid_rules(learn_space):
     assert any("candidate 3 (one-comment) dropped: fewer than two known comments" in s for s in said)
     assert any("candidate 4 (Bad Name) dropped: its name is not kebab case; unknown area 'nope'" in s for s in said)
     assert any("1 comment(s) match an existing rule; 2 new rule(s) proposed" in s for s in said)
+    from mush import napkin
+    assert [x.text for x in napkin.load(space)] == ["Close what you open on every path."]  # no question asked
+    assert any("1 lesson(s) added to notes/napkin.md" in s for s in said)
 
 
 def test_learn_without_a_terminal_writes_nothing(learn_space):
@@ -234,7 +239,8 @@ def test_learn_without_a_terminal_writes_nothing(learn_space):
     before = sorted(p.name for p in (space.root / "notes").iterdir())
     learn.learn(plugins.Context(space, lambda: runtime(space, Team(learn=learner))), 20, None, gh,
                 confirm=lambda q: None)
-    assert sorted(p.name for p in (space.root / "notes").iterdir()) == before
+    after = sorted(p.name for p in (space.root / "notes").iterdir())
+    assert after == sorted([*before, "napkin.md"])  # no rule note; the napkin needs no yes (it is not a rule)
 
 
 # ------------------------------------------------------------------ stats and the interface
@@ -243,8 +249,8 @@ def test_learn_without_a_terminal_writes_nothing(learn_space):
 def test_stats_counts_wins_gate_passes_and_tokens(tmp_path):
     from test_flows import make_remote as _  # noqa: F401 - the flow fixtures need conftest
     space, _, _ = make_pr(tmp_path)
-    space = ws.load(space.root)
-    from test_flows import publish  # noqa: F401
+    from test_flows import classic
+    space = classic(ws.load(space.root))
     first = engine.start(runtime(space, build_agents()), "build", "one", Options(yes=True))
     second = engine.start(runtime(space, build_agents()), "build", "two", Options(council=False, agent="b", yes=True))
     table = stats.collect(space)

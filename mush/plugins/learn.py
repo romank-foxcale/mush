@@ -3,7 +3,8 @@
 Accepted: an inline thread whose line changed before the merge (GitHub marks it outdated), or a conversation
 whose latest `mush threads` verdict is VALID. The `learn` role gets them as text with people as labels, matches
 them to existing rules, and proposes new rules backed by at least two comments. mush checks every candidate,
-shows it, and writes `notes/<name>.md` only after a yes. Nothing else is written.
+shows it, and writes `notes/<name>.md` only after a yes. The other comments that teach something general become
+napkin lessons (`mush.napkin`), added on their own.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mush import notes, review
+from mush import napkin, notes, review
 from mush.agents import Access, Request
 from mush.flows import prompts, runs
 from mush.plugins import Context, Plugin, Recorder, github
@@ -129,8 +130,8 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     for warning in warnings:
         rt.say(f"warning: {warning}")
     rt.say(f"{len(prs)} merged PR(s), {len(chosen)} accepted review comment(s)")
-    if len(chosen) < 2:
-        rt.say("too few accepted comments for a rule (a rule needs two); nothing to learn")
+    if not chosen:
+        rt.say("no accepted comments; nothing to learn")
         return []
     all_notes = notes.load(workspace)
     roles = workspace.config.data.get("roles", {})
@@ -155,6 +156,13 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     for problem in problems:
         rt.say(f"warning: {problem}")
     rt.say(f"{matched} comment(s) match an existing rule; {len(candidates)} new rule(s) proposed")
+    raw = (data.get("lessons") if isinstance(data, dict) else None) or []
+    lessons = [str(x.get("lesson", "")) for x in raw if isinstance(raw, list) and isinstance(x, dict)
+               and any(c in keys for c in x.get("comments") or [])]
+    if lessons:
+        for lesson in napkin.add(workspace, lessons, "a human review comment"):
+            rt.say(napkin.suggestion(lesson))
+        rt.say(f"{len(lessons)} lesson(s) added to {napkin.PATH}; commit it")
     ask = confirm or rt.confirm
     written: list[Path] = []
     for candidate in candidates:

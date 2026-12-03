@@ -45,6 +45,7 @@ JOBS = [
     ("Plan work, assess a risk", "`mush plan \"<task>\"`"),
     ("Who leads what", "`mush team --json`"),
     ("Record a rule, decision or debt", "`mush note \"<text>\"`; list them with `mush notes [area]`"),
+    ("Mistakes the team made before (read them before you change code)", "`mush napkin` (`notes/napkin.md`)"),
     ("Progress of a run", "`mush status [run]`"),
 ]
 

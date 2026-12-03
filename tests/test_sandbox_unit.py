@@ -208,36 +208,31 @@ NL = chr(10)
 DENIED = "1 0 10.0.0.2 TCP_DENIED/403 0 CONNECT example.com:443 - HIER_NONE/- -"
 
 
-def proxy_with_reads(monkeypatch, reads):
-    """A proxy whose access.log reads come from `reads` (the last one repeats), on a clock that only sleep moves."""
+def proxy_with_log(tmp_path, text):
+    """A proxy whose engine records its commands; `cp` writes `text` as the copied access.log (None: no file)."""
     from types import SimpleNamespace
 
-    clock = {"t": 0.0}
-    monkeypatch.setattr(sc.time, "monotonic", lambda: clock["t"])
-    monkeypatch.setattr(sc.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
-    queue = list(reads)
-    eng = SimpleNamespace(run=lambda *a, check=True: SimpleNamespace(stdout=queue.pop(0) if len(queue) > 1 else queue[0]))
+    calls = []
+
+    def run(*args, check=True, timeout=120):
+        calls.append(args)
+        if args[0] == "cp" and text is not None:
+            Path(args[2]).write_text(text, encoding="utf-8")
+        return SimpleNamespace(stdout="", returncode=0)
     proxy = sc._Proxy.__new__(sc._Proxy)
-    proxy.eng, proxy.name = eng, "p"
-    return proxy, clock
+    proxy.eng, proxy.name, proxy.work = SimpleNamespace(run=run), "p", tmp_path
+    return proxy, calls
 
 
-def test_the_proxy_log_is_read_until_it_stops_growing(monkeypatch):
-    """squid writes a request's line after the request ends; one read right after the agent exits can miss it."""
-    proxy, _ = proxy_with_reads(monkeypatch, ["", DENIED + NL])
+def test_the_proxy_log_is_read_after_squid_stops(tmp_path):
+    """CI sandbox job, 2026-12-01, 12-02 and 12-03: reads of a running squid missed the TCP_DENIED line, even when
+    they waited until the log stopped growing. squid writes every line on shutdown, so stop it, then copy the log."""
+    proxy, calls = proxy_with_log(tmp_path, DENIED + NL + "not a log line" + NL)
     assert proxy.log() == ["TCP_DENIED/403 CONNECT example.com:443"]
+    assert [c[0] for c in calls] == ["exec", "wait", "cp"] and calls[2][1] == "p:/var/log/squid/access.log"
+    assert "kill -TERM $(pidof squid)" in calls[0]
 
 
-def test_two_equal_reads_do_not_end_the_wait_for_a_late_line(monkeypatch):
-    """CI sandbox job, 2026-12-01 and 12-02: squid wrote the TCP_DENIED line more than 0.5 s after the agent
-    exited, two empty reads in a row ended the wait, and the line was missed."""
-    proxy, _ = proxy_with_reads(monkeypatch, ["", "", DENIED + NL])
-    assert proxy.log() == ["TCP_DENIED/403 CONNECT example.com:443"]
-
-
-def test_a_quiet_log_is_read_for_quiet_seconds_and_a_busy_one_for_settle_at_most(monkeypatch):
-    proxy, clock = proxy_with_reads(monkeypatch, [""])
-    assert proxy.log(settle=5.0, quiet=2.0) == [] and clock["t"] == 2.0
-    growing = [DENIED + NL * n for n in range(1, 40)]
-    proxy, clock = proxy_with_reads(monkeypatch, growing)
-    assert proxy.log(settle=5.0, quiet=2.0) and clock["t"] == 5.0
+def test_no_proxy_log_is_no_lines(tmp_path):
+    proxy, _ = proxy_with_log(tmp_path, None)
+    assert proxy.log() == []

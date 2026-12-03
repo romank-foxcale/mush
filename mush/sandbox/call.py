@@ -179,21 +179,20 @@ class _Proxy:
             time.sleep(0.25)
         raise SandboxError("the proxy did not start in 30 s")
 
-    def log(self, settle: float = 5.0, quiet: float = 2.0) -> list[str]:
-        """squid writes a request's line after the request ends, so read until the log has not changed for `quiet`
-        seconds (at most `settle` seconds in all). Two equal reads 0.5 s apart were not enough: squid sometimes
-        wrote the last line later, and the CI sandbox test missed its TCP_DENIED line (2026-12-01 and 12-02)."""
-        start = time.monotonic()
-        lines = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
-        changed = start
-        while True:
-            now = time.monotonic()
-            if now - changed >= quiet or now - start >= settle:
-                break
-            time.sleep(0.5)
-            read = self.eng.run("exec", self.name, "cat", "/var/log/squid/access.log", check=False).stdout
-            if read != lines:
-                lines, changed = read, time.monotonic()
+    def log(self) -> list[str]:
+        """The access lines of the call. squid writes a request's line when the request ends, and reads of a running
+        squid missed the last TCP_DENIED line in CI, even when they waited for the log to stop growing (2026-12-01,
+        12-02, 12-03). So stop squid first: on shutdown it ends every connection and writes every line. Then copy
+        the log out of the stopped container. The signal goes to squid itself: PID 1 is the image's bash entrypoint,
+        which does not pass TERM on (`docker stop` waited its full 10 s; a TERM to squid takes about 3 s)."""
+        self.eng.run("exec", self.name, "sh", "-c", "kill -TERM $(pidof squid)", check=False)
+        try:
+            self.eng.run("wait", self.name, timeout=15, check=False)
+        except SandboxError:  # still running: copy what it wrote so far
+            pass
+        target = self.work / "access.log"
+        self.eng.run("cp", f"{self.name}:/var/log/squid/access.log", str(target), check=False)
+        lines = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
         out = []
         for line in lines.splitlines():
             parts = line.split()
