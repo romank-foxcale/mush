@@ -143,7 +143,8 @@ def report(workspace: Workspace, pr: PullRequest, verdict: str, warnings: str = 
 
 
 def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | None = None,
-           run_gh: Callable[[list[str], Path], str] = gh):
+           run_gh: Callable[[list[str], Path], str] = gh, known: str = ""):
+    """known: findings the person refuted or accepted in earlier rounds (`mush pr` extra checks)."""
     workspace = rt.workspace
     name, number = pick_repo(workspace, pr_arg, repo)
     pr = fetch(workspace, name, number, run_gh)
@@ -151,7 +152,8 @@ def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | No
     rt.say(f"PR #{pr.number} {pr.title!r}: {len(scan.files(pr.diff))} file(s), head {pr.head[:12]}, trail {folder}")
     run = engine.start(rt, "review", f"Review PR #{pr.number} of {name}: {pr.title}", opts,
                        {"folder": str(folder), "repos": {name: str(folder)}, "pr": pr.text, "diff": pr.diff,
-                        "pr_head": pr.head, "repo": name if workspace.hub else None})
+                        "pr_head": pr.head, "repo": name if workspace.hub else None,
+                        **({"known": known} if known else {})})
     if run.data["status"] == "done":
         verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
         path = run.folder / "review.md"

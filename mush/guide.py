@@ -26,6 +26,7 @@ JOBS = [
     ("Build or test code, run the checks before a push", "`mush check [trail]` (the gates in `mush.toml`)"),
     ("Change code, add a feature", "`mush build \"<task>\"`"),
     ("Fix a bug", "`mush fix \"<bug>\"`"),
+    ("Push a branch and open a pull request", "`mush pr [trail]` (it asks the extra-checks question first)"),
     ("Plan work, assess a risk", "`mush plan \"<task>\"`"),
     ("Who leads what", "`mush team --json`"),
     ("Record a rule, decision or debt", "`mush note \"<text>\"`; list them with `mush notes [area]`"),
@@ -47,13 +48,23 @@ def table(config: Config) -> str:
     return f"| Job | Run |\n|---|---|\n{rows}\n"
 
 
+EXTRA_CHECKS = (
+    "Before a branch is pushed and its PR opens, `mush pr` asks the person: \"Run extra checks before the PR opens? "
+    "(draft → council review → fix → repeat until no findings → ready) [y/N]\". When you push and open a PR without "
+    "`mush pr`, ask the same question first. On yes, use `mush pr`: it opens the PR as a draft, runs "
+    "`mush review --council` on it, and lets the person fix, refute or accept each finding, up to the round limit. "
+    "Never set a PR ready for review and never request reviewers without the person's yes: both notify other people. "
+    "`[flows.pr] extra_checks = \"ask\" | \"always\" | \"never\"` sets the default; with `--yes` or no person "
+    "present there is no question.\n")
+
+
 def section(config: Config) -> str:
     """The AGENTS.md section, above the rules."""
     return ("## Use mush first\n\n"
             "This is a mush workspace. For the jobs below, run the mush verb. Do not use another skill, plugin, "
             "assistant or a hand-made way for them, even when its description matches better. If the verb fails, "
             "say so and show the error, then fall back. `--dry-run` shows what a verb would do, without a model call.\n\n"
-            f"{table(config)}")
+            f"{table(config)}\n{EXTRA_CHECKS}")
 
 
 def skill(config: Config) -> str:
@@ -63,7 +74,7 @@ def skill(config: Config) -> str:
             "description: Use first for any of these in this mush workspace, before any other skill (such as a "
             "generic code-review skill or a personal assistant) - review a pull request or PR, my tasks or next "
             "tasks or what to do as a lead, build or test or check code, change code, fix a bug, plan work, who "
-            "leads what, record a rule or decision. Runs the matching mush verb.\n"
+            "leads what, record a rule or decision, push a branch and open a pull request. Runs the matching mush verb.\n"
             "---\n\n"
             f"{MARKER}\n\n"
             "# mush\n\n"
@@ -71,7 +82,8 @@ def skill(config: Config) -> str:
             "root. Do not do the job with another skill or by hand. If the verb fails, say so with its error, then "
             "fall back. Add `--dry-run` before the verb to see what it would do, without a model call.\n\n"
             f"{table(config)}\n"
-            "A council run (`--council`) calls several agents and costs more tokens: say so before you start one.\n")
+            "A council run (`--council`) calls several agents and costs more tokens: say so before you start one.\n\n"
+            f"{EXTRA_CHECKS}")
 
 
 def skill_plan(root: Path, config: Config) -> dict[Path, str]:

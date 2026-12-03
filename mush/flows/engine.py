@@ -234,6 +234,11 @@ class Flow:
     def base_sections(self, diff: str | None = None) -> list[tuple[str, str]]:
         return [("Rules", self.rules(diff)), ("Task", self.data["task"]), ("Areas", self.areas_text())]
 
+    def known(self) -> list[tuple[str, str]]:
+        """Findings the person refuted or accepted in an earlier review round of the same PR (`mush pr`)."""
+        known = self.data.get("known")
+        return [("Known decisions", prompts.block("DECISIONS", "", known))] if known else []
+
     # ------------------------------------------------------------ steps
 
     def ask(self, i: int, step: dict) -> dict:
@@ -251,6 +256,7 @@ class Flow:
         if role == "review":
             sections += [("Pull request", prompts.block("PR", "", self.data.get("pr", ""))),
                          ("Diff", prompts.block("DIFF", "", diff or ""))]
+            sections += self.known()
         prompt = prompts.build(role, sections)
         who = self.agents_for(role)
         self.event(label, f"asking {len(who)} agent(s) in parallel")
@@ -332,7 +338,7 @@ class Flow:
         sections = self.base_sections(self.data.get("diff") if role == "review-judge" else None)
         if role == "review-judge":
             sections += [("Pull request", prompts.block("PR", "", self.data.get("pr", ""))),
-                         ("Diff", prompts.block("DIFF", "", self.data.get("diff", "")))]
+                         ("Diff", prompts.block("DIFF", "", self.data.get("diff", ""))), *self.known()]
         sections.append((f"{word}s", data))
         agent = self.agents_for(role)[0]
         self.event(label, f"judging {len(labelled)} anonymous {word.lower()}(s)")
@@ -646,7 +652,8 @@ class Flow:
         for manifest in self.latest("manual") or []:
             self.rt.say(f"dependency changed in {manifest}; update its lockfile yourself (no install command)")
         if self.data.get("trail"):
-            self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff, commit and push")
+            self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff and commit it, then "
+                        f"`mush pr {self.data['trail']}` pushes it and opens the PR")
         plan = self.run.folder / "plan.md"
         if self.data["flow"] == "plan" and plan.is_file():  # approved: share it with the team (mush.plans)
             from mush import plans
