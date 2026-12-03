@@ -313,3 +313,42 @@ def test_stats_per_job_counts_confirmed_findings(space):
     assert table[f"check BREAK CHECK · {finder}"]["confirmed"] == 1
     assert sum(r["confirmed"] for r in table.values()) == 1 and len([k for k in table if "RECHECK" in k]) == 2
     assert any("per 1k tok" in line for line in stats.render_jobs(table))
+
+
+def test_a_critic_that_drops_out_is_replaced_and_never_counts_as_agreement(space):
+    """Real run 2026-12-03: cursor timed out on the plan's break check, the other critic agreed, and the plan
+    went on as if both had. Now the missing job goes to another critic once."""
+    def critique(agent, request, n):
+        return "" if agent == "c" else "CRITIQUE: AGREE\n\n## Problems\n\nNone\n"
+
+    agents = team(draft=plan("L"), critique=critique)
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    jobs = [(agent, job(r)) for agent, r in calls(agents, "critique")]
+    assert ("a", "BREAK CHECK") in jobs and ("a", "TASK CHECK") in jobs  # a did the dropped break check too
+    assert "missing" not in run.data
+
+
+def test_a_check_that_no_agent_does_needs_the_person_even_with_yes(space):
+    def critique(agent, request, n):
+        return "" if job(request) == "BREAK CHECK" else "CRITIQUE: AGREE\n"
+
+    said = []
+    agents = team(draft=plan("L"), critique=critique)
+    run = engine.start(runtime(space, agents, said=said), "build", "x", Options(yes=True))
+    assert run.data["status"] == "waiting" and "these checks did not run: critique BREAK CHECK" in run.data["reason"]
+    assert any("not checked: critique BREAK CHECK" in s for s in said)
+    assert any("every critic that replied agrees" in e["text"] for e in run.events())
+    run = engine.resume(runtime(space, agents, answers=[True]), "build", run.id, Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+
+
+def test_a_review_job_that_drops_out_is_done_by_another_reviewer(space):
+    def check(agent, request, n):
+        return "" if agent == "c" and job(request) != "" else LGTM
+
+    agents = team(check=check)
+    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    done = {job(r) for agent, r in calls(agents, "check") if agent != "c"}
+    assert done == {"BREAK CHECK", "TASK CHECK", "PLAN CHECK"} and "missing" not in run.data

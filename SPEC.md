@@ -352,6 +352,7 @@ One agent plans, other agents check the plan, a different agent writes, and fres
    - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
    - **Fixes as a team.** The agent that found a finding proposes its fix; every other reviewer checks the fixes it did not propose (agree, or object with a better fix). One call per agent for all its findings. The writer of the change applies the fixes, then the gate runs.
    - Round 2 and later: the first finder and one other reviewer recheck only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
+   - **A job that drops out is not an agreement.** When a critic's or reviewer's call fails or times out, its job goes once more to another agent of the list. A job that still has no reply is listed as `not checked` at plan approval, and at the end of the build the person must accept the change without it; `--yes` never does.
    - Solo: the one agent plans, writes and reviews (`BREAK CHECK`, then `RECHECK`), with no judge and no fix cascade.
 7. **Security review** of the final diff, as before.
 

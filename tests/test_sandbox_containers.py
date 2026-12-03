@@ -5,6 +5,7 @@ A stub Headroom runs on the host, as the real one does.
 """
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,7 +56,9 @@ def test_network_reaches_only_headroom(eng, image, headroom):
     assert seen["headroom"] == "200", result
     assert (seen["host"], seen["ip"], seen["http"], seen["port"]) == ("403", "403", "403", "403")
     assert seen["direct"] != "0" and seen["direct_host"] != "0"
-    assert any("TCP_DENIED/403 CONNECT example.com:443" in line for line in result.proxy_log)
+    # squid writes TCP_DENIED_ABORTED when curl closes before the 403 page is sent (1 in 20 CI runs)
+    denied = r"TCP_DENIED(_ABORTED)?/403 CONNECT example\.com:443$"
+    assert any(re.match(denied, line) for line in result.proxy_log), result.proxy_log
 
 
 def make_links(trail: Path, sibling: Path) -> list[str]:
