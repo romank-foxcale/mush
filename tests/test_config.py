@@ -95,6 +95,13 @@ def test_api_agent_only_in_text_roles():
         "roles.propose: api agent 'glm' has no file access; api agents may only be ['digest', 'judge', 'learn', 'note', 'triage']"]
 
 
+def test_review_comments_language_only_on_the_review_flow():
+    assert errors_of('[flows]\nreview = { comments = "Japanese" }\n') == []
+    assert errors_of('[flows]\nreview = { comments = " " }\nbuild = { comments = "Japanese" }\n') == [
+        "flows.review.comments: the language of the drafted review comments, e.g. \"Japanese\"",
+        "flows.build: unknown key 'comments'"]
+
+
 def test_cursor_cannot_be_the_fixed_writer():
     text = '[agents]\ng = { cli = "cursor", model = "m" }\n[roles]\nwrite = "g"\n'
     assert errors_of(text) == ["roles.write: agent 'g' cannot write; use a claude or codex agent, or \"winner\""]

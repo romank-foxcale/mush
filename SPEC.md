@@ -46,7 +46,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush plan "<task>"` | Risk audit by the team, then an agreed plan with acceptance checks. |
 | `mush build "<task>"` | Open a trail: one agent plans, others check the plan, another agent writes, the gate runs, and the team reviews and fixes the change until LGTM (see Build: plan, write, review). |
 | `mush fix "<bug>"` | Diagnose the root cause, add a failing test, fix, gate. |
-| `mush review <pr>` | Team reviews a PR; the judge verifies each finding. |
+| `mush review <pr>` | Team reviews a PR; the judge verifies each finding and drafts the review comments to copy (`#<n> path:line:` blocks, also in the run's `comments.md`). |
 | `mush pr [trail]` | Push a trail's branch and open its PR. First asks whether to run extra checks (see Pull requests). |
 | `mush check` | Run the gates. A pass stamps the tree; push needs a stamp. |
 | `mush lock` | Write `mush.lock`: each repo's commit and each gate image. |
@@ -87,7 +87,7 @@ triage  = "glm"             # cheap model: turns meeting notes and messages into
 plan   = { council = true }
 build  = { council = true }
 fix    = { council = false, agent = "gpt" }
-review = { council = true }
+review = { council = true, comments = "Japanese" }   # comments: language of the drafted review comments (default English)
 pr     = { extra_checks = "ask", max_rounds = 3, reviewers = ["dana"] }   # see Pull requests
 
 [napkin]

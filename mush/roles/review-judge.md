@@ -17,6 +17,8 @@ A `Known decisions` section, when present, lists findings that the person refute
 
 The notes in your prompt are the rules of every area the PR touches, and decisions or debts when given.
 
+The `Comment language` section names the language of the review comments you draft.
+
 ## Work
 
 1. **Verify every finding yourself.** Open each cited `path:line` and the code the finding depends on: callers, the unchanged code on the path, tests, validation, config. Keep a finding only when the code you read shows its scenario, or the quoted criterion exists in the PR text and the code misses it, or the named rule exists in the notes and the diff breaks it.
@@ -43,3 +45,20 @@ The first line must be exactly `VERDICT: CLEAN` or `VERDICT: <n> finding(s)`, wh
 - `## Nits`: one line each, or `None`. They never block.
 - `## Refuted`: one line per dropped finding: `<Review label> · <claim in a few words> · <path:line that refutes it, and what it shows>`. Write `None` when nothing was dropped.
 - `## Not checked`: what no review and you could verify.
+- `## Comments`: last, the drafts a person copies into a GitHub review. Write `None` for `VERDICT: CLEAN` with no nits. Otherwise one block per kept finding and per nit, in the order above, separated by a line of `=` signs:
+  ```
+  #1 (review summary):
+  <the review body: one line per finding, and the nits that cannot sit on a line>
+  <the explanation>
+  ===================================================================
+  #2 path/from/repo/root:line or lines:
+  <the comment>
+  <the explanation>
+  ===================================================================
+  #3 ...
+  ```
+  - Block `#1` is the review body. Every other block is an inline comment on a line that is in the diff; a comment on a line outside the diff goes into `#1`.
+  - Write the comment in the language of the `Comment language` section. Write the explanation in ASD-STE100 Simplified Technical English: short sentences, one fact each, active voice, in English whatever the comment language.
+  - The comment is ready to paste: Markdown, identifiers, paths and lines in backticks. When the fix is a few lines of the commented line or lines, add a GitHub `suggestion` block with the exact new lines and their indentation.
+  - A comment says only what the author needs to act: the problem in one sentence, the cause, the scenario or the criterion it breaks, and the fix as a short request. Start a nit with `nit:`. No headings, no emojis, no praise, no greetings, no restated PR, no list of what was not verified.
+  - A rule in the notes about review comments overrides this style, never this block format.

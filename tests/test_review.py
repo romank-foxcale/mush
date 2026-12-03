@@ -93,6 +93,34 @@ def test_review_without_a_refuted_list_still_has_one(tmp_path):
     assert "## Refuted\n\nNone listed by the judge." in (run.folder / "review.md").read_text(encoding="utf-8")
 
 
+DRAFTS = ("#1 (review summary):\nThe migration drops a table.\nThe migration deletes data.\n" + "=" * 67 +
+          "\n#2 db/m.sql:1:\n`drop table x` deletes the data. Rename the table instead.\nThe line deletes data.")
+
+
+def test_the_comment_drafts_come_last_and_alone_in_comments_md(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    judge = JUDGE.replace("## Refuted", f"## Comments\n\n{DRAFTS}\n\n## Refuted")
+    team = Agents(review=GOOD, review_judge=judge)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    prompt = next(r.prompt for role, _, r in team.calls if role == "review-judge")
+    assert "## Comment language\n\nEnglish\n" in prompt  # the default
+    text = (run.folder / "review.md").read_text(encoding="utf-8")
+    assert text.count("## Comments") == 1 and text.endswith(f"## Comments\n\n{DRAFTS}\n")
+    assert text.index("## Refuted") < text.index("## Approver") < text.index("## Comments")
+    assert (run.folder / "comments.md").read_text(encoding="utf-8") == DRAFTS + "\n"
+
+
+def test_the_comment_language_comes_from_the_config_and_none_writes_no_file(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    space.config.data.setdefault("flows", {})["review"] = {"comments": "Japanese"}
+    team = Agents(review=GOOD, review_judge="VERDICT: CLEAN\n\n## Findings\n\nNone\n\n## Comments\n\nNone\n")
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    prompt = next(r.prompt for role, _, r in team.calls if role == "review-judge")
+    assert "## Comment language\n\nJapanese\n" in prompt
+    assert (run.folder / "review.md").read_text(encoding="utf-8").endswith("## Comments\n\nNone drafted.\n")
+    assert not (run.folder / "comments.md").exists()
+
+
 def test_solo_review_has_no_judge(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
     team = agents()

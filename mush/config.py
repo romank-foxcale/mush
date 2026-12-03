@@ -182,9 +182,11 @@ def validate(data: dict[str, Any]) -> list[str]:
         if flow not in FLOWS:
             errors.append(f"flows.{flow}: unknown flow; flows are {sorted(FLOWS)}")
             continue
-        value = keys(f"flows.{flow}", value, FLOW_KEYS)
+        value = keys(f"flows.{flow}", value, FLOW_KEYS | ({"comments"} if flow == "review" else set()))
         if "council" in value and not isinstance(value["council"], bool):
             errors.append(f"flows.{flow}.council: must be true or false")
+        if "comments" in value and not (isinstance(value["comments"], str) and value["comments"].strip()):
+            errors.append("flows.review.comments: the language of the drafted review comments, e.g. \"Japanese\"")
         if "agent" in value:
             agent_ref(f"flows.{flow}.agent", value["agent"])
 
