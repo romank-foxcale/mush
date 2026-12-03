@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from pathlib import Path
@@ -342,3 +343,85 @@ def test_a_draft_without_a_status_line_becomes_active_and_other_statuses_still_f
     assert draft.text.startswith("---\nkind: rule\nstatus: active\nsummary: Do x.\n")
     kept = parse_draft("NOTE: notes/x.md\n\n---\nkind: rule\nstatus: superseded\nsummary: Do x.\n---\n\nWhy.\n")
     assert "status: superseded" in kept.text and "status: active" not in kept.text
+
+
+# ------------------------------------------------------------ memory ideas: learn as you go, index first, the hook
+
+
+def test_the_guide_asks_agents_to_record_lessons_with_mush_note(tmp_path: Path):
+    w = space(tmp_path, RULES)
+    notes.sync(w, Team(w.config.data), notes.load(w))
+    agents = (w.root / "AGENTS.md").read_text(encoding="utf-8")
+    assert "**Learn as you go.**" in agents and '`mush note "<what you learned>"` at once' in agents
+    assert agents.index("Learn as you go") < agents.index("## Rules")
+    skill = (w.root / guide.SKILL).read_text(encoding="utf-8")
+    assert "lesson learned" in skill.split("---")[1] and "**Learn as you go.**" in skill
+
+
+def test_the_rules_are_an_index_that_points_to_the_notes(tmp_path: Path):
+    w = space(tmp_path, RULES)
+    notes.sync(w, Team(w.config.data), notes.load(w))
+    agents = (w.root / "AGENTS.md").read_text(encoding="utf-8")
+    assert "Each line is the summary of one note. Open the note when your work touches its area" in agents
+    assert agents.index("Each line is the summary") < agents.index("WS-RULE-MARKER")
+    (tmp_path / "e").mkdir()
+    empty = space(tmp_path / "e", {})
+    notes.sync(empty, Team(empty.config.data), [])
+    assert "Each line is the summary" not in (empty.root / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_too_many_area_rules_give_a_short_index_instead_of_an_error(tmp_path: Path):
+    many = {f"notes/b{i}.md": note(area="backend", summary=f"B{i} " + "x" * 400) for i in range(90)}
+    w = space(tmp_path, {**many, "notes/ws.md": note(summary="WS-RULE-MARKER: keep it.")})
+    result = notes.sync(w, Team(w.config.data), notes.load(w))
+    assert result.errors == [] and len(result.warnings) == 1 and "rule count" in result.warnings[0]
+    agents = (w.root / "AGENTS.md").read_text(encoding="utf-8")
+    assert len(agents.encode()) <= notes.MAX_BYTES
+    assert "WS-RULE-MARKER" in agents and "B1 x" not in agents  # workspace rules in full, the area in short
+    assert "- 90 rule(s): before you change files of this area, run `mush notes backend`" in agents
+
+
+SESSIONS = AREAS + '\n[plugins]\nuse = ["sessions"]\n'
+
+
+def hooks_of(w) -> dict:
+    return json.loads((w.root / guide.SETTINGS).read_text(encoding="utf-8"))["hooks"]
+
+
+def test_the_sessions_plugin_gets_a_session_start_hook_in_the_local_settings(tmp_path: Path):
+    w = space(tmp_path, {}, SESSIONS)
+    result = notes.sync(w, Team(w.config.data), [])
+    assert w.root / guide.SETTINGS in result.written
+    [group] = hooks_of(w)["SessionStart"]
+    assert group["matcher"] == "startup"
+    assert group["hooks"] == [{"type": "command", "command": guide.hook_command()}]
+    assert "-I -m mush.cli sessions --pending" in group["hooks"][0]["command"]
+    assert git(w.root, "status", "--porcelain", "--", ".claude/settings.local.json").stdout == ""  # excluded
+    assert notes.sync(w, Team(w.config.data), []).written == []  # nothing changed
+
+
+def test_the_hook_keeps_other_settings_and_goes_when_the_plugin_is_off(tmp_path: Path):
+    mine = {"permissions": {"allow": ["Bash(ls)"]},
+            "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo hi"}]}],
+                      "Stop": [{"hooks": [{"type": "command", "command": "echo bye"}]}]}}
+    w = space(tmp_path, {".claude/settings.local.json": json.dumps(mine)}, SESSIONS)
+    notes.sync(w, Team(w.config.data), [])
+    data = json.loads((w.root / guide.SETTINGS).read_text(encoding="utf-8"))
+    assert data["permissions"] == mine["permissions"] and data["hooks"]["Stop"] == mine["hooks"]["Stop"]
+    assert data["hooks"]["SessionStart"][0] == mine["hooks"]["SessionStart"][0]
+    assert len(data["hooks"]["SessionStart"]) == 2
+    (w.root / "mush.toml").write_text(AREAS, encoding="utf-8")  # the plugin is off
+    w = ws.load(w.root)
+    notes.sync(w, Team(w.config.data), [])
+    assert json.loads((w.root / guide.SETTINGS).read_text(encoding="utf-8")) == mine
+
+
+def test_no_settings_file_without_the_plugin_and_a_broken_one_is_not_touched(tmp_path: Path):
+    w = space(tmp_path, {})
+    notes.sync(w, Team(w.config.data), [])
+    assert not (w.root / guide.SETTINGS).exists()
+    (tmp_path / "b").mkdir()
+    broken = space(tmp_path / "b", {".claude/settings.local.json": "{not json"}, SESSIONS)
+    result = notes.sync(broken, Team(broken.config.data), [])
+    assert result.errors == [] and "not settings JSON" in result.warnings[0] and "by hand" in result.warnings[0]
+    assert (broken.root / guide.SETTINGS).read_text(encoding="utf-8") == "{not json"
