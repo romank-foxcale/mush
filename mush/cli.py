@@ -406,6 +406,8 @@ def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
             print(f"error: {error}", file=sys.stderr)
         return 1
     result = notes.sync(space, the_team, all_notes, dry_run=args.dry_run)
+    for warning in result.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     for error in result.errors:
         print(f"error: {error}", file=sys.stderr)
     for path in result.written:
@@ -431,6 +433,8 @@ def init_sync(folder: Path, dry_run: bool) -> int:
         print("not synced: the notes have errors; fix them and run `mush sync`", file=sys.stderr)
         return 0
     result = notes.sync(space, team.Team(config.data), all_notes)
+    for warning in result.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     for error in result.errors:
         print(f"error: {error}", file=sys.stderr)
     for path in result.written:
