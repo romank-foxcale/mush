@@ -47,6 +47,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush build "<task>"` | Open a trail, run the build flow, gate the result. |
 | `mush fix "<bug>"` | Diagnose the root cause, add a failing test, fix, gate. |
 | `mush review <pr>` | Team reviews a PR; the judge verifies each finding. |
+| `mush pr [trail]` | Push a trail's branch and open its PR. First asks whether to run extra checks (see Pull requests). |
 | `mush check` | Run the gates. A pass stamps the tree; push needs a stamp. |
 | `mush lock` | Write `mush.lock`: each repo's commit and each gate image. |
 | `mush team` | Show the areas, their leads and the hierarchy. |
@@ -84,6 +85,7 @@ plan   = { council = true }
 build  = { council = true }
 fix    = { council = false, agent = "gpt" }
 review = { council = true }
+pr     = { extra_checks = "ask", max_rounds = 3, reviewers = ["dana"] }   # see Pull requests
 
 [repos]                     # omit for 0 or 1 repo
 api = { url = "github.com/acme/api" }
@@ -308,6 +310,36 @@ steps = [
 **A writer is judged on its own edits.** A trail can hold work that is not committed yet. A write step compares the trail after the agent with the trail just before it, so "the test-first agent changed only tests" and "the writer changed nothing" are about that agent's edits only. The diff the run reports and the gate still cover the whole trail against its last commit.
 
 **One provider only.** A council does not need several providers: `propose = ["sol", "luna"]` with `judge = "luna"` mixes models of one provider. `propose = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
+
+## Pull requests
+
+`mush pr [trail]` pushes a trail's branch and opens its PR. `mush build` and `mush fix` end with a trail to review and commit; `mush pr` is the next step. It needs a clean trail with at least one commit that the base branch does not have (in a hub, `--repo` when more than one repo has commits). The title and body come from the commits, or from `--title` and `--body-file`. mush shows them and pushes only after a yes. The push goes through the `pre-push` stamp check, and the title and body through the no-attribution check.
+
+**Extra checks** find problems before human reviewers see the PR. A draft PR notifies no reviewer and cannot be merged, so the council can review the real PR, with its real title, body and diff. Before the push, mush asks:
+
+```
+Run extra checks before the PR opens? (draft → council review → fix → repeat until no findings → ready) [y/N]
+```
+
+- No: the PR opens ready for review, as usual.
+- Yes: the loop below.
+- `[flows.pr] extra_checks = "ask" | "always" | "never"` sets the default for the workspace; `[repos.<repo>] extra_checks` sets it for one repo of a hub. The default is `"ask"`.
+- `--yes`, and every run with no person at a terminal, asks nothing: they use the setting, and `"ask"` counts as `"never"`.
+
+The loop:
+
+1. Push the branch and open the PR as a draft, with the approved title and body.
+2. `mush review --council` reviews the draft. Refuted and accepted findings of earlier rounds go to the reviewers and the judge as known decisions, so the council does not raise them again. A finding that matches one of them keeps its decision without a question.
+3. mush shows each finding with its own check: `confirmed` (the judge verified it against the code), `not checked` (the judge marked it unconfirmed), and the judge's refuted list. A council can be wrong; for example, a reviewer can use the wrong date for "today".
+4. The person decides each finding: fix it with the fix flow, change it with the build flow (no reproduction test, for example a document), change the PR text, refute it, or accept it as a known limit. A refute or an accept needs a reason. A fix runs on the same trail with the gates and becomes one commit; the round's commits are pushed to the draft together. A new PR text is shown as a diff and edited only after a yes.
+5. When something changed, go back to step 2.
+6. When a review has no findings, or only refuted or accepted ones, mush asks: `The council found no open issues. Set PR #N ready for review and request <reviewers>? [y/N]`. Yes: `gh pr ready`, then the reviewers are requested. No, or nobody to answer: the PR stays a draft.
+
+`max_rounds` (default 3) limits the reviews. When the limit is reached with fixes that no review has seen, or a fix run does not finish, or nobody can decide a finding, mush stops and lists the open findings; the PR stays a draft. Reviewers are `[flows.pr] reviewers` (musher ids or GitHub logins), else the lead who must approve the diff's areas; never the person who opens the PR.
+
+Each round is recorded in `.mush/prs/<repo>-<number>.json`: the review run, the commit it reviewed, the findings, and the decision and reason for each. `<repo>-<number>.md` is the report of all rounds. Running `mush pr` again on the same PR continues the rounds, so the limit holds across runs.
+
+mush never sets a PR ready and never requests reviewers without a yes: both notify other people.
 
 ## Workspaces
 

@@ -43,7 +43,9 @@ SECTIONS = {
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
-REPO_KEYS = {"url", "after", "branch"}
+REPO_KEYS = {"url", "after", "branch", "extra_checks"}
+PR_KEYS = {"extra_checks", "max_rounds", "reviewers"}
+EXTRA_CHECKS = ("ask", "always", "never")
 MUSHER_KEYS = {"github"}
 AREA_KEYS = {"repo", "in", "paths", "lead"}
 
@@ -161,6 +163,17 @@ def validate(data: dict[str, Any]) -> list[str]:
                 errors.append(f"roles.{role}: api agent '{name}' has no file access; api agents may only be {sorted(TEXT_ONLY_ROLES)}")
 
     for flow, value in table("flows").items():
+        if flow == "pr":  # `mush pr`: extra checks before a PR is ready for review
+            value = keys("flows.pr", value, PR_KEYS)
+            if "extra_checks" in value and value["extra_checks"] not in EXTRA_CHECKS:
+                errors.append(f"flows.pr.extra_checks: one of {', '.join(EXTRA_CHECKS)}")
+            rounds = value.get("max_rounds", 1)
+            if isinstance(rounds, bool) or not isinstance(rounds, int) or rounds < 1:
+                errors.append("flows.pr.max_rounds: a whole number, 1 or more")
+            who = value.get("reviewers", [])
+            if not isinstance(who, list) or not all(isinstance(w, str) and w for w in who):
+                errors.append("flows.pr.reviewers: a list of musher ids or GitHub logins")
+            continue
         if flow not in FLOWS:
             errors.append(f"flows.{flow}: unknown flow; flows are {sorted(FLOWS)}")
             continue
@@ -175,6 +188,8 @@ def validate(data: dict[str, Any]) -> list[str]:
         repo = keys(f"repos.{name}", repo, REPO_KEYS)
         if "branch" in repo and not (isinstance(repo["branch"], str) and repo["branch"].strip()):
             errors.append(f"repos.{name}.branch: the branch that trails start from, e.g. \"develop\"")
+        if "extra_checks" in repo and repo["extra_checks"] not in EXTRA_CHECKS:
+            errors.append(f"repos.{name}.extra_checks: one of {', '.join(EXTRA_CHECKS)}")
         for dep in repo.get("after", []):
             if dep not in repos:
                 errors.append(f"repos.{name}.after: unknown repo '{dep}'")

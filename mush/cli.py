@@ -20,6 +20,7 @@ VERBS = {
     "build": ("open a trail, run the build flow, gate the result", "WP5"),
     "fix": ("diagnose, add a failing test, fix, gate", "WP5"),
     "review": ("the team reviews a pull request; the judge verifies each finding", "WP11"),
+    "pr": ("push a trail's branch and open its pull request; asks first whether to run extra checks", "PR"),
     "check": ("run the gates; a pass stamps the tree", "WP6"),
     "lock": ("write mush.lock: each repo's commit and each gate image", "WP6"),
     "team": ("show the areas, their leads and the hierarchy", "WP8"),
@@ -50,6 +51,12 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
+        if verb == "pr":
+            sub.add_argument("--repo", help="in a hub: the repo, when the trail has commits in more than one")
+            sub.add_argument("--title", help="the PR title (default: from the commits)")
+            sub.add_argument("--body-file", type=Path, help="a file with the PR body (default: from the commits)")
+            sub.add_argument("--yes", action="store_true",
+                             help="push and open without asking; extra checks only when the setting says always")
         if verb == "next":
             sub.add_argument("--add", metavar="TASK", help="add a task; it goes to Trello only after you confirm")
             sub.add_argument("--area", help="with --add: the task's area")
@@ -230,6 +237,37 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
     for warning in run.data.get("warnings", []):
         print(f"warning: {warning}", file=sys.stderr)
     return 0 if run.data["status"] == "done" else 1
+
+
+def pr_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import pr, review
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    if len(args.args) > 1:
+        print("usage: mush pr [trail]", file=sys.stderr)
+        return 1
+    trail = args.args[0] if args.args else pr.trail_of(space, Path.cwd())
+    if trail is None:
+        print("name the trail: mush pr <trail> (or run it inside the trail's folder)", file=sys.stderr)
+        return 1
+    try:
+        body = args.body_file.read_text(encoding="utf-8-sig") if args.body_file else None
+        opts = pr.Options(trail, args.repo, args.title, body, args.yes,
+                          None if args.dry_run else team.whoami(config.data).name)
+        if args.dry_run:
+            for line in pr.describe(space, opts):
+                print(line)
+            return 0
+        rt = flows.real_runtime(space)
+        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push)
+        status = pr.open_pr(rt, opts, tools)
+    except (OSError, flows.FlowError, workspace.WorkspaceError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0 if status in ("open", "ready", "draft") else 3
 
 
 def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -461,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         return plugin_command(config, args.verb, args)
     if args.verb in ("plan", "build", "fix"):
         return flow_command(config, args)
+    if args.verb == "pr":
+        return pr_command(config, args)
     if args.verb == "next":
         return next_command(config, args)
     if args.verb == "status":
