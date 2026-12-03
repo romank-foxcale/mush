@@ -55,7 +55,7 @@ def test_network_reaches_only_headroom(eng, image, headroom):
     assert seen["headroom"] == "200", result
     assert (seen["host"], seen["ip"], seen["http"], seen["port"]) == ("403", "403", "403", "403")
     assert seen["direct"] != "0" and seen["direct_host"] != "0"
-    assert any("TCP_DENIED/403 CONNECT example.com:443" in line for line in result.proxy_log)
+    assert any("TCP_DENIED/403 CONNECT example.com:443" in line for line in result.proxy_log), result.proxy_log
 
 
 def make_links(trail: Path, sibling: Path) -> list[str]:
