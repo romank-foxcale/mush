@@ -34,11 +34,3 @@ jobs:
       - run: uv run pytest -q tests/test_sandbox_containers.py tests/test_agents_containers.py tests/test_gates_containers.py
         env:
           MUSH_CONTAINER_TESTS: "1"
-      - name: TEMPORARY flake hunt (remove before merge)
-        if: always()
-        env:
-          MUSH_CONTAINER_TESTS: "1"
-        run: |
-          for i in $(seq 20); do
-            uv run pytest -q tests/test_sandbox_containers.py -k network_reaches_only_headroom 2>&1 | grep -E "passed|failed|AssertionError|^E " | sed "s/^/run $i: /"
-          done
