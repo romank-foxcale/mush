@@ -46,6 +46,45 @@ def collect(workspace: Workspace, flow: str | None = None) -> dict[str, dict[str
     return table
 
 
+JOB_FIELDS = ("calls", "confirmed", "input", "output", "seconds")
+
+
+def jobs(workspace: Workspace, flow: str | None = None) -> dict[str, dict[str, float]]:
+    """Per review job and agent (`check BREAK CHECK · a`): calls, findings the judge confirmed, tokens and time.
+    Confirmed findings per 1,000 tokens show which job and model earn their cost."""
+    table: dict[str, dict[str, float]] = {}
+    for run in runs.all_runs(workspace):
+        if flow and run.data.get("flow") != flow:
+            continue
+        confirmed: dict[str, int] = {}
+        for loop in run.data.get("loops", {}).values():
+            for round_ in loop.get("rounds", []):
+                for invocation, n in (round_.get("confirmed") or {}).items():
+                    confirmed[invocation] = confirmed.get(invocation, 0) + n
+        for call in run.data.get("calls", []):
+            if not call.get("job"):
+                continue
+            r = table.setdefault(f"{call['role']} {call['job']} · {call['agent']}", dict.fromkeys(JOB_FIELDS, 0))
+            r["calls"] += 1
+            r["confirmed"] += confirmed.get(call["id"], 0)
+            r["seconds"] += call.get("seconds") or 0
+            for key in ("input", "output"):
+                r[key] += (call.get("tokens") or {}).get(key, 0)
+    return table
+
+
+def render_jobs(table: dict[str, dict[str, float]]) -> list[str]:
+    if not table:
+        return []
+    lines = ["", f"{'job · agent':<34} {'calls':>5} {'confirmed':>9} {'per 1k tok':>10} {'time':>7}"]
+    for name, r in sorted(table.items()):
+        tokens = r["input"] + r["output"]
+        rate = f"{1000 * r['confirmed'] / tokens:.2f}" if tokens else "-"
+        lines.append(f"{name:<34} {int(r['calls']):>5} {int(r['confirmed']):>9} {rate:>10} {r['seconds']:>6.0f}s")
+    lines.append("confirmed: review findings the judge kept; per 1k tok: confirmed findings per 1,000 tokens")
+    return lines
+
+
 def render(table: dict[str, dict[str, float]]) -> list[str]:
     if not table:
         return ["no agent calls yet"]
@@ -64,14 +103,15 @@ def render(table: dict[str, dict[str, float]]) -> list[str]:
 def arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--flow", help="only runs of this flow (plan, build, fix, review, threads, learn)")
     parser.add_argument("--json", action="store_true", help="machine-readable")
+    parser.add_argument("--jobs", action="store_true", help="with --json: per review job and agent instead")
 
 
 def run(ctx: Context, args: argparse.Namespace) -> int:
     table = collect(ctx.workspace, args.flow)
     if args.json:
-        print(json.dumps(table, indent=2))
+        print(json.dumps(jobs(ctx.workspace, args.flow) if args.jobs else table, indent=2))
     else:
-        print("\n".join(render(table)))
+        print("\n".join(render(table) + render_jobs(jobs(ctx.workspace, args.flow))))
     return 0
 
 

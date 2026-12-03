@@ -12,6 +12,11 @@ A flow is a list of steps (`mush/flows/builtin/<flow>.toml`, or `.mush/flows/<fl
 |                                        | starts a fresh writer with the attempts log                       |
 | `{ write = "test-first", red = true }` | the reproduction test; the gate must fail and name the test       |
 | `{ gate = true, evidence = true }`     | the gate output becomes the investigators' evidence               |
+| `{ draft = "draft" }`                  | one planner (`[roles] planner`) writes the plan and its size      |
+| `{ ask = "critique" }`                 | critics check the plan, one job each; S: none, M: one, L: all    |
+| `{ judge = "plan-judge" }`             | merges plan and critiques; no call when every critic agrees      |
+| `{ loop = "check", rounds = 3 }`       | the review loop: fresh reviewers with one job each, the judge,   |
+|                                        | fixes from the finders checked by the others, the writer, the gate |
 
 Council off (`--solo`, or `[flows] <flow>.council = false`): one agent, no judge, the same approve, write and gate.
 A gate run inside a flow writes no stamp; the trees are blocked until the flow ends, so no push carries evidence
@@ -31,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from mush import agents, notes, trails
+from mush import agents, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.config import WRITING_CLIS
 from mush.flows import prompts, runs, scan
@@ -42,16 +47,27 @@ from mush.workspace import Workspace, git_out
 
 BUILTIN = Path(__file__).parent / "builtin"
 FLOWS = ("plan", "build", "fix", "review")
-KINDS = ("ask", "judge", "approve", "write", "gate", "interview")
-ASK_ROLES = {"propose", "investigate", "assess", "review", "security"}
-JUDGE_ROLES = {"judge", "review-judge", "assess-judge"}
+KINDS = ("ask", "judge", "approve", "write", "gate", "interview", "draft", "loop")
+ASK_ROLES = {"propose", "investigate", "assess", "review", "security", "critique"}
+JUDGE_ROLES = {"judge", "review-judge", "assess-judge", "plan-judge"}
+ONE_AGENT = JUDGE_ROLES | {"check-judge"}
 WRITE_ROLES = {"write", "test-first"}
 INTERVIEW_ROLES = {"planner"}
+# role -> the [roles] key that names its agents
 SOURCE = {"propose": "propose", "investigate": "propose", "assess": "assess", "review": "review",
-          "security": "review", "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "planner": "planner"}
+          "security": "review", "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "planner": "planner",
+          "draft": "planner", "critique": "critique", "plan-judge": "judge", "check": "review", "check-judge": "judge",
+          "fix-propose": "review", "fix-check": "review"}
 LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment", "review": "Review",
-         "security": "Review"}
+         "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
+SIZES = ("S", "M", "L")
+CRITIC_JOBS = ("TASK CHECK", "BREAK CHECK")  # in this order: an M plan gets only the first
+CHECK_JOBS = ("BREAK CHECK", "TASK CHECK", "PLAN CHECK")  # an S change gets only the first
+# a diff on one of these paths, or a large diff, is reviewed as L whatever the planner said
+RISKY = re.compile(r"auth|login|passw|secret|token|credential|permission|crypt|migrat|payment|billing|"
+                   r"\.github/workflows|deploy|dockerfile|compose", re.I)
+LARGE = (15, 400)  # files, changed lines
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
@@ -95,6 +111,30 @@ class Options:
     yes: bool = False
     areas: list[str] = field(default_factory=list)
     trail: str | None = None
+    size: str | None = None  # S, M or L: the person's choice wins over the planner's
+
+
+def diff_size(diff: str) -> str:
+    """L for a large diff or one on a risky path, else S: the diff can only raise the planner's size."""
+    files = scan.files(diff)
+    changed = sum(1 for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---")))
+    return "L" if len(files) > LARGE[0] or changed > LARGE[1] or any(RISKY.search(f) for f in files) else "S"
+
+
+def blocks(text: str, title: str = "Findings") -> list[str]:
+    """The `### ` blocks of a section; 'None' is no block."""
+    found: list[list[str]] = []
+    for line in prompts.section(text, title).splitlines():
+        if line.startswith("### "):
+            found.append([])
+        if found:
+            found[-1].append(line)
+    return ["\n".join(b).strip() for b in found if "\n".join(b).strip()]
+
+
+def block_id(block: str) -> str | None:
+    match = re.match(r"### (F\d+)\b", block)
+    return match.group(1) if match else None
 
 
 def load_steps(workspace: Workspace, flow: str) -> list[dict]:
@@ -114,7 +154,7 @@ def load_steps(workspace: Workspace, flow: str) -> list[dict]:
             continue
         value = step[kind]
         allowed = {"ask": ASK_ROLES, "judge": JUDGE_ROLES, "write": WRITE_ROLES,
-                   "interview": INTERVIEW_ROLES}.get(kind)
+                   "interview": INTERVIEW_ROLES, "draft": {"draft"}, "loop": {"check"}}.get(kind)
         if allowed and value not in allowed:
             errors.append(f"step {n}: {kind} = {value!r}; one of {', '.join(sorted(allowed))}")
         if "judge" in step and kind == "ask" and step.get("judge") not in JUDGE_ROLES:
@@ -186,15 +226,17 @@ class Flow:
         value = self.config.data.get("roles", {}).get(SOURCE[role])
         if value is None:
             value = [name for name, spec in self.config.agents.items() if "cli" in spec]
+            if role == "critique":  # by default the planner does not check its own plan
+                value = [name for name in value if name != self.planner()] or value
         names = [value] if isinstance(value, str) else list(value)
         if not names:
             raise Stop("failed", f"no agent for {role}: set [roles] {SOURCE[role]}")
-        return names[:1] if role in JUDGE_ROLES else names
+        return names[:1] if role in ONE_AGENT else names
 
     def access(self, agent: str) -> Access:
         return Access.TEXT if "api" in self.config.agents[agent] else Access.READ
 
-    def call(self, role: str, agent: str, prompt: str, access: Access) -> tuple[str, Reply]:
+    def call(self, role: str, agent: str, prompt: str, access: Access, job: str | None = None) -> tuple[str, Reply]:
         invocation = f"{role}-{agent}-{secrets.token_hex(3)}"  # unique even for the same agent twice (M15)
         trail = None if access is Access.TEXT else self.folder
         try:
@@ -205,7 +247,8 @@ class Flow:
             self.data["calls"].append({"id": invocation, "role": role, "agent": agent, "ok": reply.ok,
                                        "error": reply.error[:500], "seconds": reply.seconds,
                                        "tool_calls": reply.tool_calls,
-                                       "tokens": asdict(reply.tokens) if reply.tokens else None})
+                                       "tokens": asdict(reply.tokens) if reply.tokens else None,
+                                       **({"job": job} if job else {})})
             self.run.save()
         return invocation, reply
 
@@ -231,8 +274,21 @@ class Flow:
             return f"The whole workspace (lead: {self.team.workspace_lead() or 'unknown'})."
         return "\n".join(f"- {a} (lead: {self.team.lead(a) or 'unknown'})" for a in named)
 
+    def lessons(self) -> str:
+        return napkin.render(napkin.load(self.ws)) or "None yet."
+
     def base_sections(self, diff: str | None = None) -> list[tuple[str, str]]:
-        return [("Rules", self.rules(diff)), ("Task", self.data["task"]), ("Areas", self.areas_text())]
+        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()), ("Task", self.data["task"]),
+                ("Areas", self.areas_text())]
+
+    def learn(self, items: list[str], source: str) -> None:
+        """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
+        if not items:
+            return
+        reached = napkin.add(self.ws, items, source)
+        self.event("napkin", f"{len(items)} lesson(s) from {source}")
+        for lesson in reached:
+            self.data.setdefault("suggest", []).append(napkin.suggestion(lesson))
 
     def known(self) -> list[tuple[str, str]]:
         """Findings the person refuted or accepted in an earlier review round of the same PR (`mush pr`)."""
@@ -244,6 +300,8 @@ class Flow:
     def ask(self, i: int, step: dict) -> dict:
         role = step["ask"]
         label = f"{i + 1} {role}"
+        if role == "critique":
+            return self.critique(label)
         diff = self.latest("diff") or self.data.get("diff")
         sections = self.base_sections(diff if role in ("security", "review") else None)
         if role == "investigate":
@@ -258,18 +316,7 @@ class Flow:
                          ("Diff", prompts.block("DIFF", "", diff or ""))]
             sections += self.known()
         prompt = prompts.build(role, sections)
-        who = self.agents_for(role)
-        self.event(label, f"asking {len(who)} agent(s) in parallel")
-        with ThreadPoolExecutor(max_workers=len(who)) as pool:
-            replies = [r for r in pool.map(lambda agent: self.one_reply(label, role, agent, prompt), who) if r]
-        if not replies:
-            raise Stop("failed", f"no valid {role} reply")
-        self.event(label, f"{len(replies)} valid repl{'y' if len(replies) == 1 else 'ies'}")
-        if self.council and len(replies) < len(who):
-            warning = (f"council degraded at step {label}: {len(replies)} of {len(who)} {role} replies counted; "
-                       f"the dropped ones are kept in {self.run.folder}")
-            self.data.setdefault("warnings", []).append(warning)
-            self.event(label, warning)
+        replies = self.gather(label, role, [(agent, prompt, None) for agent in self.agents_for(role)])
         result: dict = {"role": role, "replies": replies}
         if role == "security":
             result["severity"] = max((prompts.header(role, r["text"]).split()[-1] for r in replies), key=SEVERITY.index)
@@ -279,12 +326,30 @@ class Flow:
             self.event(label, f"highest severity: {result['severity']}")
         return result
 
-    def one_reply(self, label: str, role: str, agent: str, prompt: str) -> dict | None:
+    def gather(self, label: str, role: str, asks: list[tuple[str, str, str | None]], required: bool = True) -> list[dict]:
+        """(agent, prompt, job) asks in parallel, each in a new call: the usable replies. Fewer than asked is a
+        degraded council and says so; none at all fails the run when the step needs a reply."""
+        if not asks:
+            return []
+        self.event(label, f"asking {len(asks)} agent(s) in parallel")
+        with ThreadPoolExecutor(max_workers=len(asks)) as pool:
+            replies = [r for r in pool.map(lambda a: self.one_reply(label, role, a[0], a[1], a[2]), asks) if r]
+        if not replies and required:
+            raise Stop("failed", f"no valid {role} reply")
+        self.event(label, f"{len(replies)} valid repl{'y' if len(replies) == 1 else 'ies'}")
+        if self.council and len(replies) < len(asks):
+            warning = (f"council degraded at step {label}: {len(replies)} of {len(asks)} {role} replies counted; "
+                       f"the dropped ones are kept in {self.run.folder}")
+            self.data.setdefault("warnings", []).append(warning)
+            self.event(label, warning)
+        return replies
+
+    def one_reply(self, label: str, role: str, agent: str, prompt: str, job: str | None = None) -> dict | None:
         """One agent's usable reply, or None. A reply with no format line is asked once more with a reminder; a
         reply that is still unusable is kept in the run folder (dropped-<invocation>.md), never only counted."""
         for attempt in (1, 2):
             invocation, reply = self.call(role, agent, prompt if attempt == 1 else prompt + prompts.format_reminder(role),
-                                          self.access(agent))
+                                          self.access(agent), job)
             if not reply.ok:
                 self.keep_dropped(invocation, reply.text, reply.error)
                 self.event(label, f"{invocation} dropped: {reply.error[:200]}")
@@ -293,7 +358,7 @@ class Flow:
             if body is not None:
                 if body != prompts.clean(reply.text):
                     self.event(label, f"{invocation}: cut the text before the {role} format line")
-                return {"id": invocation, "agent": reply.agent, "text": body}
+                return {"id": invocation, "agent": reply.agent, "text": body, **({"job": job} if job else {})}
             self.keep_dropped(invocation, reply.text, f"no line in the {role} format")
             self.event(label, f"{invocation} has no line in the {role} format"
                        + ("; asking once more with a format reminder" if attempt == 1 else "; dropped"))
@@ -323,6 +388,8 @@ class Flow:
     def judge(self, i: int, step: dict) -> dict:
         role = step["judge"]
         label = f"{i + 1} {role}"
+        if role == "plan-judge":
+            return self.plan_judge(label)
         replies = self.latest("replies")
         asked = self.latest("role")
         if not self.council:
@@ -439,9 +506,69 @@ class Flow:
         roles = self.config.data.get("roles", {})
         return roles.get("planner") or roles.get("judge") or next(n for n, a in self.config.agents.items() if "cli" in a)
 
+    # ------------------------------------------------------------ build: plan, critique, final plan
+
+    def draft(self, i: int, step: dict) -> dict:
+        """One planner writes the plan and its size; a different agent writes the code (`choose_writer`)."""
+        label = f"{i + 1} draft"
+        agent = self.planner()
+        reply = self.one_reply(label, "draft", agent, prompts.build("draft", self.base_sections()))
+        if reply is None:
+            raise Stop("failed", f"the planner gave no plan; its replies are kept in {self.run.folder}")
+        head, _, body = reply["text"].partition("\n")
+        size = self.opts.size or head.split()[-1]
+        self.data["size"] = size
+        self.event(label, f"{agent} wrote the plan; size {size}" + (" (your --size)" if self.opts.size else ""))
+        return {"draft": body.strip(), "planner": agent, "size": size, "instructions": body.strip()}
+
+    def critique(self, label: str) -> dict:
+        """Critics check the plan, one job each: S skips them, M asks only the first (the task check)."""
+        size = self.data.get("size", "M")
+        if not self.council or size == "S":
+            self.event(label, "skipped: " + ("solo" if not self.council else "size S"))
+            return {"role": "critique", "replies": [], "skipped": True}
+        critics = self.agents_for("critique")[:1 if size == "M" else None]
+        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or ""))]
+        asks = [(agent, prompts.build("critique", [*sections, ("Your job", CRITIC_JOBS[k % len(CRITIC_JOBS)])]),
+                 CRITIC_JOBS[k % len(CRITIC_JOBS)]) for k, agent in enumerate(critics)]
+        replies = self.gather(label, "critique", asks, required=False)
+        if not replies:
+            self.data.setdefault("warnings", []).append(f"no plan critique counted at step {label}")
+        return {"role": "critique", "replies": replies}
+
+    def plan_judge(self, label: str) -> dict:
+        """The judge merges the plan and the critiques into one plan. No judge call when every critic agrees."""
+        replies = self.latest("replies") or []
+        if not self.council or not replies or all(prompts.header("critique", r["text"]) == "CRITIQUE: AGREE"
+                                                  for r in replies):
+            self.event(label, "skipped: " + ("solo" if not self.council else "no critique" if not replies
+                                             else "every critic agrees"))
+            return {"skipped": True}
+        labelled = self.labelled(replies)
+        data = "\n\n".join(prompts.block("CRITIQUE", letter, r["text"]) for letter, r in labelled)
+        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
+                    ("Critiques", data)]
+        agent = self.agents_for("plan-judge")[0]
+        self.event(label, f"judging {len(labelled)} anonymous critique(s)")
+        _, reply = self.call("plan-judge", agent, prompts.build("plan-judge", sections), self.access(agent))
+        if not reply.ok:
+            raise Stop("failed", f"the plan judge failed: {reply.error[:300]}")
+        head = prompts.header("plan-judge", reply.text)
+        if head is None:
+            raise Stop("failed", "the plan judge's reply does not start with a PLAN line")
+        text = prompts.clean(reply.text)
+        self.event(label, head)
+        if head == "PLAN: REJECTED":
+            raise Stop("rejected", "the judge rejected the plan: " + prompts.section(text, "Reasoning")[:500])
+        return {"labels": {letter: r["id"] for letter, r in labelled}, "verdict": text, "head": head,
+                "instructions": prompts.section(text, "Instructions for the writer") or text}
+
     def approve(self, i: int, step: dict) -> dict:
         text = self.latest("instructions") or self.latest("verdict") or ""
         self.rt.say(f"\n{text}\n")
+        if self.data.get("size"):
+            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M: one critic, three "
+                        "reviewers; L: two critics, three reviewers and a gap pass). `--size` sets it yourself.")
         self.rt.say(f"Areas:\n{self.areas_text()}")
         if self.data["flow"] == "plan":
             areas = prompts.section(text, "Areas")
@@ -468,23 +595,32 @@ class Flow:
             raise Stop("failed", "no agent can write: add a claude or codex agent")
         if not self.council and self.data["agent"] in writers:
             return self.data["agent"]
+        planner = self.latest("planner")  # the planner never writes its own plan, when another agent can
+        if planner and any(w != planner for w in writers):
+            writers = [w for w in writers if w != planner]
         setting = self.config.data.get("roles", {}).get("write", "winner")
         if self.council and setting != "winner":
-            return setting
+            if setting in writers:
+                return setting
+            self.event("write", f"[roles] write = {setting} is the planner; another agent writes")
         if self.latest("pick") in writers:
             return self.latest("pick")
         counts = runs.writes_per_agent(self.ws)
         return min(writers, key=lambda name: (counts.get(name, 0), writers.index(name)))
 
-    def write(self, i: int, step: dict) -> dict:
+    def write(self, i: int, step: dict, instructions: str | None = None, key: str | None = None,
+              writer: str | None = None) -> dict:
+        """One writer and the gate after each attempt. The review loop passes its fixes as `instructions`, its own
+        attempts `key` and the writer of the change."""
         role = step["write"]
         label = f"{i + 1} {role}"
-        writer = self.choose_writer()
-        attempts = self.data.setdefault("attempts", {}).setdefault(str(i), [])
+        writer = writer or self.choose_writer()
+        attempts = self.data.setdefault("attempts", {}).setdefault(key or str(i), [])
         test = self.latest("test") if step.get("keep_test") else None
         retries = int(step.get("retries", 0))
         while len(attempts) <= retries:
-            sections = [*self.base_sections(), ("Instructions for the writer", self.latest("instructions") or "")]
+            sections = [*self.base_sections(),
+                        ("Instructions for the writer", instructions or self.latest("instructions") or "")]
             if attempts:
                 sections.append(("Earlier attempts", "\n\n".join(
                     f"### Attempt {a['n']}\n\nResult: {a['result']}\n\nGate output:\n\n```\n{a['gate']}\n```"
@@ -528,7 +664,12 @@ class Flow:
                 outside = self.outside(diff)
                 if outside:
                     self.event(label, "the diff leaves the named areas: " + ", ".join(outside))
+                if len(attempts) > 1:  # a later attempt fixed what an earlier one broke
+                    self.learn(napkin.items(prompts.section(reply.text, "Lesson")), "a fixed gate failure")
                 return {"writer": writer, "diff": diff, "flags": flags, "outside": outside,
+                        "handoff": "\n\n".join(f"{title}:\n{prompts.section(reply.text, title)}"
+                                               for title in ("Handoff", "Not done")
+                                               if prompts.section(reply.text, title)),
                         "dependencies": dependencies, "installed": installed, "manual": manual,
                         "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
             self.event(label, "the gate failed" if own.strip() else "nothing changed")
@@ -592,6 +733,196 @@ class Flow:
         leave = sorted((a for a in touched if not named & set(self.team.chain(a))), key=lambda a: a or "")
         return [f"{a or 'workspace'} (lead: {self.team.lead(a) or 'unknown'})" for a in leave]
 
+    # ------------------------------------------------------------ build: the review loop
+
+    def loop(self, i: int, step: dict) -> dict:
+        """Fresh reviewers with one job each → the judge verifies (no judge when all say LGTM) → the finders
+        propose fixes, the other reviewers check them → the writer applies them → the gate → a recheck of the fix
+        diff. Ends at LGTM, or stops with the open findings after `rounds` reviews. Nits never block."""
+        label = f"{i + 1} review"
+        rounds = int(step.get("rounds", 3))
+        state = self.data.setdefault("loops", {}).setdefault(str(i), {"rounds": []})
+        writer = self.latest("writer")
+        if writer is None:
+            raise Stop("failed", "the review loop needs a write step before it")
+        size = self.opts.size or max(self.data.get("size", "M"), diff_size(agents.diff(self.folder)), key=SIZES.index)
+        self.event(label, f"size {size}")
+        out: dict = {}
+        while len(state["rounds"]) < rounds:
+            n = len(state["rounds"])
+            diff = agents.diff(self.folder)
+            tag = f"{label} round {n + 1}"
+            replies = self.first_checks(tag, size, diff) if n == 0 else \
+                self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""))
+            verdict = self.check_verdict(tag, replies, diff)
+            state["rounds"].append({"replies": replies, **verdict})
+            self.report(state["rounds"])
+            self.run.save()
+            if verdict["lgtm"]:
+                self.event(tag, "LGTM" + (" (with nits)" if verdict["nits"] else ""))
+                return {**out, "review": "LGTM", "rounds": n + 1, "nits": verdict["nits"],
+                        "output": str(self.run.folder / "review.md")}
+            self.event(tag, f"{len(verdict['findings'])} finding(s) to fix")
+            if n + 1 == rounds:
+                break
+            fixes = self.fixes(tag, verdict["findings"], diff)
+            before = agents.snapshot(self.folder)
+            out = self.write(i, {"write": "write", "retries": 2, "gate": True}, fixes, f"{i}-fix{n + 1}", writer)
+            state["fix_diff"] = agents.diff(self.folder, since=before)
+            self.run.save()
+        left = state["rounds"][-1]["findings"]
+        raise Stop("stopped", f"{len(left)} finding(s) still open after {rounds} review round(s); see "
+                              f"{self.run.folder / 'review.md'}; the edits stay in the trail")
+
+    def reviewers(self) -> list[str]:
+        return self.agents_for("check")
+
+    def offset(self) -> int:
+        """Which agent gets which job changes from run to run, so no model always does the same job."""
+        return int(hashlib.sha256(self.run.id.encode()).hexdigest(), 16)
+
+    def check_prefix(self, diff: str) -> list[tuple[str, str]]:
+        """The context pack every reviewer of a round shares, first, so the providers can cache it."""
+        files = "\n".join(f"- {f}" for f in scan.files(diff)) or "None"
+        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()), ("Areas", self.areas_text()),
+                ("Changed files", files), ("Diff", prompts.block("DIFF", "", diff))]
+
+    def job_sections(self, job: str) -> list[tuple[str, str]]:
+        """Each job sees only what it needs: the task check does not see the plan, the break check sees no task."""
+        task = ("Task", self.data["task"])
+        plan = ("Plan", prompts.block("PLAN", "", self.latest("instructions") or ""))
+        handoff = ("Handoff", prompts.block("HANDOFF", "", self.latest("handoff") or "None"))
+        return {"TASK CHECK": [task], "PLAN CHECK": [task, plan, handoff], "GAP PASS": [task, plan]}.get(job, [])
+
+    def first_checks(self, tag: str, size: str, diff: str) -> list[dict]:
+        who = self.reviewers()  # solo: the one agent
+        jobs = [CHECK_JOBS[k % len(CHECK_JOBS)] for k in range(1 if size == "S" else len(who))]
+        start = self.offset()
+        pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
+        prefix = self.check_prefix(diff)
+        replies = self.gather(tag, "check", [
+            (agent, prompts.build("check", [*prefix, *self.job_sections(job), ("Your job", job)]), job)
+            for agent, job in pairs])
+        if size == "L" and self.council:
+            agent = who[(start + len(pairs)) % len(who)]
+            reviews = "\n\n".join(prompts.block("CHECK", letter, r["text"]) for letter, r in self.labelled(replies))
+            prompt = prompts.build("check", [*prefix, *self.job_sections("GAP PASS"), ("Reviews", reviews),
+                                             ("Your job", "GAP PASS")])
+            gap = self.gather(f"{tag} gap", "check", [(agent, prompt, "GAP PASS")], required=False)
+            replies += gap
+        return replies
+
+    def recheck(self, tag: str, findings: list[dict], fix_diff: str) -> list[dict]:
+        """Later rounds: the first finder and one other reviewer check the fix diff only."""
+        who = self.reviewers()
+        finders = [a for f in findings for a in f["finders"] if a in who]
+        first = finders[0] if finders else who[0]
+        pairs = [first] + ([next(a for a in who if a != first)] if self.council and any(a != first for a in who)
+                           else [])
+        text = "\n\n".join(f["text"] for f in findings)
+        sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
+                    ("Areas", self.areas_text()), ("Findings of the last round", prompts.block("FINDINGS", "", text)),
+                    ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", "RECHECK")]
+        prompt = prompts.build("check", sections)
+        return self.gather(tag, "check", [(agent, prompt, "RECHECK") for agent in pairs])
+
+    def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
+        """LGTM without a judge when every reviewer says so; else the judge verifies. Solo: the one review is it."""
+        nits = "\n".join(line for r in replies for line in napkin.items(prompts.section(r["text"], "Nits")))
+        if all(prompts.header("check", r["text"]) == "CHECK: LGTM" for r in replies):
+            self.event(tag, "every reviewer says LGTM: no judge call")
+            return {"lgtm": True, "text": "", "findings": [], "nits": nits}
+        if not self.council:
+            only = replies[0]
+            found = [{"id": f"F{k}", "text": b.replace("### ", f"### F{k} ", 1), "finders": [only["agent"]]}
+                     for k, b in enumerate(blocks(only["text"]), 1)] or [self.unparsed(only["text"], [only["agent"]])]
+            return {"lgtm": False, "text": only["text"], "findings": found, "nits": nits}
+        labelled = self.labelled(replies)
+        data = "\n\n".join(prompts.block("CHECK", letter, f"Job: {r.get('job', '?')}\n\n{r['text']}")
+                           for letter, r in labelled)
+        sections = [*self.check_prefix(diff), ("Task", self.data["task"]),
+                    *self.job_sections("PLAN CHECK")[1:], ("Reviews", data)]
+        agent = self.agents_for("check-judge")[0]
+        self.event(tag, f"judging {len(labelled)} anonymous review(s)")
+        _, reply = self.call("check-judge", agent, prompts.build("check-judge", sections), self.access(agent))
+        if not reply.ok:
+            raise Stop("failed", f"the review judge failed: {reply.error[:300]}")
+        head = prompts.header("check-judge", reply.text)
+        if head is None:
+            raise Stop("failed", "the review judge's reply does not start with a VERDICT line")
+        text = prompts.clean(reply.text)
+        by_label = dict(labelled)
+        found, confirmed = [], {}
+        for k, b in enumerate(blocks(text), 1):
+            labels = re.findall(r"\bCheck ([A-Z])\b", next((line for line in b.splitlines()
+                                                             if line.startswith("Found by:")), ""))
+            who = [by_label[x] for x in labels if x in by_label]
+            for reply_ in who:
+                confirmed[reply_["id"]] = confirmed.get(reply_["id"], 0) + 1
+            found.append({"id": block_id(b) or f"F{k}", "text": b, "finders": [r["agent"] for r in who]})
+        lgtm = head == "VERDICT: LGTM"
+        if not lgtm and not found:  # CHANGES without blocks mush can read: never read as LGTM
+            found = [self.unparsed(text, [])]
+        if not lgtm:
+            self.learn(napkin.items(prompts.section(text, "Lessons")), "a review finding")
+        nits = "\n".join(napkin.items(prompts.section(text, "Nits"))) or nits
+        return {"lgtm": lgtm, "text": text, "head": head, "findings": [] if lgtm else found, "nits": nits,
+                "labels": {letter: r["id"] for letter, r in labelled}, "confirmed": confirmed}
+
+    @staticmethod
+    def unparsed(text: str, finders: list[str]) -> dict:
+        body = prompts.section(text, "Findings") or text
+        return {"id": "F1", "text": f"### F1 (the findings, as the review wrote them)\n{body}", "finders": finders}
+
+    def fixes(self, tag: str, findings: list[dict], diff: str) -> str:
+        """The finder of each finding proposes its fix; every other reviewer checks the fixes it did not propose
+        (one call per agent for all its findings). The writer gets each finding, its fix and the objections."""
+        who = self.reviewers()
+        proposals: dict[str, str] = {}
+        objections: dict[str, list[str]] = {}
+        if self.council:
+            prefix = [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()),
+                      ("Areas", self.areas_text()), ("Diff", prompts.block("DIFF", "", diff))]
+            owner = {f["id"]: (f["finders"] or [who[0]])[0] for f in findings}
+            mine = {agent: [f for f in findings if owner[f["id"]] == agent] for agent in dict.fromkeys(owner.values())}
+            asks = [(agent, prompts.build("fix-propose", [*prefix, ("Findings", prompts.block(
+                "FINDINGS", "", "\n\n".join(f["text"] for f in items)))]), None) for agent, items in mine.items()]
+            for reply in self.gather(f"{tag} fixes", "fix-propose", asks, required=False):
+                for b in blocks("## Fixes\n" + reply["text"].partition("\n")[2], "Fixes"):
+                    if block_id(b):
+                        proposals[block_id(b)] = b.partition("\n")[2].strip()
+            checks = []
+            for agent in who:
+                theirs = [f for f in findings if owner[f["id"]] != agent and f["id"] in proposals]
+                if theirs:
+                    text = "\n\n".join(f"{f['text']}\n\nProposed fix:\n{proposals[f['id']]}" for f in theirs)
+                    checks.append((agent, prompts.build("fix-check", [*prefix, ("Findings and proposed fixes",
+                                                                                prompts.block("FIXES", "", text))]),
+                                   None))
+            for reply in self.gather(f"{tag} fix check", "fix-check", checks, required=False):
+                for b in blocks("## Objections\n" + reply["text"].partition("\n")[2], "Objections"):
+                    if block_id(b):
+                        objections.setdefault(block_id(b), []).append(b.partition("\n")[2].strip())
+        parts = ["## Review fixes", "",
+                 "Fix each finding below. Apply its proposed fix; when an objection shows with evidence that the fix "
+                 "is wrong or incomplete, apply the objection's better fix and say why. Change nothing else."]
+        for f in findings:
+            parts += ["", f["text"], "", "Proposed fix:", proposals.get(f["id"], "None: use the Fix line above."),
+                      "", "Objections:", "\n\n".join(objections.get(f["id"], [])) or "None"]
+        return "\n".join(parts)
+
+    def report(self, rounds: list[dict]) -> None:
+        """`review.md` in the run folder: each round's verdict, the open findings and the nits."""
+        lines = [f"# Review of the build: {self.data['task']}", ""]
+        for n, r in enumerate(rounds, 1):
+            result = "LGTM" if r["lgtm"] else f"{len(r['findings'])} finding(s)"
+            lines += [f"## Round {n}: {result}", ""]
+            lines += [f["text"] + "\n" for f in r["findings"]]
+            if r["nits"]:
+                lines += ["Nits (they do not block):", "", r["nits"], ""]
+        (self.run.folder / "review.md").write_text(warning_lines(self.data) + "\n".join(lines).rstrip() + "\n",
+                                                   encoding="utf-8", newline="\n")
+
     def gate(self, i: int, step: dict) -> dict:
         label = f"{i + 1} gate"
         gate = self.gate_run(label, block=not step.get("evidence"))
@@ -651,6 +982,12 @@ class Flow:
             self.rt.say(f"dependency changed in {manifest}; mush updated its lockfile")
         for manifest in self.latest("manual") or []:
             self.rt.say(f"dependency changed in {manifest}; update its lockfile yourself (no install command)")
+        if self.latest("review") == "LGTM":
+            nits = self.latest("nits")
+            self.rt.say(f"review: LGTM after {self.latest('rounds')} round(s)"
+                        + (f"; nits (they do not block):\n{nits}" if nits else ""))
+        for line in self.data.get("suggest", []):
+            self.rt.say(line)
         if self.data.get("trail"):
             self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff and commit it, then "
                         f"`mush pr {self.data['trail']}` pushes it and opens the PR")
@@ -781,8 +1118,14 @@ def describe(workspace: Workspace, flow: str, opts: Options) -> list[str]:
     for n, step in enumerate(steps, 1):
         kind = kind_of(step)
         role = step[kind]
-        if kind in ("ask", "judge"):
-            if kind == "judge" and not council:
+        if kind == "draft":
+            lines.append(f"{n}. draft (the plan): {probe.planner()}")
+        elif kind == "loop":
+            judge = f", judge {probe.agents_for('check-judge')[0]}" if council else ""
+            lines.append(f"{n}. review loop: {', '.join(probe.agents_for('check'))}{judge}, "
+                         f"up to {step.get('rounds', 3)} round(s)")
+        elif kind in ("ask", "judge"):
+            if (kind == "judge" or role == "critique") and not council:
                 lines.append(f"{n}. {role}: skipped (solo)")
                 continue
             lines.append(f"{n}. {role}: {', '.join(probe.agents_for(role))}")

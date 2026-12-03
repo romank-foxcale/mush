@@ -1,8 +1,12 @@
-# build: propose xN -> judge -> approve -> write (gate after each attempt) -> security review
+# build: plan (one planner) -> critique (S: none, M: one critic, L: two) -> the judge merges (none when every critic
+# agrees) -> approve -> write (another agent; the gate after each attempt) -> review loop (fresh reviewers, one job
+# each; the finders propose fixes, the others check them; up to 3 rounds until LGTM) -> security review
 steps = [
-  { ask = "propose" },
-  { judge = "judge" },
+  { draft = "draft" },
+  { ask = "critique" },
+  { judge = "plan-judge" },
   { approve = true },
   { write = "write", retries = 2, gate = true },
+  { loop = "check", rounds = 3 },
   { ask = "security", judge = "judge" },
 ]

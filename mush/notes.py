@@ -22,6 +22,7 @@ from mush.team import Team
 from mush.workspace import Workspace
 
 FOLDER = "notes"
+NAPKIN = "notes/napkin.md"  # lessons, not a note (mush.napkin)
 KINDS = {"rule", "decision", "debt"}
 STATUSES = {"active", "superseded"}
 KEYS = {"kind", "area", "status", "summary", "evidence", "superseded_by"}
@@ -90,7 +91,7 @@ def load(workspace: Workspace) -> list[Note]:
     if not folder.is_dir():
         return []
     return [parse(p.relative_to(workspace.root).as_posix(), p.read_text(encoding="utf-8-sig"))
-            for p in sorted(folder.rglob("*.md"))]
+            for p in sorted(folder.rglob("*.md")) if p.relative_to(workspace.root).as_posix() != NAPKIN]
 
 
 def evidence_path(workspace: Workspace, item: str) -> Path | None:

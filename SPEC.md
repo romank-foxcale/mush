@@ -44,7 +44,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 |---|---|
 | `mush init` | Create or adopt a workspace: empty folder, one repo, or a hub of repos. |
 | `mush plan "<task>"` | Risk audit by the team, then an agreed plan with acceptance checks. |
-| `mush build "<task>"` | Open a trail, run the build flow, gate the result. |
+| `mush build "<task>"` | Open a trail: one agent plans, others check the plan, another agent writes, the gate runs, and the team reviews and fixes the change until LGTM (see Build: plan, write, review). |
 | `mush fix "<bug>"` | Diagnose the root cause, add a failing test, fix, gate. |
 | `mush review <pr>` | Team reviews a PR; the judge verifies each finding. |
 | `mush pr [trail]` | Push a trail's branch and open its PR. First asks whether to run extra checks (see Pull requests). |
@@ -53,10 +53,11 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush team` | Show the areas, their leads and the hierarchy. |
 | `mush note "<text>"` | An agent drafts a note from what was learned; you confirm it. |
 | `mush notes [area]` | The generated index: one line per note. |
+| `mush napkin [add <lesson> \| drop <id>]` | The lessons mush learned (`notes/napkin.md`, see The napkin). |
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 
-Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`. A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
+Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--size S|M|L` (build: the size of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
 
 ## Config: `mush.toml`
 
@@ -73,9 +74,11 @@ glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env =
 luna   = { cli = "codex",  model = "<another codex model>" }   # same provider, another model
 
 [roles]
-propose = ["claude", "gpt", "grok"]
+planner  = "gpt"            # writes the build plan (and the plan of `mush plan`)
+critique = ["claude", "grok"]  # check the build plan; default: every CLI agent except the planner
+propose = ["claude", "gpt", "grok"]   # the proposers of a flow with a `propose` step (`fix`, or an override)
 judge   = "luna"            # roles name agents, so the judge can be another model of the same provider
-write   = "winner"          # agent of the winning proposal if it can write; else the least-used writer
+write   = "claude"          # never the planner; "winner" (default): the winning proposal's agent, else the least-used writer
 review  = ["claude", "gpt", "grok"]
 assess  = ["claude", "gpt"]
 triage  = "glm"             # cheap model: turns meeting notes and messages into tasks
@@ -86,6 +89,9 @@ build  = { council = true }
 fix    = { council = false, agent = "gpt" }
 review = { council = true }
 pr     = { extra_checks = "ask", max_rounds = 3, reviewers = ["dana"] }   # see Pull requests
+
+[napkin]
+max_lines = 40              # the lessons kept; the ones seen least and longest ago drop out first
 
 [repos]                     # omit for 0 or 1 repo
 api = { url = "github.com/acme/api" }
@@ -205,6 +211,16 @@ Why, and the limits. A debt note names the condition for its removal.
 - **Writing:** `mush note` drafts a note; nothing is written before you confirm. Review comments become rules through the `mush learn` plugin, each after your yes.
 - **Checking:** `mush check` validates the fields and links, and warns when an evidence file changed after its note (from git history, no date field).
 
+### The napkin
+
+The napkin keeps short lessons so the team does not make the same mistake twice. It is one committed file, `notes/napkin.md` (in the hub for N repos), one line per lesson: `- [<id>] <lesson> (seen <n>, last <date>, from <source>)`.
+
+- **In, on its own (no question):** a lesson for each finding the build review judge confirmed, a lesson from a writer whose retry fixed what an earlier attempt broke, and lessons from accepted human review comments (`mush learn`). `mush napkin add "<lesson>"` adds one by hand.
+- **Out:** every role prompt gets the napkin, the lessons seen most first.
+- **Counting:** a lesson that comes back (the same words, or the judge names its `[id]`) counts again. At 2, mush suggests `mush note "<lesson>"`, which makes it a rule after the person's yes.
+- **Size:** at most `[napkin] max_lines` lines (default 40); the ones seen least and longest ago drop out first. People may edit or delete any line (`mush napkin drop <id>`).
+- It is not a note: `mush notes` and `mush check` skip it, and a run resumes after the napkin changed.
+
 Dropped from the CC: the kit and project layers (mush's own docs ship with the package), the hand-kept index, blocking hooks, `verified_at`, and the glossary as a kind.
 
 ## Task sources
@@ -289,19 +305,20 @@ Built-in flows are short files; a workspace can override them in `.mush/flows/`.
 ```toml
 # build
 steps = [
-  { ask = "propose", parallel = true },
-  { judge = "judge", anonymous = true },
+  { draft = "draft" },
+  { ask = "critique" },
+  { judge = "plan-judge" },
   { approve = true },
-  { write = "write", retries = 2 },
-  { gate = true },
-  { ask = "review", on = "diff", judge = "judge" },
+  { write = "write", retries = 2, gate = true },
+  { loop = "check", rounds = 3 },
+  { ask = "security", judge = "judge" },
 ]
 ```
 
 | Flow | Steps |
 |---|---|
 | `plan` | `assess` ×N → judge → risk register → plan interview (the planner asks only what the code cannot answer; `--yes` lets it decide) |
-| `build` | `propose` ×N → judge → approve → write → gate → security review |
+| `build` | plan (one planner) → critique (by size) → the judge merges → approve → write (another agent) → gate → review loop → security review. See Build: plan, write, review. |
 | `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | `review` ×N → judge verifies each finding → one review |
 
@@ -310,6 +327,35 @@ steps = [
 **Every reply counts or says why.** Each role's reply starts with a fixed format line. Text before that line is cut. A reply with no such line is asked once more with a format reminder; if it still has none, it is dropped and kept in the run folder (`dropped-<call>.md`). When a council judges fewer replies than it asked for, the report starts with a "council degraded" warning, so a half council never reads like a full one.
 
 **A writer is judged on its own edits.** A trail can hold work that is not committed yet. A write step compares the trail after the agent with the trail just before it, so "the test-first agent changed only tests" and "the writer changed nothing" are about that agent's edits only. The diff the run reports and the gate still cover the whole trail against its last commit.
+
+### Build: plan, write, review
+
+One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
+
+1. **Plan.** `[roles] planner` writes the plan and its size: `S` (text only, or one small change on no risky path), `M`, or `L` (many files, a new dependency, or a risky path: authentication, secrets, migrations or stored data, payments, a public API, deploy or CI). `--size` sets it instead.
+2. **Critique.** `[roles] critique` checks the plan, one job each: `TASK CHECK` (does the plan do what the task asks?) and `BREAK CHECK` (how does the plan fail?). `S`: no critique. `M`: the task check only. `L`: both.
+3. **Final plan.** The judge checks the critiques against the code and merges them into one plan (`PLAN: KEPT`, `MERGED` or `REJECTED`). No judge call when every critic agrees.
+4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
+5. **Gate.** Review starts only on a change that passes the gate.
+6. **Review loop.** Fresh reviewers (`[roles] review`) get one job each and only the inputs that job needs:
+
+   | Job | Sees | Answers |
+   |---|---|---|
+   | `BREAK CHECK` | diff, code | How does this break, lose data or leak? |
+   | `TASK CHECK` | task, diff (no plan) | Does this do what the task asks? A plan can misread the task. |
+   | `PLAN CHECK` | task, plan, handoff note, diff | Is every plan step done, and done right? |
+   | `GAP PASS` | task, plan, diff, the other reviews | What did all of them miss? |
+   | `RECHECK` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
+
+   - `S`: one `BREAK CHECK`. `M`: the three jobs. `L`: the three jobs and a `GAP PASS`. A diff on a risky path or a large diff is reviewed as `L`. Which agent gets which job changes from run to run.
+   - **Senior bar.** A finding must be fixed before merge: it breaks (`[BREAK]`), it misses the task (`[TASK]`), it loses or corrupts data or damages the codebase (`[DATA]`), it leaks or opens a security hole (`[LEAK]`), or it breaks a rule (`[RULE]`). Each needs a real impact. Everything smaller is a nit: listed, never blocking. `LGTM` is a normal result.
+   - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
+   - **Fixes as a team.** The agent that found a finding proposes its fix; every other reviewer checks the fixes it did not propose (agree, or object with a better fix). One call per agent for all its findings. The writer of the change applies the fixes, then the gate runs.
+   - Round 2 and later: the first finder and one other reviewer recheck only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
+   - Solo: the one agent plans, writes and reviews (`BREAK CHECK`, then `RECHECK`), with no judge and no fix cascade.
+7. **Security review** of the final diff, as before.
+
+**Tokens and time.** Every reviewer of a round gets the same context pack first (rules, napkin, areas, changed files, diff) and its job last, so the providers can cache the shared part. Independent calls run in parallel. A clean review ends the loop at once. `mush stats` shows, per job and agent, the findings the judge confirmed per 1,000 tokens, so a job that never finds anything can be dropped with evidence.
 
 **One provider only.** A council does not need several providers: `propose = ["sol", "luna"]` with `judge = "luna"` mixes models of one provider. `propose = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
 
@@ -432,7 +478,7 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 
 ## Plugins (not in the core)
 
-Review lessons (`mush learn`), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it. A workspace turns a plugin on with `[plugins] use = ["stats", "learn", "threads"]`. Built in: `mush stats` (wins, gate passes and tokens per agent), `mush learn` (accepted review comments become rule notes, each after a yes), `mush threads <pr>` or `mush review <pr> --threads` (two sceptics per conversation, a judge on a split, a drafted reply posted only after a yes). Other packages add plugins through the entry point group `mush.plugins`.
+Review lessons (`mush learn`; comments that are no rule become napkin lessons), change maps, thread judging, settings UI, council stats. Each is added when a workspace asks for it. A workspace turns a plugin on with `[plugins] use = ["stats", "learn", "threads"]`. Built in: `mush stats` (wins, gate passes and tokens per agent; per review job and agent, the confirmed findings per 1,000 tokens), `mush learn` (accepted review comments become rule notes, each after a yes), `mush threads <pr>` or `mush review <pr> --threads` (two sceptics per conversation, a judge on a split, a drafted reply posted only after a yes). Other packages add plugins through the entry point group `mush.plugins`.
 
 Two built-in plugins keep what a session knows after it ends:
 

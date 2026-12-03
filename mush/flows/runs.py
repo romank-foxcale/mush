@@ -32,8 +32,9 @@ def inputs(workspace: Workspace, steps: list[dict], task: str, heads: dict[str, 
 
     config = workspace.config.path.read_text(encoding="utf-8-sig") if workspace.config.path else ""
     notes = workspace.root / "notes"
+    # the napkin grows during a run (mush.napkin): it is not an input, so it does not stop a resume
     note_text = "".join(f"{p.relative_to(notes).as_posix()}\0{p.read_text(encoding='utf-8-sig')}\0"
-                        for p in sorted(notes.rglob("*.md"))) if notes.is_dir() else ""
+                        for p in sorted(notes.rglob("*.md")) if p != notes / "napkin.md") if notes.is_dir() else ""
     role_text = "".join(f"{p.relative_to(ROLES).as_posix()}\0{p.read_text(encoding='utf-8')}\0"
                         for p in sorted(ROLES.rglob("*.md")))
     return {"config": digest(config), "flow": digest(json.dumps(steps, sort_keys=True)), "notes": digest(note_text),

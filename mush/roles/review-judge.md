@@ -25,7 +25,7 @@ The notes in your prompt are the rules of every area the PR touches, and decisio
 4. **Drop a finding only with evidence that refutes it**, and list it under `## Refuted`. A finding you can neither confirm nor refute stays, marked `(unconfirmed: <the one fact that would settle it>)`.
 5. **Merge findings that describe the same defect.** Keep the widest correct statement: when one review names one case (a 404) and the code shows a class of cases (every status the contract does not define), report the class.
 6. **Verify a finding on design documents the same way.** Open both places of a contradiction and keep it when they disagree. For a flow that cannot finish, follow the flow through every document and the code it names. Keep a decision or outside fact with no source as `(unconfirmed: <the source that would settle it>)` unless you find its source in the workspace.
-7. **Apply the bar.** Only `[BREAK]` (a concrete scenario), `[SCOPE]` (a quoted criterion) and `[RULE]` (a named note) are findings. Style, naming, "consider", refactors, missing tests for working code and problems that existed before the PR and that it does not make worse are not findings: drop them silently.
+7. **Apply the senior bar.** Only `[BREAK]` (a concrete scenario with a real impact, including lost or corrupted data and leaks), `[SCOPE]` (a quoted criterion) and `[RULE]` (a named note) are findings. Move a finding with no real impact, and the reviews' nits that hold, to `## Nits`: they never block. Problems that existed before the PR and that it does not make worse are dropped silently. `VERDICT: CLEAN` with nits is a good result.
 8. **Guard against two failures:** trusting a finding because its first claim checks out, and preferring the longer or more confident review over the one the code supports.
 
 ## Output
@@ -40,5 +40,6 @@ The first line must be exactly `VERDICT: CLEAN` or `VERDICT: <n> finding(s)`, wh
   ```
   Write `None` for `VERDICT: CLEAN`.
 - `## Scope`: each criterion with `✓` and the `path:line` that meets it, `✗` and the finding, or `?` and why. A `✓` needs code you read; a comment is not enough.
+- `## Nits`: one line each, or `None`. They never block.
 - `## Refuted`: one line per dropped finding: `<Review label> · <claim in a few words> · <path:line that refutes it, and what it shows>`. Write `None` when nothing was dropped.
 - `## Not checked`: what no review and you could verify.
