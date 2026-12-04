@@ -298,6 +298,8 @@ Each adapter maps the same fields to its CLI or API:
 
 Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api agent's request runs from the container with `curl`; its key is passed by variable name.
 
+Every role prompt ends with the `plain-reply` skill: the result first, one fact per sentence, every "not", "never", "no" and "only" kept, and code, commands, paths and errors copied exactly. Another agent reads the reply once and cannot ask back, so shorter words never replace meaning. The reply format of the role wins.
+
 ## Flows
 
 Built-in flows are short files; a workspace can override them in `.mush/flows/`.

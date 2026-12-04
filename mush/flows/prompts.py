@@ -14,6 +14,7 @@ from pathlib import Path
 from mush.agents import strip_fence
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
+ALWAYS_SKILLS = ["plain-reply"]  # every role reply is read once, in a fresh context, by an agent or a person
 
 # role -> the pattern its reply's first line must match
 HEADERS = {
@@ -49,10 +50,11 @@ def _body(path: Path) -> tuple[dict[str, str], str]:
 
 
 def role_text(role: str) -> str:
-    """The role's instructions followed by the skills it names."""
+    """The role's instructions followed by the skills it names, then the skills every role gets."""
     meta, body = _body(ROLES / f"{role}.md")
     parts = [body]
-    for skill in re.findall(r"[\w-]+", meta.get("skills", "")):
+    named = re.findall(r"[\w-]+", meta.get("skills", ""))
+    for skill in named + [s for s in ALWAYS_SKILLS if s not in named]:
         _, skill_body = _body(ROLES / "skills" / skill / "SKILL.md")
         parts.append(f"# Skill: {skill}\n\n{skill_body}")
     return "\n\n".join(parts)
