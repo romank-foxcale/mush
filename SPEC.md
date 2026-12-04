@@ -56,6 +56,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush napkin [add <lesson> \| drop <id>]` | The lessons mush learned (`notes/napkin.md`, see The napkin). |
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
+| `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
 Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--size S|M|L` (build: the size of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
 
@@ -497,6 +498,24 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 - Logins reach the container as a read-only copy of the credential file, or as a token variable (`CLAUDE_CODE_OAUTH_TOKEN`, `CURSOR_API_KEY`) passed by name. A login the CLI refreshed is written back to the host file, unless that file changed during the call.
 - Host access is denied by default: no home folder, no other projects, no host Python or global packages.
 - A timeout or cancel kills the container, which ends every child process.
+
+### Clean
+
+What no mush run uses anymore goes after the work, after the person's yes.
+
+```toml
+[clean]
+after_run = "ask"           # after a verb that used the engine: "ask" (default), "yes" (no question) or "no"
+image_days = 14             # mush images not used for this long go; never the current agent image
+cache_days = 7              # build cache not used for this long goes (docker)
+cache_max_gb = 20           # then the least recently used cache above this goes (docker)
+```
+
+- **Ownership:** each mush process holds a lock file, `~/.mush/live/<token>.lock`, for its whole life and labels its containers and networks `mush.owner=<token>`. When another process can take the lock, the owner ended, also after a crash or a kill. Containers and networks of a live run are never touched; ones from before the label count as left over after 6 hours.
+- **The list:** left-over containers with their anonymous volumes, left-over networks with the gate services on them, unused anonymous volumes and untagged images (any tool: nothing can use them again), mush images not used for `image_days` (`~/.mush/images.json` records each use), and build cache by the two cache rules. A proxy takes its volumes with it (`rm -v`).
+- **When:** after a verb that found the engine, mush shows the list and asks once, but only for left-over containers or networks, 20 or more volumes, or at least 1 GiB to free. `mush clean` shows the list every time; `--yes` removes without asking; `--dry-run` only lists.
+- **No terminal** (an agent runs mush): nothing is removed and nothing waits. mush prints the list and tells the agent to show it to the person and run `mush clean --yes` only after their yes.
+- An item still in use stays and is named; a failed clean never changes the verb's result.
 
 ## Plugins (not in the core)
 

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from mush.sandbox import logins
+from mush.sandbox import clean, logins
 from mush.sandbox.engine import AGENT_PLATFORM, AGENT_REPO, IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
 
 HOME = "/home/node"
@@ -120,7 +120,8 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
                    staged: logins.Staged | None) -> list[str]:
     """The `run` arguments for the call's container (no image or command)."""
     limits = call.limits
-    args = ["run", "--rm", *(["-i"] if call.stdin is not None else []), "--name", name, "--label", LABEL, "--network", network,
+    args = ["run", "--rm", *(["-i"] if call.stdin is not None else []), "--name", name, "--label", LABEL,
+            *clean.owner_args(), "--network", network,
             "--read-only", "--tmpfs", f"/tmp:rw,exec,size={limits.tmp}",
             "--tmpfs", f"{HOME}:rw,exec,size={limits.tmp},mode=1777",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -161,11 +162,11 @@ class _Proxy:
         self.hosts, self.ports, self.work = allow_list(hosts), ports, work
 
     def start(self) -> str:
-        self.eng.run("network", "create", "--internal", "--label", LABEL, self.inner)
-        self.eng.run("network", "create", "--label", LABEL, self.outer)
+        self.eng.run("network", "create", "--internal", "--label", LABEL, *clean.owner_args(), self.inner)
+        self.eng.run("network", "create", "--label", LABEL, *clean.owner_args(), self.outer)
         (self.work / "allowed.txt").write_text("\n".join(self.hosts) + "\n", encoding="utf-8", newline="\n")
         (self.work / "squid.conf").write_text(squid_conf(self.ports), encoding="utf-8", newline="\n")
-        self.eng.run("run", "-d", "--name", self.name, "--label", LABEL, "--network", self.outer,
+        self.eng.run("run", "-d", "--name", self.name, "--label", LABEL, *clean.owner_args(), "--network", self.outer,
                      *self.eng.host_alias_args(),
                      "-v", f"{self.work / 'squid.conf'}:/etc/squid/squid.conf:ro",
                      "-v", f"{self.work / 'allowed.txt'}:/etc/squid/allowed.txt:ro", SQUID, timeout=300)
@@ -202,7 +203,7 @@ class _Proxy:
         return out
 
     def stop(self) -> None:
-        self.eng.run("rm", "-f", self.name, check=False)
+        self.eng.run("rm", "-f", "-v", self.name, check=False)  # -v: the squid image makes 2 anonymous volumes
         for network in (self.inner, self.outer):
             self.eng.run("network", "rm", network, check=False)
 

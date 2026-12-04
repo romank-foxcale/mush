@@ -21,6 +21,17 @@ def isolated_git(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
+@pytest.fixture(autouse=True)
+def isolated_clean_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """mush clean keeps its owner locks and image uses under ~/.mush: each test gets its own, and no engine a test
+    found makes a later verb offer a clean."""
+    from mush.sandbox import clean, engine
+
+    monkeypatch.setattr(clean, "STATE", tmp_path_factory.mktemp("mush-state"))
+    monkeypatch.setattr(clean, "_owner", None)
+    monkeypatch.setattr(engine, "USED", [])
+
+
 def make_remote(folder: Path, files: dict[str, str] | None = None) -> Path:
     """A bare repo with one commit on main, usable as a clone URL."""
     work = folder.with_name(folder.name + "-work")
