@@ -20,7 +20,7 @@ import enum
 import os
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from mush import sandbox
@@ -153,8 +153,18 @@ def _index(trail: Path, *args: str) -> str:
         return git(*args)
 
 
+def styled(config: Config, request: Request) -> Request:
+    """Every prompt ends with the workspace style ([style] in mush.toml). A COLLECT call returns JSON only."""
+    from mush import style
+
+    if request.access is Access.COLLECT:
+        return request
+    return replace(request, prompt=request.prompt + style.section(style.safe(config)))
+
+
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
     check_access(config, agent, request.access)
+    request = styled(config, request)
     spec = config.agents[agent]
     if "api" in spec:
         return api.call(config, eng, image, agent, request)

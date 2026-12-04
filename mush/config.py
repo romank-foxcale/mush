@@ -42,6 +42,7 @@ SECTIONS = {
     "sessions": {"quiet_minutes", "max_chars"},
     "napkin": {"max_lines"},
     "notes": {"max_summary_chars", "max_body_bytes"},
+    "style": {"file"},
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -297,6 +298,9 @@ def validate(data: dict[str, Any]) -> list[str]:
     for key, value in note_limits.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             errors.append(f"notes.{key}: a whole number, 1 or more")
+    style = data.get("style", {}) if isinstance(data.get("style"), dict) else {}
+    if "file" in style and (not isinstance(style["file"], str) or not style["file"].strip()):
+        errors.append("style.file: \"plain\", \"none\", a path or an https URL")
     for key in ("quiet_minutes", "max_chars"):
         if key in sessions and (not isinstance(sessions[key], int) or isinstance(sessions[key], bool)
                                 or sessions[key] < 0):
