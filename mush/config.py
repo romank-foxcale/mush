@@ -41,6 +41,7 @@ SECTIONS = {
     "data": None,  # checked by _data (the data plugin)
     "sessions": {"quiet_minutes", "max_chars"},
     "napkin": {"max_lines"},
+    "notes": {"max_summary_chars", "max_body_bytes"},
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -292,6 +293,10 @@ def validate(data: dict[str, Any]) -> list[str]:
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1
     if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:
         errors.append("napkin.max_lines: a whole number, 1 or more")
+    note_limits = data.get("notes", {}) if isinstance(data.get("notes"), dict) else {}
+    for key, value in note_limits.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            errors.append(f"notes.{key}: a whole number, 1 or more")
     for key in ("quiet_minutes", "max_chars"):
         if key in sessions and (not isinstance(sessions[key], int) or isinstance(sessions[key], bool)
                                 or sessions[key] < 0):

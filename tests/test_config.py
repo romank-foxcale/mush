@@ -181,6 +181,9 @@ def test_the_config_example_in_the_spec_is_valid():
     ('[gate]\ncheck = "x"\nenv = "docker"\nimage = "i"\ntarget = "windows"', [
         "gate: a docker gate runs Linux containers; its target is linux"]),
     ('[gates.api]\ncheck = "x"', ["[gates.<repo>] is for a hub with [repos]; use [gate]"]),
+    ('[notes]\nmax_summary_chars = 0\nmax_body_bytes = "big"', [
+        "notes.max_summary_chars: a whole number, 1 or more", "notes.max_body_bytes: a whole number, 1 or more"]),
+    ('[notes]\nmax_summary_chars = 120\nmax_body_bytes = 4096', []),
     ('[repos]\napi = { url = "u" }\n[gates.web]\ncheck = "x"', ["gates.web: unknown repo 'web'"]),
 ])
 def test_gate_config(text, errors):

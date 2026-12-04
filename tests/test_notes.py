@@ -85,6 +85,82 @@ def test_each_problem_is_reported(tmp_path: Path, text: str, error: str):
     assert notes.validate(w, notes.load(w)) == [error]
 
 
+LINKED = {
+    "notes/db-engine.md": note(kind="decision", area="db", summary="DB-ENGINE-MARKER: we use Postgres.",
+                               body="LINKED-BODY-MARKER"),
+    "notes/db-rule.md": note(area="db", summary="DB-RULE-MARKER: every migration is reversible.",
+                             extra="related: [notes/db-engine.md]\n"),
+    "notes/old.md": note(kind="decision", status="superseded", summary="OLD",
+                         extra="superseded_by: notes/db-engine.md\nrelated: [notes/db-rule.md]\n"),
+}
+
+
+@pytest.mark.parametrize("related, error", [
+    ("[notes/gone.md]", "notes/x.md: related 'notes/gone.md' is not a note"),
+    ("[notes/x.md]", "notes/x.md: related names the note itself"),
+    ("notes/x.md", "notes/x.md: related must be a list of note paths, e.g. [notes/x.md]"),
+])
+def test_a_broken_link_is_an_error(tmp_path: Path, related: str, error: str):
+    w = space(tmp_path, {"notes/x.md": note(extra=f"related: {related}\n")})
+    assert notes.validate(w, notes.load(w)) == [error]
+
+
+def test_one_link_shows_on_both_notes_without_a_write(tmp_path: Path):
+    w = space(tmp_path, LINKED)
+    before = (w.root / "notes" / "db-engine.md").read_text(encoding="utf-8")
+    by_path = {n.path: n for n in notes.load(w)}
+    assert notes.validate(w, list(by_path.values())) == []
+    assert by_path["notes/db-rule.md"].links == ["notes/db-engine.md"]
+    assert by_path["notes/db-engine.md"].linked_from == ["notes/db-rule.md"]
+    assert by_path["notes/db-engine.md"].links == ["notes/db-rule.md"]
+    assert (w.root / "notes" / "db-engine.md").read_text(encoding="utf-8") == before
+
+
+def test_a_rule_names_its_links_but_the_prompt_never_holds_their_text(tmp_path: Path):
+    w = space(tmp_path, LINKED)
+    block = notes.prompt_block(Team(w.config.data), notes.load(w), [(None, "backend/db/m.sql")])
+    assert "(`notes/db-rule.md`; see also: notes/db-engine.md)" in block
+    assert "DB-ENGINE-MARKER" not in block and "LINKED-BODY-MARKER" not in block
+
+
+def test_a_link_to_a_superseded_note_and_long_notes_warn_but_sync_still_writes(tmp_path: Path):
+    files = {**LINKED,
+             "notes/a.md": note(summary="x" * 161, extra="related: [notes/old.md]\n", body="y" * 2049)}
+    w = space(tmp_path, files)
+    all_notes = notes.load(w)
+    assert notes.validate(w, all_notes) == []
+    warned = notes.warnings_for(w, all_notes)
+    assert warned == [
+        "notes/a.md: related 'notes/old.md' is superseded; link 'notes/db-engine.md' instead",
+        "notes/a.md: summary has 161 characters, more than 160 ([notes] max_summary_chars); it goes into every "
+        "prompt of its area, so shorten it",
+        "notes/a.md: body has 2049 bytes, more than 2048 ([notes] max_body_bytes); split it into linked notes or "
+        "shorten it"]
+    result = notes.sync(w, Team(w.config.data), all_notes)
+    assert result.errors == [] and result.warnings[:3] == warned and (w.root / "AGENTS.md").is_file()
+
+
+def test_the_limits_come_from_the_config(tmp_path: Path):
+    w = space(tmp_path, {"notes/a.md": note(summary="x" * 20, body="y" * 20)},
+              AREAS + "\n[notes]\nmax_summary_chars = 10\nmax_body_bytes = 10\n")
+    assert [line.split(":")[1].split()[0] for line in notes.warnings_for(w, notes.load(w))] == ["summary", "body"]
+
+
+def test_mush_notes_shows_one_note_with_its_links(tmp_path: Path, monkeypatch, capsys):
+    w = space(tmp_path, LINKED)
+    monkeypatch.chdir(w.root)
+    assert cli.main(["notes", "notes/db-engine.md"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("notes/db-engine.md\n  kind: decision\n") and "LINKED-BODY-MARKER" in out
+    assert "  <- notes/db-rule.md  DB-RULE-MARKER: every migration is reversible." in out
+    assert cli.main(["notes", "notes/db-rule.md"]) == 0
+    assert "  -> notes/db-engine.md  DB-ENGINE-MARKER: we use Postgres." in capsys.readouterr().out
+    assert cli.main(["notes", "notes/gone.md"]) == 1
+    assert "no note 'notes/gone.md'" in capsys.readouterr().err
+    assert cli.main(["notes", "db"]) == 0  # an area still lists the index
+    assert capsys.readouterr().out.splitlines()[0].startswith("notes/db-engine.md  decision  db")
+
+
 def test_hub_evidence_points_into_the_repo_clone(tmp_path: Path):
     remote = make_remote(tmp_path / "remotes" / "backend.git", {"db/README.md": "x\n"})
     (tmp_path / "hub").mkdir()
@@ -374,7 +450,9 @@ def test_too_many_area_rules_give_a_short_index_instead_of_an_error(tmp_path: Pa
     many = {f"notes/b{i}.md": note(area="backend", summary=f"B{i} " + "x" * 400) for i in range(90)}
     w = space(tmp_path, {**many, "notes/ws.md": note(summary="WS-RULE-MARKER: keep it.")})
     result = notes.sync(w, Team(w.config.data), notes.load(w))
-    assert result.errors == [] and len(result.warnings) == 1 and "rule count" in result.warnings[0]
+    sizes = [w for w in result.warnings if "max_summary_chars" in w]  # the long summaries also warn (note-links N5)
+    others = [w for w in result.warnings if w not in sizes]
+    assert result.errors == [] and len(sizes) == 90 and len(others) == 1 and "rule count" in others[0]
     agents = (w.root / "AGENTS.md").read_text(encoding="utf-8")
     assert len(agents.encode()) <= notes.MAX_BYTES
     assert "WS-RULE-MARKER" in agents and "B1 x" not in agents  # workspace rules in full, the area in short

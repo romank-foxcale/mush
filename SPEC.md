@@ -93,6 +93,10 @@ pr     = { extra_checks = "ask", max_rounds = 3, reviewers = ["dana"] }   # see 
 [napkin]
 max_lines = 40              # the lessons kept; the ones seen least and longest ago drop out first
 
+[notes]
+max_summary_chars = 160     # above it, a warning: the summary goes into every prompt of its area
+max_body_bytes = 2048       # above it, a warning: split the note into linked notes
+
 [repos]                     # omit for 0 or 1 repo
 api = { url = "github.com/acme/api" }
 web = { url = "github.com/acme/web", after = ["api"] }
@@ -187,6 +191,7 @@ area: db                  # omit for the whole workspace
 status: active            # active | superseded (with superseded_by)
 summary: Every migration is reversible; a down step is required.
 evidence: [backend/migrations/README.md]
+related: [notes/db-engine.md]   # optional: notes this one depends on, explains or limits
 ---
 
 Why, and the limits. A debt note names the condition for its removal.
@@ -210,6 +215,8 @@ Why, and the limits. A debt note names the condition for its removal.
 - **Strongest form wins:** when a lint or test can enforce a rule, mush offers to add that check; the note's evidence then points to the check.
 - **Writing:** `mush note` drafts a note; nothing is written before you confirm. Review comments become rules through the `mush learn` plugin, each after your yes.
 - **Checking:** `mush check` validates the fields and links, and warns when an evidence file changed after its note (from git history, no date field).
+- **Links, one hop:** `related` names other notes by path. mush computes the back links, so one link shows on both notes. A rule line in a prompt or in `AGENTS.md` ends with `see also:` and the linked paths; mush never puts the text of a linked note into a prompt, so the prompt does not grow with the graph. `mush notes <path>` shows one note with its links in both directions and their summaries. A link to a missing note or to the note itself is an error; a link to a superseded note is a warning that names its successor.
+- **Size:** `[notes] max_summary_chars` (default 160) and `max_body_bytes` (default 2048). A note above a limit gets a warning from `mush notes`, `mush sync` and `mush check`, never an error, so older notes keep working. Split a long note into linked notes.
 
 ### The napkin
 

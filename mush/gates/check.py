@@ -63,7 +63,8 @@ def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict
     for error in notes.validate(workspace, all_notes):
         say(f"FAIL notes: {error}")
         ok = False
-    for warning in [*notes.evidence_changed(workspace, all_notes), *lock.drift(workspace)]:
+    for warning in [*notes.warnings_for(workspace, all_notes), *notes.evidence_changed(workspace, all_notes),
+                    *lock.drift(workspace)]:
         say(f"warn {warning}")
 
     checked = folders(workspace, cwd, trail)

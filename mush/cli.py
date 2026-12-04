@@ -26,7 +26,7 @@ VERBS = {
     "team": ("show the areas, their leads and the hierarchy", "WP8"),
     "next": ("your next tasks, filtered by the areas you lead", "WP10"),
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
-    "notes": ("list the notes", "WP9"),
+    "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (notes/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
@@ -427,12 +427,19 @@ def notes_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return note_command(space, config, args)
     if args.verb == "notes":
         area = args.args[0] if args.args else None
-        if area is not None and area not in the_team.areas:
+        if area is not None and area.endswith(".md"):  # one note and its links (plan note-links N4)
+            shown = notes.show(all_notes, area)
+            if shown is None:
+                print(f"no note '{area}'; `mush notes` lists them", file=sys.stderr)
+                return 1
+            print("\n".join(shown))
+        elif area is not None and area not in the_team.areas:
             print(f"unknown area '{area}'; areas: {', '.join(sorted(the_team.areas)) or '(none)'}", file=sys.stderr)
             return 1
-        for line in notes.index(the_team, all_notes, area):
-            print(line)
-        for warning in notes.evidence_changed(space, all_notes):
+        else:
+            for line in notes.index(the_team, all_notes, area):
+                print(line)
+        for warning in [*notes.warnings_for(space, all_notes), *notes.evidence_changed(space, all_notes)]:
             print(f"warning: {warning}", file=sys.stderr)
         for error in errors:
             print(f"error: {error}", file=sys.stderr)

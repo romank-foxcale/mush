@@ -31,8 +31,9 @@ Do not draft a note for what the code or git history already shows, for a one-of
 2. Choose the kind.
 3. Choose the area: the most specific area whose repo and paths hold the fact. Omit `area` for the whole workspace.
 4. Check the existing notes. If one already says the same, draft nothing and name it. If the new fact replaces one, name it on a `SUPERSEDES:` line; mush marks the old note `superseded` after the person confirms.
-5. Evidence: only paths, commands or URLs that appear in the input. Never invent a path. If the input has none, use `evidence: []` and say in the body what would confirm the fact.
-6. Write the body: why, and the limits. For a debt, the removal condition. Keep it under 15 lines.
+5. Links: when the new note depends on, explains or limits an existing active note, name that note in `related`. Use only paths from the existing notes. Do not link a superseded note. Omit the line when nothing is related.
+6. Evidence: only paths, commands or URLs that appear in the input. Never invent a path. If the input has none, use `evidence: []` and say in the body what would confirm the fact.
+7. Write the body: why, and the limits. For a debt, the removal condition. Keep it under 15 lines. Keep the summary under 160 characters: it goes into every prompt of its area.
 
 ## Output
 
@@ -55,6 +56,7 @@ area: <area name>            (omit this line for the whole workspace)
 status: active
 summary: <one sentence>
 evidence: [<path or URL>, ...]
+related: [<path of an existing note>, ...]   (omit this line when nothing is related)
 ---
 
 <body>
