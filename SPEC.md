@@ -97,6 +97,9 @@ max_lines = 40              # the lessons kept; the ones seen least and longest 
 max_summary_chars = 160     # above it, a warning: the summary goes into every prompt of its area
 max_body_bytes = 2048       # above it, a warning: split the note into linked notes
 
+[style]
+file = "plain"              # how agents write: "plain" (built in), "none", a path, or an https URL (see Style)
+
 [repos]                     # omit for 0 or 1 repo
 api = { url = "github.com/acme/api" }
 web = { url = "github.com/acme/web", after = ["api"] }
@@ -305,7 +308,16 @@ Each adapter maps the same fields to its CLI or API:
 
 Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api agent's request runs from the container with `curl`; its key is passed by variable name.
 
-Every role prompt ends with the `plain-reply` skill: the result first, one fact per sentence, every "not", "never", "no" and "only" kept, and code, commands, paths and errors copied exactly. Another agent reads the reply once and cannot ask back, so shorter words never replace meaning. The reply format of the role wins.
+### Style
+
+The style says how every agent writes, for the person and for other agents. One file is used everywhere: at the end of every agent prompt that mush sends (`agents.call`; not for COLLECT calls, which return JSON only), and in the generated block of `AGENTS.md`, which Claude Code, Codex and Cursor read in the workspace.
+
+- `[style] file` picks it: `"plain"` (the default, built in), `"none"`, a Markdown file the team writes (a path from the workspace root, or with `~`), or an https URL to a shared file. A GitHub page link to a file works; mush reads its raw form.
+- `plain` (`mush/styles/plain.md`) is based on ASD-STE100 (about 80% strict) and an answer-first shape: short by default, details only when asked; the result or the next action first; at most 5 items in a list; one fact per sentence; every "not", "never", "no" and "only" kept; code, commands, paths and errors copied exactly.
+- A URL is fetched by `mush sync` into `.mush/style.md`; runs read that copy. When the fetch fails, sync warns and keeps the copy.
+- At most 8 KiB, because it goes into every prompt.
+- A broken style never stops a run: agents get `plain`, and `mush sync` and `mush doctor` name the error.
+- A fixed reply format of a role wins over the style.
 
 ## Flows
 

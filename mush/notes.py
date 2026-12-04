@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mush import guide, trails
+from mush import guide, style, trails
 from mush.agents.events import strip_fence
 from mush.team import Team
 from mush.workspace import Workspace
@@ -329,7 +329,10 @@ def sync(workspace: Workspace, team: Team, notes: list[Note], dry_run: bool = Fa
     root_md = workspace.root / "AGENTS.md"
     current = root_md.read_text(encoding="utf-8-sig") if root_md.is_file() else ""
     all_rules = rules_for(team, notes, set(team.areas))
-    use_mush = guide.section(workspace.config)
+    style_text, style_note = sync_style(workspace)
+    if style_note:
+        warnings.append(style_note)
+    use_mush = guide.section(workspace.config) + (f"\n\n{demoted(style_text)}" if style_text else "")
     plans[root_md] = replace_block(current, (index_hint() if all_rules else "") + render(all_rules, team), use_mush)
     if too_big(plans[root_md]):  # an index first, the details on demand: areas point to `mush notes <area>`
         plans[root_md] = replace_block(current, index_hint() + render(all_rules, team, short=True), use_mush)
@@ -375,6 +378,22 @@ def sync(workspace: Workspace, team: Team, notes: list[Note], dry_run: bool = Fa
             _exclude(workspace.root, guide.SETTINGS.as_posix())  # the person's own settings: a path to their Python
         written.append(path)
     return SyncResult(written, [], warnings)
+
+
+def sync_style(workspace: Workspace) -> tuple[str, str]:
+    """The style for AGENTS.md, fetched again when it is a URL. When the fetch fails, the cached copy is used and a
+    warning says so; with no copy either, the built-in default is used."""
+    try:
+        return style.load(workspace.config, refresh=True), ""
+    except style.StyleError as error:
+        cached = style.choice(workspace.config).startswith("https://") and (workspace.root / style.CACHE).is_file()
+        used = "the cached copy" if cached else "the built-in style"
+        return style.safe(workspace.config), f"{error}; using {used}"
+
+
+def demoted(text: str) -> str:
+    """The style's headings one level down, so they sit under the generated block's headings."""
+    return "\n".join(f"#{line}" if line.startswith("#") else line for line in text.split("\n"))
 
 
 def too_big(text: str) -> bool:

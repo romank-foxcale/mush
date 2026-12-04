@@ -57,6 +57,7 @@ def checks(config: Config) -> list[Check]:
 
     found.extend(upstreams(config))
     found.extend(hooks(config))
+    found.append(style_check(config))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
     binary = find_binary(engine)
@@ -67,6 +68,18 @@ def checks(config: Config) -> list[Check]:
         ok = result is not None and result.returncode == 0 and bool(result.stdout.strip())
         found.append(Check(f"engine {engine}", ok, f"server {result.stdout.strip()}" if ok else "installed, but the engine is not running"))
     return found
+
+
+def style_check(config: Config) -> Check:
+    """The [style] file loads: agents write in it. A URL is read from the copy `mush sync` keeps, or fetched once."""
+    from mush import style
+
+    chosen = style.choice(config)
+    try:
+        text = style.load(config)
+    except style.StyleError as error:
+        return Check("style", False, f"{error}; agents get the built-in style until it is fixed")
+    return Check("style", True, f"{chosen}: {len(text.encode())} bytes" if text else "none")
 
 
 def hooks(config: Config) -> list[Check]:

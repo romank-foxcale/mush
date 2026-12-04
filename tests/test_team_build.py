@@ -289,15 +289,6 @@ def test_every_new_role_has_a_reply_format():
         assert prompts.role_text(role) and role in prompts.HEADERS
 
 
-def test_every_role_ends_with_the_plain_reply_skill_once():
-    for role in prompts.HEADERS:
-        text = prompts.role_text(role)
-        assert text.count("# Skill: plain-reply") == 1, role
-        assert "Keep every \"not\", \"never\", \"no\" and \"only\"" in text, role
-    write = prompts.role_text("write")  # named skills keep their place before it
-    assert write.index("# Skill: lean-code") < write.index("# Skill: tdd") < write.index("# Skill: plain-reply")
-
-
 def test_napkin_verb_lists_adds_and_drops(space, monkeypatch, capsys):
     monkeypatch.chdir(space.root)
     assert cli.main(["napkin"]) == 0 and "no lessons yet" in capsys.readouterr().out
