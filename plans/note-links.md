@@ -1,6 +1,6 @@
 # Plan: links between notes and a size limit for each note
 
-Status: draft, waits for agreement. Design in `SPEC.md` § Notes.
+Status: agreed 2026-12-04; built in one PR. Design in `SPEC.md` § Notes.
 
 ## Why
 
@@ -47,3 +47,12 @@ The goal is a small graph: notes are the nodes, `related` links are the edges. A
 - Embeddings, a graph database or a search index. The notes stay plain Markdown files in git.
 - A size limit for the whole `notes/` folder. Area scope and the one-line index already keep the prompt bounded.
 - Links from the napkin. A lesson seen twice becomes a note, and links start there.
+
+## Done
+
+- All 7 steps. One addition: a superseded note keeps its own links, but they do not show as back links on the notes it names (history, not a current link).
+- Tests in `tests/test_notes.py` and `tests/test_config.py`.
+
+## Not done yet
+
+- Not run with real agents: the `note` role was not asked to propose `related` in a real run.
