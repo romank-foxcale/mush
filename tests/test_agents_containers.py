@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from mush import agents, sandbox
+from mush import agents, sandbox, style
 from mush import config as cfg
 from mush.agents import Access, Usage
 from mush.workspace import git
@@ -143,4 +143,5 @@ def test_api_contract(config, eng, image, stub_headroom, monkeypatch, agent, pat
     assert agents.strip_fence(reply.text) in ("STUB OPENAI", "STUB ANTHROPIC")
     sent = stub_headroom.requests[before]
     assert sent["path"] == path and sent["headers"][auth[0]] == auth[1]
-    assert sent["body"]["messages"] == [{"role": "user", "content": "judge this"}]
+    styled = "judge this" + style.section(style.safe(config))  # the default style reaches the API too
+    assert sent["body"]["messages"] == [{"role": "user", "content": styled}] and styled.endswith(".\n")

@@ -154,10 +154,11 @@ def _index(trail: Path, *args: str) -> str:
 
 
 def styled(config: Config, request: Request) -> Request:
-    """Every prompt ends with the workspace style ([style] in mush.toml). A COLLECT call returns JSON only."""
+    """Every prompt ends with the workspace style ([style] in mush.toml). A COLLECT call returns JSON only, and an
+    empty prompt stays empty, so the CLI still refuses it."""
     from mush import style
 
-    if request.access is Access.COLLECT:
+    if request.access is Access.COLLECT or not request.prompt.strip():
         return request
     return replace(request, prompt=request.prompt + style.section(style.safe(config)))
 

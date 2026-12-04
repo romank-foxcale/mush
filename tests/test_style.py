@@ -93,6 +93,7 @@ def test_every_agent_prompt_ends_with_the_style_except_collect(tmp_path: Path, m
     agents.call(c, object(), "img", "claude", Request("TASK", None, Access.TEXT))
     assert seen[-1].startswith("TASK") and seen[-1].rstrip().endswith("# OUR-STYLE-MARKER")
     assert agents.styled(c, Request("TASK", None, Access.COLLECT)).prompt == "TASK"
+    assert agents.styled(c, Request(" \n", None, Access.TEXT)).prompt == " \n"  # the CLI still refuses it
 
 
 def test_sync_writes_the_style_into_agents_md(tmp_path: Path):
