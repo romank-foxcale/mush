@@ -43,7 +43,7 @@ SECTIONS = {
     "napkin": {"max_lines"},
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"file"},
-    "clean": {"after_run", "cache_days", "cache_max_gb", "image_days"},
+    "clean": {"after_run", "cache_days", "image_days"},
 }
 AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
 FLOW_KEYS = {"council", "agent"}
@@ -305,7 +305,7 @@ def validate(data: dict[str, Any]) -> list[str]:
     cleaning = data.get("clean", {}) if isinstance(data.get("clean"), dict) else {}
     if "after_run" in cleaning and cleaning["after_run"] not in ("ask", "yes", "no"):
         errors.append('clean.after_run: "ask", "yes" or "no"')
-    for key in ("cache_days", "cache_max_gb", "image_days"):
+    for key in ("cache_days", "image_days"):
         value = cleaning.get(key, 1)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             errors.append(f"clean.{key}: a whole number, 1 or more")

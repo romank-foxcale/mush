@@ -49,6 +49,8 @@ class FakeEngine:
             out = "\n".join(json.dumps(r) for r in self.tables["cache"])
         else:
             self.calls.append(args)
+            if args[:2] == ("builder", "prune"):
+                out = "ID\tRECLAIMABLE\tSIZE\nx\ttrue\t2.475GB\nTotal:\t2.475GB\n"
         return subprocess.CompletedProcess(args, 0, out, "")
 
 
@@ -92,21 +94,33 @@ def test_images_untagged_or_unused_for_14_days_but_never_the_current_agent_image
     assert sum(s for _, _, s in p.images) == 3_600_000_000
 
 
-def test_cache_not_used_for_7_days_then_the_oldest_above_the_cap():
-    cache = [{"Size": "3GB", "LastUsedAt": "2 weeks ago", "Reclaimable": True},
-             {"Size": "1GB", "LastUsedAt": "8 days ago", "Reclaimable": True},
-             {"Size": "500MB", "LastUsedAt": "8 days ago", "Reclaimable": False},
-             {"Size": "2GB", "LastUsedAt": "About an hour ago", "Reclaimable": True}]
-    p = clean.plan(FakeEngine(cache=cache), {}, now=NOW)
-    assert p.cache_bytes == 4_000_000_000
-    assert p.cache_args == [["builder", "prune", "-f", "--filter", "until=168h"],
-                            ["builder", "prune", "-f", "--max-used-space", "20000000000"]]
-    capped = clean.plan(FakeEngine(cache=cache), {"clean": {"cache_max_gb": 1}}, now=NOW)
-    assert capped.cache_bytes == 4_000_000_000 + 1_500_000_000  # 2.5 GB left, 1 GB allowed
+@pytest.fixture(autouse=True)
+def cache_pruned_today():
+    """Most tests are not about the cache: its weekly prune is not due."""
+    clean._mark_pruned(NOW)
+
+
+def test_the_cache_prune_is_offered_once_every_cache_days_and_reports_what_it_freed():
+    clean._pruned_file().unlink()
+    p = clean.plan(FakeEngine(), {}, now=NOW)
+    assert p.cache_due == float("inf") and p.worth_asking()
+    assert p.cache_args == [["builder", "prune", "-f", "--all", "--filter", "until=168h"]]
+    assert "never cleaned by mush; the size is known only after the prune" in clean.summary(p, {})[0]
+    said = []
+    clean.offer(FakeEngine(), {}, lambda q: True, said.append)
+    assert "build cache: freed 2.475GB" in said
+    assert clean.plan(FakeEngine(), {}, now=time.time() + 6 * 86400).cache_args == []  # done: not due for a week
+    later = clean.plan(FakeEngine(), {}, now=time.time() + 8 * 86400)
+    assert later.cache_args and round(later.cache_due) == 8
+    assert clean.plan(FakeEngine(), {"clean": {"cache_days": 30}}, now=time.time() + 8 * 86400).cache_args == []
+    podman = FakeEngine()
+    podman.name = "podman"
+    clean._pruned_file().unlink()
+    assert clean.plan(podman, {}, now=NOW).cache_args == []
 
 
 def test_small_things_alone_are_not_worth_a_question_after_a_verb():
-    small = FakeEngine(cache=[{"Size": "100MB", "LastUsedAt": "30 days ago", "Reclaimable": True}], volumes=["v1"])
+    small = FakeEngine(volumes=["v1"])
     said = []
     assert clean.offer(small, {}, lambda q: pytest.fail("asked"), said.append) == 0 and said == []
     clean.offer(small, {}, lambda q: False, said.append, forced=True)  # `mush clean` always shows the list
@@ -114,15 +128,14 @@ def test_small_things_alone_are_not_worth_a_question_after_a_verb():
 
 
 def test_after_a_yes_everything_in_the_list_is_removed_and_volumes_go_with_containers():
+    clean._pruned_file().unlink()
     eng = FakeEngine(containers=[("c2", "mush-b-proxy", dead_token(), stamp(1))], volumes=["v1", "v2"],
-                     images=[("i3", "localhost/mush-gate-work-linux:latest", stamp(24 * 20), "2.6GB")],
-                     cache=[{"Size": "3GB", "LastUsedAt": "2 weeks ago", "Reclaimable": True}])
+                     images=[("i3", "localhost/mush-gate-work-linux:latest", stamp(24 * 20), "2.6GB")])
     said, asked = [], []
     assert clean.offer(eng, {}, lambda q: asked.append(q) or True, said.append) == 0
     assert asked == ["Remove them?"] and said[-1] == "removed"
     assert eng.calls == [("rm", "-f", "-v", "c2"), ("volume", "rm", "v1", "v2"), ("image", "rm", "i3"),
-                         ("builder", "prune", "-f", "--filter", "until=168h"),
-                         ("builder", "prune", "-f", "--max-used-space", "20000000000")]
+                         ("builder", "prune", "-f", "--all", "--filter", "until=168h")]
 
 
 def test_without_a_terminal_nothing_is_removed_and_the_agent_is_told_to_ask():
@@ -163,7 +176,7 @@ def test_docker_human_times(text, seconds):
 
 
 def test_config_keys():
-    assert cfg.validate({"clean": {"after_run": "ask", "cache_days": 3, "cache_max_gb": 10, "image_days": 30}}) == []
+    assert cfg.validate({"clean": {"after_run": "ask", "cache_days": 3, "image_days": 30}}) == []
     assert cfg.validate({"clean": {"after_run": "always", "cache_days": 0}}) == [
         'clean.after_run: "ask", "yes" or "no"', "clean.cache_days: a whole number, 1 or more"]
 
