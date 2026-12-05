@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from mush.config import Config
 from mush.sandbox.call import (CLAUDE_CONNECTOR_HOSTS, CURSOR_HOSTS, INSTALL_HOSTS, Call, Kind, Limits, Result,
                                container_url, host_and_port, run)
-from mush.sandbox.engine import Engine, SandboxError, cleanup, ensure_image, find_engine, image_tag
+from mush.sandbox.engine import Engine, SandboxError, ensure_image, find_engine, image_tag
 
-__all__ = ["Call", "Engine", "Kind", "Limits", "Network", "Result", "SandboxError", "cleanup", "find_engine",
+__all__ = ["Call", "Engine", "Kind", "Limits", "Network", "Result", "SandboxError", "find_engine",
            "ensure_image", "image_tag", "network_for", "run"]
 
 

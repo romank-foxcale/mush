@@ -30,6 +30,7 @@ VERBS = {
     "napkin": ("list the lessons mush learned (notes/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
+    "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -52,6 +53,8 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
+        if verb == "clean":
+            sub.add_argument("--yes", action="store_true", help="remove without asking")
         if verb == "pr":
             sub.add_argument("--repo", help="in a hub: the repo, when the trail has commits in more than one")
             sub.add_argument("--title", help="the PR title (default: from the commits)")
@@ -530,8 +533,47 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{'ok  ' if check.ok else 'FAIL'} {check.name}: {check.detail}")
         return 0 if all(check.ok for check in results) else 1
 
+    if args.verb == "clean":
+        return clean_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
         remind_sessions(config)
+    code = run_verb(config, args)
+    if not args.dry_run:
+        clean_after(config)
+    return code
+
+
+def clean_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush clean`: show what the container engine keeps that no mush run uses, and remove it after a yes."""
+    from mush.sandbox import SandboxError, clean, find_engine
+
+    try:
+        eng = find_engine(config.data.get("sandbox", {}).get("engine", "docker"))
+    except SandboxError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return clean.offer(eng, config.data, clean_confirm(), print, forced=True, dry_run=args.dry_run, yes=args.yes)
+
+
+def clean_confirm():
+    """Ask on a terminal. Without one (an agent runs mush), never wait: the list is shown with a hint instead."""
+    return flows.terminal_confirm if sys.stdin is not None and sys.stdin.isatty() else (lambda question: None)
+
+
+def clean_after(config: cfg.Config) -> None:
+    """After a verb that used the container engine: offer to clean what no run uses anymore ([clean] after_run).
+    A failure here never changes the verb's result."""
+    from mush.sandbox import SandboxError, clean
+    from mush.sandbox.engine import USED
+
+    for eng in list(USED):
+        try:
+            clean.offer(eng, config.data, clean_confirm(), print)
+        except (SandboxError, OSError) as error:
+            print(f"clean: {error}", file=sys.stderr)
+
+
+def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
     if args.verb == "team":
         return team_command(config, args)
     if args.verb in ("check", "lock"):

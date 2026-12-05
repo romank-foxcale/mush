@@ -24,6 +24,7 @@ from pathlib import Path
 
 from mush import sandbox
 from mush.gates import LOCKFILES, PREFIX, Target, pins, source
+from mush.sandbox import clean
 from mush.sandbox.engine import LABEL, Engine, SandboxError
 from mush.workspace import Workspace
 
@@ -160,6 +161,7 @@ def _image(workspace: Workspace, eng: Engine, target: Target, copy: Path) -> str
             raise GateError(f"{target.image}: not pinned:\n" + "\n".join(f"  {p}" for p in problems))
         tag = f"localhost/mush-gate-{re.sub(r'[^a-z0-9]', '-', target.repo.lower())}-{target.name}:latest"
         eng.run("build", "--label", LABEL, "-f", str(path), "-t", tag, str(context), timeout=3600)
+        clean.mark_used(tag)  # the image age rule of `mush clean` counts from the last use
         return eng.run("image", "inspect", "--format", "{{.Id}}", tag).stdout.strip()
     problem = pins.image_ref_error(str(target.image))
     if problem:
@@ -178,7 +180,7 @@ class _Services:
         self.network = f"{self.project}-net"
 
     def start(self) -> str:
-        self.eng.run("network", "create", "--internal", "--label", LABEL, self.network)
+        self.eng.run("network", "create", "--internal", "--label", LABEL, *clean.owner_args(), self.network)
         override = self.work / "mush-services.yml"
         override.write_text(f"networks:\n  default:\n    name: {self.network}\n    external: true\n", encoding="utf-8")
         result = self.eng.run("compose", "-f", str(self.compose), "-f", str(override), "-p", self.project, "up", "-d",

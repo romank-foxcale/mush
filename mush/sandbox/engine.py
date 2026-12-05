@@ -13,7 +13,9 @@ from pathlib import Path
 IMAGE_DIR = Path(__file__).resolve().parent / "image"
 SQUID = "docker.io/ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029"  # 6.13
 LABEL = "mush.sandbox=1"
+OWNER_KEY = "mush.owner"  # the token of the mush process that made a container or network (clean.py)
 DESKTOP_DOCKER = Path(r"C:\Program Files\Docker\Docker\resources\bin\docker.exe")
+USED: list["Engine"] = []  # the engines this process found: after the work, `mush clean` offers to clean them
 
 
 class SandboxError(Exception):
@@ -66,7 +68,10 @@ def find_engine(name: str = "docker") -> Engine:
     binary = find_binary(name)
     if binary is None:
         raise SandboxError(f"{name} not found; install it or set [sandbox] engine")
-    return Engine(name, binary)
+    engine = Engine(name, binary)
+    if engine not in USED:
+        USED.append(engine)
+    return engine
 
 
 # The agent image is x86-64 only: cursor-agent and uv come as pinned x86-64 downloads. On an arm64 host (a Mac
@@ -88,12 +93,9 @@ def ensure_image(eng: Engine, timeout: float = 1800) -> str:
     tag = image_tag()
     if eng.run("image", "inspect", tag, check=False).returncode != 0:
         eng.run("build", "--platform", AGENT_PLATFORM, "--label", LABEL, "-t", tag, str(IMAGE_DIR), timeout=timeout)
+    from mush.sandbox import clean
+
+    clean.mark_used(tag)
     return tag
 
 
-def cleanup(eng: Engine) -> None:
-    """Remove containers and networks a killed mush run left behind."""
-    for line in eng.run("ps", "-aq", "--filter", f"label={LABEL}", check=False).stdout.split():
-        eng.run("rm", "-f", line, check=False)
-    for line in eng.run("network", "ls", "-q", "--filter", f"label={LABEL}", check=False).stdout.split():
-        eng.run("network", "rm", line, check=False)
