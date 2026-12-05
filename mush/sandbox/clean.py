@@ -9,8 +9,8 @@ What a clean removes:
 - left-over mush containers (with their anonymous volumes) and networks, and the gate services on those networks
 - unused anonymous volumes and untagged images (any tool: nothing can use them again)
 - mush images not used for `image_days` (default 14), never the current agent image
-- build cache not used for `cache_days` (default 7), then the least recently used cache above `cache_max_gb`
-  (default 20); docker only. A gate built in the last week stays fast.
+- build cache not used for `cache_days` (default 7), offered once every cache_days; docker only. A gate built in
+  the last week stays fast.
 
 `[clean] after_run` ("ask", the default; "yes"; "no") says what happens after a verb that used the engine.
 """
@@ -30,7 +30,7 @@ from mush.sandbox.engine import LABEL, OWNER_KEY, Engine, image_tag
 
 STATE = Path.home() / ".mush"
 LEGACY_HOURS = 6  # a mush container or network with no owner token is left over after this
-DEFAULTS = {"after_run": "ask", "cache_days": 7, "cache_max_gb": 20, "image_days": 14}
+DEFAULTS = {"after_run": "ask", "cache_days": 7, "image_days": 14}
 ASK_BYTES = 1024**3  # cache or images below this alone are not worth a question
 
 _owner: tuple[str, object] | None = None
@@ -138,7 +138,7 @@ class Plan:
     networks: list[tuple[str, str]] = field(default_factory=list)
     volumes: list[str] = field(default_factory=list)
     images: list[tuple[str, str, int]] = field(default_factory=list)  # (id, name, bytes)
-    cache_bytes: int = 0  # what the cache rules free, as the engine estimates it
+    cache_due: float | None = None  # days since the last cache prune (inf: never); None: not due
     cache_args: list[list[str]] = field(default_factory=list)
 
     @property
@@ -147,12 +147,12 @@ class Plan:
 
     @property
     def empty(self) -> bool:
-        return not (self.containers or self.networks or self.volumes or self.images or self.cache_bytes)
+        return not (self.containers or self.networks or self.volumes or self.images or self.cache_args)
 
     def worth_asking(self) -> bool:
-        """Left-over containers or networks always; otherwise 20 or more volumes, or at least 1 GiB to free."""
-        freed = sum(size for _, _, size in self.images) + self.cache_bytes
-        return self.leftovers or len(self.volumes) >= 20 or freed >= ASK_BYTES
+        """Left-over containers or networks, 20 or more volumes, 1 GiB of images, or a cache prune that is due."""
+        images = sum(size for _, _, size in self.images)
+        return self.leftovers or len(self.volumes) >= 20 or images >= ASK_BYTES or bool(self.cache_args)
 
 
 def settings(config_data: dict) -> dict:
@@ -203,29 +203,36 @@ def ago_seconds(text: str) -> float:
     return count * _AGO[match[2]]
 
 
-def _cache(eng: Engine, rules: dict) -> tuple[int, list[list[str]]]:
-    """About how much the cache rules free, from `buildx du` (each record's size and last use), and the prune
-    commands: records not used for cache_days, then the least recently used above cache_max_gb."""
+def _pruned_file() -> Path:
+    return STATE / "cache-pruned"
+
+
+def _cache(eng: Engine, rules: dict, now: float) -> tuple[float | None, list[list[str]]]:
+    """The cache prune, once every cache_days: it removes records not used for cache_days. Its size is not known
+    before: there is no dry run, and `buildx du` sizes do not tell what a prune frees (records under images in
+    use stay; on 2026-12-05 du showed 7.9 GB of old private records, the prune freed 0 B). `--all` is needed:
+    without it buildkit kept nearly everything (0 B, with it 2.5 GB). A size cap (`--max-used-space`,
+    `--keep-storage`) freed nothing on Docker Desktop 29.9, so there is none. Returns (days since the last
+    prune, the commands), or (None, []) when it is not due."""
     if eng.name != "docker":
-        return 0, []
-    result = eng.run("buildx", "du", "--format", "{{json .}}", check=False)
-    if result.returncode != 0:
-        return 0, []
-    total = old = 0
-    for line in result.stdout.splitlines():
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        size = size_bytes(str(record.get("Size", "")))
-        total += size
-        if record.get("Reclaimable") and ago_seconds(str(record.get("LastUsedAt", ""))) > int(rules["cache_days"]) * 86400:
-            old += size
-    cap = int(rules["cache_max_gb"]) * 1000**3
-    free = old + max(0, total - old - cap)
+        return None, []
+    try:
+        last = float(_pruned_file().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        last = None
+    days = float("inf") if last is None else (now - last) / 86400
+    if days < int(rules["cache_days"]):
+        return None, []
     hours = f"until={int(rules['cache_days']) * 24}h"
-    args = [["builder", "prune", "-f", "--filter", hours], ["builder", "prune", "-f", "--max-used-space", str(cap)]]
-    return (free, args) if free else (0, [])
+    return days, [["builder", "prune", "-f", "--all", "--filter", hours]]
+
+
+def _mark_pruned(now: float) -> None:
+    try:
+        _pruned_file().parent.mkdir(parents=True, exist_ok=True)
+        _pruned_file().write_text(f"{now:.0f}\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def plan(eng: Engine, config_data: dict, now: float | None = None) -> Plan:
@@ -254,7 +261,7 @@ def plan(eng: Engine, config_data: dict, now: float | None = None) -> Plan:
         last = uses.get(name) or _created(created) or now
         if last < cutoff:
             out.images.append((iid, name, size_bytes(size)))
-    out.cache_bytes, out.cache_args = _cache(eng, rules)
+    out.cache_due, out.cache_args = _cache(eng, rules, now)
     return out
 
 
@@ -276,20 +283,22 @@ def summary(p: Plan, config_data: dict) -> list[str]:
         lines.append(f"{len(p.images)} image(s), {gb(sum(s for _, _, s in p.images))}: untagged, or mush images not "
                      f"used for {rules['image_days']} days: "
                      + ", ".join(name for _, name, _ in p.images[:5]) + (" ..." if len(p.images) > 5 else ""))
-    if p.cache_bytes:
-        lines.append(f"build cache, about {gb(p.cache_bytes)}: not used for {rules['cache_days']} days, and the oldest "
-                     f"above {rules['cache_max_gb']} GB (any tool)")
+    if p.cache_args:
+        last = "never cleaned by mush" if p.cache_due == float("inf") else f"last cleaned {p.cache_due:.0f} days ago"
+        lines.append(f"build cache not used for {rules['cache_days']} days (any tool; {last}; the size is known "
+                     "only after the prune)")
     return lines
 
 
-def apply(eng: Engine, p: Plan) -> list[str]:
+def apply(eng: Engine, p: Plan, say=lambda line: None) -> list[str]:
     """Remove the plan's items; returns the problems (an item in use stays and is named)."""
     problems = []
 
-    def run(*args: str, what: str) -> None:
+    def run(*args: str, what: str) -> str:
         result = eng.run(*args, timeout=1800, check=False)
         if result.returncode != 0:
             problems.append(f"{what}: {result.stderr.strip()[-300:]}")
+        return result.stdout
 
     for cid, name in p.containers:
         run("rm", "-f", "-v", cid, what=f"container {name}")
@@ -300,7 +309,13 @@ def apply(eng: Engine, p: Plan) -> list[str]:
     for iid, name, _ in p.images:
         run("image", "rm", iid, what=f"image {name}")
     for args in p.cache_args:
-        run(*args, what="build cache")
+        before = len(problems)
+        out = run(*args, what="build cache")
+        if len(problems) == before:
+            _mark_pruned(time.time())
+            freed = next((line.split(":", 1)[1].strip() for line in out.splitlines()
+                          if line.lower().startswith("total:")), "")
+            say(f"build cache: freed {freed or 'an unknown amount'}")
     for lock in live_dir().glob("*.lock") if live_dir().is_dir() else []:
         alive(lock.stem)  # removes the lock files of ended runs
     return problems
@@ -329,7 +344,7 @@ def offer(eng: Engine, config_data: dict, confirm, say, forced: bool = False, dr
     if not answer:
         say("not removed")
         return 0
-    problems = apply(eng, p)
+    problems = apply(eng, p, say)
     for problem in problems:
         say(f"not removed: {problem}")
     say("removed" if not problems else "removed the rest")

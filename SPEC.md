@@ -507,13 +507,12 @@ What no mush run uses anymore goes after the work, after the person's yes.
 [clean]
 after_run = "ask"           # after a verb that used the engine: "ask" (default), "yes" (no question) or "no"
 image_days = 14             # mush images not used for this long go; never the current agent image
-cache_days = 7              # build cache not used for this long goes (docker)
-cache_max_gb = 20           # then the least recently used cache above this goes (docker)
+cache_days = 7              # build cache not used for this long goes (docker, `builder prune --all`)
 ```
 
 - **Ownership:** each mush process holds a lock file, `~/.mush/live/<token>.lock`, for its whole life and labels its containers and networks `mush.owner=<token>`. When another process can take the lock, the owner ended, also after a crash or a kill. Containers and networks of a live run are never touched; ones from before the label count as left over after 6 hours.
-- **The list:** left-over containers with their anonymous volumes, left-over networks with the gate services on them, unused anonymous volumes and untagged images (any tool: nothing can use them again), mush images not used for `image_days` (`~/.mush/images.json` records each use), and build cache by the two cache rules. A proxy takes its volumes with it (`rm -v`).
-- **When:** after a verb that found the engine, mush shows the list and asks once, but only for left-over containers or networks, 20 or more volumes, or at least 1 GiB to free. `mush clean` shows the list every time; `--yes` removes without asking; `--dry-run` only lists.
+- **The list:** left-over containers with their anonymous volumes, left-over networks with the gate services on them, unused anonymous volumes and untagged images (any tool: nothing can use them again), mush images not used for `image_days` (`~/.mush/images.json` records each use), and build cache not used for `cache_days` (`builder prune --all`; without `--all` buildkit keeps nearly everything). The cache prune is offered once every `cache_days` (`~/.mush/cache-pruned` records the last one), and mush says how much it freed. Its size is not shown before: there is no dry run, and `buildx du` sizes do not tell what a prune frees (records under images in use stay). There is no size cap: `--max-used-space` and `--keep-storage` freed nothing on Docker Desktop 29.9 (2026-12-05). A proxy takes its volumes with it (`rm -v`).
+- **When:** after a verb that found the engine, mush shows the list and asks once, but only for left-over containers or networks, 20 or more volumes, at least 1 GiB of images, or a cache prune that is due. `mush clean` shows the list every time; `--yes` removes without asking; `--dry-run` only lists.
 - **No terminal** (an agent runs mush): nothing is removed and nothing waits. mush prints the list and tells the agent to show it to the person and run `mush clean --yes` only after their yes.
 - An item still in use stays and is named; a failed clean never changes the verb's result.
 
