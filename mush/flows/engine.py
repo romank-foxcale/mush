@@ -16,7 +16,7 @@ A flow is a list of steps (`mush/flows/builtin/<flow>.toml`, or `.mush/flows/<fl
 | `{ ask = "critique" }`                 | critics check the plan, one job each; S: none, M: one, L: all    |
 | `{ judge = "plan-judge" }`             | merges plan and critiques; no call when every critic agrees      |
 | `{ loop = "check", rounds = 3 }`       | the review loop: fresh reviewers with one job each, the judge,   |
-|                                        | fixes from the finders checked by the others, the writer, the gate |
+|                                        | the writer fixes the confirmed findings, the gate, one recheck   |
 
 Council off (`--solo`, or `[flows] <flow>.council = false`): one agent, no judge, the same approve, write and gate.
 A gate run inside a flow writes no stamp; the trees are blocked until the flow ends, so no push carries evidence
@@ -56,18 +56,23 @@ INTERVIEW_ROLES = {"planner"}
 # role -> the [roles] key that names its agents
 SOURCE = {"propose": "propose", "investigate": "propose", "assess": "assess", "review": "review",
           "security": "review", "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "planner": "planner",
-          "draft": "planner", "critique": "critique", "plan-judge": "judge", "check": "review", "check-judge": "judge",
-          "fix-propose": "review", "fix-check": "review"}
+          "draft": "planner", "critique": "critique", "plan-judge": "judge", "check": "review", "check-judge": "judge"}
 LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment", "review": "Review",
          "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
 SIZES = ("S", "M", "L")
 CRITIC_JOBS = ("TASK CHECK", "BREAK CHECK")  # in this order: an M plan gets only the first
 CHECK_JOBS = ("BREAK CHECK", "TASK CHECK", "PLAN CHECK")  # an S change gets only the first
-# a diff on one of these paths, or a large diff, is reviewed as L whatever the planner said
-RISKY = re.compile(r"auth|login|passw|secret|token|credential|permission|crypt|migrat|payment|billing|"
-                   r"\.github/workflows|deploy|dockerfile|compose", re.I)
-LARGE = (15, 400)  # files, changed lines
+# a diff on a risky path, or a large diff, is reviewed as L whatever the planner said. A path is risky when one of
+# its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
+# `composer.json` and `author.md` risky.
+RISKY_WORDS = frozenset({
+    "auth", "oauth", "authn", "authz", "authentication", "authorization", "authorize", "login", "logout",
+    "password", "passwords", "passwd", "secret", "secrets", "credential", "credentials", "permission", "permissions",
+    "crypto", "encrypt", "decrypt", "encryption", "migration", "migrations", "migrate", "payment", "payments",
+    "billing", "deploy", "deployment", "dockerfile"})
+RISKY_PATHS = re.compile(r"(^|/)\.github/workflows/|(^|/)(docker-)?compose\.ya?ml$", re.I)
+LARGE = (25, 800)  # files, changed lines
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
@@ -118,7 +123,12 @@ def diff_size(diff: str) -> str:
     """L for a large diff or one on a risky path, else S: the diff can only raise the planner's size."""
     files = scan.files(diff)
     changed = sum(1 for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---")))
-    return "L" if len(files) > LARGE[0] or changed > LARGE[1] or any(RISKY.search(f) for f in files) else "S"
+    return "L" if len(files) > LARGE[0] or changed > LARGE[1] or any(risky(f) for f in files) else "S"
+
+
+def risky(path: str) -> bool:
+    words = {w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", path)}
+    return bool(words & RISKY_WORDS) or bool(RISKY_PATHS.search(path.replace("\\", "/")))
 
 
 def blocks(text: str, title: str = "Findings") -> list[str]:
@@ -757,9 +767,9 @@ class Flow:
     # ------------------------------------------------------------ build: the review loop
 
     def loop(self, i: int, step: dict) -> dict:
-        """Fresh reviewers with one job each → the judge verifies (no judge when all say LGTM) → the finders
-        propose fixes, the other reviewers check them → the writer applies them → the gate → a recheck of the fix
-        diff. Ends at LGTM, or stops with the open findings after `rounds` reviews. Nits never block."""
+        """Fresh reviewers with one job each → the judge verifies (no judge when all say LGTM) → the writer fixes
+        the confirmed findings → the gate → one reviewer rechecks the fix diff. Ends at LGTM, or stops with the open
+        findings after `rounds` reviews. Nits never block."""
         label = f"{i + 1} review"
         rounds = int(step.get("rounds", 3))
         state = self.data.setdefault("loops", {}).setdefault(str(i), {"rounds": []})
@@ -786,7 +796,7 @@ class Flow:
             self.event(tag, f"{len(verdict['findings'])} finding(s) to fix")
             if n + 1 == rounds:
                 break
-            fixes = self.fixes(tag, verdict["findings"], diff)
+            fixes = self.fixes(verdict["findings"])
             before = agents.snapshot(self.folder)
             out = self.write(i, {"write": "write", "retries": 2, "gate": True}, fixes, f"{i}-fix{n + 1}", writer)
             state["fix_diff"] = agents.diff(self.folder, since=before)
@@ -836,12 +846,11 @@ class Flow:
         return replies
 
     def recheck(self, tag: str, findings: list[dict], fix_diff: str) -> list[dict]:
-        """Later rounds: the first finder and one other reviewer check the fix diff only."""
+        """Later rounds: the first finder checks the fix diff only. A second rechecker cost a full call per round
+        and the judge still verifies every finding it reports."""
         who = self.reviewers()
         finders = [a for f in findings for a in f["finders"] if a in who]
-        first = finders[0] if finders else who[0]
-        pairs = [first] + ([next(a for a in who if a != first)] if self.council and any(a != first for a in who)
-                           else [])
+        pairs = [finders[0] if finders else who[0]]
         text = "\n\n".join(f["text"] for f in findings)
         sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
                     ("Areas", self.areas_text()), ("Findings of the last round", prompts.block("FINDINGS", "", text)),
@@ -897,41 +906,16 @@ class Flow:
         body = prompts.section(text, "Findings") or text
         return {"id": "F1", "text": f"### F1 (the findings, as the review wrote them)\n{body}", "finders": finders}
 
-    def fixes(self, tag: str, findings: list[dict], diff: str) -> str:
-        """The finder of each finding proposes its fix; every other reviewer checks the fixes it did not propose
-        (one call per agent for all its findings). The writer gets each finding, its fix and the objections."""
-        who = self.reviewers()
-        proposals: dict[str, str] = {}
-        objections: dict[str, list[str]] = {}
-        if self.council:
-            prefix = [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()),
-                      ("Areas", self.areas_text()), ("Diff", prompts.block("DIFF", "", diff))]
-            owner = {f["id"]: (f["finders"] or [who[0]])[0] for f in findings}
-            mine = {agent: [f for f in findings if owner[f["id"]] == agent] for agent in dict.fromkeys(owner.values())}
-            asks = [(agent, prompts.build("fix-propose", [*prefix, ("Findings", prompts.block(
-                "FINDINGS", "", "\n\n".join(f["text"] for f in items)))]), None) for agent, items in mine.items()]
-            for reply in self.gather(f"{tag} fixes", "fix-propose", asks, required=False):
-                for b in blocks("## Fixes\n" + reply["text"].partition("\n")[2], "Fixes"):
-                    if block_id(b):
-                        proposals[block_id(b)] = b.partition("\n")[2].strip()
-            checks = []
-            for agent in who:
-                theirs = [f for f in findings if owner[f["id"]] != agent and f["id"] in proposals]
-                if theirs:
-                    text = "\n\n".join(f"{f['text']}\n\nProposed fix:\n{proposals[f['id']]}" for f in theirs)
-                    checks.append((agent, prompts.build("fix-check", [*prefix, ("Findings and proposed fixes",
-                                                                                prompts.block("FIXES", "", text))]),
-                                   None))
-            for reply in self.gather(f"{tag} fix check", "fix-check", checks, required=False):
-                for b in blocks("## Objections\n" + reply["text"].partition("\n")[2], "Objections"):
-                    if block_id(b):
-                        objections.setdefault(block_id(b), []).append(b.partition("\n")[2].strip())
+    @staticmethod
+    def fixes(findings: list[dict]) -> str:
+        """The writer gets the findings the judge confirmed, each with its Fix line. No fix proposals or fix checks
+        by the reviewers: that cascade cost up to a third of a build's tokens (2026-12-06), and the gate and the
+        recheck catch a wrong fix."""
         parts = ["## Review fixes", "",
-                 "Fix each finding below. Apply its proposed fix; when an objection shows with evidence that the fix "
-                 "is wrong or incomplete, apply the objection's better fix and say why. Change nothing else."]
+                 "Fix each finding below. Follow its Fix line unless the code shows a better fix; then say why. "
+                 "Change nothing else."]
         for f in findings:
-            parts += ["", f["text"], "", "Proposed fix:", proposals.get(f["id"], "None: use the Fix line above."),
-                      "", "Objections:", "\n\n".join(objections.get(f["id"], [])) or "None"]
+            parts += ["", f["text"]]
         return "\n".join(parts)
 
     def report(self, rounds: list[dict]) -> None:

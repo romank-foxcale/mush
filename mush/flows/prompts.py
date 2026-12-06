@@ -34,8 +34,6 @@ HEADERS = {
     "plan-judge": r"PLAN: (KEPT|MERGED|REJECTED)",
     "check": r"CHECK: (LGTM|CHANGES [1-9]\d*)",
     "check-judge": r"VERDICT: (LGTM|CHANGES [1-9]\d*)",
-    "fix-propose": r"FIXES: \d+",
-    "fix-check": r"FIX-CHECK: (AGREE|OBJECTIONS [1-9]\d*)",
 }
 
 

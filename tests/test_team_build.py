@@ -1,5 +1,5 @@
 """The built-in build flow: one planner, critics by size, a final plan, another writer, the review loop with fresh
-reviewers (one job each, LGTM without a judge, fixes from the finders checked by the others) and the napkin."""
+reviewers (one job each, LGTM without a judge, the writer fixes the confirmed findings) and the napkin."""
 
 import re
 from pathlib import Path
@@ -110,6 +110,18 @@ def test_a_risky_diff_is_reviewed_as_l_with_a_gap_pass_and_size_flag_wins(space)
     assert "critique" not in agents.roles() and len(calls(agents, "check")) == 1
 
 
+@pytest.mark.parametrize("path", ["auth/x.py", "src/AuthService.cs", "db/migrations/001.sql", "app/secrets.py",
+                                  ".github/workflows/ci.yml", "docker-compose.yml", "Dockerfile", "deploy.sh"])
+def test_a_risky_path_is_risky(path):
+    assert engine.risky(path)
+
+
+@pytest.mark.parametrize("path", ["src/tokenizer.py", "composer.json", "docs/author.md", "prompts/lesson.md",
+                                  "web/components/Card.tsx", "hushtoken/src/mask.rs"])
+def test_a_path_that_only_contains_a_risky_word_is_not_risky(path):
+    assert not engine.risky(path)
+
+
 def test_l_critics_disagree_and_the_judge_merges_the_plan(space):
     merged = "PLAN: MERGED\n\n## Reasoning\n\nok\n\n## Instructions for the writer\n\nTHE MERGED PLAN\n"
     agents = team(draft=plan("L"), plan_judge=merged,
@@ -142,26 +154,23 @@ def finder_judge(lessons="- Check every caller after a change."):
     return judge
 
 
-def test_a_finding_goes_round_the_team_and_the_recheck_says_lgtm(space):
+def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
     def check(agent, request, n):
         return BUG if job(request) == "BREAK CHECK" and n <= 3 else LGTM
 
-    agents = team(check=check, check_judge=finder_judge(),
-                  fix_propose="FIXES: 1\n\n### F1\nFix: PROPOSED FIX\nTest: none: text\n",
-                  fix_check="FIX-CHECK: OBJECTIONS 1\n\n### F1\nObjection: it misses a case\nBetter fix: BETTER FIX\n",
-                  write=writer(["done", "done!"]))
+    agents = team(check=check, check_judge=finder_judge(), write=writer(["done", "done!"]))
     gate = gate_on(lambda folder: (True, "ok"))
     said = []
     run = engine.start(runtime(space, agents, gate, said=said), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     finder = next(agent for agent, r in calls(agents, "check") if job(r) == "BREAK CHECK")
-    assert [agent for agent, _ in calls(agents, "fix-propose")] == [finder]
-    assert sorted(agent for agent, _ in calls(agents, "fix-check")) == sorted({"a", "b", "c"} - {finder})
+    assert "fix-propose" not in agents.roles() and "fix-check" not in agents.roles()
     fix_prompt = calls(agents, "write")[1][1].prompt
-    assert "## Review fixes" in fix_prompt and "PROPOSED FIX" in fix_prompt and "BETTER FIX" in fix_prompt
+    assert "## Review fixes" in fix_prompt and "### F1 [BREAK] feature.txt:1 · the bug" in fix_prompt
+    assert "Fix: fix it." in fix_prompt
     assert calls(agents, "write")[1][0] == run.data["results"]["4"]["writer"]  # the same writer fixes
     rechecks = [(agent, r) for agent, r in calls(agents, "check") if job(r) == "RECHECK"]
-    assert len(rechecks) == 2 and rechecks[0][0] == finder and rechecks[1][0] != finder
+    assert [agent for agent, _ in rechecks] == [finder]  # one recheck: the finder
     assert "## Fix diff" in rechecks[0][1].prompt and "+done!" in rechecks[0][1].prompt
     result = run.data["results"]["5"]
     assert result["review"] == "LGTM" and result["rounds"] == 2 and "+done!" in result["diff"]
@@ -178,7 +187,6 @@ def test_open_findings_after_the_last_round_stop_the_run(space):
                   check_judge=lambda agent, request, n: (
                       "VERDICT: CHANGES 1\n\n## Findings\n\n### F1 [BREAK] feature.txt:1 · still broken\n"
                       "Found by: Check A\n\n## Lessons\n\n- Same lesson.\n"),
-                  fix_propose="FIXES: 1\n\n### F1\nFix: x\n", fix_check="FIX-CHECK: AGREE\n",
                   write=writer(["done", "done1", "done2", "done3"]))
     gate = gate_on(lambda folder: (True, "ok"))
     said = []
@@ -194,7 +202,7 @@ def test_open_findings_after_the_last_round_stop_the_run(space):
 
 def test_a_judge_that_says_changes_without_readable_findings_is_not_lgtm(space):
     agents = team(check=lambda agent, request, n: BUG, check_judge="VERDICT: CHANGES 1\n\nsomething is wrong\n",
-                  fix_propose="FIXES: 0\n", fix_check="FIX-CHECK: AGREE\n", write=writer(["done", "done!"]))
+                  write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x",
                        Options(yes=True, size="S"))
     first = run.data["loops"]["5"]["rounds"][0]
@@ -285,7 +293,7 @@ def test_a_resume_is_not_stopped_by_a_new_lesson(space):
 
 
 def test_every_new_role_has_a_reply_format():
-    for role in ("draft", "critique", "plan-judge", "check", "check-judge", "fix-propose", "fix-check"):
+    for role in ("draft", "critique", "plan-judge", "check", "check-judge"):
         assert prompts.role_text(role) and role in prompts.HEADERS
 
 
@@ -304,14 +312,13 @@ def test_stats_per_job_counts_confirmed_findings(space):
     from mush.plugins import stats
 
     agents = team(check=lambda agent, request, n: BUG if job(request) == "BREAK CHECK" and n <= 3 else LGTM,
-                  check_judge=finder_judge(), fix_propose="FIXES: 1\n\n### F1\nFix: x\n",
-                  fix_check="FIX-CHECK: AGREE\n", write=writer(["done", "done!"]))
+                  check_judge=finder_judge(), write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     table = stats.jobs(space)
     finder = next(agent for agent, r in calls(agents, "check") if job(r) == "BREAK CHECK")
     assert table[f"check BREAK CHECK · {finder}"]["confirmed"] == 1
-    assert sum(r["confirmed"] for r in table.values()) == 1 and len([k for k in table if "RECHECK" in k]) == 2
+    assert sum(r["confirmed"] for r in table.values()) == 1 and len([k for k in table if "RECHECK" in k]) == 1
     assert any("per 1k tok" in line for line in stats.render_jobs(table))
 
 
