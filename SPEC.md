@@ -354,7 +354,7 @@ steps = [
 
 One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
 
-1. **Plan.** `[roles] planner` writes the plan and its size: `S` (text only, or one small change on no risky path), `M`, or `L` (many files, a new dependency, or a risky path: authentication, secrets, migrations or stored data, payments, a public API, deploy or CI). `--size` sets it instead.
+1. **Plan.** `[roles] planner` writes the plan and its size: `S` (text only, or one small change on no risky path), `M` (also many files and additive data or API changes), or `L` (a new dependency, a change that can lose stored data, a breaking public API change, or authentication, secrets, payments, deploy or CI). `--size` sets it instead.
 2. **Critique.** `[roles] critique` checks the plan, one job each: `TASK CHECK` (does the plan do what the task asks?) and `BREAK CHECK` (how does the plan fail?). `S`: no critique. `M`: the task check only. `L`: both.
 3. **Final plan.** The judge checks the critiques against the code and merges them into one plan (`PLAN: KEPT`, `MERGED` or `REJECTED`). No judge call when every critic agrees.
 4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
@@ -369,13 +369,13 @@ One agent plans, other agents check the plan, a different agent writes, and fres
    | `GAP PASS` | task, plan, diff, the other reviews | What did all of them miss? |
    | `RECHECK` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
 
-   - `S`: one `BREAK CHECK`. `M`: the three jobs. `L`: the three jobs and a `GAP PASS`. A diff on a risky path or a large diff is reviewed as `L`. Which agent gets which job changes from run to run.
+   - `S`: one `BREAK CHECK`. `M`: the three jobs. `L`: the three jobs and a `GAP PASS`. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `L`. Which agent gets which job changes from run to run.
    - **Senior bar.** A finding must be fixed before merge: it breaks (`[BREAK]`), it misses the task (`[TASK]`), it loses or corrupts data or damages the codebase (`[DATA]`), it leaks or opens a security hole (`[LEAK]`), or it breaks a rule (`[RULE]`). Each needs a real impact. Everything smaller is a nit: listed, never blocking. `LGTM` is a normal result.
    - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
-   - **Fixes as a team.** The agent that found a finding proposes its fix; every other reviewer checks the fixes it did not propose (agree, or object with a better fix). One call per agent for all its findings. The writer of the change applies the fixes, then the gate runs.
-   - Round 2 and later: the first finder and one other reviewer recheck only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
+   - **Fixes.** The writer of the change gets the confirmed findings, each with the judge's `Fix:` line, and fixes them; then the gate runs. The reviewers do not propose or check fixes: that cascade cost up to a third of a build's tokens, and the gate and the recheck catch a wrong fix.
+   - Round 2 and later: the first finder rechecks only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
    - **A job that drops out is not an agreement.** When a critic's or reviewer's call fails or times out, its job goes once more to another agent of the list. A job that still has no reply is listed as `not checked` at plan approval, and at the end of the build the person must accept the change without it; `--yes` never does.
-   - Solo: the one agent plans, writes and reviews (`BREAK CHECK`, then `RECHECK`), with no judge and no fix cascade.
+   - Solo: the one agent plans, writes and reviews (`BREAK CHECK`, then `RECHECK`), with no judge.
 7. **Security review** of the final diff, as before.
 
 **Tokens and time.** Every reviewer of a round gets the same context pack first (rules, napkin, areas, changed files, diff) and its job last, so the providers can cache the shared part. Independent calls run in parallel. A clean review ends the loop at once. `mush stats` shows, per job and agent, the findings the judge confirmed per 1,000 tokens, so a job that never finds anything can be dropped with evidence.
