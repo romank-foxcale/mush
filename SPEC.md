@@ -333,14 +333,13 @@ steps = [
   { approve = true },
   { write = "write", retries = 2, gate = true },
   { loop = "check", rounds = 3 },
-  { ask = "security", judge = "judge" },
 ]
 ```
 
 | Flow | Steps |
 |---|---|
 | `plan` | `assess` ×N → judge → risk register → plan interview (the planner asks only what the code cannot answer; `--yes` lets it decide) |
-| `build` | plan (one planner) → critique (by size) → the judge merges → approve → write (another agent) → gate → review loop → security review. See Build: plan, write, review. |
+| `build` | plan (one planner) → critique (by size) → the judge merges → approve → write (another agent) → gate → review loop (the break check is also the security review). See Build: plan, write, review. |
 | `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | `review` ×N → judge verifies each finding → one review |
 
@@ -363,20 +362,18 @@ One agent plans, other agents check the plan, a different agent writes, and fres
 
    | Job | Sees | Answers |
    |---|---|---|
-   | `BREAK CHECK` | diff, code | How does this break, lose data or leak? |
-   | `TASK CHECK` | task, diff (no plan) | Does this do what the task asks? A plan can misread the task. |
-   | `PLAN CHECK` | task, plan, handoff note, diff | Is every plan step done, and done right? |
-   | `GAP PASS` | task, plan, diff, the other reviews | What did all of them miss? |
+   | `BREAK CHECK` | diff, code | How does this break, lose data or leak? It is also the security review: injection, secrets, trust boundaries, authorization, unsafe defaults, dependencies. |
+   | `TASK CHECK` | task, plan, handoff note, diff | Does this do what the task asks (read the task first: a plan can misread it)? Is every plan step done, and done right? |
    | `RECHECK` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
 
-   - `S`: one `BREAK CHECK`. `M`: the three jobs. `L`: the three jobs and a `GAP PASS`. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `L`. Which agent gets which job changes from run to run.
+   - `S`: one `BREAK CHECK`. `M` and `L`: both jobs. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `L`. Which agent gets which job changes from run to run.
    - **Senior bar.** A finding must be fixed before merge: it breaks (`[BREAK]`), it misses the task (`[TASK]`), it loses or corrupts data or damages the codebase (`[DATA]`), it leaks or opens a security hole (`[LEAK]`), or it breaks a rule (`[RULE]`). Each needs a real impact. Everything smaller is a nit: listed, never blocking. `LGTM` is a normal result.
    - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
    - **Fixes.** The writer of the change gets the confirmed findings, each with the judge's `Fix:` line, and fixes them; then the gate runs. The reviewers do not propose or check fixes: that cascade cost up to a third of a build's tokens, and the gate and the recheck catch a wrong fix.
    - Round 2 and later: the first finder rechecks only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
    - **A job that drops out is not an agreement.** When a critic's or reviewer's call fails or times out, its job goes once more to another agent of the list. A job that still has no reply is listed as `not checked` at plan approval, and at the end of the build the person must accept the change without it; `--yes` never does.
    - Solo: the one agent plans, writes and reviews (`BREAK CHECK`, then `RECHECK`), with no judge.
-7. **Security review** of the final diff, as before.
+   - **No separate security step.** The `BREAK CHECK` covers security, and a `[LEAK]` finding that is still open after the last round stops the run like any other. A workspace that wants a separate security review adds `{ ask = "security", judge = "judge" }` to its own `build` flow; then a `high` finding needs the person, also with `--yes`.
 
 **Tokens and time.** Every reviewer of a round gets the same context pack first (rules, napkin, areas, changed files, diff) and its job last, so the providers can cache the shared part. Independent calls run in parallel. A clean review ends the loop at once. `mush stats` shows, per job and agent, the findings the judge confirmed per 1,000 tokens, so a job that never finds anything can be dropped with evidence.
 
