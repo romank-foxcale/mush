@@ -329,7 +329,6 @@ Built-in flows are short files; a workspace can override them in `.mush/flows/`.
 steps = [
   { draft = "draft" },
   { ask = "critique" },
-  { judge = "plan-judge" },
   { approve = true },
   { write = "write", retries = 2, gate = true },
   { loop = "check", rounds = 3 },
@@ -339,7 +338,7 @@ steps = [
 | Flow | Steps |
 |---|---|
 | `plan` | `assess` ×N → judge → risk register → plan interview (the planner asks only what the code cannot answer; `--yes` lets it decide) |
-| `build` | plan (one planner) → critique (by size) → the judge merges → approve → write (another agent) → gate → review loop (the break check is also the security review). See Build: plan, write, review. |
+| `build` | plan (one planner) → critique (one critic; none for S) → approve → write (another agent) → gate → review loop (the break check is also the security review). See Build: plan, write, review. |
 | `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | `review` ×N → judge verifies each finding → one review |
 
@@ -354,8 +353,8 @@ steps = [
 One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
 
 1. **Plan.** `[roles] planner` writes the plan and its size: `S` (text only, or one small change on no risky path), `M` (also many files and additive data or API changes), or `L` (a new dependency, a change that can lose stored data, a breaking public API change, or authentication, secrets, payments, deploy or CI). `--size` sets it instead.
-2. **Critique.** `[roles] critique` checks the plan, one job each: `TASK CHECK` (does the plan do what the task asks?) and `BREAK CHECK` (how does the plan fail?). `S`: no critique. `M`: the task check only. `L`: both.
-3. **Final plan.** The judge checks the critiques against the code and merges them into one plan (`PLAN: KEPT`, `MERGED` or `REJECTED`). No judge call when every critic agrees.
+2. **Critique.** The first agent of `[roles] critique` checks the plan for one job, `PLAN CHECK`: does the plan do what the task asks, and how does it fail? `S`: no critique.
+3. **Final plan.** No judge call. When the critic reports problems, the writer gets the plan with the problems under `## Plan critique`. The writer checks each against the code, applies the ones that hold, and refutes the rest with a `path:line`. The person sees the plan and the problems at approval. A workspace that wants a plan judge adds `{ judge = "plan-judge" }` after the critique in its own `build` flow.
 4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
 5. **Gate.** Review starts only on a change that passes the gate.
 6. **Review loop.** Fresh reviewers (`[roles] review`) get one job each and only the inputs that job needs:

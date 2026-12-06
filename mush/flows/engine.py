@@ -13,7 +13,7 @@ A flow is a list of steps (`mush/flows/builtin/<flow>.toml`, or `.mush/flows/<fl
 | `{ write = "test-first", red = true }` | the reproduction test; the gate must fail and name the test       |
 | `{ gate = true, evidence = true }`     | the gate output becomes the investigators' evidence               |
 | `{ draft = "draft" }`                  | one planner (`[roles] planner`) writes the plan and its size      |
-| `{ ask = "critique" }`                 | critics check the plan, one job each; S: none, M: one, L: all    |
+| `{ ask = "critique" }`                 | one critic checks the plan (S: none); the writer gets its problems |
 | `{ judge = "plan-judge" }`             | merges plan and critiques; no call when every critic agrees      |
 | `{ loop = "check", rounds = 3 }`       | the review loop: fresh reviewers with one job each, the judge,   |
 |                                        | the writer fixes the confirmed findings, the gate, one recheck   |
@@ -61,7 +61,7 @@ LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment
          "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
 SIZES = ("S", "M", "L")
-CRITIC_JOBS = ("TASK CHECK", "BREAK CHECK")  # in this order: an M plan gets only the first
+CRITIC_JOB = "PLAN CHECK"  # one critic: does the plan meet the task, and how does it fail?
 CHECK_JOBS = ("BREAK CHECK", "TASK CHECK")  # an S change gets only the first
 # a diff on a risky path, or a large diff, is reviewed as L whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
@@ -354,16 +354,17 @@ class Flow:
             self.event(label, warning)
         return replies
 
-    def gather_jobs(self, label: str, role: str, asks: list[tuple[str, str, str]]) -> tuple[list[dict], list[str]]:
+    def gather_jobs(self, label: str, role: str, asks: list[tuple[str, str, str]],
+                    spare: list[str] | None = None) -> tuple[list[dict], list[str]]:
         """Like gather, for asks that each have their own job. A job whose agent gave no usable reply is asked once
         more from another agent of the list (one that replied first). Returns the replies and the jobs that still
         have none: a missing job is never counted as an agreement (real run 2026-12-03: a critic timed out, the
-        other agreed, and the plan went on as if both had)."""
+        other agreed, and the plan went on as if both had). `spare`: more agents to ask again, for a single ask."""
         replies = self.gather(label, role, asks, required=False)
         done = {r["agent"] for r in replies}
         missing = [(agent, prompt, job) for agent, prompt, job in asks if job not in {r.get("job") for r in replies}]
         if missing:
-            others = list(dict.fromkeys([*done, *(a for a, _, _ in asks)]))
+            others = list(dict.fromkeys([*done, *(a for a, _, _ in asks), *(spare or [])]))
             retry = [(next((o for o in others if o != agent), agent), prompt, job) for agent, prompt, job in missing]
             self.event(label, "asking again for " + ", ".join(f"{job} ({agent})" for agent, _, job in retry))
             replies += self.gather(f"{label} again", role, retry, required=False)
@@ -552,17 +553,31 @@ class Flow:
         return {"draft": body.strip(), "planner": agent, "size": size, "instructions": body.strip()}
 
     def critique(self, label: str) -> dict:
-        """Critics check the plan, one job each: S skips them, M asks only the first (the task check)."""
+        """One critic checks the plan (S: none). Its problems go to the writer with the plan, and the writer checks
+        each against the code: no plan judge call and no second critic (2026-12-06: each was a full call on the
+        same plan). The person sees the plan and the problems at approval."""
         size = self.data.get("size", "M")
         if not self.council or size == "S":
             self.event(label, "skipped: " + ("solo" if not self.council else "size S"))
             return {"role": "critique", "replies": [], "skipped": True}
-        critics = self.agents_for("critique")[:1 if size == "M" else None]
-        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or ""))]
-        asks = [(agent, prompts.build("critique", [*sections, ("Your job", CRITIC_JOBS[k % len(CRITIC_JOBS)])]),
-                 CRITIC_JOBS[k % len(CRITIC_JOBS)]) for k, agent in enumerate(critics)]
-        replies, missing = self.gather_jobs(label, "critique", asks)
-        return {"role": "critique", "replies": replies, "missing": missing}
+        agent = self.agents_for("critique")[0]
+        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
+                    ("Your job", CRITIC_JOB)]
+        others = [a for a in self.agents_for("critique") if a != agent]
+        replies, missing = self.gather_jobs(label, "critique", [(agent, prompts.build("critique", sections),
+                                                                 CRITIC_JOB)], others)
+        result = {"role": "critique", "replies": replies, "missing": missing}
+        problems = [r for r in replies if prompts.header("critique", r["text"]) != "CRITIQUE: AGREE"]
+        if problems:
+            reply = prompts.clean(problems[0]["text"])
+            text = prompts.section(reply, "Problems") or reply
+            result["instructions"] = (
+                f"{self.latest('draft') or ''}\n\n## Plan critique\n\nAnother agent checked this plan and reports "
+                "the problems below. Check each one against the code. Apply each that holds, with the smallest "
+                "change to the plan. For each that does not hold, write one line under `## Changes`: the problem "
+                f"and the `path:line` that refutes it.\n\n{text}")
+            self.event(label, "the writer gets the plan and the critic's problems")
+        return result
 
     def plan_judge(self, label: str) -> dict:
         """The judge merges the plan and the critiques into one plan. No judge call when every critic agrees."""
@@ -598,8 +613,8 @@ class Flow:
         for item in self.data.get("missing", []):
             self.rt.say(f"not checked: {item} (no agent gave a usable reply)")
         if self.data.get("size"):
-            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M: one critic, two "
-                        "reviewers; L: two critics, two reviewers). `--size` sets it yourself.")
+            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M and L: one critic, two "
+                        "reviewers). `--size` sets it yourself.")
         self.rt.say(f"Areas:\n{self.areas_text()}")
         if self.data["flow"] == "plan":
             areas = prompts.section(text, "Areas")
