@@ -60,7 +60,7 @@ def calls(agents, role):
     return [(agent, request) for r, agent, request in agents.calls if r == role]
 
 
-def test_m_one_planner_one_critic_another_writer_three_jobs_and_lgtm_without_a_judge(space):
+def test_m_one_planner_one_critic_another_writer_two_jobs_and_lgtm_without_a_judge(space):
     agents = team()
     said = []
     run = engine.start(runtime(space, agents, said=said), "build", "add the feature", Options(yes=True))
@@ -73,16 +73,16 @@ def test_m_one_planner_one_critic_another_writer_three_jobs_and_lgtm_without_a_j
     assert run.data["results"]["4"]["writer"] == "a"  # the planner b never writes; c cannot write
     assert "the draft plan" in calls(agents, "write")[0][1].prompt
     checks = {job(r): (agent, r.prompt) for agent, r in calls(agents, "check")}
-    assert set(checks) == {"BREAK CHECK", "TASK CHECK", "PLAN CHECK"}
-    assert {agent for agent, _ in checks.values()} == {"a", "b", "c"}
+    assert set(checks) == {"BREAK CHECK", "TASK CHECK"} and len(calls(agents, "check")) == 2
+    assert len({agent for agent, _ in checks.values()}) == 2
     assert "## Task" not in checks["BREAK CHECK"][1] and "## Plan" not in checks["BREAK CHECK"][1]
-    assert "## Task" in checks["TASK CHECK"][1] and "## Plan" not in checks["TASK CHECK"][1]
-    assert "## Plan" in checks["PLAN CHECK"][1] and "## Handoff" in checks["PLAN CHECK"][1]
+    task_check = checks["TASK CHECK"][1]
+    assert task_check.index("## Task") < task_check.index("## Plan") < task_check.index("## Handoff")
     assert all("+done" in p for _, p in checks.values())
     prefixes = {p.split("## Changed files")[0] for _, p in checks.values()}
     assert len(prefixes) == 1  # the same start for every reviewer, so the provider can cache it
     assert "check-judge" not in agents.roles()  # every reviewer says LGTM
-    assert run.data["results"]["5"]["review"] == "LGTM"
+    assert run.data["results"]["5"]["review"] == "LGTM" and "security" not in agents.roles()
     assert any("LGTM after 1 round(s); nits" in s and "a nit" in s for s in said)
     assert {c.get("job") for c in run.data["calls"] if c["role"] == "check"} == set(checks)
 
@@ -95,15 +95,13 @@ def test_s_skips_the_critique_and_has_one_break_check(space):
     assert [job(r) for _, r in calls(agents, "check")] == ["BREAK CHECK"]
 
 
-def test_a_risky_diff_is_reviewed_as_l_with_a_gap_pass_and_size_flag_wins(space):
+def test_a_risky_diff_is_reviewed_as_l_with_both_jobs_and_size_flag_wins(space):
     agents = team(draft=plan("S"), write=writer(path="auth/feature.txt"))
     gate = gate_on(lambda folder: (True, "ok"))
     run = engine.start(runtime(space, agents, gate), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     jobs = [job(r) for _, r in calls(agents, "check")]
-    assert sorted(jobs) == ["BREAK CHECK", "GAP PASS", "PLAN CHECK", "TASK CHECK"]
-    gap = next(r for _, r in calls(agents, "check") if job(r) == "GAP PASS").prompt
-    assert "BEGIN CHECK A" in gap and "BEGIN CHECK C" in gap
+    assert sorted(jobs) == ["BREAK CHECK", "TASK CHECK"]  # no gap pass
     agents = team(draft=plan("L"))
     run = engine.start(runtime(space, agents), "build", "y", Options(yes=True, size="S"))
     assert run.data["status"] == "done", run.data["reason"]
@@ -174,7 +172,6 @@ def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
     assert "## Fix diff" in rechecks[0][1].prompt and "+done!" in rechecks[0][1].prompt
     result = run.data["results"]["5"]
     assert result["review"] == "LGTM" and result["rounds"] == 2 and "+done!" in result["diff"]
-    assert "+done!" in calls(agents, "security")[0][1].prompt  # security reviews the fixed diff
     lessons = napkin.load(space)
     assert [x.text for x in lessons] == ["Check every caller after a change."]
     first = run.data["loops"]["5"]["rounds"][0]
@@ -230,8 +227,8 @@ def test_a_writer_retry_that_fixes_the_gate_leaves_a_lesson(space):
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert [x.text for x in napkin.load(space)] == ["Read the gate output before the next edit."]
-    plan_check = next(r for _, r in calls(agents, "check") if job(r) == "PLAN CHECK").prompt
-    assert "feature.txt:1 · unsure" in plan_check
+    task_check = next(r for _, r in calls(agents, "check") if job(r) == "TASK CHECK").prompt
+    assert "feature.txt:1 · unsure" in task_check
 
 
 def test_planner_is_never_the_writer(space):
@@ -351,11 +348,16 @@ def test_a_check_that_no_agent_does_needs_the_person_even_with_yes(space):
 
 
 def test_a_review_job_that_drops_out_is_done_by_another_reviewer(space):
+    dropped = []
+
     def check(agent, request, n):
-        return "" if agent == "c" and job(request) != "" else LGTM
+        if job(request) == "TASK CHECK" and (not dropped or agent == dropped[0]):
+            dropped.append(agent)
+            return ""  # this agent never answers the task check, also not after the format reminder
+        return LGTM
 
     agents = team(check=check)
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    done = {job(r) for agent, r in calls(agents, "check") if agent != "c"}
-    assert done == {"BREAK CHECK", "TASK CHECK", "PLAN CHECK"} and "missing" not in run.data
+    task_checks = [agent for agent, r in calls(agents, "check") if job(r) == "TASK CHECK"]
+    assert task_checks[-1] != dropped[0] and "missing" not in run.data

@@ -62,7 +62,7 @@ LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment
 SEVERITY = ["none", "low", "medium", "high"]
 SIZES = ("S", "M", "L")
 CRITIC_JOBS = ("TASK CHECK", "BREAK CHECK")  # in this order: an M plan gets only the first
-CHECK_JOBS = ("BREAK CHECK", "TASK CHECK", "PLAN CHECK")  # an S change gets only the first
+CHECK_JOBS = ("BREAK CHECK", "TASK CHECK")  # an S change gets only the first
 # a diff on a risky path, or a large diff, is reviewed as L whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
 # `composer.json` and `author.md` risky.
@@ -598,8 +598,8 @@ class Flow:
         for item in self.data.get("missing", []):
             self.rt.say(f"not checked: {item} (no agent gave a usable reply)")
         if self.data.get("size"):
-            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M: one critic, three "
-                        "reviewers; L: two critics, three reviewers and a gap pass). `--size` sets it yourself.")
+            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M: one critic, two "
+                        "reviewers; L: two critics, two reviewers). `--size` sets it yourself.")
         self.rt.say(f"Areas:\n{self.areas_text()}")
         if self.data["flow"] == "plan":
             areas = prompts.section(text, "Areas")
@@ -819,15 +819,17 @@ class Flow:
                 ("Changed files", files), ("Diff", prompts.block("DIFF", "", diff))]
 
     def job_sections(self, job: str) -> list[tuple[str, str]]:
-        """Each job sees only what it needs: the task check does not see the plan, the break check sees no task."""
+        """Each job sees only what it needs: the break check sees no task and no plan. The task check sees the task
+        first, then the plan and the handoff note. One job, not a separate plan check and gap pass: each was a full
+        reviewer call on the same diff (2026-12-06)."""
         task = ("Task", self.data["task"])
         plan = ("Plan", prompts.block("PLAN", "", self.latest("instructions") or ""))
         handoff = ("Handoff", prompts.block("HANDOFF", "", self.latest("handoff") or "None"))
-        return {"TASK CHECK": [task], "PLAN CHECK": [task, plan, handoff], "GAP PASS": [task, plan]}.get(job, [])
+        return {"TASK CHECK": [task, plan, handoff]}.get(job, [])
 
     def first_checks(self, tag: str, size: str, diff: str) -> list[dict]:
         who = self.reviewers()  # solo: the one agent
-        jobs = [CHECK_JOBS[k % len(CHECK_JOBS)] for k in range(1 if size == "S" else len(who))]
+        jobs = list(CHECK_JOBS[:1 if size == "S" else len(who)])
         start = self.offset()
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)
@@ -836,13 +838,6 @@ class Flow:
             for agent, job in pairs])
         if not replies:
             raise Stop("failed", f"no review job gave a usable reply at {tag}")
-        if size == "L" and self.council:
-            agent = who[(start + len(pairs)) % len(who)]
-            reviews = "\n\n".join(prompts.block("CHECK", letter, r["text"]) for letter, r in self.labelled(replies))
-            prompt = prompts.build("check", [*prefix, *self.job_sections("GAP PASS"), ("Reviews", reviews),
-                                             ("Your job", "GAP PASS")])
-            gap, _ = self.gather_jobs(f"{tag} gap", "check", [(agent, prompt, "GAP PASS")])
-            replies += gap
         return replies
 
     def recheck(self, tag: str, findings: list[dict], fix_diff: str) -> list[dict]:
@@ -873,7 +868,7 @@ class Flow:
         data = "\n\n".join(prompts.block("CHECK", letter, f"Job: {r.get('job', '?')}\n\n{r['text']}")
                            for letter, r in labelled)
         sections = [*self.check_prefix(diff), ("Task", self.data["task"]),
-                    *self.job_sections("PLAN CHECK")[1:], ("Reviews", data)]
+                    *self.job_sections("TASK CHECK")[1:], ("Reviews", data)]
         agent = self.agents_for("check-judge")[0]
         self.event(tag, f"judging {len(labelled)} anonymous review(s)")
         _, reply = self.call("check-judge", agent, prompts.build("check-judge", sections), self.access(agent))
