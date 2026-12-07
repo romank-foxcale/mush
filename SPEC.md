@@ -67,9 +67,9 @@ Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--
 base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-agent value wins
 
 [agents]
-claude = { cli = "claude", model = "claude-opus-5-5" }
-gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" }
-grok   = { cli = "cursor", model = "grok-4.7-high", login = "wsl:~/.config/cursor/auth.json" }  # login: only when not in the usual place
+claude = { cli = "claude", model = "claude-opus-5-5", effort = "high", fallback = ["gpt"] }   # fallback: tried in order when it fails
+gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1", fallback = ["claude"] }
+grok   = { cli = "cursor", model = "grok-4.7-high", login = "wsl:~/.config/cursor/auth.json", fallback = ["gpt", "claude"] }  # login: only when not in the usual place
 glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env = "ZAI_API_KEY" }
 
 luna   = { cli = "codex",  model = "<another codex model>" }   # same provider, another model
@@ -302,12 +302,26 @@ Each adapter maps the same fields to its CLI or API:
 | Field | claude | codex | cursor | api |
 |---|---|---|---|---|
 | `model` | `--model` | `-m` | `--model` | request body |
+| `effort` | `--effort` (`low`, `medium`, `high`, `xhigh`, `max`) | `-c model_reasoning_effort=...` (`minimal`, `low`, `medium`, `high`, `xhigh`, `max`) | not allowed: the effort is in the model name | not allowed |
 | `base_url` | `ANTHROPIC_BASE_URL` | `-c openai_base_url=...` (the `OPENAI_BASE_URL` variable is ignored) | none: Cursor's own protocol; calls go direct to the Cursor hosts, not through Headroom | request URL |
 | read-only | trail mounted read-only; tools Read, Grep, Glob | trail mounted read-only | trail mounted read-only | no tools, no files |
 | write | trail mounted read-write; adds Edit, Write | trail mounted read-write | not allowed | not allowed |
 | tokens | from CLI output | from CLI output | from CLI output | from response |
 
 Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api agent's request runs from the container with `curl`; its key is passed by variable name.
+
+### Fallback
+
+A failed call must not stop a run when another agent can do the job. `fallback` lists the agents to try after this one, in order; their own fallbacks come after them, each agent once.
+
+- Any failed call goes to the next agent: an error, a usage limit, a timeout or the tool-call cap. A reply in the wrong format does not: it gets the format reminder, as before.
+- A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api agent only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other agent in the chain can.
+- A failed writer's edits are undone before its fallback writes (files that git ignores stay). The fallback writer keeps the change: it also gets the review's fixes.
+- An agent that failed once is not asked again in that run while it has a fallback.
+- The last agent of the chain keeps the old handling: its failure counts as a failed call.
+- Each switch is one line in the run log and again at the end of the run:
+  `5. REVIEW (BREAK CHECK): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached`
+- Only flow calls (plan, build, fix, review) have fallbacks. `triage`, `note` and `digest` do not yet.
 
 ### Style
 
