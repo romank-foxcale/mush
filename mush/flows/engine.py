@@ -287,6 +287,11 @@ class Flow:
             if kind in ("quota", "login"):
                 reason = health.describe(health.mark(key, kind, reply.error))
                 self.event("health", f"{key} is down: {reason}")
+            stronger = self.stronger(role, candidate, access) if kind == "stuck" else None
+            if stronger and stronger not in chain[:n + 1]:
+                chain.insert(n + 1, stronger)  # a stuck agent needs a stronger one, not only another one
+                last = False
+                reason = f"stuck: {reason}"
             if last:
                 return invocation, reply
             with self.lock:
@@ -321,6 +326,19 @@ class Flow:
             planner = self.latest("planner")
             allowed.sort(key=lambda name: name == planner)
         return allowed
+
+    def stronger(self, role: str, agent: str, access: Access) -> str | None:
+        """The agent's `escalate` agent, when it may do this call and keeps the flow rules (as `fallbacks`)."""
+        name = self.config.agents[agent].get("escalate")
+        if not name or name not in self.config.agents:
+            return None
+        try:
+            agents.check_access(self.config, name, access)
+        except agents.AgentError:
+            return None
+        banned = ({self.latest("writer")} if role == "check" else
+                  {self.latest("planner") or self.planner()} if role in ("critique", *WRITE_ROLES) else set())
+        return None if name in banned else name
 
     def shown(self, agent: str) -> str:
         spec = self.config.agents[agent]
@@ -465,9 +483,12 @@ class Flow:
         return replies, left
 
     def one_reply(self, label: str, role: str, agent: str, prompt: str, job: str | None = None) -> dict | None:
-        """One agent's usable reply, or None. A reply with no format line is asked once more with a reminder; a
-        reply that is still unusable is kept in the run folder (dropped-<invocation>.md), never only counted."""
-        for attempt in (1, 2):
+        """One agent's usable reply, or None. A reply with no format line is asked once more with a reminder; when
+        that reply still has none, the agent's `escalate` agent gets one try. A reply that is still unusable is kept
+        in the run folder (dropped-<invocation>.md), never only counted."""
+        attempt = 0
+        while True:
+            attempt += 1
             invocation, reply = self.call(role, agent, prompt if attempt == 1 else prompt + prompts.format_reminder(role),
                                           self.access(agent), job)
             if not reply.ok:
@@ -480,9 +501,15 @@ class Flow:
                     self.event(label, f"{invocation}: cut the text before the {role} format line")
                 return {"id": invocation, "agent": reply.agent, "text": body, **({"job": job} if job else {})}
             self.keep_dropped(invocation, reply.text, f"no line in the {role} format")
-            self.event(label, f"{invocation} has no line in the {role} format"
-                       + ("; asking once more with a format reminder" if attempt == 1 else "; dropped"))
-        return None
+            stronger = self.stronger(role, reply.agent, self.access(reply.agent)) if attempt == 2 else None
+            self.event(label, f"{invocation} has no line in the {role} format" + (
+                "; asking once more with a format reminder" if attempt == 1 else
+                f"; asking the stronger agent {stronger}" if stronger else "; dropped"))
+            if attempt >= 2 and not stronger:
+                return None
+            if stronger:
+                self.switch(role, job, reply.agent, stronger, f"stuck: no reply in the {role} format after a reminder")
+                agent = stronger
 
     def keep_dropped(self, invocation: str, text: str, why: str) -> None:
         path = self.run.folder / f"dropped-{invocation}.md"
@@ -762,6 +789,10 @@ class Flow:
                     f"### Attempt {a['n']}\n\nResult: {a['result']}\n\nGate output:\n\n```\n{a['gate']}\n```"
                     for a in attempts)))
             self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
+            stronger = self.stronger(role, writer, Access.WRITE) if attempts and len(attempts) == retries else None
+            if stronger:  # the last attempt: the gate failed each time, so a stronger writer tries
+                self.switch(role, None, writer, stronger, f"stuck: the gate failed after {len(attempts)} attempt(s)")
+                writer = stronger
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
             _, reply = self.call(role, writer, prompts.build(role, sections), Access.WRITE)
             writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
@@ -905,6 +936,7 @@ class Flow:
             fixes = self.fixes(verdict["findings"])
             before = agents.snapshot(self.folder)
             out = self.write(i, {"write": "write", "retries": 2, "gate": True}, fixes, f"{i}-fix{n + 1}", writer)
+            writer = out["writer"]  # a fallback or stronger writer keeps the change
             state["fix_diff"] = agents.diff(self.folder, since=before)
             self.run.save()
         left = state["rounds"][-1]["findings"]

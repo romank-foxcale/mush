@@ -45,7 +45,7 @@ SECTIONS = {
     "style": {"file"},
     "clean": {"after_run", "cache_days", "image_days"},
 }
-AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "fallback"}
+AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 FLOW_KEYS = {"council", "agent"}
@@ -160,6 +160,11 @@ def validate(data: dict[str, Any]) -> list[str]:
             errors.extend(f"agents.{name}.fallback: unknown agent '{f}'" for f in fallback if f not in agents)
             if name in fallback:
                 errors.append(f"agents.{name}.fallback: an agent cannot be its own fallback")
+        if "escalate" in agent:
+            if not isinstance(agent["escalate"], str) or agent["escalate"] not in agents:
+                errors.append(f"agents.{name}.escalate: one agent name, the stronger agent for a stuck step")
+            elif agent["escalate"] == name:
+                errors.append(f"agents.{name}.escalate: an agent cannot escalate to itself")
 
     def agent_ref(where: str, name: Any) -> None:
         if name not in agents:
