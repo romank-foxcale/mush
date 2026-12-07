@@ -1,4 +1,4 @@
-"""The built-in build flow: one planner, critics by size, a final plan, another writer, the review loop with fresh
+"""The built-in build flow: one planner, critics by group, a final plan, another writer, the review loop with fresh
 reviewers (one job each, LGTM without a judge, the writer fixes the confirmed findings) and the napkin."""
 
 import re
@@ -37,8 +37,8 @@ def space(tmp_path: Path) -> ws.Workspace:
     return ws.load(tmp_path / "app")
 
 
-def plan(size):
-    return f"PLAN: SIZE {size}\n\n## Goal\n\nthe draft plan: write done into feature.txt\n"
+def plan(group):
+    return f"PLAN: GROUP {group}\n\n## Goal\n\nthe draft plan: write done into feature.txt\n"
 
 
 LGTM = "CHECK: LGTM\n\n## Findings\n\nNone\n\n## Nits\n\n- feature.txt:1 · a nit\n"
@@ -47,7 +47,7 @@ BUG = ("CHECK: CHANGES 1\n\n## Findings\n\n### [BREAK] feature.txt:1 · the bug\
 
 
 def team(**overrides):
-    return Agents(**{"draft": plan("M"), "critique": "CRITIQUE: AGREE\n\n## Problems\n\nNone\n", "write": writer(),
+    return Agents(**{"draft": plan("C"), "critique": "CRITIQUE: AGREE\n\n## Problems\n\nNone\n", "write": writer(),
                      "check": LGTM, "security": CLEAN, "summary": "All clean.", **overrides})
 
 
@@ -88,25 +88,35 @@ def test_m_one_planner_one_critic_another_writer_two_jobs_and_lgtm_without_a_jud
     assert {c.get("job") for c in run.data["calls"] if c["role"] == "check"} == set(checks)
 
 
-def test_s_skips_the_critique_and_has_one_break_check(space):
-    agents = team(draft=plan("S"))
+def test_nc_skips_the_critique_and_has_one_break_check(space):
+    agents = team(draft=plan("NC"))
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert "critique" not in agents.roles() and "plan-judge" not in agents.roles()
     assert [job(r) for _, r in calls(agents, "check")] == ["BREAK CHECK"]
 
 
-def test_a_risky_diff_is_reviewed_as_l_with_both_jobs_and_size_flag_wins(space):
-    agents = team(draft=plan("S"), write=writer(path="auth/feature.txt"))
+def test_a_risky_diff_is_reviewed_as_c_with_both_jobs_and_group_flag_wins(space):
+    agents = team(draft=plan("NC"), write=writer(path="auth/feature.txt"))
     gate = gate_on(lambda folder: (True, "ok"))
     run = engine.start(runtime(space, agents, gate), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     jobs = [job(r) for _, r in calls(agents, "check")]
     assert sorted(jobs) == ["BREAK CHECK", "TASK CHECK"]  # no gap pass
-    agents = team(draft=plan("L"))
-    run = engine.start(runtime(space, agents), "build", "y", Options(yes=True, size="S"))
+    agents = team(draft=plan("C"))
+    run = engine.start(runtime(space, agents), "build", "y", Options(yes=True, group="NC"))
     assert run.data["status"] == "done", run.data["reason"]
     assert "critique" not in agents.roles() and len(calls(agents, "check")) == 1
+
+
+@pytest.mark.parametrize("data, group", [({"group": "NC"}, "NC"), ({"size": "S"}, "NC"), ({"size": "M"}, "C"),
+                                         ({"size": "L"}, "C"), ({}, "C")])
+def test_a_run_saved_with_a_size_resumes_with_its_group(data, group):
+    class Saved:
+        pass
+    saved = Saved()
+    saved.data = data
+    assert engine.Flow.group(saved) == group
 
 
 @pytest.mark.parametrize("path", ["auth/x.py", "src/AuthService.cs", "db/migrations/001.sql", "app/secrets.py",
@@ -121,8 +131,8 @@ def test_a_path_that_only_contains_a_risky_word_is_not_risky(path):
     assert not engine.risky(path)
 
 
-def test_l_has_one_critic_and_the_writer_gets_its_problems_with_no_judge(space):
-    agents = team(draft=plan("L"),
+def test_c_has_one_critic_and_the_writer_gets_its_problems_with_no_judge(space):
+    agents = team(draft=plan("C"),
                   critique="CRITIQUE: CHANGES 1\n\n## Problems\n\n### step 2 · THE PROBLEM\nImpact: x\n")
     said = []
     run = engine.start(runtime(space, agents, said=said), "build", "x", Options(yes=True))
@@ -147,7 +157,7 @@ PLAN_JUDGE_FLOW = """steps = [
 def test_a_workspace_plan_judge_can_reject_the_plan(space):
     (space.state / "flows").mkdir(parents=True, exist_ok=True)
     (space.state / "flows" / "build.toml").write_text(PLAN_JUDGE_FLOW, encoding="utf-8")
-    agents = team(draft=plan("M"), critique="CRITIQUE: CHANGES 1\n\n## Problems\n\n### x\n",
+    agents = team(draft=plan("C"), critique="CRITIQUE: CHANGES 1\n\n## Problems\n\n### x\n",
                   plan_judge="PLAN: REJECTED\n\n## Reasoning\n\nthe plan misses the task\n")
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "rejected" and "misses the task" in run.data["reason"]
@@ -213,7 +223,7 @@ def test_a_judge_that_says_changes_without_readable_findings_is_not_lgtm(space):
     agents = team(check=lambda agent, request, n: BUG, check_judge="VERDICT: CHANGES 1\n\nsomething is wrong\n",
                   write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x",
-                       Options(yes=True, size="S"))
+                       Options(yes=True, group="NC"))
     first = run.data["loops"]["4"]["rounds"][0]
     assert not first["lgtm"] and "something is wrong" in first["findings"][0]["text"]
 
@@ -337,7 +347,7 @@ def test_a_critic_that_drops_out_is_replaced_and_never_counts_as_agreement(space
     def critique(agent, request, n):
         return "" if agent == "a" else "CRITIQUE: AGREE\n\n## Problems\n\nNone\n"
 
-    agents = team(draft=plan("L"), critique=critique)
+    agents = team(draft=plan("C"), critique=critique)
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     jobs = [(agent, job(r)) for agent, r in calls(agents, "critique")]
@@ -350,7 +360,7 @@ def test_a_check_that_no_agent_does_needs_the_person_even_with_yes(space):
         return ""  # no critic ever answers
 
     said = []
-    agents = team(draft=plan("L"), critique=critique)
+    agents = team(draft=plan("C"), critique=critique)
     run = engine.start(runtime(space, agents, said=said), "build", "x", Options(yes=True))
     assert run.data["status"] == "waiting" and "these checks did not run: critique PLAN CHECK" in run.data["reason"]
     assert any("not checked: critique PLAN CHECK" in s for s in said)

@@ -29,7 +29,7 @@ HEADERS = {
     "assess-judge": r"VERDICT: (GO|GO-WITH-CONDITIONS|NO-GO)",
     "planner": r"QUESTIONS: [1-5]|PLAN: READY",
     "digest": r"DIGEST: \d+",
-    "draft": r"PLAN: SIZE [SML]",
+    "draft": r"PLAN: GROUP (NC|C)",
     "critique": r"CRITIQUE: (AGREE|CHANGES [1-9]\d*)",
     "plan-judge": r"PLAN: (KEPT|MERGED|REJECTED)",
     "check": r"CHECK: (LGTM|CHANGES [1-9]\d*)",

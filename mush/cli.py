@@ -83,9 +83,9 @@ def parser() -> argparse.ArgumentParser:
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
                 if verb == "build":
-                    sub.add_argument("--size", choices=["S", "M", "L"],
-                                     help="the size of the change instead of the planner's: how many agents check "
-                                          "the plan and the code")
+                    sub.add_argument("--group", choices=["NC", "C"],
+                                     help="the group of the change instead of the planner's: NC (no critic, one "
+                                          "reviewer) or C (one critic, two reviewers)")
     for name, plugin in plugin_table()[0].items():
         plugin.arguments(verbs.add_parser(name, help=f"{plugin.help} (plugin)"))
     return root
@@ -201,7 +201,7 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
     space = workspace.Workspace(config.root, config)
     opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent,
                          yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
-                         size=getattr(args, "size", None))
+                         group=getattr(args, "group", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:

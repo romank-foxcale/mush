@@ -58,7 +58,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
-Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--size S|M|L` (build: the size of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
+Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
 
 ## Config: `mush.toml`
 
@@ -352,8 +352,8 @@ steps = [
 
 One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
 
-1. **Plan.** `[roles] planner` writes the plan and its size: `S` (text only, or one small change on no risky path), `M` (also many files and additive data or API changes), or `L` (a new dependency, a change that can lose stored data, a breaking public API change, or authentication, secrets, payments, deploy or CI). `--size` sets it instead.
-2. **Critique.** The first agent of `[roles] critique` checks the plan for one job, `PLAN CHECK`: does the plan do what the task asks, and how does it fail? `S`: no critique.
+1. **Plan.** `[roles] planner` writes the plan and its group: `NC` (no critic, one reviewer: text only, or one small change on no risky path) or `C` (one critic, two reviewers: everything else). `--group` sets it instead.
+2. **Critique.** The first agent of `[roles] critique` checks the plan for one job, `PLAN CHECK`: does the plan do what the task asks, and how does it fail? `NC`: no critique.
 3. **Final plan.** No judge call. When the critic reports problems, the writer gets the plan with the problems under `## Plan critique`. The writer checks each against the code, applies the ones that hold, and refutes the rest with a `path:line`. The person sees the plan and the problems at approval. A workspace that wants a plan judge adds `{ judge = "plan-judge" }` after the critique in its own `build` flow.
 4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
 5. **Gate.** Review starts only on a change that passes the gate.
@@ -365,7 +365,7 @@ One agent plans, other agents check the plan, a different agent writes, and fres
    | `TASK CHECK` | task, plan, handoff note, diff | Does this do what the task asks (read the task first: a plan can misread it)? Is every plan step done, and done right? |
    | `RECHECK` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
 
-   - `S`: one `BREAK CHECK`. `M` and `L`: both jobs. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `L`. Which agent gets which job changes from run to run.
+   - `NC`: one `BREAK CHECK`. `C`: both jobs. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `C`. Which agent gets which job changes from run to run.
    - **Senior bar.** A finding must be fixed before merge: it breaks (`[BREAK]`), it misses the task (`[TASK]`), it loses or corrupts data or damages the codebase (`[DATA]`), it leaks or opens a security hole (`[LEAK]`), or it breaks a rule (`[RULE]`). Each needs a real impact. Everything smaller is a nit: listed, never blocking. `LGTM` is a normal result.
    - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
    - **Fixes.** The writer of the change gets the confirmed findings, each with the judge's `Fix:` line, and fixes them; then the gate runs. The reviewers do not propose or check fixes: that cascade cost up to a third of a build's tokens, and the gate and the recheck catch a wrong fix.
