@@ -21,6 +21,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,10 @@ QUOTA_COOLDOWN = timedelta(hours=1)  # when the error does not say when the limi
 LOGIN_COOLDOWN = timedelta(days=7)  # a broken login does not heal itself; `mush health clear` ends it
 MIN_COOLDOWN, MAX_COOLDOWN = timedelta(minutes=5), timedelta(days=8)
 TRANSIENT_WAIT = 20.0  # seconds before the one retry of a transient error
+# Windows cannot replace or open a file while another reader or writer has it open (parallel reviewers, two hubs):
+# each file operation tries again for up to RETRY_SECONDS
+RETRY_SECONDS = 3.0
+LOCK = threading.Lock()  # one read-modify-write at a time in this process
 
 QUOTA = re.compile(r"usage limit|rate[ _-]?limit|hit your limit|limit reached|quota|too many requests|\b429\b|"
                    r"insufficient[ _]credits|out of (credits|tokens)|credit balance|resource[ _]exhausted|"
@@ -99,9 +105,21 @@ def path() -> Path:
     return STATE / "health.json"
 
 
+def _retry(action):
+    """Run a file action; a PermissionError (Windows: the file is open elsewhere) is tried again for a while."""
+    end = time.monotonic() + RETRY_SECONDS
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.05)
+
+
 def load() -> dict[str, dict[str, str]]:
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(_retry(lambda: path().read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -113,7 +131,10 @@ def save(data: dict[str, dict[str, str]]) -> None:
     fd, tmp = tempfile.mkstemp(dir=path().parent, prefix="health-", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
         json.dump(data, out, indent=2, sort_keys=True)
-    os.replace(tmp, path())
+    try:
+        _retry(lambda: os.replace(tmp, path()))
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def down(key: str, now: datetime | None = None) -> dict[str, str] | None:
@@ -138,20 +159,22 @@ def mark(key: str, kind: str, error: str, now: datetime | None = None) -> dict[s
         until = min(max(until, now + MIN_COOLDOWN), now + MAX_COOLDOWN)
     entry = {"class": kind, "why": " ".join(error.split())[:200], "until": until.isoformat(timespec="minutes"),
              "since": now.isoformat(timespec="minutes")}
-    data = load()
-    data[key] = entry
-    save(data)
+    with LOCK:
+        data = load()
+        data[key] = entry
+        save(data)
     return entry
 
 
 def clear(key: str | None = None) -> list[str]:
     """Clear one subscription's mark, or all of them; returns the cleared keys."""
-    data = load()
-    keys = [k for k in data if key is None or k == key]
-    for k in keys:
-        del data[k]
-    if keys:
-        save(data)
+    with LOCK:
+        data = load()
+        keys = [k for k in data if key is None or k == key]
+        for k in keys:
+            del data[k]
+        if keys:
+            save(data)
     return keys
 
 

@@ -107,3 +107,19 @@ def test_the_health_verb_lists_and_clears(capsys):
     assert cli.main(["health", "clear", "cursor"]) == 0
     assert "cleared cursor" in capsys.readouterr().out
     assert health.load() == {}
+
+
+def test_parallel_marks_and_reads_do_not_fail_or_lose_a_mark():
+    """Windows: os.replace fails while another thread has the file open (CI, PR #42). Reviewers run in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def work(n):
+        health.mark(f"sub{n % 4}", "quota", "usage limit reached")
+        for _ in range(20):
+            health.load()
+            health.down(f"sub{(n + 1) % 4}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(work, range(32)))
+    assert set(health.load()) == {"sub0", "sub1", "sub2", "sub3"}
+    assert not list(health.path().parent.glob("health-*.tmp"))
