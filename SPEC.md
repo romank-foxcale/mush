@@ -68,7 +68,8 @@ Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--
 base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-agent value wins
 
 [agents]
-claude = { cli = "claude", model = "claude-opus-5-5", effort = "high", fallback = ["gpt"] }   # fallback: tried in order when it fails
+claude = { cli = "claude", model = "claude-opus-5-5", effort = "high", fallback = ["gpt"], escalate = "opus" }   # fallback: tried in order when it fails
+opus   = { cli = "claude", model = "claude-opus-5-5", effort = "max" }   # the stronger agent: `claude` escalates to it
 gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1", fallback = ["claude"] }
 grok   = { cli = "cursor", model = "grok-4.7-high", login = "wsl:~/.config/cursor/auth.json", fallback = ["gpt", "claude"] }  # login: only when not in the usual place
 glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env = "ZAI_API_KEY" }
@@ -333,6 +334,12 @@ A failed call must not stop a run when another agent can do the job. `fallback` 
 - The last agent of the chain keeps the old handling: its failure counts as a failed call.
 - Each switch is one line in the run log and again at the end of the run:
   `5. REVIEW (BREAK CHECK): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`
+- **Escalation.** `escalate` names one stronger agent, for example the same model with a higher `effort` (`sonnet = { ..., escalate = "opus" }`). It gets the step when the agent is stuck:
+  - the call timed out or hit the tool-call cap: the stronger agent goes before the fallbacks;
+  - the gate failed on every write attempt but the last: the stronger writer does the last attempt and keeps the change;
+  - the reply had no format line, also after the reminder: the stronger agent gets one try.
+
+  A usage limit is not stuck: it goes to the fallbacks, because the stronger agent is often on the same subscription. The stronger agent keeps the flow rules, as a fallback does. The switch line says `REASON: stuck: ...`.
 - Only flow calls (plan, build, fix, review) have fallbacks. `triage`, `note` and `digest` do not yet.
 
 ### Style
