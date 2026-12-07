@@ -30,13 +30,14 @@ import random
 import re
 import secrets
 import threading
+import time
 import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from mush import agents, napkin, notes, trails
+from mush import agents, health, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.config import WRITING_CLIS
 from mush.flows import prompts, runs, scan
@@ -253,21 +254,41 @@ class Flow:
 
     def call(self, role: str, agent: str, prompt: str, access: Access, job: str | None = None) -> tuple[str, Reply]:
         """One call, with the agent's fallbacks ([agents] fallback): a failed call goes to the next agent of the
-        chain, and the person sees one switch line for it. An agent that failed once in this run is not asked
-        again while it has a fallback. A failed writer's edits are undone before its fallback writes."""
+        chain, and the person sees one switch line for it. A subscription that is down (`mush.health`: a usage
+        limit or a broken login, in any hub) is skipped; a transient error gets one more try first. An agent that
+        failed once in this run is not asked again while it has a fallback. A failed writer's edits are undone
+        before its fallback writes. The last agent of the chain is always asked."""
         chain = [agent, *self.fallbacks(role, agent, access)]
         for n, candidate in enumerate(chain):
             last = n == len(chain) - 1
+            key = health.subscription(self.config.agents[candidate])
             with self.lock:
                 why = self.down.get(candidate)
-            if why and not last:
-                self.switch(role, job, candidate, chain[n + 1], f"failed earlier in this run ({why})")
+            mark = None if why or last else health.down(key)
+            if not last and (why or mark):
+                self.switch(role, job, candidate, chain[n + 1],
+                            f"failed earlier in this run ({why})" if why else health.describe(mark))
                 continue
             before = agents.snapshot(self.folder) if access is Access.WRITE else None
             invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
-            if reply.ok or last:
+            kind = health.classify(reply.error) if not reply.ok else ""
+            if kind == "transient":
+                self.event("retry", f"{candidate}: {' '.join(reply.error.split())[:160]}; one more try in "
+                                    f"{health.TRANSIENT_WAIT:.0f} s")
+                if before is not None:
+                    agents.restore(self.folder, before)
+                time.sleep(health.TRANSIENT_WAIT)
+                invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
+                kind = health.classify(reply.error) if not reply.ok else ""
+            if reply.ok:
+                health.ok(key)
                 return invocation, reply
             reason = " ".join(reply.error.split())[:160] or "no reason given"
+            if kind in ("quota", "login"):
+                reason = health.describe(health.mark(key, kind, reply.error))
+                self.event("health", f"{key} is down: {reason}")
+            if last:
+                return invocation, reply
             with self.lock:
                 self.down[candidate] = reason
             if before is not None:

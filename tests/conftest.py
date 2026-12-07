@@ -25,9 +25,13 @@ def isolated_git(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
 def isolated_clean_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """mush clean keeps its owner locks and image uses under ~/.mush: each test gets its own, and no engine a test
     found makes a later verb offer a clean."""
+    from mush import health
     from mush.sandbox import clean, engine
 
-    monkeypatch.setattr(clean, "STATE", tmp_path_factory.mktemp("mush-state"))
+    state = tmp_path_factory.mktemp("mush-state")
+    monkeypatch.setattr(clean, "STATE", state)
+    monkeypatch.setattr(health, "STATE", state)  # the shared health file too: a test's usage limit stays in it
+    monkeypatch.setattr(health, "TRANSIENT_WAIT", 0.0)
     monkeypatch.setattr(clean, "_owner", None)
     monkeypatch.setattr(engine, "USED", [])
 

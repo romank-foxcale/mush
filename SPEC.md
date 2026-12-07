@@ -56,6 +56,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush napkin [add <lesson> \| drop <id>]` | The lessons mush learned (`notes/napkin.md`, see The napkin). |
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
+| `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
 Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
@@ -318,9 +319,20 @@ A failed call must not stop a run when another agent can do the job. `fallback` 
 - A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api agent only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other agent in the chain can.
 - A failed writer's edits are undone before its fallback writes (files that git ignores stay). The fallback writer keeps the change: it also gets the review's fixes.
 - An agent that failed once is not asked again in that run while it has a fallback.
+- **Health, shared by every hub** (`~/.mush/health.json`). A subscription is a CLI and its login (two claude agents with other models share one), or an api and its key. Each failed call gets a class:
+
+  | Class | Example | What mush does |
+  |---|---|---|
+  | quota | usage limit, 429, quota exceeded | the subscription is down until its reset: the time in the error, else 1 hour (at least 5 minutes, at most 8 days) |
+  | login | OAuth token revoked, not logged in | the subscription is down for 7 days, or until `mush health clear` |
+  | transient | 5xx, overloaded, connection reset | the same agent once more after 20 s, then the next agent |
+  | stuck | mush's timeout, the tool-call cap | the next agent; only this run skips the agent |
+  | other | anything else | the next agent; only this run skips the agent |
+
+  Every run in every hub skips a subscription that is down, without a call, while the chain has another agent. A successful call clears its subscription's mark. `mush health` lists the marks; `mush health clear [subscription]` ends one or all.
 - The last agent of the chain keeps the old handling: its failure counts as a failed call.
 - Each switch is one line in the run log and again at the end of the run:
-  `5. REVIEW (BREAK CHECK): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached`
+  `5. REVIEW (BREAK CHECK): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`
 - Only flow calls (plan, build, fix, review) have fallbacks. `triage`, `note` and `digest` do not yet.
 
 ### Style

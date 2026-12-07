@@ -66,7 +66,7 @@ def test_a_failed_reviewer_goes_to_its_fallback_never_the_writer_and_is_not_aske
     assert used.count("c") in (1, 2)  # the two jobs run in parallel: both may ask c before it is marked down
     switches = run.data["switches"]
     assert switches and all(s.startswith("5. REVIEW (") for s in switches)
-    assert any(s.endswith("Cursor: grok -> Codex: gpt high. REASON: usage limit reached") for s in switches)
+    assert any("Cursor: grok -> Codex: gpt high. REASON: usage limit reached (down until " in s for s in switches)
     assert any("agent switches in this run:" in line for line in said)
     instead = [c for c in run.data["calls"] if c.get("instead_of") == "c"]
     assert instead and all(c["agent"] == "b" for c in instead)

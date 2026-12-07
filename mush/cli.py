@@ -40,6 +40,9 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--dry-run", action="store_true", help="do everything except model calls and writes")
     verbs = root.add_subparsers(dest="verb", metavar="<verb>", required=True)
     verbs.add_parser("doctor", help="check the setup without any model call")
+    sub = verbs.add_parser("health", help="the subscriptions that are down (usage limit, login), in every hub; "
+                                          "`clear [subscription]` ends a mark")
+    sub.add_argument("args", nargs="*")
     for verb, (text, _) in VERBS.items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
@@ -504,10 +507,34 @@ def remind_sessions(config: cfg.Config) -> None:
         print(line, file=sys.stderr)
 
 
+def health_command(words: list[str]) -> int:
+    from mush import health
+
+    if words[:1] == ["clear"]:
+        key = " ".join(words[1:]) or None
+        cleared = health.clear(key)
+        if key and not cleared:
+            print(f"no mark for '{key}'; `mush health` lists them", file=sys.stderr)
+            return 1
+        print("\n".join(f"cleared {k}" for k in cleared) or "nothing to clear")
+        return 0
+    if words:
+        print("usage: mush health [clear [subscription]]", file=sys.stderr)
+        return 2
+    marks = {k: m for k, m in health.load().items() if health.down(k)}
+    if not marks:
+        print("every subscription is up")
+    for key, mark in sorted(marks.items()):
+        print(f"{key}: down until {mark['until'].replace('T', ' ')} ({mark['class']}): {mark['why']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
     args = parser().parse_args(argv)
+    if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
+        return health_command(args.args)
     if args.verb == "init":  # init works on this folder, not on a mush.toml found above it
         try:
             actions = workspace.init(Path.cwd(), args.args, dry_run=args.dry_run)
