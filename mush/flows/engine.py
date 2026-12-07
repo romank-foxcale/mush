@@ -12,8 +12,8 @@ A flow is a list of steps (`mush/flows/builtin/<flow>.toml`, or `.mush/flows/<fl
 |                                        | starts a fresh writer with the attempts log                       |
 | `{ write = "test-first", red = true }` | the reproduction test; the gate must fail and name the test       |
 | `{ gate = true, evidence = true }`     | the gate output becomes the investigators' evidence               |
-| `{ draft = "draft" }`                  | one planner (`[roles] planner`) writes the plan and its size      |
-| `{ ask = "critique" }`                 | one critic checks the plan (S: none); the writer gets its problems |
+| `{ draft = "draft" }`                  | one planner (`[roles] planner`) writes the plan and its group     |
+| `{ ask = "critique" }`                 | one critic checks the plan (NC: none); the writer gets its problems|
 | `{ judge = "plan-judge" }`             | merges plan and critiques; no call when every critic agrees      |
 | `{ loop = "check", rounds = 3 }`       | the review loop: fresh reviewers with one job each, the judge,   |
 |                                        | the writer fixes the confirmed findings, the gate, one recheck   |
@@ -60,10 +60,10 @@ SOURCE = {"propose": "propose", "investigate": "propose", "assess": "assess", "r
 LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment", "review": "Review",
          "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
-SIZES = ("S", "M", "L")
+GROUPS = ("NC", "C")  # NC: no critic, one reviewer; C: one critic, two reviewers
 CRITIC_JOB = "PLAN CHECK"  # one critic: does the plan meet the task, and how does it fail?
-CHECK_JOBS = ("BREAK CHECK", "TASK CHECK")  # an S change gets only the first
-# a diff on a risky path, or a large diff, is reviewed as L whatever the planner said. A path is risky when one of
+CHECK_JOBS = ("BREAK CHECK", "TASK CHECK")  # an NC change gets only the first
+# a diff on a risky path, or a large diff, is reviewed as C whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
 # `composer.json` and `author.md` risky.
 RISKY_WORDS = frozenset({
@@ -116,14 +116,14 @@ class Options:
     yes: bool = False
     areas: list[str] = field(default_factory=list)
     trail: str | None = None
-    size: str | None = None  # S, M or L: the person's choice wins over the planner's
+    group: str | None = None  # NC or C: the person's choice wins over the planner's
 
 
-def diff_size(diff: str) -> str:
-    """L for a large diff or one on a risky path, else S: the diff can only raise the planner's size."""
+def diff_group(diff: str) -> str:
+    """C for a large diff or one on a risky path, else NC: the diff can only raise the planner's group."""
     files = scan.files(diff)
     changed = sum(1 for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---")))
-    return "L" if len(files) > LARGE[0] or changed > LARGE[1] or any(risky(f) for f in files) else "S"
+    return "C" if len(files) > LARGE[0] or changed > LARGE[1] or any(risky(f) for f in files) else "NC"
 
 
 def risky(path: str) -> bool:
@@ -540,25 +540,24 @@ class Flow:
     # ------------------------------------------------------------ build: plan, critique, final plan
 
     def draft(self, i: int, step: dict) -> dict:
-        """One planner writes the plan and its size; a different agent writes the code (`choose_writer`)."""
+        """One planner writes the plan and its group; a different agent writes the code (`choose_writer`)."""
         label = f"{i + 1} draft"
         agent = self.planner()
         reply = self.one_reply(label, "draft", agent, prompts.build("draft", self.base_sections()))
         if reply is None:
             raise Stop("failed", f"the planner gave no plan; its replies are kept in {self.run.folder}")
         head, _, body = reply["text"].partition("\n")
-        size = self.opts.size or head.split()[-1]
-        self.data["size"] = size
-        self.event(label, f"{agent} wrote the plan; size {size}" + (" (your --size)" if self.opts.size else ""))
-        return {"draft": body.strip(), "planner": agent, "size": size, "instructions": body.strip()}
+        group = self.opts.group or head.split()[-1]
+        self.data["group"] = group
+        self.event(label, f"{agent} wrote the plan; group {group}" + (" (your --group)" if self.opts.group else ""))
+        return {"draft": body.strip(), "planner": agent, "group": group, "instructions": body.strip()}
 
     def critique(self, label: str) -> dict:
-        """One critic checks the plan (S: none). Its problems go to the writer with the plan, and the writer checks
+        """One critic checks the plan (NC: none). Its problems go to the writer with the plan, and the writer checks
         each against the code: no plan judge call and no second critic (2026-12-06: each was a full call on the
         same plan). The person sees the plan and the problems at approval."""
-        size = self.data.get("size", "M")
-        if not self.council or size == "S":
-            self.event(label, "skipped: " + ("solo" if not self.council else "size S"))
+        if not self.council or self.group() == "NC":
+            self.event(label, "skipped: " + ("solo" if not self.council else "group NC"))
             return {"role": "critique", "replies": [], "skipped": True}
         agent = self.agents_for("critique")[0]
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
@@ -612,9 +611,9 @@ class Flow:
         self.rt.say(f"\n{text}\n")
         for item in self.data.get("missing", []):
             self.rt.say(f"not checked: {item} (no agent gave a usable reply)")
-        if self.data.get("size"):
-            self.rt.say(f"Size: {self.data['size']} (S: no plan critique, one reviewer; M and L: one critic, two "
-                        "reviewers). `--size` sets it yourself.")
+        if self.data.get("group") or self.data.get("size"):
+            self.rt.say(f"Group: {self.group()} (NC: no critic, one reviewer; C: one critic, two reviewers). "
+                        "`--group` sets it yourself.")
         self.rt.say(f"Areas:\n{self.areas_text()}")
         if self.data["flow"] == "plan":
             areas = prompts.section(text, "Areas")
@@ -791,14 +790,14 @@ class Flow:
         writer = self.latest("writer")
         if writer is None:
             raise Stop("failed", "the review loop needs a write step before it")
-        size = self.opts.size or max(self.data.get("size", "M"), diff_size(agents.diff(self.folder)), key=SIZES.index)
-        self.event(label, f"size {size}")
+        group = self.opts.group or max(self.group(), diff_group(agents.diff(self.folder)), key=GROUPS.index)
+        self.event(label, f"group {group}")
         out: dict = {}
         while len(state["rounds"]) < rounds:
             n = len(state["rounds"])
             diff = agents.diff(self.folder)
             tag = f"{label} round {n + 1}"
-            replies = self.first_checks(tag, size, diff) if n == 0 else \
+            replies = self.first_checks(tag, group, diff) if n == 0 else \
                 self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""))
             verdict = self.check_verdict(tag, replies, diff)
             state["rounds"].append({"replies": replies, **verdict})
@@ -819,6 +818,10 @@ class Flow:
         left = state["rounds"][-1]["findings"]
         raise Stop("stopped", f"{len(left)} finding(s) still open after {rounds} review round(s); see "
                               f"{self.run.folder / 'review.md'}; the edits stay in the trail")
+
+    def group(self) -> str:
+        """The planner's group. A run saved before the groups has a size: S is NC, M and L are C."""
+        return self.data.get("group") or ("NC" if self.data.get("size") == "S" else "C")
 
     def reviewers(self) -> list[str]:
         return self.agents_for("check")
@@ -842,9 +845,9 @@ class Flow:
         handoff = ("Handoff", prompts.block("HANDOFF", "", self.latest("handoff") or "None"))
         return {"TASK CHECK": [task, plan, handoff]}.get(job, [])
 
-    def first_checks(self, tag: str, size: str, diff: str) -> list[dict]:
+    def first_checks(self, tag: str, group: str, diff: str) -> list[dict]:
         who = self.reviewers()  # solo: the one agent
-        jobs = list(CHECK_JOBS[:1 if size == "S" else len(who)])
+        jobs = list(CHECK_JOBS[:1 if group == "NC" else len(who)])
         start = self.offset()
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)

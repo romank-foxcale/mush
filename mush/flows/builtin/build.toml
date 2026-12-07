@@ -1,4 +1,4 @@
-# build: plan (one planner) -> critique (S: none, else one critic; the writer checks its problems against the code)
+# build: plan (one planner) -> critique (NC: none, C: one critic; the writer checks its problems against the code)
 # -> approve -> write (another agent; the gate after each attempt) -> review loop (fresh reviewers, one job each:
 # break and security, task and plan; the writer fixes the confirmed findings; up to 3 rounds until LGTM)
 steps = [
