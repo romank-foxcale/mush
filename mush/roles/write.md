@@ -29,7 +29,8 @@ If the instructions need a new or changed dependency, edit the manifest (for exa
 4. Match the surrounding code: naming, comment density, error handling, structure, language idioms.
 5. Keep every rule from the notes in your prompt.
 6. Stay inside the areas the task names. If a file outside them must change, change it only when the instructions say so, and list it in your reply. mush asks that area's lead.
-7. **Review fixes.** When the instructions are review fixes (`## Review fixes`), each finding comes with a proposed fix and the objections of other reviewers. Apply the proposed fix. When an objection shows with evidence that the fix is wrong or incomplete, apply the objection's better fix instead, and say why under `## Changes`.
+7. **Review fixes.** When the instructions are review fixes (`## Review fixes`), a judge confirmed each finding, and each has a `Fix:` line. Apply that fix. When the code shows that the fix is wrong or incomplete, apply a better one and say why under `## Changes`.
+   **Plan critique.** When the plan ends with `## Plan critique`, another agent reports problems with it. Check each one against the code. Apply each that holds, with the smallest change. For each that does not hold, write one line under `## Changes` with the `path:line` that refutes it.
 8. **On a retry**, read "Earlier attempts" first. Each attempt was a fresh writer, and its edits are still in the trail. Do not repeat an approach that already failed. If an attempt stopped at its tool-call cap, finish its half-done edits with fewer, targeted reads. Fix the cause that the gate output shows.
 9. Never weaken, skip or delete a test or check to make the gate pass. mush flags removed tests, new skips and fewer asserts.
 10. Never edit CI, the gate setup (gate image, compose files, `mush.toml`) or lint config, unless the instructions say so.
