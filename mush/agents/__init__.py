@@ -29,7 +29,7 @@ from mush.agents.events import Transcript, Usage, strip_fence
 from mush.config import WRITING_CLIS, Config
 from mush.sandbox import Kind
 
-__all__ = ["Access", "AgentError", "Reply", "Request", "Usage", "call", "command", "strip_fence"]
+__all__ = ["Access", "AgentError", "Reply", "Request", "Usage", "call", "command", "restore", "strip_fence"]
 
 DEFAULT_TOOL_CAP = 100
 CLAUDE_TOOLS = {"read": ["Read", "Grep", "Glob"], "write": ["Read", "Grep", "Glob", "Edit", "Write"]}
@@ -92,12 +92,15 @@ def check_access(config: Config, agent: str, access: Access) -> None:
         raise AgentError(f"agent '{agent}': collect works only through a claude agent (S3)")
 
 
-def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str]) -> list[str]:
+def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
+            effort: str | None = None) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
-    the provider sandboxes are off; Claude's tool set still keeps a reader to reading."""
+    the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
+    reasoning effort ([agents] effort); none: the CLI's default."""
     if cli == "claude":
         argv = ["claude", "--print", "--model", model, "--no-session-persistence", "--setting-sources", "user",
-                "--settings", '{"disableAllHooks": true}', "--output-format", "stream-json", "--verbose"]
+                "--settings", '{"disableAllHooks": true}', "--output-format", "stream-json", "--verbose",
+                *(["--effort", effort] if effort else [])]
         if access is Access.COLLECT:
             return [*argv, "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools]
         mode = "acceptEdits" if access is Access.WRITE else "dontAsk"
@@ -106,7 +109,9 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
     if cli == "codex":
         return ["codex", "exec", "--model", model, "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check", "--ephemeral", "--config", "features.hooks=false",
-                "--config", f'openai_base_url="{base_url}"', "--color", "never", "--json", "-"]
+                "--config", f'openai_base_url="{base_url}"',
+                *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
+                "--color", "never", "--json", "-"]
     if cli == "cursor":
         return ["cursor-agent", "--print", "--trust", "--force", "--workspace", "/trail", "--model", model,
                 "--output-format", "stream-json"]
@@ -130,6 +135,29 @@ def diff(trail: Path, since: dict[str, str] | None = None) -> str:
 def snapshot(trail: Path) -> dict[str, str]:
     """The trail as it is on disk now, committed or not: a git tree per repo prefix, for `diff(since=...)`."""
     return {prefix: _index(repo, "write-tree").strip() for repo, prefix in _repos(trail)}
+
+
+def restore(trail: Path, since: dict[str, str]) -> None:
+    """Put the trail back to a `snapshot`: the edits a failed writer call made are undone, so its fallback starts
+    from the same files. Files that git ignores stay."""
+    for repo, prefix in _repos(trail):
+        if prefix not in since:
+            continue
+        with tempfile.TemporaryDirectory(prefix="mush-index-") as tmp:
+            env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+            def git(*cmd: str) -> str:
+                result = subprocess.run(["git", "-c", "core.longpaths=true", *cmd], cwd=repo, env=env,
+                                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if result.returncode != 0:
+                    raise AgentError(f"git {cmd[0]} failed in {repo}: {result.stderr.strip()}")
+                return result.stdout
+
+            git("read-tree", since[prefix])
+            git("checkout-index", "--all", "--force")
+            for name in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
+                if name:
+                    (repo / name).unlink(missing_ok=True)
 
 
 def _diff(trail: Path, prefix: str, base: str) -> str:
@@ -182,7 +210,7 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         if request.access in (Access.READ, Access.WRITE) and trail is None:
             raise AgentError(f"a {request.access.value} call needs a trail")
         result = sandbox.run(sandbox.Call(
-            kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools), image,
+            kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort")), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line), eng)
     if result.stopped:

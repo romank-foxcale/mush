@@ -45,7 +45,9 @@ SECTIONS = {
     "style": {"file"},
     "clean": {"after_run", "cache_days", "image_days"},
 }
-AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login"}
+AGENT_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "fallback"}
+# the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
+EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 FLOW_KEYS = {"council", "agent"}
 REPO_KEYS = {"url", "after", "branch", "extra_checks"}
 PR_KEYS = {"extra_checks", "max_rounds", "reviewers"}
@@ -144,6 +146,20 @@ def validate(data: dict[str, Any]) -> list[str]:
         if "login" in agent and ("cli" not in agent or not isinstance(agent["login"], str) or not agent["login"]):
             errors.append(f"agents.{name}.login: a path to the CLI's login file (\"wsl:~/...\" inside WSL), "
                           "only for cli agents")
+        if "effort" in agent:
+            levels = EFFORTS.get(agent.get("cli"))
+            if levels is None:
+                errors.append(f"agents.{name}.effort: only for claude and codex agents; a cursor model has its "
+                              "effort in its name")
+            elif agent["effort"] not in levels:
+                errors.append(f"agents.{name}.effort: '{agent['effort']}' is not one of {list(levels)}")
+        fallback = agent.get("fallback", [])
+        if not isinstance(fallback, list) or not all(isinstance(f, str) for f in fallback):
+            errors.append(f"agents.{name}.fallback: a list of agent names, tried in order when this agent fails")
+        else:
+            errors.extend(f"agents.{name}.fallback: unknown agent '{f}'" for f in fallback if f not in agents)
+            if name in fallback:
+                errors.append(f"agents.{name}.fallback: an agent cannot be its own fallback")
 
     def agent_ref(where: str, name: Any) -> None:
         if name not in agents:

@@ -76,6 +76,10 @@ LARGE = (25, 800)  # files, changed lines
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
+# the names in a switch line: `3. REVIEW (BREAK CHECK): Cursor: grok-4.7 -> Codex: gpt-6.1-sol high. REASON: ...`
+SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": "Anthropic API", "openai": "OpenAI API"}
+TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
+         "test-first": "TEST FIRST"}
 RESUMABLE = ("waiting", "running", "blocked")  # running: the process ended without a status
 TAIL = 6000
 
@@ -205,6 +209,7 @@ class Flow:
         self.team = Team(self.config.data)
         self.notes = notes.load(self.ws)
         self.lock = threading.Lock()
+        self.down: dict[str, str] = {}  # agent -> why it failed in this run: later calls go to its fallback
 
     # ------------------------------------------------------------ helpers
 
@@ -247,6 +252,69 @@ class Flow:
         return Access.TEXT if "api" in self.config.agents[agent] else Access.READ
 
     def call(self, role: str, agent: str, prompt: str, access: Access, job: str | None = None) -> tuple[str, Reply]:
+        """One call, with the agent's fallbacks ([agents] fallback): a failed call goes to the next agent of the
+        chain, and the person sees one switch line for it. An agent that failed once in this run is not asked
+        again while it has a fallback. A failed writer's edits are undone before its fallback writes."""
+        chain = [agent, *self.fallbacks(role, agent, access)]
+        for n, candidate in enumerate(chain):
+            last = n == len(chain) - 1
+            with self.lock:
+                why = self.down.get(candidate)
+            if why and not last:
+                self.switch(role, job, candidate, chain[n + 1], f"failed earlier in this run ({why})")
+                continue
+            before = agents.snapshot(self.folder) if access is Access.WRITE else None
+            invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
+            if reply.ok or last:
+                return invocation, reply
+            reason = " ".join(reply.error.split())[:160] or "no reason given"
+            with self.lock:
+                self.down[candidate] = reason
+            if before is not None:
+                agents.restore(self.folder, before)
+            self.switch(role, job, candidate, chain[n + 1], reason)
+        raise AssertionError("unreachable: the last agent of the chain always returns")
+
+    def fallbacks(self, role: str, agent: str, access: Access) -> list[str]:
+        """The agents to try after `agent`, in order: its fallback list, then theirs, each once. Only agents that
+        may do the call's access, and never one that breaks a rule of the flow: the writer does not review its own
+        change, the planner does not critique its own plan, and the planner writes only when no other agent can."""
+        order: list[str] = []
+        queue = list(self.config.agents[agent].get("fallback", []))
+        while queue:
+            name = queue.pop(0)
+            if name != agent and name not in order and name in self.config.agents:
+                order.append(name)
+                queue += self.config.agents[name].get("fallback", [])
+        banned = ({self.latest("writer")} if role == "check" else
+                  {self.latest("planner") or self.planner()} if role == "critique" else set())
+        allowed = []
+        for name in order:
+            try:
+                agents.check_access(self.config, name, access)
+            except agents.AgentError:
+                continue
+            if name not in banned:
+                allowed.append(name)
+        if role in WRITE_ROLES:
+            planner = self.latest("planner")
+            allowed.sort(key=lambda name: name == planner)
+        return allowed
+
+    def shown(self, agent: str) -> str:
+        spec = self.config.agents[agent]
+        who = SHOWN.get(spec.get("cli") or spec.get("api"), agent)
+        return f"{who}: {spec['model']}" + (f" {spec['effort']}" if spec.get("effort") else "")
+
+    def switch(self, role: str, job: str | None, old: str, new: str, reason: str) -> None:
+        task = TASKS.get(role, role.upper()) + (f" ({job})" if job else "")
+        line = f"{self.data['step'] + 1}. {task}: {self.shown(old)} -> {self.shown(new)}. REASON: {reason}"
+        with self.lock:
+            self.data.setdefault("switches", []).append(line)
+        self.event("switch", line)
+
+    def call_once(self, role: str, agent: str, prompt: str, access: Access, job: str | None,
+                  asked: str) -> tuple[str, Reply]:
         invocation = f"{role}-{agent}-{secrets.token_hex(3)}"  # unique even for the same agent twice (M15)
         trail = None if access is Access.TEXT else self.folder
         try:
@@ -258,7 +326,8 @@ class Flow:
                                        "error": reply.error[:500], "seconds": reply.seconds,
                                        "tool_calls": reply.tool_calls,
                                        "tokens": asdict(reply.tokens) if reply.tokens else None,
-                                       **({"job": job} if job else {})})
+                                       **({"job": job} if job else {}),
+                                       **({"instead_of": asked} if asked != agent else {})})
             self.run.save()
         return invocation, reply
 
@@ -548,6 +617,7 @@ class Flow:
             raise Stop("failed", f"the planner gave no plan; its replies are kept in {self.run.folder}")
         head, _, body = reply["text"].partition("\n")
         group = self.opts.group or head.split()[-1]
+        agent = reply["agent"]  # a fallback planner wrote it: it does not write its own plan
         self.data["group"] = group
         self.event(label, f"{agent} wrote the plan; group {group}" + (" (your --group)" if self.opts.group else ""))
         return {"draft": body.strip(), "planner": agent, "group": group, "instructions": body.strip()}
@@ -673,6 +743,7 @@ class Flow:
             self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
             _, reply = self.call(role, writer, prompts.build(role, sections), Access.WRITE)
+            writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
             diff = agents.diff(self.folder)
             own = agents.diff(self.folder, since=before)
             head = prompts.header(role, reply.text) if reply.ok else None
@@ -1012,6 +1083,8 @@ class Flow:
                         + (f"; nits (they do not block):\n{nits}" if nits else ""))
         for line in self.data.get("suggest", []):
             self.rt.say(line)
+        if self.data.get("switches"):
+            self.rt.say("agent switches in this run:\n" + "\n".join(self.data["switches"]))
         if self.data.get("trail"):
             self.rt.say(f"trail {self.data['trail']}: {self.folder}; review the diff and commit it, then "
                         f"`mush pr {self.data['trail']}` pushes it and opens the PR")
