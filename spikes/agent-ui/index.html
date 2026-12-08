@@ -32,13 +32,18 @@
   h2 { font-size:14px; margin:22px 0 6px; }
   pre { margin:0; padding:10px 12px; background:#fff; border:1px solid var(--line); border-radius:6px; overflow:auto; font:12.5px/1.5 ui-monospace, Consolas, monospace; white-space:pre; }
   pre .chg { background:#e7f6ec; display:inline-block; width:100%; }
-  dialog { border:1px solid var(--line); border-radius:10px; padding:0; width:min(1180px, 96vw); max-height:94vh; }
+  dialog { border:1px solid var(--line); border-radius:10px; padding:0; width:min(1400px, 96vw); max-height:94vh; }
   dialog::backdrop { background:rgba(16,24,40,.35); }
-  .dlg { display:grid; grid-template-columns: 460px 1fr; gap:0; }
+  .dlg { display:block; }
   .dlg > div { padding:16px 20px; }
-  .dlg .side { background:var(--bg); border-left:1px solid var(--line); min-width:0; }
+  details.pv { margin-top:16px; border:1px solid var(--line); border-radius:6px; background:var(--bg); padding:6px 10px; }
+  details.pv summary { cursor:pointer; font-size:12px; color:var(--muted); }
+  details.pv[open] summary { margin-bottom:8px; }
+  details.pv pre { max-height:220px; font-size:11.5px; }
+  .dlg h3.small { font-size:12px; margin:0 0 4px; color:var(--muted); }
   .dlg h3 { margin:0 0 12px; font-size:16px; }
   label { display:block; font-size:12px; color:var(--muted); margin:10px 0 3px; }
+  label.inline.muted { color:var(--muted); cursor:not-allowed; }
   label.inline { display:inline-flex; align-items:center; gap:6px; margin:4px 12px 4px 0; color:#1d2433; font-size:13px; }
   input[type=text], input[type=number], select, textarea { width:100%; padding:5px 8px; font:inherit; border:1px solid var(--line); border-radius:6px; background:#fff; }
   textarea { font:12.5px/1.5 ui-monospace, Consolas, monospace; min-height:150px; resize:vertical; }
@@ -47,6 +52,7 @@
   .err { color:var(--bad); font-size:12px; min-height:0; }
   .two { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
   .hint { font-size:12px; color:var(--muted); }
+  .warn { font-size:12px; color:#b54708; font-family:inherit; margin-top:2px; }
   .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
   .hidden { display:none; }
   .card { border:1px solid var(--line); border-radius:8px; padding:6px 12px 10px; margin:8px 0; background:#fbfcfd; }
@@ -64,26 +70,46 @@
   .cards2 .card { padding:10px 14px 14px; background:#fff; }
   .cards2 .card h3 { margin:0 0 4px; font-size:14px; }
   /* flow */
-  .flowbox { display:grid; grid-template-columns: 170px 1fr; gap:12px; align-items:start; }
+  .flowbox { display:grid; grid-template-columns: 170px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
+  .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
+  .flowright { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
+  .npanel { flex:0 0 45%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; display:flex; flex-direction:column; min-height:0; }
+  .npanel #n-form { display:flex; flex-direction:column; min-height:0; height:100%; }
+  .npanel #n-body { flex:1 1 auto; min-height:0; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0 16px; align-content:start; }
+  .npanel .fgroup { min-width:0; }
+  .npanel .fgroup.wide { grid-column:span 2; }
+  .npanel .fgroup > label:first-child { margin-top:6px; }
+  .npanel .foot { margin-top:8px; }
   .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 12px 12px; }
   .panel h3 { margin:6px 0; font-size:13px; }
   .pal { padding:6px 10px; margin:6px 0; border:1px solid var(--line); border-radius:6px; background:#fafbfc; cursor:grab; user-select:none; }
   .palh { margin:10px 0 2px; font-size:12px; font-weight:600; color:var(--muted); }
   .palh:first-child { margin-top:2px; }
   .pal:hover { border-color:var(--accent); }
-  .canvasbox { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; height:560px; }
+  .zoom { margin-left:12px; display:inline-flex; gap:2px; }
+  .zoom button { min-width:32px; padding:5px 8px; }
+  #z-reset { min-width:56px; }
+  .canvasbox { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; flex:1 1 0; min-height:0; }
   svg.canvas { display:block; background-color:#fff; background-image:radial-gradient(#d9dde3 1px, transparent 1px); background-size:20px 20px; }
   svg .node { cursor:move; }
   svg .node .shape { fill:#eef2ff; stroke:#98a2b3; stroke-width:1.5; }
   svg .node.if .shape { fill:#fff7e6; }
+  svg .node .stack { fill:#f6f8ff; stroke:#c5cbd6; stroke-width:1.2; }
+  svg .node .pill rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .node .pill text { font:bold 10px system-ui, sans-serif; fill:#344054; }
   svg .node.end .shape { fill:#d1f5d8; stroke:#2e9e4f; }
   svg .node.end.out-failed .shape { fill:#fde2e0; stroke:#d92d20; }
   svg .node.end.out-person .shape { fill:#fff1cc; stroke:#dc9a00; }
   svg .node.conn .shape { fill:#e6f6e6; }
   svg .node.start .shape { fill:#d1f5d8; stroke:#2e9e4f; }
   svg .node.start text { font-size:10.5px; font-weight:600; }
-  svg .gear circle { fill:#fff; stroke:var(--accent); stroke-width:1.2; cursor:pointer; }
-  svg .node .gear text { font-size:12px; fill:var(--accent); cursor:pointer; pointer-events:auto; }
+  svg .handle.used { opacity:0; }
+  svg .node:hover .handle.used { opacity:1; }
+  svg .nodex { visibility:hidden; cursor:pointer; }
+  svg .node:hover .nodex, svg .node.sel .nodex { visibility:visible; }
+  svg .nodex circle { fill:#fff; stroke:var(--bad); stroke-width:1.2; }
+  svg .nodex:hover circle { fill:var(--badbg); }
+  svg .node .nodex text { font:bold 13px system-ui, sans-serif; fill:var(--bad); }
   svg .etoggle rect { fill:#fff; stroke:#98a2b3; stroke-width:1; cursor:pointer; }
   svg .etoggle text { font:11px system-ui, sans-serif; fill:#475467; cursor:pointer; }
   #n-preview { margin-top:8px; }
@@ -92,7 +118,7 @@
   svg .loopbadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .loopbadge path.arc { fill:none; stroke:#667085; stroke-width:1.4; }
   svg .loopbadge path.tip { fill:#667085; }
-  svg .node .loopbadge text { font:bold 8.5px system-ui, sans-serif; pointer-events:none; }
+  svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
   svg .node.sel .shape { stroke:var(--accent); stroke-width:2.5; }
   svg .node text { font:12px system-ui, sans-serif; pointer-events:none; fill:#1d2433; }
   svg .node text.sub { font-size:10.5px; fill:var(--muted); }
@@ -100,7 +126,7 @@
   svg .handle { fill:#fff; stroke:var(--accent); stroke-width:2; cursor:crosshair; }
   svg .edge { fill:none; stroke:#667085; stroke-width:1.8; }
   svg .edge.sel { stroke:var(--accent); stroke-width:2.6; }
-  svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:pointer; }
+  svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
   #flow-errors { margin-bottom:10px; }
   #a-skills { max-height:260px; overflow:auto; margin-top:6px; }
@@ -150,7 +176,7 @@
     </div>
     <table>
       <thead><tr>
-        <th>Name</th><th>Model</th><th>Prompt</th><th>Skills</th><th>Tools</th><th>Writes</th><th>Comment</th><th></th>
+        <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Writes</th><th>Comment</th><th></th>
       </tr></thead>
       <tbody id="a-rows"></tbody>
     </table>
@@ -174,6 +200,12 @@
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
         <button class="danger" id="f-delete">Delete flow</button>
+        <span class="zoom">
+          <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
+          <button id="z-reset" title="Back to 100%">100%</button>
+          <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
+          <button id="z-fit" title="Fit the flow in the view">Fit</button>
+        </span>
       </span>
       <span>
         <span class="hint" id="f-status"></span>
@@ -183,24 +215,24 @@
     <div id="flow-errors"></div>
     <div class="flowbox">
       <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
-      <div class="canvasbox"><svg class="canvas" id="f-canvas" width="1400" height="700"></svg></div>
-    </div>
-    <div class="hint" style="margin-top:6px">Drag a box to move it. Drag from the OUT port (right) to the IN port (left) of another box to draw an edge. Click a box or an edge to select it; Delete removes it. Double-click a box, or click its gear, for the settings.</div>
+      <div class="flowright">
+        <div class="canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+        <div class="npanel" id="npanel">
+          <div id="n-empty" class="hint">Click a node to see its settings here.<br>Drag a box to move it. Drag from the OUT port (right) to the IN port (left) of another box to draw an edge. Point at a box to see its × button, which removes it. Pull an arrow away from its node to remove it, or drop it on another node to move it. A node may have several arrows out (parallel branches) and several in (it waits for all).</div>
+          <div id="n-form" class="hidden">
+            <h3 id="n-title" style="margin:0 0 4px"></h3>
+            <div id="n-errs" class="err"></div>
+            <div id="n-body"></div>
+            <div class="foot">
+              <button type="button" class="danger" id="n-delete" style="margin-right:auto">Delete node</button>
+              <button type="button" id="n-cancel">Cancel</button>
+              <button type="button" class="primary" id="n-apply">Apply</button>
+            </div>
+          </div>
+        </div>
+      </div>
   </section>
 </main>
-
-<dialog id="ndlg" style="width:min(520px, 96vw)">
-  <div style="padding:16px 20px; overflow:auto; max-height:92vh">
-    <h3 id="n-title" style="margin:0 0 4px"></h3>
-    <div id="n-errs" class="err"></div>
-    <div id="n-body"></div>
-    <div class="foot">
-      <button type="button" class="danger" id="n-delete" style="margin-right:auto">Delete node</button>
-      <button type="button" id="n-cancel">Cancel</button>
-      <button type="button" class="primary" id="n-apply">Apply</button>
-    </div>
-  </div>
-</dialog>
 
 <dialog id="dlg">
   <form id="form" method="dialog" autocomplete="off">
@@ -229,17 +261,18 @@
         <div class="err" id="err-escalate"></div>
         <label for="f-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="f-comment">
+        <details class="pv" data-key="m-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 id="preview-title" class="small">Preview</h3>
+          <pre id="preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="diff"></pre>
+          <div class="hint" style="margin-top:6px">A rename also changes <code>model</code> in the flow nodes that name the model.</div>
+        </details>
         <div class="foot">
           <button type="button" id="cancel">Cancel</button>
           <button type="button" class="primary" id="save">Save</button>
         </div>
-      </div>
-      <div class="side">
-        <h3 id="preview-title">Preview</h3>
-        <pre id="preview"></pre>
-        <h3 style="margin-top:16px">Lines that change</h3>
-        <pre id="diff"></pre>
-        <div class="hint" style="margin-top:6px">A rename also changes the <code>model</code> line of the agents that name the model.</div>
       </div>
     </div>
   </form>
@@ -253,9 +286,6 @@
         <div id="a-general" class="err"></div>
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
-        <label>Model <span class="hint">(more than one = several calls, a council)</span></label>
-        <div id="a-models"></div>
-        <button type="button" id="a-addmodel">+ Model</button>
         <label for="a-prompt">Prompt</label>
         <select id="a-prompt"></select>
         <input type="text" id="a-path" class="hidden" placeholder="roles/name.md" style="margin-top:6px">
@@ -265,6 +295,11 @@
         <label>Skills <span class="hint">(an agent uses only the skills ticked here)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
+        <label>Jobs <span class="hint">(optional)</span></label>
+        <div class="hint">A job is one perspective a council member can take. Its text is added to the agent's prompt. Used by council nodes on the Flow tab.</div>
+        <div id="a-jobs" style="margin-top:6px"></div>
+        <button type="button" class="small" id="a-addjob">+ Add job</button>
+        <div class="err" id="a-jobs-err"></div>
         <label for="a-output">Output <span class="hint">(optional: the fixed first line of the reply, e.g. PLAN:)</span></label>
         <input type="text" id="a-output">
         <label for="a-tools">Tools</label>
@@ -275,17 +310,18 @@
         <div class="hint">Picks the style from the Style tab: Agent to Agent (e.g. caveman + STE) or Agent to Person (e.g. STE + ADHD). Use Agent to Person for agents whose reply you read: note, digest, the run report.</div>
         <label for="a-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="a-comment">
+        <details class="pv" data-key="a-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 id="a-preview-title" class="small">Preview</h3>
+          <pre id="a-preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="a-diff"></pre>
+          <div class="hint" style="margin-top:6px">A rename also changes the <code>agent</code> of the flow nodes that name the agent.</div>
+        </details>
         <div class="foot">
           <button type="button" id="a-cancel">Cancel</button>
           <button type="button" class="primary" id="a-save">Save</button>
         </div>
-      </div>
-      <div class="side">
-        <h3 id="a-preview-title">Preview</h3>
-        <pre id="a-preview"></pre>
-        <h3 style="margin-top:16px">Lines that change</h3>
-        <pre id="a-diff"></pre>
-        <div class="hint" style="margin-top:6px">A rename also changes the <code>agent</code> of the flow nodes that name the agent.</div>
       </div>
     </div>
   </form>
@@ -678,12 +714,13 @@ function renderAgents() {
   const rows = $("#a-rows");
   rows.replaceChildren();
   for (const a of S.agents) {
-    const s = a.spec, models = [].concat(s.model || []);
+    const s = a.spec;
     rows.append(el("tr", {},
-      el("td", {class: "mono", text: a.name}),
-      el("td", {class: "mono", text: models.join(", ")}),
+      el("td", {class: "mono", text: a.name},
+        "model" in s ? el("div", {class: "warn", text: "Warning: model is set on the flow node now; remove this key."}) : ""),
       el("td", {class: "mono", text: s.prompt || ""}),
       el("td", {class: "mono", text: (s.skills || []).join(", ")}),
+      el("td", {class: "mono", text: Object.keys(s.jobs || {}).join(", ")}),
       el("td", {class: "mono", text: s.tools === "write" ? "read + write" : s.tools === "read" ? "read only" : ""}),
       el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
       el("td", {class: "muted", text: a.comment}),
@@ -784,19 +821,55 @@ $("#sk-delete").addEventListener("click", async () => {
   else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
 });
 
-function modelRow(value) {
-  const sel = el("select");
-  const names = S.models.map((m) => m.name);
-  if (value && !names.includes(value)) names.push(value);
-  for (const n of names) sel.append(el("option", {value: n, text: n}));
-  sel.value = value || names[0] || "";
-  sel.addEventListener("change", achanged);
-  const row = el("div", {class: "modelrow", style: "margin-bottom:4px"}, sel,
-    el("button", {type: "button", class: "small danger", text: "remove", onclick: () => { row.remove(); achanged(); }}));
-  row._sel = sel;
-  return row;
+// --- jobs: one row per job {id, text, was}; `was` is the id the row had when the window opened ---------------
+let ajobs = [], ajerr = {};
+
+function jobUsers(agent, job) {   // ["flow 'build', node 'review'"]: the nodes of this agent that list the job
+  const out = [];
+  for (const f of S.flows || [])
+    for (const n of (f.spec.nodes || []))
+      if (n.agent === agent && Array.isArray(n.jobs) && n.jobs.includes(job)) out.push("flow '" + f.name + "', node '" + n.id + "'");
+  return out;
 }
-const agentModels = () => [...$("#a-models").children].map((r) => r._sel.value).filter(Boolean);
+
+function drawJobs() {
+  const box = $("#a-jobs");
+  box.replaceChildren();
+  ajobs.forEach((j, i) => {
+    const id = el("input", {type: "text", placeholder: "id", style: "width:130px;flex:none"});
+    id.value = j.id;
+    id.addEventListener("input", () => { j.id = id.value; achanged(); });
+    const ta = el("textarea", {rows: "2", placeholder: "The text added to the agent's prompt", style: "min-height:0;flex:1;resize:vertical"});
+    ta.value = j.text;
+    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.max(ta.scrollHeight + 2, 46) + "px"; };
+    ta.addEventListener("input", () => { j.text = ta.value; fit(); achanged(); });
+    const rm = el("button", {class: "small", type: "button", title: "Remove this job", text: "×"});
+    rm.addEventListener("click", () => {
+      const users = j.was && aedit.orig ? jobUsers(aedit.orig, j.was) : [];
+      if (users.length && !confirm("Job '" + j.was + "' is used by " + users.join("; ") + ". Remove it anyway? The save is refused until the flow no longer uses it.")) return;
+      ajobs.splice(i, 1); ajerr = {}; drawJobs(); achanged();
+    });
+    box.append(el("div", {style: "display:flex;gap:6px;align-items:flex-start"}, id, ta, rm),
+      el("div", {class: "err", style: "margin-bottom:6px", text: ajerr[i] || ""}));
+    fit();
+  });
+}
+
+function showAgentErrors(errors) {
+  ajerr = {};
+  const general = [], jobsOther = [];
+  for (const e of errors || []) {
+    if (e.field === "jobs" && e.fb !== null && e.fb !== undefined) ajerr[e.fb] = ajerr[e.fb] ? ajerr[e.fb] + "; " + e.message : e.message;
+    else if (e.field === "jobs") jobsOther.push(e);
+    else general.push(e);
+  }
+  $("#a-general").replaceChildren(...general.map((e) => el("div", {text: message(e)})));
+  $("#a-jobs-err").replaceChildren(...jobsOther.map((e) => el("div", {text: e.message})));
+  document.querySelectorAll("#a-jobs > .err").forEach((d, i) => { d.textContent = ajerr[i] || ""; });
+}
+
+$("#a-addjob").addEventListener("click", () => { ajobs.push({id: "", text: "", was: ""}); drawJobs(); achanged(); });
+
 const promptValue = () => ($("#a-prompt").value === CUSTOM ? $("#a-path").value.trim() : $("#a-prompt").value);
 
 async function showPrompt(value, keepText) {
@@ -818,11 +891,10 @@ function syncPromptView() {
 async function openAgent(mode, name) {
   await load();
   const item = name ? S.agents.find((a) => a.name === name) : null;
-  aedit = {mode, orig: item ? item.name : null};
+  aedit = {mode, orig: item ? item.name : null, legacy: item ? item.spec.model : undefined};  // an old `model` key is kept
   const s = item ? item.spec : {};
   $("#a-title").textContent = mode === "add" ? "Add agent" : "Edit agent: " + item.name;
   $("#a-name").value = item ? item.name : "";
-  $("#a-models").replaceChildren(...[].concat(s.model || [""]).map(modelRow));
   const prompt = $("#a-prompt");
   prompt.replaceChildren(...S.prompts.map((p) => el("option", {value: p, text: p.replace("builtin:", "")})),
     el("option", {value: CUSTOM, text: "Custom file…"}));
@@ -831,6 +903,8 @@ async function openAgent(mode, name) {
   $("#a-path").value = isCustom ? s.prompt : "";
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
+  ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
+  ajerr = {}; $("#a-jobs-err").replaceChildren();
   await paintSkills();
   $("#a-output").value = s.output || "";
   $("#a-tools").replaceChildren(el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
@@ -840,13 +914,16 @@ async function openAgent(mode, name) {
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
   $("#adlg").showModal();
+  drawJobs();
   await showPrompt(promptValue(), false);
   achanged();
 }
 
 function acollect() {
-  const spec = {model: agentModels(), prompt: promptValue(), skills: [...askills],
+  const spec = {prompt: promptValue(), skills: [...askills],
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
+  if (aedit.legacy !== undefined) spec.model = aedit.legacy;  // not edited here; never cut
+  if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
   if ($("#a-prompt").value === CUSTOM && atext.editable && (atext.dirty || !atext.exists) && $("#a-text").value)
     body.files = {[spec.prompt]: $("#a-text").value};
@@ -865,7 +942,7 @@ async function adry() {
   $("#a-preview-title").textContent = "[agents." + (body.name || "…") + "] as it will be saved";
   const res = await api(aedit.mode === "add" ? "POST" : "PUT", atarget() + "?dry=1", body);
   if (mine !== aseq) return;
-  $("#a-general").replaceChildren(...(res.errors || []).map((e) => el("div", {text: message(e)})));
+  showAgentErrors(res.errors);
   alastOk = !!res.ok; $("#a-save").disabled = !res.ok;
   paintPreview($("#a-preview"), $("#a-diff"), res);
 }
@@ -877,7 +954,7 @@ async function asave() {
     S = res.state; $("#adlg").close(); render();
     banner("ok", (mode === "add" ? "Added" : "Saved") + " '" + name + "'. " + OLD_FILE);
   } else {
-    $("#a-general").replaceChildren(...(res.errors || []).map((e) => el("div", {text: message(e)})));
+    showAgentErrors(res.errors);
     $("#a-save").disabled = true;
     if (res.status === 409) await load();
   }
@@ -886,7 +963,6 @@ async function asave() {
 $("#a-add").addEventListener("click", () => openAgent("add", null));
 $("#a-cancel").addEventListener("click", () => $("#adlg").close());
 $("#a-save").addEventListener("click", asave);
-$("#a-addmodel").addEventListener("click", () => { $("#a-models").append(modelRow("")); achanged(); });
 for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
 for (const id of ["#a-tools", "#a-style"]) $(id).addEventListener("change", achanged);
 $("#a-prompt").addEventListener("change", async () => {
@@ -972,17 +1048,38 @@ $("#s-save").addEventListener("click", async () => {
 // =====================================================================================================
 // Tab 4: Flow (a simple canvas)
 // =====================================================================================================
-const NW = 140, NH = 60, GRID = 20, SR = 18;   // SR: radius of the Start circle
+const NW = 140, NH = 60, GRID = 20, SR = 26;   // SR: radius of the Start circle, the same as End
 let F = null;                 // {name, isNew, nodes, edges}: the flow on the canvas
 let fdirty = false, fsel = null, fdrag = null, ftmp = null, fok = false, fseq = 0, ftimer = null;
-let ferrs = [], lastDown = {id: null, t: 0};
+let ferrs = [];
 const snap = (v) => Math.max(0, Math.round(v / GRID) * GRID);
 const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
 const nodeById = (id) => F.nodes.find((n) => n.id === id);
-const outPt = (n) => ({x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (nkind(n) === "end" ? (NW - 52) / 2 : 0)), y: n.y + NH / 2});
-const inPt = (n) => ({x: n.x + (nkind(n) === "end" ? (NW - 52) / 2 : 0), y: n.y + NH / 2});
+// Ports. A box (agent, connection) with several arrows on one side spreads their ends along that side, in the order
+// of the other nodes from top to bottom. A circle or a diamond keeps one port and the curves fan out from it.
+function spread(n, e, dir) {
+  const k = nkind(n);
+  if (!e || (k !== "agent" && k !== "conn")) return 0;
+  const other = (x) => nodeById(dir === "out" ? x.to : x.from);
+  const list = F.edges.filter((x) => (dir === "out" ? x.from === n.id : x.to === n.id) && other(x));
+  if (list.length < 2 || !list.includes(e)) return 0;
+  list.sort((a, b) => other(a).y - other(b).y || other(a).x - other(b).x);
+  const step = Math.min(14, (NH - 20) / (list.length - 1));
+  return (list.indexOf(e) - (list.length - 1) / 2) * step;
+}
+const outPt = (n, e) => ({x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (nkind(n) === "end" ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")});
+const inPt = (n, e) => ({x: n.x + (nkind(n) === "end" ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
+const agentJobs = (name) => ((S.agents.find((a) => a.name === name) || {spec: {}}).spec || {}).jobs || {};
+const isCouncil = (n) => Array.isArray(n.model);
+// "gpt-headroom ×2, cursor": the members of a council, the same model counted once
+function membersText(n) {
+  const count = new Map();
+  for (const m of n.model) count.set(m, (count.get(m) || 0) + 1);
+  return [...count].map(([m, c]) => m + (c > 1 ? " ×" + c : "")).join(", ");
+}
+const mergeText = (n) => (n.merge || "judge") === "judge" ? "judge: " + (n.judge || "?") : n.merge === "all" ? "pass all on" : "vote";
 const triggers = () => S.triggers || {};
 const TRIGGER_KEYS = ["board", "list", "repo", "event", "label"];
 const OUTCOME_NAME = {done: "Done", failed: "Failed", person: "Needs a person"};
@@ -1016,7 +1113,7 @@ function renderFlow() {
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
   F = flow ? {name, isNew: false, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
-  fdirty = false; fsel = null;
+  fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
   drawFlow(); flowChanged(false);
 }
@@ -1061,18 +1158,84 @@ function newConn(service, x, y) {
 }
 
 const canvas = $("#f-canvas");
-const pt = (ev) => { const r = canvas.getBoundingClientRect(); return {x: ev.clientX - r.left, y: ev.clientY - r.top}; };
+// Zoom: the SVG keeps its 1400 x 700 coordinates (viewBox); only its size on screen changes.
+// PAD: an empty margin around the area where nodes can be; the stored x, y start at 0 inside it.
+const CW = 1400, CH = 700, PAD = 40, ZMIN = 0.25, ZMAX = 2;
+const clampX = (x) => Math.min(CW - NW, Math.max(0, x)), clampY = (y) => Math.min(CH - NH, Math.max(0, y));
+let zoom = Number(localStorage.getItem("flow-zoom")) || 1;
+const pt = (ev) => { const r = canvas.getBoundingClientRect(); return {x: (ev.clientX - r.left) / zoom - PAD, y: (ev.clientY - r.top) / zoom - PAD}; };
+function setZoom(z, cx, cy) {
+  const box = canvas.parentElement, old = zoom;
+  zoom = Math.min(ZMAX, Math.max(ZMIN, Math.round(z * 100) / 100));
+  localStorage.setItem("flow-zoom", String(zoom));
+  canvas.setAttribute("width", (CW + 2 * PAD) * zoom); canvas.setAttribute("height", (CH + 2 * PAD) * zoom);
+  canvas.style.backgroundSize = 20 * zoom + "px " + 20 * zoom + "px";
+  $("#z-reset").textContent = Math.round(zoom * 100) + "%";
+  if (cx !== undefined) {  // keep the point under the mouse in place
+    box.scrollLeft = (box.scrollLeft + cx) * zoom / old - cx;
+    box.scrollTop = (box.scrollTop + cy) * zoom / old - cy;
+  }
+}
+function fitZoom() {
+  const box = canvas.parentElement;
+  if (!F || !F.nodes.length) return setZoom(1);
+  const maxX = Math.max(...F.nodes.map((n) => n.x)) + NW + 2 * PAD, maxY = Math.max(...F.nodes.map((n) => n.y)) + NH + 2 * PAD;
+  setZoom(Math.min(box.clientWidth / maxX, box.clientHeight / maxY));
+  box.scrollLeft = 0; box.scrollTop = 0;
+}
+$("#z-in").addEventListener("click", () => setZoom(zoom + 0.1));
+$("#z-out").addEventListener("click", () => setZoom(zoom - 0.1));
+$("#z-reset").addEventListener("click", () => setZoom(1));
+$("#z-fit").addEventListener("click", fitZoom);
+canvas.parentElement.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;  // a plain wheel scrolls as before
+  e.preventDefault();
+  const r = canvas.parentElement.getBoundingClientRect();
+  setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
+}, {passive: false});
+setZoom(zoom);
 canvas.addEventListener("dragover", (e) => e.preventDefault());
+// No overlap: between two nodes there is at least one grid square (GRID px) of empty space.
+function boxOf(n, x = n.x, y = n.y) {
+  const k = nkind(n);
+  if (k === "start") return {x0: x, y0: y + NH / 2 - SR, x1: x + 2 * SR, y1: y + NH / 2 + SR};
+  if (k === "end") return {x0: x + NW / 2 - 26, y0: y + NH / 2 - 26, x1: x + NW / 2 + 26, y1: y + NH / 2 + 26};
+  const stack = k === "agent" && isCouncil(n) ? 8 : 0;   // the two copies behind a council box
+  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack};
+}
+function blocked(n, x, y) {
+  const a = boxOf(n, x, y);
+  return F.nodes.some((m) => {
+    if (m === n) return false;
+    const b = boxOf(m);
+    return a.x0 < b.x1 + GRID && b.x0 < a.x1 + GRID && a.y0 < b.y1 + GRID && b.y0 < a.y1 + GRID;
+  });
+}
+// The free grid place nearest to (x, y), searched in growing rings; null when the canvas is full.
+function freeSpot(n, x, y) {
+  for (let r = 0; r <= Math.max(CW, CH) / GRID; r++)
+    for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const cx = clampX(x + dx * GRID), cy = clampY(y + dy * GRID);
+      if (!blocked(n, cx, cy)) return {x: cx, y: cy};
+    }
+  return null;
+}
+
 canvas.addEventListener("drop", (e) => {
   e.preventDefault();
   if (!F) return;
   let p; try { p = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
   if (p.kind === "start" && F.nodes.some((n) => "start" in n)) { flowMessage("The flow has a Start node already."); return; }
-  const at = pt(e), x = snap(at.x - NW / 2), y = snap(at.y - NH / 2);
-  const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, x, y}
+  const at = pt(e), x = clampX(snap(at.x - NW / 2)), y = clampY(snap(at.y - NH / 2));
+  const first = (S.models[0] || {}).name;   // a new agent node gets the first model
+  const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...(first ? {model: first} : {}), x, y}
     : p.kind === "conn" ? newConn(p.service, x, y)
     : p.kind === "start" ? {id: uniqueId("start"), start: true, x, y}
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y} : {id: uniqueId("end"), end: true, x, y};
+  const spot = freeSpot(node, x, y);
+  if (!spot) { flowMessage("No free place on the canvas for a new node."); return; }
+  node.x = spot.x; node.y = spot.y;
   F.nodes.push(node);
   fsel = {type: "node", id: node.id};
   flowChanged(true); drawFlow();
@@ -1080,38 +1243,36 @@ canvas.addEventListener("drop", (e) => {
 });
 
 function trim(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
-function agentModels2(name) {
-  const a = S.agents.find((x) => x.name === name);
-  return a ? [].concat(a.spec.model || []).join(", ") : "(no such agent)";
-}
-
-function edgePath(a, b) {
-  const p = outPt(a), q = inPt(b), dx = Math.max(40, Math.abs(q.x - p.x) / 2);
+function edgePath(a, b, e) {
+  const p = outPt(a, e), q = inPt(b, e), dx = Math.max(40, Math.abs(q.x - p.x) / 2);
   return `M${p.x},${p.y} C${p.x + dx},${p.y} ${q.x - dx},${q.y} ${q.x},${q.y}`;
 }
 
-// The yes/no of an edge from an If node flips on a click; the other edge takes the old value, so the pair stays valid.
+// The yes/no of an edge from an If node flips on a click. With two arrows out, the other one takes the old value.
 function flipWhen(e) {
   const old = e.when, now = old === "yes" ? "no" : "yes";
-  for (const x of F.edges) if (x !== e && x.from === e.from && x.when === now) x.when = old;
+  if (F.edges.filter((x) => x.from === e.from).length === 2)
+    for (const x of F.edges) if (x !== e && x.from === e.from && x.when === now) x.when = old;
   e.when = now;
   flowChanged(true); drawFlow();
 }
 
 function drawFlow() {
   canvas.replaceChildren();
+  if (NS && !(F && nodeById(NS.id))) clearSettings();
   canvas.append(sv("defs", {}, sv("marker", {id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"},
     sv("path", {d: "M0,0 L10,5 L0,10 z", fill: "#667085"}))));
   if (!F) return;
   F.edges.forEach((e, i) => {
     const a = nodeById(e.from), b = nodeById(e.to);
     if (!a || !b) return;
-    const d = edgePath(a, b), on = fsel && fsel.type === "edge" && fsel.index === i;
-    const g = sv("g", {}, sv("path", {d, class: "edge" + (on ? " sel" : ""), "marker-end": "url(#arrow)"}), sv("path", {d, class: "hit"}));
-    g.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); fsel = {type: "edge", index: i}; drawFlow(); });
+    const d = edgePath(a, b, e), on = fsel && fsel.type === "edge" && fsel.index === i;
+    const path = sv("path", {d, class: "edge" + (on ? " sel" : ""), "marker-end": "url(#arrow)"});
+    const g = sv("g", {class: "edgeg" + (on ? " sel" : "")}, path, sv("path", {d, class: "hit"}));
+    g.addEventListener("pointerdown", (ev) => edgeDown(ev, e, i));
     canvas.append(g);
     if (e.when) {
-      const p = outPt(a), q = inPt(b), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
+      const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
       const t = sv("text", {x: mx, y: my + 4, "text-anchor": "middle"});
       t.textContent = e.when;
       const tip = sv("title", {}); tip.textContent = "click to flip yes / no";
@@ -1124,21 +1285,33 @@ function drawFlow() {
     const k = nkind(n), on = fsel && fsel.type === "node" && fsel.id === n.id;
     const g = sv("g", {class: "node " + k + (k === "end" ? " out-" + outcomeOf(n) : "") + (on ? " sel" : "")});
     const cx = n.x + NW / 2, cy = n.y + NH / 2;
-    let gx = n.x + 2, gy = n.y + 2;    // the gear of the selected node
+    let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
+    if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
+      for (const d of [8, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
     if (k === "agent" || k === "conn") g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
-    else if (k === "if") g.append(sv("polygon", {class: "shape", points: `${cx},${n.y} ${n.x + NW},${cy} ${cx},${n.y + NH} ${n.x},${cy}`}));
-    else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR + 15; gy = cy - 17; }
-    else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx + 22; gy = cy - 22; }
+    else if (k === "if") { g.append(sv("polygon", {class: "shape", points: `${cx},${n.y} ${n.x + NW},${cy} ${cx},${n.y + NH} ${n.x},${cy}`})); gx = (n.x + cx) / 2; gy = (n.y + cy) / 2; }
+    else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR - SR * 0.72; gy = cy - SR * 0.72; }
+    else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
     const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
     if (k === "agent") {
       line(trim(n.agent, 20), -6);
-      line(trim(agentModels2(n.agent), 24), 8, "sub");
-      if (n.gate) line("gate", 21, "sub");
+      if (isCouncil(n)) {
+        line(trim(membersText(n), 26), 8, "sub");
+        line(trim(mergeText(n), 14) + (n.gate ? " · gate" : ""), 21, "sub");
+        const pill = sv("g", {class: "pill", transform: `translate(${n.x + NW - 30},${n.y + NH - 18})`}), tip = sv("title", {});
+        tip.textContent = n.model.length + " members";
+        const pt_ = sv("text", {x: 13, y: 10, "text-anchor": "middle"}); pt_.textContent = "×" + n.model.length;
+        pill.append(tip, sv("rect", {width: 26, height: 14, rx: 7}), pt_);
+        g.append(pill);
+      } else {
+        line(trim(n.model || "(no model)", 24), 8, "sub");
+        if (n.gate) line("gate", 21, "sub");
+      }
       if (n.loop) {
         const t = sv("title", {}); t.textContent = "repeats up to " + n.loop + " rounds until it passes";
         const num = sv("text", {x: 0, y: 3, "text-anchor": "middle"}); num.textContent = n.loop;
-        g.append(sv("g", {class: "loopbadge", transform: `translate(${n.x + NW - 2},${n.y + 2})`}, t, sv("circle", {r: 11}),
-          sv("path", {class: "arc", d: "M6.4,-6.4 A9,9 0 1 0 9,0"}), sv("path", {class: "tip", d: "M9,-4 L12,1 L6,1 z"}), num));
+        g.append(sv("g", {class: "loopbadge", transform: `translate(${n.x + NW - 4},${n.y + 4})`}, t, sv("circle", {r: 14}),
+          sv("path", {class: "arc", d: "M8.5,-8.5 A12,12 0 1 0 12,0"}), sv("path", {class: "tip", d: "M12,-5 L16,1.5 L8,1.5 z"}), num));
       }
     } else if (k === "conn") {
       line(trim(connName(n), 20), -2);
@@ -1147,14 +1320,15 @@ function drawFlow() {
     else if (k === "start") { line("Start", 4, "", n.x + SR); line(trim(triggerText(n), 24), SR + 14, "sub", n.x + SR); }
     else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
     const ip = inPt(n), op = outPt(n);
-    if (k !== "start") g.append(sv("circle", {class: "handle port-in", cx: ip.x, cy: ip.y, r: 6}));
-    if (k !== "end") g.append(sv("circle", {class: "handle", cx: op.x, cy: op.y, r: 6, "data-handle": n.id}));
-    if (on) {
-      const gear = sv("g", {class: "gear", transform: `translate(${gx},${gy})`}, sv("title", {}), sv("circle", {r: 9}), sv("text", {x: 0, y: 4.5, "text-anchor": "middle"}));
-      gear.lastChild.textContent = "⚙"; gear.firstChild.textContent = "Settings";
-      gear.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); openSettings(n.id); });
-      g.append(gear);
-    }
+    // A port with an arrow on it is hidden; the OUT port comes back on hover, to draw one more arrow.
+    const usedIn = F.edges.some((e) => e.to === n.id), usedOut = F.edges.some((e) => e.from === n.id);
+    if (k !== "start" && !usedIn) g.append(sv("circle", {class: "handle port-in", cx: ip.x, cy: ip.y, r: 6}));
+    if (k !== "end") g.append(sv("circle", {class: "handle" + (usedOut ? " used" : ""), cx: op.x, cy: op.y, r: 6, "data-handle": n.id}));
+    const xt = sv("text", {x: 0, y: 4.5, "text-anchor": "middle"}), xtip = sv("title", {});
+    xt.textContent = "×"; xtip.textContent = "Remove this node";
+    const xb = sv("g", {class: "nodex", transform: `translate(${gx},${gy})`}, xtip, sv("circle", {r: 8}), xt);
+    xb.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); removeNode(n.id); });
+    g.append(xb);
     g.addEventListener("pointerdown", (ev) => nodeDown(ev, n));
     canvas.append(g);
   }
@@ -1163,7 +1337,7 @@ function drawFlow() {
     canvas.append(sv("line", {x1: p.x, y1: p.y, x2: ftmp.x, y2: ftmp.y, stroke: "#2457d6", "stroke-width": 2, "stroke-dasharray": "5 4"}));
   }
 }
-canvas.addEventListener("pointerdown", () => { if (fsel) { fsel = null; drawFlow(); } });
+canvas.addEventListener("pointerdown", () => { if (fsel) { fsel = null; drawFlow(); } clearSettings(); });
 
 function nodeDown(ev, n) {
   ev.stopPropagation();
@@ -1182,22 +1356,22 @@ function nodeDown(ev, n) {
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
     return;
   }
-  // A double-click: the page draws again on every press, so the browser's own dblclick event does not arrive.
-  const double = lastDown.id === n.id && ev.timeStamp - lastDown.t < 400;
-  lastDown = {id: n.id, t: ev.timeStamp};
-  if (double) { lastDown = {id: null, t: 0}; fsel = {type: "node", id: n.id}; drawFlow(); openSettings(n.id); return; }
+  if (!NS || NS.id !== n.id) openSettings(n.id);  // the panel shows the selected node
   fdrag = {id: n.id, x0: n.x, y0: n.y, sx: start.x, sy: start.y, moved: false};
   fsel = {type: "node", id: n.id};
   const move = (e) => {
     const p = pt(e);
     if (Math.abs(p.x - fdrag.sx) + Math.abs(p.y - fdrag.sy) > 3) fdrag.moved = true;
     if (!fdrag.moved) return;
-    n.x = snap(fdrag.x0 + p.x - fdrag.sx); n.y = snap(fdrag.y0 + p.y - fdrag.sy);
+    const nx = clampX(snap(fdrag.x0 + p.x - fdrag.sx)), ny = clampY(snap(fdrag.y0 + p.y - fdrag.sy));
+    if (!blocked(n, nx, ny)) { n.x = nx; n.y = ny; }          // too close to a node: stay at the last free place
+    else if (!blocked(n, nx, n.y)) n.x = nx;                  // or slide along the free axis
+    else if (!blocked(n, n.x, ny)) n.y = ny;
     drawFlow();
   };
   const up = () => {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
-    if (fdrag.moved) { flowChanged(true); lastDown = {id: null, t: 0}; }
+    if (fdrag.moved) flowChanged(true);
     fdrag = null; drawFlow();
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
@@ -1205,14 +1379,11 @@ function nodeDown(ev, n) {
 }
 
 function addEdge(from, to) {
-  if (F.edges.some((e) => e.from === from && e.to === to)) return;
+  if (F.edges.some((e) => e.from === from && e.to === to)) { flowMessage("There is an arrow between these two nodes already."); return; }
   const e = {from, to}, n = nodeById(from);
-  if (nkind(n) === "start" && F.edges.some((x) => x.from === from)) { flowMessage("The Start node has one arrow out already."); return; }
   if (nkind(n) === "if") {
     const used = F.edges.filter((x) => x.from === from).map((x) => x.when);
-    const free = ["yes", "no"].filter((w) => !used.includes(w));
-    if (!free.length) { flowMessage("This if node has a yes edge and a no edge already."); return; }
-    e.when = free[0];   // the first free one; a click on the label flips it
+    e.when = ["yes", "no"].find((w) => !used.includes(w)) || "yes";   // the first free one; a click on the label flips it
   }
   F.edges.push(e);
   fsel = {type: "edge", index: F.edges.length - 1};
@@ -1221,23 +1392,70 @@ function addEdge(from, to) {
 
 function flowMessage(text) { $("#f-status").textContent = text; }
 
+function removeNode(id) {
+  if (!F) return;
+  const arrows = F.edges.filter((e) => e.from === id || e.to === id).length;
+  if (!confirm(`Remove the node "${id}"` + (arrows ? ` and its ${arrows} arrow(s)?` : "?") + " The file changes only when you press Save.")) return;
+  F.nodes = F.nodes.filter((n) => n.id !== id);
+  F.edges = F.edges.filter((e) => e.from !== id && e.to !== id);
+  if (fsel && fsel.type === "node" && fsel.id === id) fsel = null;
+  if (NS && NS.id === id) clearSettings();
+  flowChanged(true); drawFlow();
+}
+// Pull an arrow: its end leaves the node and follows the mouse. Let go on another node: the arrow
+// now ends there. Let go anywhere else: the arrow is ripped off and removed. A click only selects it.
+function edgeDown(ev, e, i) {
+  ev.stopPropagation(); ev.preventDefault();
+  const start = pt(ev);
+  let moved = false;
+  fsel = {type: "edge", index: i};
+  const move = (m) => {
+    const p = pt(m);
+    if (!moved && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) < 6) return;
+    if (!moved) { moved = true; F.edges.splice(F.edges.indexOf(e), 1); fsel = null; }
+    ftmp = {from: e.from, x: p.x, y: p.y};
+    drawFlow();
+  };
+  const up = (m) => {
+    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
+    ftmp = null;
+    if (!moved) { drawFlow(); return; }
+    const p = pt(m), to = F.nodes.find((n) => n.id !== e.from && nkind(n) !== "start" && p.x >= n.x && p.x <= n.x + NW && p.y >= n.y && p.y <= n.y + NH);
+    if (to && F.edges.some((x) => x.from === e.from && x.to === to.id)) flowMessage("Arrow removed: there is one to " + to.id + " already.");
+    else if (to) { F.edges.push({...e, to: to.id}); flowMessage("Arrow moved to " + to.id + "."); }
+    else flowMessage("Arrow removed.");
+    flowChanged(true); drawFlow();
+  };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+  drawFlow();
+}
+function removeEdge(i) {
+  F.edges.splice(i, 1);
+  fsel = null;
+  flowChanged(true); drawFlow();
+}
 function removeSelected() {
   if (!F || !fsel) return;
-  if (fsel.type === "node") {
-    F.nodes = F.nodes.filter((n) => n.id !== fsel.id);
-    F.edges = F.edges.filter((e) => e.from !== fsel.id && e.to !== fsel.id);
-  } else F.edges.splice(fsel.index, 1);
+  if (fsel.type === "node") { removeNode(fsel.id); return; }
+  F.edges.splice(fsel.index, 1);
   fsel = null;
   flowChanged(true); drawFlow();
 }
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Delete" || $("#ndlg").open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  if (e.key !== "Delete" || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   if (!$("#tab-flow").classList.contains("hidden")) removeSelected();
 });
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
 const KIND_NAME = {start: "Start", agent: "Agent", if: "If", conn: "Connection", end: "End"};
+// What many arrows mean, shown in the settings panel.
+const HINT_OUT = "Several arrows out: the next nodes run in parallel.";
+const HINT_IN = "Several arrows in: this node waits until every branch that runs has reached it, and gets all their replies (a judge or a writer can take several). A branch that an If skipped does not count.";
+const FLOW_HINT = {
+  start: HINT_OUT, end: HINT_IN, agent: HINT_OUT + " " + HINT_IN, conn: HINT_OUT + " " + HINT_IN,
+  if: "Draw exactly one yes arrow and exactly one no arrow. " + HINT_IN,
+};
 
 function chkRow(items, ticked) {
   const box = el("div", {class: "chk"}), inputs = [];
@@ -1256,7 +1474,7 @@ function openSettings(id) {
   if (!n) return;
   const k = nkind(n), body = $("#n-body");
   body.replaceChildren();
-  $("#n-title").textContent = KIND_NAME[k] + " settings";
+  $("#n-title").textContent = KIND_NAME[k] + " · " + n.id;
   const idIn = el("input", {type: "text"}); idIn.value = n.id;
   body.append(el("label", {text: "Id"}), idIn);
   const fields = {};   // what each kind adds to collect()
@@ -1265,17 +1483,119 @@ function openSettings(id) {
     for (const a of S.agents) sel.append(el("option", {value: a.name, text: a.name}));
     if (!S.agents.some((a) => a.name === n.agent)) sel.append(el("option", {value: n.agent, text: n.agent}));
     sel.value = n.agent;
+    // The model part: one Model select, or (Council on) a table of members and the council settings.
+    const cur = {council: isCouncil(n), merge: n.merge || "judge", judge: n.judge || "", jm: n.judge_model || "",
+      min: n.min_ok === undefined ? "" : String(n.min_ok),
+      members: isCouncil(n) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
+    const modelSel = (value, onchange) => {
+      const s = el("select");
+      if (!value) s.append(el("option", {value: "", text: "(choose a model)"}));
+      for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
+      if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
+      s.value = value || "";
+      s.addEventListener("change", () => onchange(s.value));
+      return s;
+    };
+    const plainSel = (items, value, onchange) => {   // items: [[value, text]]
+      const s = el("select", {}, ...items.map(([v, t]) => el("option", {value: v, text: t})));
+      if (value && !items.some(([v]) => v === value)) s.append(el("option", {value, text: value + " (not found)"}));
+      s.value = value || (items[0] ? items[0][0] : "");
+      s.addEventListener("change", () => onchange(s.value));
+      return s;
+    };
+    const area = el("div", {class: "fgroup wide"});
+    const isWriter = () => ((S.agents.find((a) => a.name === sel.value) || {spec: {}}).spec || {}).tools === "write";
+    sel.addEventListener("change", () => {   // the lock depends on the agent's tools; a job the new agent lacks is cleared
+      const own = agentJobs(sel.value);
+      for (const m of cur.members) if (m.job && !(m.job in own)) m.job = "";
+      draw();
+    });
+    const draw = () => {
+      area.replaceChildren();
+      const cb = el("input", {type: "checkbox"}); cb.checked = cur.council;
+      cb.addEventListener("change", () => {
+        const first = cur.members[0] || {model: "", job: ""};
+        cur.council = cb.checked;
+        cur.members = cur.council ? [{model: first.model, job: ""}, {model: first.model, job: ""}] : [{model: first.model, job: ""}];
+        draw();
+      });
+      // A Read and write agent cannot be a council: the switch is off and locked, with the reason under it.
+      // (An old file may still have a writer council: then the switch stays usable, to turn it off.)
+      const locked = isWriter() && !cur.council;
+      cb.disabled = locked;
+      area.append(el("label", {class: "inline" + (locked ? " muted" : "")}, cb, "Council: several models take the same step"));
+      if (locked) area.append(el("div", {class: "hint", text: "Not for a Read and write agent: only one writer may change the files, so this step always has one model."}));
+      if (!cur.council) {
+        area.append(el("label", {text: "Model"}), modelSel(cur.members[0].model, (v) => { cur.members[0].model = v; }));
+        return;
+      }
+      if (isWriter()) area.append(el("div", {class: "hint", style: "color:var(--bad)", text: "A Read and write agent cannot be a council: only one writer changes files."}));
+      area.append(el("label", {text: "Members"}));
+      const own = agentJobs(sel.value);
+      const jobItems = [["", "—"], ...Object.keys(own).map((id) => [id, id])];
+      cur.members.forEach((m, i) => {
+        const rm = el("button", {class: "small", type: "button", title: "Remove this member", text: "×"});
+        rm.disabled = cur.members.length <= 2;
+        rm.addEventListener("click", () => { cur.members.splice(i, 1); draw(); });
+        area.append(el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:6px"},
+          el("div", {style: "flex:1;min-width:0"}, modelSel(m.model, (v) => { m.model = v; })),
+          el("div", {style: "flex:1;min-width:0"}, plainSel(jobItems, m.job, (v) => { m.job = v; })), rm));
+      });
+      const add = el("button", {class: "small", type: "button", text: "+ Member"});
+      add.disabled = cur.members.length >= 8;
+      add.addEventListener("click", () => { cur.members.push({model: cur.members[cur.members.length - 1].model, job: ""}); draw(); });
+      area.append(add, el("div", {class: "hint", text: "Model and Job per member. The same model may repeat. A job adds a perspective of the agent to its prompt."}));
+      if (!Object.keys(own).length) area.append(el("div", {class: "hint", text: "This agent has no jobs. Add them on the Agents tab."}));
+      const min = el("input", {type: "number", min: "1", max: String(cur.members.length), style: "width:80px", placeholder: "all"});
+      min.value = cur.min;
+      min.addEventListener("input", () => { cur.min = min.value; });
+      area.append(el("label", {text: "At least N must answer (empty: all)"}), min,
+        el("div", {class: "hint", text: "A failed member first tries its model's fallback."}));
+      const merges = el("div", {});
+      for (const [v, t] of [["judge", "Judge"], ["all", "Pass all on"], ["vote", "Vote"]]) {
+        const r = el("input", {type: "radio", name: "n-merge"}); r.checked = cur.merge === v;
+        r.addEventListener("change", () => { cur.merge = v; draw(); });
+        merges.append(el("label", {class: "inline"}, r, t));
+      }
+      area.append(el("label", {text: "Combine the replies"}), merges);
+      if (cur.merge === "judge") {
+        area.append(el("div", {class: "two"},
+          el("div", {}, el("label", {text: "Judge agent"}), plainSel(S.agents.map((a) => [a.name, a.name]), cur.judge || (S.agents[0] || {}).name, (v) => { cur.judge = v; })),
+          el("div", {}, el("label", {text: "Judge model"}), modelSel(cur.jm || (S.models[0] || {}).name, (v) => { cur.jm = v; }))));
+        if (!cur.judge) cur.judge = (S.agents[0] || {}).name || "";
+        if (!cur.jm) cur.jm = (S.models[0] || {}).name || "";
+        area.append(el("div", {class: "hint", text: "The judge reads every reply (shuffled, anonymous) and writes one result."}));
+      } else area.append(el("div", {class: "hint", text: cur.merge === "all"
+        ? "Every reply goes to the next node, unchanged."
+        : "The result is what most members said (the fixed first line, such as LGTM or FINDINGS). A tie counts as the agent's \"no\" / findings."}));
+    };
+    sel.addEventListener("change", draw);
+    draw();
     const gate = el("input", {type: "checkbox"}); gate.checked = !!n.gate;
     const loop = el("input", {type: "checkbox"}), rounds = el("input", {type: "number", min: "1", max: "100", style: "width:80px"});
     loop.checked = !!n.loop; rounds.value = n.loop || 3; rounds.disabled = !loop.checked;
     loop.addEventListener("change", () => { rounds.disabled = !loop.checked; });
-    body.append(el("label", {text: "Agent"}), sel,
+    body.append(el("label", {text: "Agent"}), sel, area,
       el("div", {style: "margin-top:8px"}, el("label", {class: "inline"}, gate, "Run the gate after this step")),
       el("div", {}, el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds"));
     fields.collect = () => {
       const r = Number(rounds.value);
       if (loop.checked && !(Number.isInteger(r) && r >= 1 && r <= 100)) return "Rounds: a whole number from 1 to 100.";
-      return {agent: sel.value, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
+      const out = {agent: sel.value, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
+      const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
+      if (!cur.council) {
+        if (!cur.members[0].model) return "Model: choose one.";
+        return {...out, ...none, model: cur.members[0].model};
+      }
+      if (isWriter()) return "A Read and write agent cannot be a council: only one writer changes files.";
+      if (cur.members.some((m) => !m.model)) return "Members: choose a model for every row.";
+      const count = cur.members.length, min = cur.min.trim();
+      if (min !== "" && !(/^\d+$/.test(min) && Number(min) >= 1 && Number(min) <= count)) return "At least N: a whole number from 1 to " + count + ", or empty.";
+      if (cur.merge === "judge" && (!cur.judge || !cur.jm)) return "Judge: choose an agent and a model.";
+      const withJobs = cur.members.some((m) => m.job);
+      return {...out, model: cur.members.map((m) => m.model), jobs: withJobs ? cur.members.map((m) => m.job) : undefined,
+        min_ok: min === "" ? undefined : Number(min), merge: cur.merge === "judge" ? undefined : cur.merge,
+        judge: cur.merge === "judge" ? cur.judge : undefined, judge_model: cur.merge === "judge" ? cur.jm : undefined};
     };
   } else if (k === "if") {
     const m = String(n.if || "").trim().split(/\s+/);
@@ -1305,8 +1625,8 @@ function openSettings(id) {
     test.addEventListener("change", () => { cur.t = test.value; cur.v = ""; show(); });
     op.addEventListener("change", () => { cur.o = op.value; text(); });
     show();
-    body.append(el("label", {text: "Test"}), test, el("div", {class: "two"}, el("div", {}, el("label", {text: "Op"}), op), el("div", {}, el("label", {text: "Value"}), val)),
-      preview, el("div", {class: "hint", style: "margin-top:6px", text: "Draw two arrows out: yes and no."}));
+    body.append(el("label", {text: "Test"}), test, el("div", {class: "two fgroup"}, el("div", {}, el("label", {text: "Op"}), op), el("div", {}, el("label", {text: "Value"}), val)),
+      preview);
     fields.collect = () => (/^-?\d+$/.test(cur.v) || !(conds()[cur.t] || {}).number) && cur.v !== "" ? {if: `${cur.t} ${cur.o} ${cur.v}`} : "Value: a whole number.";
   } else if (k === "conn") {
     const c = conns()[n.connect] || {label: n.connect, target: "", read: [], write: []};
@@ -1321,7 +1641,7 @@ function openSettings(id) {
       radios[v] = r; access.append(el("label", {class: "inline"}, r, t));
     }
     const reads = chkRow(c.read, n.read || []), writes = chkRow(c.write, n.write || []);
-    const wbox = el("div", {}, el("label", {text: "Write"}), writes.box);
+    const wbox = el("div", {class: "fgroup"}, el("label", {text: "Write"}), writes.box);
     wbox.classList.toggle("hidden", !radios.write.checked);
     body.append(el("label", {text: "Access"}), access, el("label", {text: "Read"}), reads.box, wbox);
     fields.collect = () => {
@@ -1334,7 +1654,7 @@ function openSettings(id) {
     for (const key of TRIGGER_KEYS) vals[key] = n[key] || "";
     const onSel = el("select", {}, ...Object.entries(trig).map(([key, t]) => el("option", {value: key, text: t.label})));
     onSel.value = cur.on;
-    const area = el("div"), inputs = {};
+    const area = el("div", {class: "fgroup"}), inputs = {};
     const show = () => {
       const t = trig[cur.on] || {keys: [], events: [], hint: ""};
       area.replaceChildren();
@@ -1376,6 +1696,7 @@ function openSettings(id) {
     body.append(el("label", {text: "Outcome"}), sel, hint);
     fields.collect = () => ({outcome: cur.outcome === "done" ? undefined : cur.outcome});
   } else fields.collect = () => ({});
+  if (FLOW_HINT[k]) body.append(el("div", {class: "hint", style: "margin-top:8px", text: FLOW_HINT[k]}));
   NS = {id: n.id, collect: () => {
     const v = idIn.value.trim();
     if (!/^[A-Za-z0-9_-]+$/.test(v)) return "Id: letters, digits, '-' and '_'.";
@@ -1383,8 +1704,17 @@ function openSettings(id) {
     const got = fields.collect();
     return typeof got === "string" ? got : {id: v, ...got};
   }};
+  // Group each label with the controls after it, so the grid keeps a field together.
+  const kids = [...body.childNodes]; body.replaceChildren();
+  let grp = null;
+  for (const c of kids) {
+    const own = c.classList && c.classList.contains("fgroup");
+    if (own || !grp || (c.tagName === "LABEL" && !c.classList.contains("inline"))) { grp = own ? c : el("div", {class: "fgroup"}); body.append(grp); if (own) { grp = null; if (c.querySelector(".chk")) c.classList.add("wide"); continue; } }
+    grp.append(c);
+    if (c.classList && c.classList.contains("chk")) grp.classList.add("wide");
+  }
+  $("#n-empty").classList.add("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
-  $("#ndlg").showModal();
 }
 
 // The check errors of the flow that name this node (the last dry run), plus a message of the window itself.
@@ -1395,9 +1725,8 @@ function showNodeErrors(own) {
   $("#n-errs").replaceChildren(...mine.map((m) => el("div", {text: m})));
 }
 
-function closeSettings() { NS = null; $("#ndlg").close(); }
-$("#n-cancel").addEventListener("click", closeSettings);
-$("#ndlg").addEventListener("close", () => { NS = null; });
+function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#n-empty").classList.remove("hidden"); }
+$("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
   if (!NS) return;
   const n = nodeById(NS.id), got = NS.collect();
@@ -1408,14 +1737,12 @@ $("#n-apply").addEventListener("click", () => {
   }
   for (const [key, value] of Object.entries(got)) { if (value === undefined) delete n[key]; else n[key] = value; }
   if (nkind(n) === "conn" && n.access !== "write") delete n.write;
-  closeSettings();
   flowChanged(true); drawFlow();
+  openSettings(n.id);
 });
 $("#n-delete").addEventListener("click", () => {
   if (!NS) return;
-  fsel = {type: "node", id: NS.id};
-  closeSettings();
-  removeSelected();
+  removeNode(NS.id);
 });
 
 const flowSpec = () => ({nodes: F.nodes, edges: F.edges});
@@ -1475,6 +1802,10 @@ $("#f-save").addEventListener("click", async () => {
 });
 
 load();
+for (const d of document.querySelectorAll("details.pv")) {  // open or closed, kept across reloads
+  d.open = localStorage.getItem("pv-" + d.dataset.key) === "1";
+  d.addEventListener("toggle", () => localStorage.setItem("pv-" + d.dataset.key, d.open ? "1" : "0"));
+}
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
 function showTab() {

@@ -4,7 +4,8 @@ Run: uv run python spikes/agent-ui/server.py [path/to/mush.toml] [--port 8790]
 
 Python stdlib only. It does not import `mush`: these shapes are new and not yet in mush/config.py.
   [models.<name>]  a model: cli or api, model, effort, escalate, fallback
-  [agents.<name>]  a role with a job: model(s), prompt, skills, output, tools, style
+  [agents.<name>]  a role with a job: prompt, skills, output, tools, style (the model is set on the flow node)
+  [agents.<name>.jobs]  the perspectives a council member of this agent can take: id = "text"
   [style]          to_agents and to_user
   [flows.<name>]   nodes and edges of a flow
 The file is read with `tomllib` and written by editing its text: an add, an edit or a delete replaces only the
@@ -51,10 +52,18 @@ PROVIDERS = {"cli": CLIS, "api": APIS}
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort"}
 MODEL_KEYS = ENTRY_KEYS | {"escalate", "fallback"}
 KEY_ORDER = ("cli", "api", "model", "base_url", "key_env", "login", "effort", "escalate", "fallback")
-AGENT_ORDER = ("model", "prompt", "skills", "output", "tools", "style")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "connect", "access", "read",
+AGENT_ORDER = ("prompt", "skills", "output", "tools", "style")
+AGENT_KEYS = (*AGENT_ORDER, "jobs")  # `jobs` is a sub-table after the agent's block
+OLD_AGENT_KEYS = ("model",)  # an old file may still have it: a warning; the key is kept on save
+MODEL_MOVED = "model is set on the flow node now; remove this key"
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok", "merge",
+              "judge", "judge_model", "connect", "access", "read",
               "write", "target", "if", "end", "outcome", "gate", "loop", "x", "y")
 NODE_KINDS = ("start", "agent", "if", "end", "connect")
+# A council: an agent node whose `model` is a list. These keys are only for a council.
+COUNCIL_KEYS = ("jobs", "min_ok", "merge", "judge", "judge_model")
+MERGES = ("judge", "all", "vote")
+MEMBERS = (2, 8)
 # What starts a run (the `on` key of the start node) and with what input. The window of the Start node is built from this.
 LABEL_ADDED = "label added"
 TRIGGERS = {
@@ -72,7 +81,7 @@ WORD_OPS, NUMBER_OPS = ("==", "!="), (">", "<", "==")
 WHOLE = re.compile(r"-?\d+")
 EDGE_ORDER = ("from", "to", "when")
 STYLE_ORDER = ("to_agents", "to_user")
-ORDER = {"models": KEY_ORDER, "agents": AGENT_ORDER, "flows": ("nodes", "edges"), "style": STYLE_ORDER}
+ORDER = {"models": KEY_ORDER, "agents": (*OLD_AGENT_KEYS, *AGENT_ORDER), "flows": ("nodes", "edges"), "style": STYLE_ORDER}
 INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER}
 SECTIONS = ("models", "agents", "flows")
 SINGLE = {"models": "model", "agents": "agent", "flows": "flow", "style": "style"}
@@ -499,15 +508,18 @@ def agent_errors(agents: dict[str, Any], models: dict[str, Any], ctx: dict[str, 
         if not isinstance(agent, dict):
             errors.append(_err(where, "must be a table", name))
             continue
-        for key in sorted(set(agent) - set(AGENT_ORDER)):
+        for key in sorted(set(agent) - set(AGENT_KEYS) - set(OLD_AGENT_KEYS)):
             bad(key, f"unknown key '{key}'")
-        used = _names(agent.get("model"))
-        value = agent.get("model")
-        if not used or not all(isinstance(m, str) for m in used) or not isinstance(value, (str, list)):
-            bad("model", "a model name, or a list of model names")
-        for m in used:
-            if isinstance(m, str) and m not in models:
-                bad("model", f"unknown model '{m}'")
+        if "jobs" in agent:
+            jobs = agent["jobs"]
+            if not isinstance(jobs, dict):
+                bad("jobs", "a table: a job id = the text of the job")
+            else:
+                for jid, text in jobs.items():
+                    if not NAME.fullmatch(jid):
+                        bad("jobs", f"job '{jid}': an id of letters, digits, '-' and '_'")
+                    elif not isinstance(text, str) or not text.strip():
+                        bad("jobs", f"job '{jid}': the text is empty")
         prompt = agent.get("prompt")
         if not isinstance(prompt, str) or not prompt:
             bad("prompt", "'prompt' is required: \"builtin:<name>\" or a file path")
@@ -528,19 +540,21 @@ def agent_errors(agents: dict[str, Any], models: dict[str, Any], ctx: dict[str, 
             bad("output", "text: the fixed first line of the reply")
         if "tools" in agent and agent["tools"] not in TOOLS:
             bad("tools", f"one of {list(TOOLS)}")
-        if agent.get("tools") == "write":
-            for m in used:
-                cli = models[m].get("cli") if isinstance(m, str) and isinstance(models.get(m), dict) else None
-                if isinstance(m, str) and m in models and cli not in WRITING_CLIS:
-                    bad("tools", f"a write agent needs claude or codex models; '{m}' cannot write")
         if "style" in agent and agent["style"] not in ("agents", "user"):
             bad("style", "agents or user")
     return errors
 
 
+def agent_warnings(agents: dict[str, Any]) -> list[dict[str, Any]]:
+    """An old agent that still has `model`: a warning, not an error. The key stays on save."""
+    return [_err(f"agents.{name}.model", MODEL_MOVED, name, "model")
+            for name, agent in agents.items() if isinstance(agent, dict) and "model" in agent]
+
+
 def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
                 connections: dict[str, dict[str, Any]] | None = None,
-                conditions: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+                conditions: dict[str, dict[str, Any]] | None = None,
+                models: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     connections = read_connections()[0] if connections is None else connections
     conditions = read_conditions()[0] if conditions is None else conditions
     where = f"flows.{name}"
@@ -577,6 +591,7 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
         if kind[0] == "agent":
             if not isinstance(n["agent"], str) or n["agent"] not in agents:
                 bad(f"{label}: no agent '{n['agent']}'")
+            agent_node_problems(n, label, agents, models, bad)
         elif kind[0] == "connect":
             connect_problems(n, connections, bad, label)
         elif kind[0] == "if":
@@ -601,7 +616,7 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
                 if key in n:
                     bad(f"{label}: '{key}' is only for a connect node")
         if kind[0] != "agent":
-            for key in ("gate", "loop"):
+            for key in ("model", "gate", "loop", *COUNCIL_KEYS):
                 if key in n:
                     bad(f"{label}: '{key}' is only for an agent node")
         if "gate" in n and not isinstance(n["gate"], bool):
@@ -614,6 +629,7 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
     incoming: set[str] = set()
     outgoing: dict[str, list[str]] = {}
     whens: dict[str, list[Any]] = {}
+    pairs: set[tuple[Any, Any]] = set()
     for e in edges:
         for key in sorted(set(e) - set(EDGE_ORDER)):
             bad(f"edge: unknown key '{key}'")
@@ -621,6 +637,11 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
         if a not in ids or b not in ids:
             bad(f"edge {a} -> {b}: a node does not exist")
             continue
+        if (a, b) in pairs:
+            bad(f"edge {a} -> {b}: two arrows between the same two nodes")
+        pairs.add((a, b))
+        if kinds.get(a) == "end":
+            bad(f"edge {a} -> {b}: the End node has no outgoing edge")
         incoming.add(b)
         outgoing.setdefault(a, []).append(b)
         if "when" in e:
@@ -632,15 +653,15 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             whens.setdefault(a, []).append(e.get("when"))
     for nid, kind in kinds.items():
         if kind == "if" and sorted(map(str, whens.get(nid, []))) != ["no", "yes"]:
-            bad(f"node '{nid}': an if node needs exactly one yes edge and one no edge")
+            bad(f"node '{nid}': an if node needs exactly one yes arrow and exactly one no arrow")
     starts = [nid for nid, kind in kinds.items() if kind == "start"]
     if len(starts) != 1:
         bad("the flow needs exactly one Start node; found " + (", ".join(starts) or "none"))
     for nid in starts:
         if nid in incoming:
             bad(f"node '{nid}': the Start node has no incoming edge")
-        if len(outgoing.get(nid, [])) != 1:
-            bad(f"node '{nid}': the Start node has exactly one outgoing edge")
+        if not outgoing.get(nid):
+            bad(f"node '{nid}': the Start node needs at least one outgoing edge")
     for nid, kind in kinds.items():
         if kind != "start" and nid not in incoming:
             bad(f"not connected: {nid}")
@@ -655,6 +676,70 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             if nid not in seen and nid in incoming:
                 bad(f"node '{nid}': not reachable from Start")
     return errors
+
+
+def agent_node_problems(n: dict[str, Any], label: str, agents: dict[str, Any], models: dict[str, Any] | None,
+                        bad: Any) -> None:
+    """The model of an agent node: one `[models.*]` name (solo), or a list of 2..8 names (a council).
+    A write agent needs a claude or codex model and cannot be a council."""
+    model = n.get("model")
+    agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
+    writes = isinstance(agent, dict) and agent.get("tools") == "write"
+    if not isinstance(model, list):
+        for key in COUNCIL_KEYS:
+            if key in n:
+                bad(f"{label}: '{key}' is only for a council (model is a list)")
+        if not isinstance(model, str) or not model:
+            bad(f"{label}: 'model' is required: one name of [models.*], or a list of 2 to 8 names for a council")
+            return
+        if models is None:
+            return
+        entry = models.get(model)
+        if entry is None:
+            bad(f"{label}: unknown model '{model}'")
+            return
+        cli = entry.get("cli") if isinstance(entry, dict) else None
+        if writes and cli not in WRITING_CLIS:
+            bad(f"{label}: a Read and write agent needs a claude or codex model; '{model}' cannot write")
+        return
+    low, high = MEMBERS
+    if not all(isinstance(m, str) and m for m in model) or not low <= len(model) <= high:
+        bad(f"{label}: a council 'model' is a list of {low} to {high} model names (the same name may repeat)")
+        return
+    if writes:
+        bad(f"{label}: a Read and write agent cannot be a council: only one writer changes files")
+    for m in model:
+        if models is not None and m not in models:
+            bad(f"{label}: unknown model '{m}'")
+    if "jobs" in n:
+        given = n["jobs"]
+        if not isinstance(given, list) or len(given) != len(model) or not all(isinstance(j, str) for j in given):
+            bad(f"{label}: 'jobs' is a list of text, one per member ({len(model)}); \"\" means no job")
+        else:
+            own = agent.get("jobs") if isinstance(agent, dict) and isinstance(agent.get("jobs"), dict) else {}
+            for j in given:
+                if j and j not in own:
+                    bad(f"{label}: unknown job '{j}' (jobs of agent '{n.get('agent')}': {sorted(own)})")
+    if "min_ok" in n:
+        v = n["min_ok"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= len(model):
+            bad(f"{label}: min_ok is a whole number from 1 to {len(model)}")
+    merge = n.get("merge", "judge")
+    if merge not in MERGES:
+        bad(f"{label}: merge is one of {list(MERGES)}")
+    elif merge != "judge":
+        for key in ("judge", "judge_model"):
+            if key in n:
+                bad(f"{label}: '{key}' is only for merge = \"judge\"")
+    else:
+        if not isinstance(n.get("judge"), str) or not n.get("judge"):
+            bad(f"{label}: merge = \"judge\" needs 'judge': an agent")
+        elif n["judge"] not in agents:
+            bad(f"{label}: no judge agent '{n['judge']}'")
+        if not isinstance(n.get("judge_model"), str) or not n.get("judge_model"):
+            bad(f"{label}: merge = \"judge\" needs 'judge_model': one name of [models.*]")
+        elif models is not None and n["judge_model"] not in models:
+            bad(f"{label}: unknown judge model '{n['judge_model']}'")
 
 
 def trigger_problems(n: dict[str, Any], bad: Any, label: str) -> None:
@@ -738,27 +823,27 @@ def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list
     flows = data.get("flows", {})
     for name, flow in (flows.items() if isinstance(flows, dict) else []):
         if isinstance(flow, dict) and "nodes" in flow:
-            errors += flow_errors(name, flow, tables["agents"])
+            errors += flow_errors(name, flow, tables["agents"], models=tables["models"])
     if isinstance(data.get("style"), dict):
         errors += style_errors(data["style"])
     return errors
 
 
 def used_by(data: dict[str, Any], sec: str, name: str) -> dict[str, list[str]]:
-    """The things that name a model (agents) or an agent (flows)."""
-    agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
+    """The flows with a node that names a model (`model`) or an agent (`agent`)."""
     flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
-    if sec == "models":
-        return {"agents": [a for a, v in agents.items() if isinstance(v, dict) and name in _names(v.get("model"))]}
-    if sec == "agents":
-        return {"flows": [f for f, v in flows.items() if isinstance(v, dict) and any(
-            isinstance(n, dict) and n.get("agent") == name for n in (v["nodes"] if isinstance(v.get("nodes"), list) else []))]}
-    return {}
+    keys = {"models": ("model", "judge_model"), "agents": ("agent", "judge")}.get(sec)
+    if keys is None:
+        return {}
+    return {"flows": [f for f, v in flows.items() if isinstance(v, dict) and any(
+        isinstance(n, dict) and any(name in _names(n.get(k)) for k in keys)
+        for n in (v["nodes"] if isinstance(v.get("nodes"), list) else []))]}
 
 
 # --- the text of the file ---------------------------------------------------------------------------------
 HEADER = re.compile(r"^[ \t]*\[{1,2}[ \t]*([^\[\]\"']+?)[ \t]*\]{1,2}[ \t]*(?:#.*)?$")
 BLOCK_HEADER = re.compile(r"^\[(?P<sec>models|agents|flows)\.(?P<name>[A-Za-z0-9_-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
+JOBS_HEADER = re.compile(r"^\[agents\.(?P<name>[A-Za-z0-9_-]+)\.jobs\](?P<tail>[ \t]*(?:#.*)?)$")
 STYLE_HEADER = re.compile(r"^\[style\](?P<tail>[ \t]*(?:#.*)?)$")
 
 
@@ -798,6 +883,9 @@ class Block:
     tail: str  # what follows `]` on the header line: the spaces and the comment
     comment: str  # the comment without its `#`
     eol: str
+    keys_end: int = 0  # the end of the block's own key lines (before its jobs table, when it has one)
+    jobs_start: int | None = None  # the `[agents.<name>.jobs]` line of an agent; the block then ends after the jobs
+    jobs_tail: str = ""
 
 
 @dataclass
@@ -840,6 +928,17 @@ def parse_text(text: str) -> Parsed:
         if title in ("models", "agents", "roles"):
             parsed.problem = f"old [{title}] shape; convert it"
             return parsed
+        if sec == "agents" and title.count(".") == 2 and title.endswith(".jobs"):
+            jm = JOBS_HEADER.match(lines[i].rstrip("\r\n"))
+            owner = parsed.blocks["agents"].get(jm["name"]) if jm else None
+            if owner is None or n == 0 or found[n - 1][0] != "agents." + jm["name"]:
+                parsed.problem = f"line {i + 1}: `[agents.<name>.jobs]` must come right after `[agents.<name>]`"
+                return parsed
+            end = found[n + 1][1] if n + 1 < len(found) else len(lines)
+            while end - 1 > i and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+                end -= 1
+            owner.jobs_start, owner.jobs_tail, owner.end = i, jm["tail"], end
+            continue
         if title == "style":
             m, name = STYLE_HEADER.match(lines[i].rstrip("\r\n")), ""
         elif sec in SECTIONS and "." in title:
@@ -855,12 +954,17 @@ def parse_text(text: str) -> Parsed:
         while end - 1 > i and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
             end -= 1  # blank lines and comments before the next table do not belong to this block
         parsed.blocks[sec][name] = Block(name, i, end, m["tail"], comment_text(m["tail"].strip().lstrip("#")),
-                                         eol_of(lines[i]))
+                                         eol_of(lines[i]), end)
     data = parsed.data
     for sec in ("models", "agents"):
         got = data.get(sec)
         if got is not None and not isinstance(got, dict) or set(got or {}) != set(parsed.blocks[sec]):
             parsed.problem = f"the {sec} are not all `[{sec}.<name>]` tables; this spike edits only that layout"
+            return parsed
+    for name, block in parsed.blocks["agents"].items():
+        if isinstance(data["agents"][name].get("jobs"), dict) and block.jobs_start is None:
+            parsed.problem = (f"the jobs of agent '{name}' are not an `[agents.{name}.jobs]` table; "
+                              "this spike edits only that layout")
             return parsed
     flows = data.get("flows")
     for name, value in (flows.items() if isinstance(flows, dict) else []):
@@ -927,7 +1031,7 @@ def old_comments(body: list[str]) -> dict[str, tuple[list[str], tuple[int, str] 
         elif in_list:
             key = "entry:" + (entry_key(code) or code.strip())
         else:
-            m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_-]*)\s*=", code)
+            m = re.match(r"\s*([A-Za-z0-9_-]+)\s*=", code)
             if not m:
                 continue
             key = m[1]
@@ -1007,17 +1111,75 @@ def clean_entry(raw: Any, top: bool, where: str = "spec", fb: int | None = None)
     return spec, errors
 
 
+def parse_jobs(raw: Any) -> tuple[dict[str, str], dict[str, str], list[dict[str, Any]]]:
+    """The jobs of an agent as the page sends them: a list of rows `{id, text, was?}` (`was` is the id the row had
+    when the window opened) or a table {id: text}. Returns (jobs, {was: id}, errors); an error has the row index
+    in `fb`."""
+    if raw in (None, [], {}):
+        return {}, {}, []
+    if isinstance(raw, dict):
+        raw = [{"id": k, "text": v} for k, v in raw.items()]
+    if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
+        return {}, {}, [_err("spec.jobs", "a list of jobs", None, "jobs")]
+    jobs: dict[str, str] = {}
+    was: dict[str, str] = {}
+    errors: list[dict[str, Any]] = []
+
+    def bad(message: str, i: int) -> None:
+        errors.append(_err("spec.jobs", message, None, "jobs", i))
+
+    for i, row in enumerate(raw):
+        jid, text, old = row.get("id"), row.get("text"), row.get("was")
+        jid = jid.strip() if isinstance(jid, str) else ""
+        if not NAME.fullmatch(jid):
+            bad("a job id of letters, digits, '-' and '_'", i)
+            continue
+        if jid in jobs:
+            bad(f"the id '{jid}' is used twice", i)
+            continue
+        if not isinstance(text, str) or not text.strip():
+            bad(f"job '{jid}': the text is empty", i)
+            continue
+        jobs[jid] = text.strip()
+        if isinstance(old, str) and old and old not in was:
+            was[old] = jid
+    return jobs, was, errors
+
+
+def job_users(data: dict[str, Any], agent: str) -> dict[str, list[str]]:
+    """{job: ["flow 'build', node 'review'"]}: the flow nodes of this agent that list the job in `jobs`."""
+    out: dict[str, list[str]] = {}
+    flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
+    for fname, flow in flows.items():
+        for n in (flow["nodes"] if isinstance(flow, dict) and isinstance(flow.get("nodes"), list) else []):
+            if isinstance(n, dict) and n.get("agent") == agent and isinstance(n.get("jobs"), list):
+                for j in n["jobs"]:
+                    if isinstance(j, str) and j:
+                        place = f"flow '{fname}', node '{n.get('id')}'"
+                        if place not in out.setdefault(j, []):
+                            out[j].append(place)
+    return out
+
+
 def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     spec: dict[str, Any] = {}
     errors: list[dict[str, Any]] = []
     if not isinstance(raw, dict):
         return spec, [_err("spec", "must be an object")]
     for key, value in raw.items():
-        if key not in AGENT_ORDER:
+        if key not in AGENT_KEYS and key not in OLD_AGENT_KEYS:
             errors.append(_err(f"spec.{key}", f"unknown key '{key}'", None, key))
-        elif key in ("model", "skills"):
-            if isinstance(value, str):
-                value = [value]
+        elif key == "jobs":
+            jobs, _, found = parse_jobs(value)
+            errors += found
+            if jobs:
+                spec[key] = jobs
+        elif key == "model":  # the old key: kept as it is, never cut
+            if isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                spec[key] = value
+            elif value is not None:
+                errors.append(_err(f"spec.{key}", "a name, or a list of names", None, key))
+        elif key == "skills":
             if value is None:
                 continue
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
@@ -1025,7 +1187,7 @@ def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
                 continue
             names = [v.strip() for v in value if v.strip()]
             if names:
-                spec[key] = names[0] if key == "model" and len(names) == 1 else names
+                spec[key] = names
         elif value is None or (isinstance(value, str) and not value.strip()):
             continue
         elif not isinstance(value, str):
@@ -1073,7 +1235,7 @@ def clean_style(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
 
 
 CLEAN = {"models": lambda raw: clean_entry(raw, True), "agents": clean_agent, "flows": clean_flow, "style": clean_style}
-ALLOWED = {"models": MODEL_KEYS, "agents": set(AGENT_ORDER), "flows": {"nodes", "edges"}, "style": set(STYLE_ORDER)}
+ALLOWED = {"models": MODEL_KEYS, "agents": {*AGENT_KEYS, *OLD_AGENT_KEYS}, "flows": {"nodes", "edges"}, "style": set(STYLE_ORDER)}
 
 
 def rename_ref(value: Any, old: str, new: str) -> Any:
@@ -1178,6 +1340,14 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             e["item"] = e["item"] if e["item"] is not None else target
         if errors:
             return refuse(422, *errors, target=target)
+        renames: dict[str, str] = {}
+        if sec == "agents" and op == "edit":
+            renames, gone = job_changes(items[name].get("jobs"), spec.get("jobs"), payload.get("spec"))
+            used = job_users(data, name)
+            blocked = [f"job '{j}' is used by {'; '.join(used[j])}" for j in gone if j in used]
+            if blocked:
+                return refuse(409, _err(f"agents.{name}.jobs", "cannot remove: " + "; ".join(blocked), target, "jobs"),
+                              target=target)
         if op == "add":
             put_new(lines, parsed, sec, target, spec, comment)
             expected.setdefault(sec, {})
@@ -1195,8 +1365,24 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             else:  # keep the comment's old column when there is one
                 column = len(head_of(sec, name)) + len(old.tail) - len(old.tail.lstrip()) if old.comment else len(header) + 1
                 tail = with_comment(header, (column, f"# {comment}"))[len(header):] if comment else ""
-            old_body = lines[old.start + 1:old.end]
-            body = old_body if spec == items[name] else render_body(ORDER[sec], spec, old.eol, old_body)
+            keys_spec, jobs = split_jobs(spec)
+            old_keys, old_jobs = split_jobs(items[name])
+            old_body = lines[old.start + 1:old.keys_end]
+            body = old_body if keys_spec == old_keys else render_body(ORDER[sec], keys_spec, old.eol, old_body)
+            if sec == "agents" and (jobs or old.jobs_start is not None):
+                body = with_eol(body, old.eol)
+                if jobs:
+                    had = old.jobs_start is not None
+                    gap = with_eol(lines[old.keys_end:old.jobs_start], old.eol) if had else [old.eol]
+                    head = f"[agents.{target}.jobs]" + (old.jobs_tail if had else "")
+                    old_jobs_body = lines[old.jobs_start + 1:old.end] if had else []
+                    if list(jobs.items()) == list(old_jobs.items()):
+                        jobs_body = old_jobs_body
+                    else:
+                        jobs_body = render_body(tuple(jobs), jobs, old.eol, rename_keys(old_jobs_body, renames))
+                    body = [*body, *gap, head + old.eol, *jobs_body]
+            if renames:
+                rename_jobs(lines, parsed, expected, name, renames)
             block_lines = [f"{header}{tail}{old.eol}", *body]
             if old.end == len(lines) and not lines[-1].endswith("\n"):
                 block_lines[-1] = block_lines[-1].rstrip("\r\n")
@@ -1224,22 +1410,77 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
     return Result(True, 200, [], new_text, target=target, writes=writes)
 
 
+def split_jobs(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """An agent's own keys and its jobs table."""
+    jobs = spec.get("jobs") if isinstance(spec.get("jobs"), dict) else {}
+    return {k: v for k, v in spec.items() if k != "jobs"}, jobs
+
+
+def job_changes(old: Any, new: Any, raw: Any) -> tuple[dict[str, str], list[str]]:
+    """(renames {old id: new id}, removed ids) of an agent edit. A row says which id it had (`was`); a row
+    without it that uses an old id keeps that job."""
+    old, new = old if isinstance(old, dict) else {}, new if isinstance(new, dict) else {}
+    was = parse_jobs(raw.get("jobs") if isinstance(raw, dict) else None)[1]
+    mapping = {o: n for o, n in was.items() if o in old}
+    for o in old:
+        if o not in mapping and o in new and o not in mapping.values():
+            mapping[o] = o
+    return {o: n for o, n in mapping.items() if o != n}, [o for o in old if o not in mapping]
+
+
+def with_eol(lines: list[str], eol: str) -> list[str]:
+    return [line if line.endswith("\n") else line + eol for line in lines]
+
+
+def rename_keys(body: list[str], renames: dict[str, str]) -> list[str]:
+    """The old job lines with the renamed keys, only so that each comment follows its job."""
+    return [re.sub(r"^(\s*)([A-Za-z0-9_-]+)(?=\s*=)", lambda m: m[1] + renames.get(m[2], m[2]), line) for line in body]
+
+
+def rename_jobs(lines: list[str], parsed: Parsed, expected: dict[str, Any], agent: str, renames: dict[str, str]) -> None:
+    """A job rename changes the id in the `jobs` list of the flow nodes of this agent (those lines only)."""
+    who = re.compile(r"\bagent\s*=\s*" + re.escape(json.dumps(agent)))
+    lst = re.compile(r"(\bjobs\s*=\s*\[)([^\]]*)(\])")
+    word = re.compile(r'"([^"\\]*)"')
+
+    def fix(code: str) -> str:
+        if not who.search(code):
+            return code
+        return lst.sub(lambda m: m[1] + word.sub(lambda w: json.dumps(renames.get(w[1], w[1])), m[2]) + m[3], code)
+
+    for block in parsed.blocks["flows"].values():
+        retarget(lines, block, fix)
+    for flow in expected.get("flows", {}).values():
+        for node in (flow.get("nodes", []) if isinstance(flow, dict) else []):
+            if node.get("agent") == agent and isinstance(node.get("jobs"), list):
+                node["jobs"] = [renames.get(j, j) for j in node["jobs"]]
+
+
 def rename_everywhere(lines: list[str], parsed: Parsed, expected: dict[str, Any], sec: str, old: str, new: str) -> None:
-    """A model rename changes `model` of the agents that name it; an agent rename changes `agent` of flow nodes.
+    """A model rename changes `model = "<old>"` of the flow nodes; an agent rename changes `agent = "<old>"`.
     Only those lines change (the line count stays the same)."""
-    data = parsed.data
-    if sec == "models":
-        for agent in used_by(data, "models", old)["agents"]:
-            retarget(lines, parsed.blocks["agents"][agent],
-                     lambda code: code.replace(json.dumps(old), json.dumps(new)) if re.match(r"\s*model\s*=", code) else code)
-            expected["agents"][agent]["model"] = rename_ref(expected["agents"][agent]["model"], old, new)
-    elif sec == "agents":
-        pattern = re.compile(r"(\bagent\s*=\s*)" + re.escape(json.dumps(old)))
-        for flow in used_by(data, "agents", old)["flows"]:
-            retarget(lines, parsed.blocks["flows"][flow], lambda code: pattern.sub(lambda m: m[1] + json.dumps(new), code))
-            for node in expected["flows"][flow]["nodes"]:
-                if node.get("agent") == old:
-                    node["agent"] = new
+    keys = {"models": ("model", "judge_model"), "agents": ("agent", "judge")}.get(sec)
+    if keys is None:
+        return
+    quoted = re.escape(json.dumps(old))
+    one = json.dumps(new)
+    single = re.compile(r"(\b(?:" + "|".join(keys) + r")\s*=\s*)" + quoted)
+    members = re.compile(r"(\bmodel\s*=\s*\[)([^\]]*)(\])")  # the members of a council
+
+    def fix(code: str) -> str:
+        code = single.sub(lambda m: m[1] + one, code)
+        if sec == "models":
+            code = members.sub(lambda m: m[1] + re.sub(quoted, lambda _: one, m[2]) + m[3], code)
+        return code
+
+    for flow in used_by(parsed.data, sec, old)["flows"]:
+        retarget(lines, parsed.blocks["flows"][flow], fix)
+        for node in expected["flows"][flow]["nodes"]:
+            for key in keys:
+                if node.get(key) == old:
+                    node[key] = new
+                elif isinstance(node.get(key), list):
+                    node[key] = [new if v == old else v for v in node[key]]
 
 
 def put_new(lines: list[str], parsed: Parsed, sec: str, name: str, spec: dict[str, Any], comment: str) -> None:
@@ -1251,6 +1492,8 @@ def put_new(lines: list[str], parsed: Parsed, sec: str, name: str, spec: dict[st
     header = head_of(sec, name)
     pad = max(header_column(parsed, sec) - len(header), 1) if comment else 1
     block_lines = [header + (" " * pad + f"# {comment}" if comment else "") + eol, *render_body(ORDER[sec], spec, eol)]
+    if sec == "agents" and spec.get("jobs"):
+        block_lines += [eol, f"[agents.{name}.jobs]" + eol, *render_body(tuple(spec["jobs"]), spec["jobs"], eol)]
     if last:
         if not lines[last.end - 1].endswith("\n"):  # the file ends here without a line ending
             lines[last.end - 1] += eol
@@ -1357,6 +1600,8 @@ def state(path: Path) -> dict[str, Any]:
     ctx = context(path.parent)
     out: dict[str, Any] = {"path": str(path), "project": project(path), "base": digest(raw), "problem": parsed.problem,
                            "errors": [] if parsed.problem else check(parsed.data, ctx),
+                           "warnings": [] if parsed.problem or not isinstance(parsed.data.get("agents"), dict)
+                           else agent_warnings(parsed.data["agents"]),
                            "models": [], "agents": [], "flows": [], "style": {"values": {}, "info": {}, "comment": ""},
                            "saved": {s: sec_text(text, s) for s in (*SECTIONS, "style")},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
