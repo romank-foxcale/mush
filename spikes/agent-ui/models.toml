@@ -1,0 +1,11 @@
+# every model that our subscriptions and API keys offer; add a model here to see it in the Agents tab
+# a model name listed by more than one CLI shows as "model (cli)" for the later CLIs; API models show as "model (provider API)"
+
+[cli]
+claude = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+codex  = ["gpt-6.1-sol"]
+cursor = ["grok-4.7-high-fast", "gpt-6.1-sol", "claude-opus-5-5"]   # check these Cursor model names; they are examples of overlap
+
+[api]
+anthropic = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+openai    = ["gpt-6.1-sol"]

@@ -1,0 +1,159 @@
+# mush workspace for the example project: an app and its web front end. How mush works: SPEC.md in the mush repo.
+
+[defaults]
+base_url = "http://localhost:8787"   # the local Headroom proxy
+
+[models.claude]                      # the main writer
+cli      = "claude"
+model    = "claude-opus-5-5"
+escalate = { effort = "max" }        # a stuck step: the same model, more effort
+fallback = [
+  { cli = "codex", model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" },
+]
+
+[models.gpt-headroom]
+cli      = "codex"
+model    = "gpt-6.1-sol"
+base_url = "http://localhost:8787/v1"
+escalate = { effort = "xhigh" }
+fallback = [
+  { cli = "claude", model = "claude-opus-5-5" },
+]
+
+[models.sonnet]                      # cheap model for the simple roles: triage, note, digest
+cli      = "claude"
+model    = "claude-sonnet-5-5"
+escalate = { cli = "claude", model = "claude-opus-5-5" }   # a stuck step: a stronger model of the same provider
+
+[models.cursor]                      # subscription login; direct to Cursor, not through Headroom
+cli      = "cursor"
+model    = "grok-4.7-high-fast"
+escalate = { cli = "codex", model = "gpt-6.1-sol" }
+fallback = [
+  { cli = "codex", model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" },
+  { cli = "claude", model = "claude-opus-5-5" },
+]
+
+[models.test]
+cli    = "claude"
+model  = "claude-fable-5-2"
+effort = "max"
+
+[agents.planner]                     # writes the build plan; never the writer
+model  = "gpt-headroom"
+prompt = "builtin:planner"
+output = "PLAN:"
+tools  = "read"
+
+[agents.critique]                    # checks the plan: task check, break check
+model  = ["claude", "cursor"]
+prompt = "builtin:critique"
+output = "CRITIQUE:"
+tools  = "read"
+
+[agents.writer]
+model  = "claude"
+prompt = "builtin:write"
+skills = ["lean-code"]
+tools  = "write"
+
+[agents.propose]
+model  = ["claude", "gpt-headroom"]
+prompt = "builtin:propose"
+output = "PROPOSAL:"
+tools  = "read"
+
+[agents.reviewer]                    # the review loop: break, task and plan checks; never the writer
+model  = ["gpt-headroom", "gpt-headroom", "cursor"]
+prompt = "builtin:review"
+output = "FINDINGS:"
+tools  = "read"
+
+[agents.assess]
+model  = ["claude", "gpt-headroom"]
+prompt = "builtin:assess"
+output = "RISKS:"
+tools  = "read"
+
+[agents.judge]
+model  = "gpt-headroom"
+prompt = "builtin:judge"
+output = "VERDICT:"
+tools  = "read"
+
+[agents.triage]
+model  = "sonnet"
+prompt = "builtin:triage"
+tools  = "read"
+
+[agents.note]
+model  = "sonnet"
+prompt = "builtin:note"
+tools  = "read"
+style  = "user"
+
+[agents.digest]
+model  = "sonnet"
+prompt = "builtin:digest"
+output = "DIGEST:"
+tools  = "read"
+style  = "user"
+
+[agents.debugger]                    # a custom prompt file next to this toml
+model  = "claude"
+prompt = "roles/debugger.md"
+skills = ["debug"]
+tools  = "write"
+
+[flows.build]                        # build flow
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "plan", agent = "planner", x = 40, y = 120 },
+  { id = "big", if = "group == C", x = 240, y = 120 },
+  { id = "critique", agent = "critique", x = 440, y = 40 },
+  { id = "write", agent = "writer", gate = true, x = 640, y = 120 },
+  { id = "review", agent = "reviewer", loop = 3, x = 840, y = 120 },
+  { id = "card", connect = "trello", access = "write", write = ["card"], x = 1040, y = 240 },
+  { id = "end", end = true, x = 1240, y = 120 },
+]
+edges = [
+  { from = "start", to = "plan" },
+  { from = "plan", to = "big" },
+  { from = "big", to = "critique", when = "yes" },
+  { from = "big", to = "write", when = "no" },
+  { from = "critique", to = "write" },
+  { from = "write", to = "review" },
+  { from = "review", to = "card" },
+  { from = "card", to = "end" },
+]
+
+[repos]
+app = { url = "github.com/example/app", branch = "develop" }
+web = { url = "github.com/example/web", branch = "develop" }
+
+[workspace]
+lead = "alex"
+
+[mushers]
+alex = { github = "alex-example" }
+
+[areas]
+app = { repo = "app", lead = "alex" }
+web = { repo = "web", lead = "alex" }
+
+[plugins]
+use = ["sessions", "stats"]
+
+[gates.app]                 # the Docker gate for app
+env   = "docker"
+image = "hub:gates/app/Dockerfile"
+check = ["python -m pytest -q -p no:cacheprovider tests"]
+
+[gates.web]                 # the host gate for web
+env    = "none"
+target = "windows"
+check  = ["npm ci --no-audit --no-fund", "npm run build"]
+
+[style]
+to_agents = "plain"                  # agent-to-agent messages
+to_user   = "~/.agents/style.md"     # what the person reads

@@ -1,0 +1,26 @@
+# what an If node can test; the runner reads these from earlier steps
+# number = true: compared with >, < or ==
+
+[group]
+label  = "Plan group"
+values = ["NC", "C"]
+
+[gate]
+label  = "Gate result"
+values = ["passed", "failed"]
+
+[review]
+label  = "Review result"
+values = ["LGTM", "findings"]
+
+[risky]
+label  = "Diff touches risky path"
+values = ["yes", "no"]
+
+[diff_lines]
+label  = "Changed lines"
+number = true
+
+[diff_files]
+label  = "Changed files"
+number = true
