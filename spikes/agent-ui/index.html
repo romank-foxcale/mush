@@ -341,7 +341,7 @@
         <textarea id="a-text" readonly style="margin-top:6px"></textarea>
         <div class="hint" id="a-texthint"></div>
         <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
-        <label>Skills <span class="hint">(an agent uses only the skills ticked here; the project skills are chosen on the Skills tab)</span></label>
+        <label>Skills <span class="hint">(the skills chosen on the Skills tab; tick the ones this agent uses)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
         <label>Jobs <span class="hint">(optional)</span></label>
@@ -779,7 +779,7 @@ function renderAgents() {
 }
 
 // --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
-let askills = new Set(), skopen = {mush: false, project: true, global: false};
+let askills = new Set();
 const SKSRC = [["mush", "mush"], ["project", "This project"], ["global", "Global (~/.claude/skills)"]];
 const skmatch = (k, q) => !q || (k.name + " " + k.ref + " " + (k.description || "")).toLowerCase().includes(q);
 
@@ -806,7 +806,7 @@ function skillRow(k) {
   const box = el("input", {type: "checkbox"});
   box.checked = askills.has(k.ref);
   box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); });
-  const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}));
+  const row = el("div", {class: "skrow", title: k.ref}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}));
   if (!k.in_use) row.append(el("span", {class: "warn", title: "This skill is not chosen for the project. Choose it on the Skills tab.", text: "⚠ not in [skills].use"}));
   return row;
 }
@@ -827,20 +827,17 @@ function drawSkills() {
       "No skills chosen for this project. Choose them on the ", link, "."));
     return;
   }
-  skillGroups(box, items, q, skillRow, skopen);
+  // One flat list: the chosen skills, by name. No source groups.
+  box.replaceChildren(...items.filter((k) => skmatch(k, q)).sort((a, b) => a.name.localeCompare(b.name)).map(skillRow));
   const known = new Set((S.skill_items || []).map((k) => k.ref));
-  const missing = [...askills].filter((r) => !known.has(r));
-  if (missing.length) {
-    const det = el("details", {}, el("summary", {text: "Not found (" + missing.length + ")"}));
-    det.open = true;
-    for (const r of missing) {
-      const box2 = el("input", {type: "checkbox"});
-      box2.checked = true;
-      box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); });
-      det.append(el("div", {class: "skrow"}, box2, el("span", {class: "nm", text: r})));
-    }
-    box.append(det);
+  for (const r of [...askills].filter((r) => !known.has(r) && (!q || r.toLowerCase().includes(q)))) {
+    const box2 = el("input", {type: "checkbox"});
+    box2.checked = true;
+    box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); });
+    box.append(el("div", {class: "skrow"}, box2, el("span", {class: "nm", text: r}),
+      el("span", {class: "warn", text: "⚠ not found"})));
   }
+  if (!box.children.length) box.append(el("div", {class: "hint", style: "padding:4px 8px", text: "No skill matches the filter."}));
 }
 $("#a-skfilter").addEventListener("input", drawSkills);
 
