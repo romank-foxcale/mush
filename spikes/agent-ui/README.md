@@ -1,6 +1,6 @@
 # agent-ui (spike)
 
-A small local web page to edit the setup of a `mush.toml`: models, agents, style and flows.
+A small local web page to edit the setup of a `mush.toml`: models, agents, prompts, skills, style and flows.
 
 It keeps the file exactly as it is, except the one block you change.
 
@@ -21,11 +21,13 @@ Test: `uv run pytest spikes/agent-ui -q`
 - Values are read with `tomllib`.
 - A save replaces only the text block of the one thing that changed: from its `[section.name]` line to the line before the next table header. Every other byte stays: other blocks, comments, blank lines, line endings, BOM.
 - An edit that changes nothing keeps the block as it is. An edit that changes a value writes the whole block again. Each trailing comment stays on its key line at its old column (3 spaces after the code when the code is now longer). A full-line comment stays above its key.
-- A new block goes after the last block of the same section, or before `[repos]` when the section has no block yet.
+- A new block goes after the last block of the same section, or before `[repos]` when the section has no block yet. This is also where a new `[skills]` block goes.
 - A rename also changes the lines that name the thing: a model rename changes `model = "<old>"` of the flow nodes (those lines only); an agent rename changes `agent` of the flow nodes.
 - Before a write, the server parses the new text with `tomllib` and runs all checks. A new error means nothing is written. An error that was already in the file does not block other edits.
 - A save is atomic (temp file, then replace). The previous version stays in `<file>.bak`.
 - A block with keys the page does not edit is refused, never cut.
+- The Models, Agents and Reply Style tabs each have a collapsed "as saved" section with the text of their blocks in the file. Open it to see the file as it is.
+- Prompt and skill files are written atomically too, only inside the toml folder. They have no `.bak`; a prompt keeps its versions in `roles/.history/` (see Prompts).
 
 ## The tabs
 
@@ -72,12 +74,14 @@ Keys, in this order: `prompt`, `skills`, `output`, `tools`, `style`. Then, optio
   - A project skill and a global skill may have the same name; their references differ. Every reference must exist in its source.
 - `output`: optional fixed first line of the reply that mush reads, for example `"PLAN:"`.
 - `tools`: `"read"` or `"write"`. Labels: "Read only" (reads files and runs read-only commands; planner, reviewer, judge) and "Read and write" (also edits files; writer, debugger). Write always includes read. A flow node of a `"write"` agent may use only a model whose cli is claude or codex (the rule of `WRITING_CLIS` in `mush/config.py`; checked on the flow node). The table shows "read only" / "read + write".
-- `style`: optional, `"agents"` (default) or `"user"`. Label: "Writes for", with "Other agents" and "Me (the person)". It picks the slot of the Style tab: `to_agents` or `to_user`. Use "Me" for agents whose reply you read. The mock sets `style = "user"` on `note` and `digest`.
-- Skills field: a filter box and three collapsible groups (mush, This project, Global with its sub-groups). Each row has a checkbox, the name, the one-line `description:` of the SKILL.md, "View", and for mush and global skills "Customize".
-- "View" opens the SKILL.md and the list of the other files. For a project skill it is editable with Save (writes `skills/<name>/SKILL.md` only) and has Delete (refused while an agent uses the skill; asks first).
-- "Customize" copies the whole skill folder to `skills/<name>/` next to the toml and swaps the reference to `"project:<name>"`. It is refused when the folder exists (the page offers to open it). It never writes to `~/.claude` or `mush/`.
-- The window shows the prompt text. A built-in prompt is read-only; "Customize" copies it to `roles/<agent>.md` next to the toml and switches to that file. A custom file is editable and saved with the agent.
-- Prompt files are written only inside the toml folder. `..` and absolute paths are refused. `mush/roles` is never written.
+- `style`: optional, `"agents"` (default) or `"user"`. Label: "Reply style", with "Other agents" and "Me (the person)". It picks the slot of the Reply Style tab: `to_agents` or `to_user`. Use "Me" for agents whose reply you read. The mock sets `style = "user"` on `note` and `digest`.
+- Every skill in `skills` must be in `[skills].use` (see "Skills" below). The error names the agent and the skill. It is a normal check: an old error does not block other edits, a new one does.
+- Skills field: a compact picker. It shows only the skills in `[skills].use`: a filter box and three collapsible groups (mush, This project, Global with its sub-groups). Each row has a checkbox, the name and the one-line `description:` of the SKILL.md. Nothing else. View, Customize, edit and delete are on the Skills tab.
+  - A skill that the agent already has but that is not in `use` still shows, checked, with a warning mark ("not in [skills].use"). Nothing is lost silently.
+  - When no skill is chosen for the project, the picker shows "No skills chosen for this project. Choose them on the Skills tab." The link asks first, closes the window and opens the Skills tab.
+  - The Agents table shows this error under the agent name.
+- Prompt field: a select with the built-in prompts and the project prompts (`roles/*.md`), a read-only preview of the chosen text, and the button "Edit in Prompts tab". The button closes the window (it asks first) and opens the Prompts tab with that prompt selected. The window does not edit prompt text.
+- A prompt path that is not in `roles/` (an old custom path) shows as "Other path" in the select. It stays as it is on save. The page does not edit it.
 - Delete is refused while a flow node names the agent.
 
 #### Jobs
@@ -105,7 +109,62 @@ security = "Look only for security problems: secrets, injection, auth and unsafe
 - The jobs are in `spec.jobs` of each agent in `/api/state`; there is no top-level `jobs`. A write call sends `spec.jobs` as a list of rows `{id, text, was}` (`was` is the id the row had; it tells a rename from a new job) or as a table `{id: text}`.
 - A `[agents.<name>.jobs]` table that is not right after its agent, or an inline `jobs = { ... }` key, is refused as another layout.
 
-### 3. Style
+### 3. Prompts
+
+Prompts are files next to the toml. Nothing about them is in the shape of `mush.toml`, except the `prompt` key of an agent.
+
+- The left list has two groups: "Project prompts (roles/)" and "Built-in (mush/roles)". Each row shows the agents that use the prompt ("used by planner, writer" or "not used"). A filter box, a use select (All, Used, Not used) and a "+ New" field are above the list. Each group count shows the rows left after the filters.
+- Built-in: read-only text. "Customize" copies it to `roles/<name>.md` (the name field is filled with the built-in name; change it if you like). It is refused when the file exists; the page offers to open it.
+- Project prompt: a large text area, Save, Revert, Rename and Delete.
+  - A name is letters, digits, `-` and `_`.
+  - New: creates `roles/<name>.md` with a title line. It is refused when the file exists.
+  - Rename: moves the file and its history folder. It changes `prompt = "roles/<old>.md"` of the agents that use it, on those lines only (comments and every other byte stay). It is refused when `roles/<new>.md` exists or `roles/.history/<new>` has versions.
+  - Delete: asks first. It is refused while an agent uses the prompt (the message names the agents). The history folder stays.
+- The page writes only inside the toml folder. `..` and absolute paths are refused. `mush/roles` is never written.
+
+#### Version history
+
+A save of a project prompt that changes its text first copies the old file to `roles/.history/<name>/<UTC timestamp>.md`. The timestamp is `YYYYMMDDTHHMMSSZ`, for example `20261208T143236Z`. A save with the same text makes no version. Two saves in the same second get the next free second.
+
+```
+roles/
+  debugger.md                         the current text
+  .history/
+    debugger/
+      20261208T143236Z.md             an older text, newest = latest name
+      20261208T143237Z.md
+```
+
+- The tab lists the versions of the selected prompt, newest first. Each has View (read-only text), Diff and Restore.
+- Diff compares the version with the saved text, line by line (a small LCS diff in the page). Red lines are only in the old version. Green lines are only in the saved text.
+- Restore asks first and is a normal save: the current text becomes a new version.
+- Rename moves `.history/<old>` to `.history/<new>`. Delete keeps the folder. The history is not shown for a deleted prompt, but a new prompt with the same name finds it again.
+- A prompt file that a save of an agent writes (`files` in the JSON API) also makes a version.
+
+### 4. Skills
+
+A skill is a folder with a `SKILL.md`. The sources and the reference formats are as in "Agents" (`"<name>"`, `"project:<name>"`, `"global:<path>"`). This tab is where the person chooses the skills of the project. An agent then ticks its skills, from the chosen ones, in its own window.
+
+```toml
+[skills]
+use = [
+  "lean-code",
+  "project:debug-notes",
+  "global:news",
+]
+```
+
+- `[skills].use`: one reference per line, the same formats as the `skills` list of an agent. The order is stable: a save keeps the references that were there in their old order and adds the new ones at the end. A repeated reference is written once. The block is one table, like `[style]`; a save changes only this block.
+- Checks: every reference in `use` exists in its source (`unknown skill '<ref>'`). Every skill of an agent is in `use` (see "Agents"). An uncheck is refused while an agent uses the skill; the message names the agents (409, `used_by.agents`).
+- A file with no `[skills]` block counts as an empty list. Agents that list skills then show the "not in [skills].use" error in the table as an old error. The tab shows the hint "No [skills] block yet; check skills to create it". The first save creates the block.
+- A checkbox before each skill name, in all three sources. Checked = in `[skills].use`. The tab shows "N skills in use". One "Save" button writes the whole selection (a click on a box does not write). Until you save, the count says "(not saved)". A skill that an agent uses and that is saved as used has a disabled checkbox; its tooltip names the agents.
+- A filter box and a select (All, Used in project, Not used) are at the top. The select and the filter only hide rows; they do not change the selection.
+- Three collapsible groups: mush, This project, Global (with sub-groups). Each row has a checkbox, the name, the one-line description, the agents that use the skill ("used by ..." or "not used"), and a button.
+- "View" (mush and global) opens the SKILL.md and the list of the other files, read-only. "Customize" copies the whole skill folder to `skills/<name>/` next to the toml. It is refused when the folder exists (the page offers to open it). It never writes to `~/.claude` or `mush/`. When the copied skill was in `use`, the new `project:<name>` reference replaces the old one in `[skills].use`, and in the skills of the agent that asked (the old reference stays in `use` while another agent still uses it). The page asks first when the selection is not saved.
+- "Edit" (project skill) opens SKILL.md with Save (writes `skills/<name>/SKILL.md` only) and Delete (refused while an agent uses the skill; asks first; a delete also removes the reference from `[skills].use`).
+- "+ New project skill": a name of letters, digits, `-` and `_`. It creates `skills/<name>/SKILL.md` with a front matter template (`name:` and `description:`), adds `"project:<name>"` to `[skills].use` (it is checked at once; this creates the block when there is none), then opens it. It is refused when the folder exists.
+
+### 5. Reply Style
 
 ```toml
 [style]
@@ -115,7 +174,7 @@ to_user   = "~/.agents/style.md"     # what the person reads
 
 Each value is `"plain"` (built in: `mush/styles/plain.md`), `"none"`, a file path (relative to the toml folder, or with `~`) or an https URL (shown, not fetched). Two cards, each with a source select, the path or URL field and a text preview. The text is read-only for plain, `~` paths and URLs; it is editable, and saved, for a file inside the toml folder. A save changes only the `[style]` block (and the style files you edited).
 
-### 4. Flow
+### 6. Flow
 
 A simple canvas. `[flows.<name>]` has `nodes` and `edges`, one per line.
 
@@ -196,8 +255,11 @@ Page:
 - `GET /api/state`: everything: `models`, `agents`, `flows`, `style` (values and previews), `prompts`, `skills`, `connections`, `conditions`, `saved` (the text of each section), `options` (model lists), errors.
 - `POST /api/models|agents|flows`: add. `PUT /api/<section>/<name>`: edit or rename (`new_name`). `DELETE /api/<section>/<name>`.
 - `PUT /api/style`: save both slots.
-- `GET /api/skills`: all three sources (`name`, `ref`, `source`, `group`, `description`). `GET /api/skill?ref=`: SKILL.md text and the other files. `POST /api/skill/customize` `{ref, agent?}`: copy into the project. `PUT /api/skill?ref=project:<name>` `{text}`: save SKILL.md. `DELETE /api/skill?ref=project:<name>`.
-- `GET /api/prompt?path=<builtin:name | roles/x.md>`: the prompt text. `GET /api/style?value=<value>`: the preview of a style value.
+- `PUT /api/skills` `{spec: {use: [refs]}}` (add `?dry=1` for a preview): save `[skills].use`. It creates the block when there is none. `409` with `used_by.agents` when it unchecks a skill that an agent uses. `/api/state` has `use` (the list), `use_block` (the file has a `[skills]` block), `saved.skills`, and `in_use` on each item of `skill_items`.
+- `GET /api/skills`: all three sources (`name`, `ref`, `source`, `group`, `description`). `GET /api/skill?ref=`: SKILL.md text and the other files. `POST /api/skill/customize` `{ref, agent?}`: copy into the project (and swap the reference in `use` and in the agent). `PUT /api/skill?ref=project:<name>` `{text}`: save SKILL.md. `DELETE /api/skill?ref=project:<name>`.
+- `GET /api/prompt?path=<builtin:name | roles/x.md>`: the prompt text (also for an old path inside the toml folder).
+- Prompts. `GET /api/prompts`: built-in and project prompts (`name`, `ref`, `kind`, `summary`, `users`, and `versions` for a project prompt); the same list is `prompt_items` in `/api/state`. `POST /api/prompts` `{name, text?}`: create `roles/<name>.md`. `POST /api/prompts/customize` `{builtin, name?}`: copy a built-in. `GET /api/prompts/<name>`: text, users, version ids. `PUT /api/prompts/<name>` `{text}`: save (makes a version when the text changes); `{new_name}`: rename. `DELETE /api/prompts/<name>`: refused while an agent uses it. `GET /api/prompts/<name>/history`: the versions, newest first. `GET /api/prompts/<name>/history/<id>`: the text of one version.
+- `POST /api/skill/new` `{name}`: create `skills/<name>/SKILL.md` from a template. Each item of `skill_items` in `/api/state` also has `users`. `GET /api/style?value=<value>`: the preview of a style value.
 - Add `?dry=1` to a write call for the preview, the changed lines and the diff, without a write. A body may have `files` (`{ "roles/x.md": "text" }`): the prompt or style files to write with it.
 - `GET /api/version`: changes when `server.py` or `index.html` change; the page reloads itself.
 

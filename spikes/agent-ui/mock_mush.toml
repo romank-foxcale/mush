@@ -126,6 +126,12 @@ edges = [
   { from = "card",     to = "end" },
 ]
 
+[skills]
+use = [
+  "lean-code",
+  "debug",
+]
+
 [repos]
 app = { url = "github.com/example/app", branch = "develop" }
 web = { url = "github.com/example/web", branch = "develop" }

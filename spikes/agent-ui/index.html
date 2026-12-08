@@ -130,9 +130,27 @@
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
   #flow-errors { margin-bottom:10px; }
   #a-skills { max-height:260px; overflow:auto; margin-top:6px; }
-  #a-skills details { border:1px solid var(--line); border-radius:6px; margin-bottom:4px; background:#fff; }
-  #a-skills summary { padding:4px 8px; cursor:pointer; font-weight:600; font-size:13px; }
-  #a-skills .sub { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:4px 8px 0; }
+  #a-skills details, #k-list details { border:1px solid var(--line); border-radius:6px; margin-bottom:4px; background:#fff; }
+  #a-skills summary, #k-list summary { padding:4px 8px; cursor:pointer; font-weight:600; font-size:13px; }
+  #a-skills .sub, #k-list .sub { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:4px 8px 0; }
+  #k-list .skrow { padding:4px 8px; border-top:1px solid var(--line); align-items:center; }
+  #k-list .skrow .nm { min-width:150px; }
+  /* prompts */
+  .pgrid { display:grid; grid-template-columns:300px minmax(0,1fr); gap:12px; align-items:start; }
+  .plist .item { padding:6px 10px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .plist .item:hover { background:#f6f8ff; }
+  .plist .item.sel { background:#eef2ff; }
+  .plist .item .nm { font-weight:600; }
+  .plist .item .sm { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .plist .ph { margin:10px 0 2px; font-size:12px; font-weight:600; color:var(--muted); }
+  textarea.ptext { min-height:420px; height:52vh; }
+  .vrow { display:flex; gap:6px; align-items:center; padding:3px 0; border-bottom:1px solid var(--line); }
+  .vrow .when { flex:1; font:12.5px ui-monospace, Consolas, monospace; }
+  pre.diff div { display:block; width:100%; }
+  pre.diff .add { background:#e7f6ec; }
+  pre.diff .del { background:#fef3f2; }
+  .row { display:flex; gap:6px; align-items:center; margin:6px 0; }
+  .row input[type=text] { flex:1; min-width:0; }
   .skrow { display:flex; gap:6px; align-items:baseline; padding:2px 8px; font-size:13px; }
   .skrow .nm { font-weight:600; }
   .skrow .ds { color:var(--muted); font-size:12px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -147,7 +165,9 @@
 <nav class="tabs" id="tabs">
   <a href="#models" data-tab="models">Models</a>
   <a href="#agents" data-tab="agents">Agents</a>
-  <a href="#style" data-tab="style">Style</a>
+  <a href="#prompts" data-tab="prompts">Prompts</a>
+  <a href="#skills" data-tab="skills">Skills</a>
+  <a href="#style" data-tab="style">Reply Style</a>
   <a href="#flow" data-tab="flow">Flow</a>
 </nav>
 <main>
@@ -165,8 +185,10 @@
       </tr></thead>
       <tbody id="m-rows"></tbody>
     </table>
-    <h2>[models] as saved</h2>
-    <pre id="m-saved"></pre>
+    <details class="pv" data-key="m-saved">
+      <summary>[models] as saved</summary>
+      <pre id="m-saved"></pre>
+    </details>
   </section>
 
   <section class="tab hidden" id="tab-agents">
@@ -176,12 +198,38 @@
     </div>
     <table>
       <thead><tr>
-        <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Writes</th><th>Comment</th><th></th>
+        <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Reply style</th><th>Comment</th><th></th>
       </tr></thead>
       <tbody id="a-rows"></tbody>
     </table>
-    <h2>[agents] as saved</h2>
-    <pre id="a-saved"></pre>
+    <details class="pv" data-key="a-saved">
+      <summary>[agents] as saved</summary>
+      <pre id="a-saved"></pre>
+    </details>
+  </section>
+
+  <section class="tab hidden" id="tab-prompts">
+    <div class="bar">
+      <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
+    </div>
+    <div class="pgrid">
+      <div class="panel plist">
+        <div class="row"><input type="text" id="p-newname" placeholder="new-prompt-name"><button class="primary" id="p-new">+ New</button></div>
+        <div class="row"><input type="text" id="p-filter" placeholder="Filter prompts…" style="flex:1"><select id="p-used" title="Show prompts by use" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used</option><option value="unused">Not used</option></select></div>
+        <div id="p-list"></div>
+      </div>
+      <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-skills">
+    <div class="bar">
+      <span class="row" style="margin:0"><input type="text" id="k-filter" placeholder="Filter skills…" style="width:220px"><select id="k-use" title="Show skills by use in this project" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used in project</option><option value="unused">Not used</option></select> <span class="hint" id="k-count"></span></span>
+      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><input type="text" id="k-newname" placeholder="new-skill-name" style="width:200px"><button class="primary" id="k-new">+ New project skill</button></span>
+    </div>
+    <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
+    <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
+    <div id="k-list"></div>
   </section>
 
   <section class="tab hidden" id="tab-style">
@@ -190,8 +238,10 @@
       <button class="primary" id="s-save">Save style</button>
     </div>
     <div class="cards2" id="s-cards"></div>
-    <h2>[style] as saved</h2>
-    <pre id="s-saved"></pre>
+    <details class="pv" data-key="s-saved">
+      <summary>[style] as saved</summary>
+      <pre id="s-saved"></pre>
+    </details>
   </section>
 
   <section class="tab hidden" id="tab-flow">
@@ -288,11 +338,10 @@
         <input type="text" id="a-name">
         <label for="a-prompt">Prompt</label>
         <select id="a-prompt"></select>
-        <input type="text" id="a-path" class="hidden" placeholder="roles/name.md" style="margin-top:6px">
-        <textarea id="a-text" style="margin-top:6px"></textarea>
+        <textarea id="a-text" readonly style="margin-top:6px"></textarea>
         <div class="hint" id="a-texthint"></div>
-        <button type="button" id="a-customize" class="hidden" style="margin-top:4px">Customize</button>
-        <label>Skills <span class="hint">(an agent uses only the skills ticked here)</span></label>
+        <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
+        <label>Skills <span class="hint">(an agent uses only the skills ticked here; the project skills are chosen on the Skills tab)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
         <label>Jobs <span class="hint">(optional)</span></label>
@@ -305,9 +354,9 @@
         <label for="a-tools">Tools</label>
         <select id="a-tools"></select>
         <div class="hint">Read only: reads files and runs read-only commands; cannot change files (planner, reviewer, judge). Read and write: also edits files (writer, debugger). Write always includes read.</div>
-        <label for="a-style">Writes</label>
+        <label for="a-style">Reply style</label>
         <select id="a-style"></select>
-        <div class="hint">Picks the style from the Style tab: Agent to Agent (e.g. caveman + STE) or Agent to Person (e.g. STE + ADHD). Use Agent to Person for agents whose reply you read: note, digest, the run report.</div>
+        <div class="hint">Picks the style from the Reply Style tab: Agent to Agent (e.g. caveman + STE) or Agent to Person (e.g. STE + ADHD). Use Agent to Person for agents whose reply you read: note, digest, the run report.</div>
         <label for="a-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="a-comment">
         <details class="pv" data-key="a-preview">
@@ -394,12 +443,12 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
-  renderModels(); renderAgents(); renderStyle(); renderFlow();
+  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderFlow();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
   else banner("");
-  for (const id of ["#m-add", "#a-add", "#s-save", "#f-new"]) $(id).disabled = !!S.problem;
+  for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new"]) $(id).disabled = !!S.problem;
 }
 
 function paintPreview(pre, diffPre, res) {
@@ -704,9 +753,7 @@ for (const id of ["#esc-effort", "#esc-model"]) $(id).addEventListener("change",
 // =====================================================================================================
 // Tab 2: Agents
 // =====================================================================================================
-const CUSTOM = "__custom__";
 let aedit = null, aseq = 0, atimer = null, alastOk = false;
-let atext = {editable: false, dirty: false, exists: false};
 
 function renderAgents() {
   $("#a-saved").textContent = S.saved.agents;
@@ -717,7 +764,8 @@ function renderAgents() {
     const s = a.spec;
     rows.append(el("tr", {},
       el("td", {class: "mono", text: a.name},
-        "model" in s ? el("div", {class: "warn", text: "Warning: model is set on the flow node now; remove this key."}) : ""),
+        "model" in s ? el("div", {class: "warn", text: "Warning: model is set on the flow node now; remove this key."}) : "",
+        ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
       el("td", {class: "mono", text: s.prompt || ""}),
       el("td", {class: "mono", text: (s.skills || []).join(", ")}),
       el("td", {class: "mono", text: Object.keys(s.jobs || {}).join(", ")}),
@@ -730,43 +778,57 @@ function renderAgents() {
   }
 }
 
-// --- skills: three sources; an agent uses only the ticked ones ---------------------------------------
-let askills = new Set(), skitems = [], skopen = {mush: false, project: true, global: false};
+// --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
+let askills = new Set(), skopen = {mush: false, project: true, global: false};
 const SKSRC = [["mush", "mush"], ["project", "This project"], ["global", "Global (~/.claude/skills)"]];
+const skmatch = (k, q) => !q || (k.name + " " + k.ref + " " + (k.description || "")).toLowerCase().includes(q);
 
-async function paintSkills() {
-  skitems = (await (await fetch("/api/skills")).json()).skills || [];
-  drawSkills();
+// The skills in one collapsible group per source (the global ones also by sub-group); `row(k)` makes one row.
+function skillGroups(box, items, q, row, open) {
+  box.replaceChildren();
+  for (const [src, title] of SKSRC) {
+    const all = items.filter((k) => k.source === src);
+    const shown = all.filter((k) => skmatch(k, q));
+    if (q && !shown.length) continue;
+    const det = el("details", {}, el("summary", {text: title + " (" + all.length + ")"}));
+    det.open = q ? true : open[src];
+    det.addEventListener("toggle", () => { if (!q) open[src] = det.open; });
+    let group = null;
+    for (const k of shown) {
+      if (k.group !== group) { group = k.group; if (group) det.append(el("div", {class: "sub", text: group})); }
+      det.append(row(k));
+    }
+    if (!all.length) det.append(el("div", {class: "hint", style: "padding:2px 8px", text: "(none)"}));
+    box.append(det);
+  }
 }
 function skillRow(k) {
   const box = el("input", {type: "checkbox"});
   box.checked = askills.has(k.ref);
   box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); });
-  const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
-    el("a", {text: "View", onclick: () => openSkill(k.ref)}));
-  if (k.source !== "project") row.append(el("button", {type: "button", class: "small", text: "Customize", onclick: () => customizeSkill(k)}));
+  const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}));
+  if (!k.in_use) row.append(el("span", {class: "warn", title: "This skill is not chosen for the project. Choose it on the Skills tab.", text: "⚠ not in [skills].use"}));
   return row;
 }
 function drawSkills() {
   const q = $("#a-skfilter").value.trim().toLowerCase();
   const box = $("#a-skills");
-  box.replaceChildren();
-  for (const [src, title] of SKSRC) {
-    const all = skitems.filter((k) => k.source === src);
-    const shown = all.filter((k) => !q || (k.name + " " + k.ref + " " + k.description).toLowerCase().includes(q));
-    if (q && !shown.length) continue;
-    const det = el("details", {}, el("summary", {text: title + " (" + all.length + ")"}));
-    det.open = q ? true : skopen[src];
-    det.addEventListener("toggle", () => { if (!q) skopen[src] = det.open; });
-    let group = null;
-    for (const k of shown) {
-      if (k.group !== group) { group = k.group; if (group) det.append(el("div", {class: "sub", text: group})); }
-      det.append(skillRow(k));
-    }
-    if (!all.length) det.append(el("div", {class: "hint", style: "padding:2px 8px", text: "(none)"}));
-    box.append(det);
+  // Only the skills chosen for the project; a skill the agent has already stays (with a warning) so nothing is lost silently.
+  const items = (S.skill_items || []).filter((k) => k.in_use || askills.has(k.ref));
+  if (!items.length && !askills.size) {
+    const link = el("a", {href: "#skills", text: "Skills tab"});
+    link.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      if (!confirm("Leave this window? Changes to the agent that are not saved are lost.")) return;
+      $("#adlg").close();
+      location.hash = "#skills";
+    });
+    box.replaceChildren(el("div", {class: "hint", style: "padding:4px 8px"},
+      "No skills chosen for this project. Choose them on the ", link, "."));
+    return;
   }
-  const known = new Set(skitems.map((k) => k.ref));
+  skillGroups(box, items, q, skillRow, skopen);
+  const known = new Set((S.skill_items || []).map((k) => k.ref));
   const missing = [...askills].filter((r) => !known.has(r));
   if (missing.length) {
     const det = el("details", {}, el("summary", {text: "Not found (" + missing.length + ")"}));
@@ -780,46 +842,7 @@ function drawSkills() {
     box.append(det);
   }
 }
-
-let skcur = null;
-async function openSkill(ref) {
-  const res = await api("GET", "/api/skill?ref=" + encodeURIComponent(ref));
-  if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
-  skcur = res;
-  $("#sk-title").textContent = ref;
-  $("#sk-hint").textContent = res.editable ? "A skill of this project: edit and save SKILL.md." : "Read only. Customize copies it to this project.";
-  $("#sk-err").textContent = "";
-  $("#sk-text").value = res.text;
-  $("#sk-text").readOnly = !res.editable;
-  $("#sk-files").textContent = res.files.length ? "Other files: " + res.files.join(", ") : "No other files.";
-  $("#sk-save").classList.toggle("hidden", !res.editable);
-  $("#sk-delete").classList.toggle("hidden", !res.editable);
-  $("#skdlg").showModal();
-}
-async function customizeSkill(k) {
-  const res = await api("POST", "/api/skill/customize", {ref: k.ref});
-  let ref = res.ref;
-  if (res.status === 409 && res.exists) {
-    if (!confirm("skills/" + k.name + " exists already. Open it instead?")) return;
-  } else if (!res.ok) { banner("bad", "Not customized: '" + k.ref + "'", (res.errors || []).map(message)); return; }
-  askills.delete(k.ref); askills.add(ref);
-  skopen.project = true;
-  await paintSkills();
-  achanged();
-  if (res.status === 409) openSkill(ref);
-}
 $("#a-skfilter").addEventListener("input", drawSkills);
-$("#sk-close").addEventListener("click", () => $("#skdlg").close());
-$("#sk-save").addEventListener("click", async () => {
-  const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text: $("#sk-text").value});
-  if (res.ok) { $("#skdlg").close(); await paintSkills(); } else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
-});
-$("#sk-delete").addEventListener("click", async () => {
-  if (!confirm("Delete the folder of skill '" + skcur.ref + "'? This cannot be undone.")) return;
-  const res = await api("DELETE", "/api/skill?ref=" + encodeURIComponent(skcur.ref));
-  if (res.ok) { askills.delete(skcur.ref); $("#skdlg").close(); await paintSkills(); achanged(); }
-  else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
-});
 
 // --- jobs: one row per job {id, text, was}; `was` is the id the row had when the window opened ---------------
 let ajobs = [], ajerr = {};
@@ -870,23 +893,34 @@ function showAgentErrors(errors) {
 
 $("#a-addjob").addEventListener("click", () => { ajobs.push({id: "", text: "", was: ""}); drawJobs(); achanged(); });
 
-const promptValue = () => ($("#a-prompt").value === CUSTOM ? $("#a-path").value.trim() : $("#a-prompt").value);
+// --- the prompt in the agent window: a select and a read-only preview. The Prompts tab edits prompts. ----------
+const promptValue = () => $("#a-prompt").value;
 
-async function showPrompt(value, keepText) {
+function fillPrompts(current) {
+  const items = S.prompt_items || [], sel = $("#a-prompt");
+  const groups = [["Built-in", items.filter((p) => p.kind === "builtin")], ["This project (roles/)", items.filter((p) => p.kind === "project")]];
+  sel.replaceChildren(...groups.filter((g) => g[1].length).map(([title, list]) =>
+    el("optgroup", {label: title}, ...list.map((p) => el("option", {value: p.ref, text: p.name})))));
+  if (current && !items.some((p) => p.ref === current))   // an old path outside roles/: it stays as it is
+    sel.prepend(el("optgroup", {label: "Other path"}, el("option", {value: current, text: current})));
+  sel.value = current || (items[0] ? items[0].ref : "");
+}
+async function showPrompt(value) {
+  const item = (S.prompt_items || []).find((p) => p.ref === value);
   const info = await (await fetch("/api/prompt?path=" + encodeURIComponent(value))).json();
-  atext = {editable: info.editable, dirty: false, exists: !!info.exists};
-  if (!(keepText && !info.exists)) $("#a-text").value = info.text || "";
-  syncPromptView();
+  $("#a-text").value = info.text || "";
+  $("#a-editprompt").disabled = !item;
+  $("#a-texthint").textContent = item
+    ? (item.kind === "builtin" ? "A built-in prompt (read-only). To change it, customize it in the Prompts tab."
+                               : "A prompt of this project. It is read-only here; change it in the Prompts tab.")
+    : (info.exists ? "A path outside roles/. It stays as it is; this page does not edit it."
+                   : "A path outside roles/, and the file was not found. It stays as it is.");
 }
-function syncPromptView() {
-  const custom = $("#a-prompt").value === CUSTOM;
-  $("#a-path").classList.toggle("hidden", !custom);
-  $("#a-text").readOnly = !atext.editable;
-  $("#a-customize").classList.toggle("hidden", custom);
-  $("#a-texthint").textContent = custom
-    ? (atext.exists ? "A file next to the toml. Your edit is saved with the agent." : "A new file. It is written when you save the agent.")
-    : "A built-in prompt (read-only). Customize copies it to roles/<agent>.md next to the toml.";
-}
+$("#a-editprompt").addEventListener("click", () => {
+  if (!confirm("Leave this window? Changes to the agent that are not saved are lost.")) return;
+  $("#adlg").close();
+  goPrompt(promptValue());
+});
 
 async function openAgent(mode, name) {
   await load();
@@ -895,17 +929,12 @@ async function openAgent(mode, name) {
   const s = item ? item.spec : {};
   $("#a-title").textContent = mode === "add" ? "Add agent" : "Edit agent: " + item.name;
   $("#a-name").value = item ? item.name : "";
-  const prompt = $("#a-prompt");
-  prompt.replaceChildren(...S.prompts.map((p) => el("option", {value: p, text: p.replace("builtin:", "")})),
-    el("option", {value: CUSTOM, text: "Custom file…"}));
-  const isCustom = s.prompt && !S.prompts.includes(s.prompt);
-  prompt.value = isCustom ? CUSTOM : (s.prompt || S.prompts[0] || CUSTOM);
-  $("#a-path").value = isCustom ? s.prompt : "";
+  fillPrompts(s.prompt || "");
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
   ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
   ajerr = {}; $("#a-jobs-err").replaceChildren();
-  await paintSkills();
+  drawSkills();
   $("#a-output").value = s.output || "";
   $("#a-tools").replaceChildren(el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
   $("#a-tools").value = s.tools === "write" ? "write" : "read";
@@ -915,7 +944,7 @@ async function openAgent(mode, name) {
   $("#a-comment").value = item ? item.comment : "";
   $("#adlg").showModal();
   drawJobs();
-  await showPrompt(promptValue(), false);
+  await showPrompt(promptValue());
   achanged();
 }
 
@@ -925,8 +954,6 @@ function acollect() {
   if (aedit.legacy !== undefined) spec.model = aedit.legacy;  // not edited here; never cut
   if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
-  if ($("#a-prompt").value === CUSTOM && atext.editable && (atext.dirty || !atext.exists) && $("#a-text").value)
-    body.files = {[spec.prompt]: $("#a-text").value};
   return body;
 }
 const atarget = () => (aedit.mode === "add" ? "/api/agents" : "/api/agents/" + encodeURIComponent(aedit.orig));
@@ -965,24 +992,287 @@ $("#a-cancel").addEventListener("click", () => $("#adlg").close());
 $("#a-save").addEventListener("click", asave);
 for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
 for (const id of ["#a-tools", "#a-style"]) $(id).addEventListener("change", achanged);
-$("#a-prompt").addEventListener("change", async () => {
-  if ($("#a-prompt").value === CUSTOM) {
-    $("#a-path").value = $("#a-path").value || "roles/" + (($("#a-name").value.trim()) || "agent") + ".md";
-    await showPrompt(promptValue(), true);
-  } else await showPrompt($("#a-prompt").value, false);
-  achanged();
+$("#a-prompt").addEventListener("change", async () => { await showPrompt(promptValue()); achanged(); });
+
+// =====================================================================================================
+// Tab: Prompts (built-in read-only; project prompts roles/<name>.md with a version history)
+// =====================================================================================================
+let psel = null;        // the ref of the selected prompt: "builtin:x" or "roles/x.md"
+let pcur = null;        // {text, users, versions} of the selected project prompt (the saved text)
+const promptName = (ref) => ref.replace(/^builtin:/, "").replace(/^roles\//, "").replace(/\.md$/, "");
+const pDirty = () => { const t = $("#p-text"); return !!(t && pcur && !t.readOnly && t.value !== pcur.text); };
+const pUrl = (name, tail = "") => "/api/prompts/" + encodeURIComponent(name) + tail;
+const when = (id) => id.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3 $4:$5:$6 UTC");
+
+function renderPrompts() {
+  const q = $("#p-filter").value.trim().toLowerCase();
+  const use = $("#p-used").value;
+  const box = $("#p-list");
+  box.replaceChildren();
+  const items = S.prompt_items || [];
+  for (const [kind, title] of [["project", "Project prompts (roles/)"], ["builtin", "Built-in (mush/roles)"]]) {
+    const list = items.filter((p) => p.kind === kind && (use === "all" || (use === "used") === p.users.length > 0) && (!q || (p.name + " " + p.summary).toLowerCase().includes(q)));
+    box.append(el("div", {class: "ph", text: title + " (" + list.length + ")"}));
+    if (!list.length) box.append(el("div", {class: "hint", text: "(none)"}));
+    for (const p of list) {
+      const used = p.users.length ? "used by " + p.users.join(", ") : "not used";
+      const meta = (p.kind === "project" && p.versions ? p.versions + " version(s); " : "") + used;
+      box.append(el("div", {class: "item" + (p.ref === psel ? " sel" : ""), onclick: () => selectPrompt(p.ref)},
+        el("div", {class: "nm", text: p.name}), el("div", {class: "sm", text: meta, title: meta})));
+    }
+  }
+  const known = new Set(items.map((p) => p.ref));
+  const other = [...new Set(S.agents.map((a) => a.spec.prompt).filter((v) => v && !known.has(v)))];
+  if (other.length) box.append(el("div", {class: "hint", style: "margin-top:10px", text: "Other paths used by agents (not edited here): " + other.join(", ")}));
+  if (psel && !known.has(psel)) { psel = null; pcur = null; $("#p-main").replaceChildren(el("div", {class: "hint", text: "Select a prompt."})); }
+}
+
+async function selectPrompt(ref) {
+  if (ref !== psel && pDirty() && !confirm("This prompt has changes that are not saved. Leave without saving?")) return;
+  psel = ref;
+  renderPrompts();
+  await drawPrompt();
+}
+function goPrompt(ref) {   // "Edit in Prompts tab" of the agent window
+  location.hash = "#prompts";
+  selectPrompt(ref);
+}
+
+async function drawPrompt() {
+  const main = $("#p-main"), ref = psel, name = promptName(ref);
+  if (!ref) return;
+  const item = (S.prompt_items || []).find((p) => p.ref === ref);
+  if (!item) return;
+  main.replaceChildren();
+  const text = el("textarea", {id: "p-text", class: "ptext", spellcheck: "false"});
+  const msg = el("div", {class: "err", id: "p-msg"});
+  const users = item.users.length ? "Used by agents: " + item.users.join(", ") : "No agent uses this prompt.";
+  if (item.kind === "builtin") {
+    const info = await (await fetch("/api/prompt?path=" + encodeURIComponent(ref))).json();
+    pcur = {text: info.text || "", users: item.users, versions: []};
+    text.value = pcur.text; text.readOnly = true;
+    const cname = el("input", {type: "text", value: name});
+    main.append(el("h3", {text: name, style: "margin:4px 0"}), el("div", {class: "hint", text: "Built-in, read-only: " + ref + ". " + users}),
+      el("div", {class: "row"}, el("span", {class: "hint", text: "Customize copies it to roles/"}), cname, el("span", {class: "hint", text: ".md"}),
+        el("button", {class: "primary", text: "Customize", onclick: async () => {
+          const res = await api("POST", "/api/prompts/customize", {builtin: name, name: cname.value.trim()});
+          if (res.status === 409 && res.exists) {
+            if (confirm(res.errors.map(message).join("; ") + ". Open it instead?")) { await load(); await selectPrompt(res.ref); }
+          } else if (!res.ok) msg.textContent = (res.errors || []).map(message).join("; ");
+          else { await load(); await selectPrompt(res.ref); banner("ok", "Copied to " + res.ref + ". It is a project prompt now."); }
+        }})),
+      msg, text);
+    return;
+  }
+  const res = await api("GET", pUrl(name));
+  if (ref !== psel) return;
+  if (!res.ok) { main.append(el("div", {class: "banner bad", text: (res.errors || []).map(message).join("; ") || "cannot read the prompt"})); return; }
+  pcur = {text: res.text, users: res.users, versions: res.versions};
+  text.value = res.text;
+  const save = el("button", {class: "primary", text: "Save", disabled: "", onclick: () => savePrompt(name, text.value)});
+  const revert = el("button", {text: "Revert", disabled: "", onclick: () => { text.value = pcur.text; sync(); }});
+  const sync = () => { const d = text.value !== pcur.text; save.disabled = !d; revert.disabled = !d; msg.textContent = ""; };
+  text.addEventListener("input", sync);
+  const rname = el("input", {type: "text", value: name});
+  main.append(el("h3", {text: name, style: "margin:4px 0"}), el("div", {class: "hint", text: "Project prompt: " + ref + ". " + users}),
+    el("div", {class: "row"}, el("span", {class: "hint", text: "Name"}), rname,
+      el("button", {text: "Rename", onclick: () => renamePrompt(name, rname.value.trim())})),
+    msg, text,
+    el("div", {class: "foot", style: "justify-content:space-between"},
+      el("button", {class: "danger", text: "Delete", onclick: () => deletePrompt(name, res.users)}),
+      el("span", {}, revert, " ", save)),
+    el("h3", {text: "Versions (" + res.versions.length + ")", style: "margin:14px 0 4px"}),
+    el("div", {class: "hint", text: "Each save that changes the text first keeps the old text in roles/.history/" + name + "/. Newest first."}),
+    el("div", {id: "p-versions"}), el("div", {id: "p-vview"}));
+  drawVersions(name);
+}
+
+function drawVersions(name) {
+  const box = $("#p-versions");
+  box.replaceChildren();
+  if (!pcur.versions.length) box.append(el("div", {class: "hint", style: "margin:4px 0", text: "(no older versions)"}));
+  for (const id of pcur.versions)
+    box.append(el("div", {class: "vrow"}, el("span", {class: "when", text: when(id)}),
+      el("button", {class: "small", text: "View", onclick: () => viewVersion(name, id, false)}),
+      el("button", {class: "small", text: "Diff", onclick: () => viewVersion(name, id, true)}),
+      el("button", {class: "small", text: "Restore", onclick: () => restoreVersion(name, id)})));
+}
+
+async function versionText(name, id) {
+  const res = await api("GET", pUrl(name, "/history/" + id));
+  if (!res.ok) { $("#p-msg").textContent = (res.errors || []).map(message).join("; "); return null; }
+  return res.text;
+}
+async function viewVersion(name, id, diff) {
+  const text = await versionText(name, id);
+  if (text === null) return;
+  const box = $("#p-vview");
+  box.replaceChildren(el("h3", {class: "small", style: "margin:10px 0 4px",
+    text: diff ? "Diff: " + when(id) + " to the saved text (red: only in the old version; green: only in the saved text)" : "Version " + when(id) + " (read-only)"}));
+  const pre = el("pre", {class: diff ? "diff" : "", style: "max-height:360px"});
+  if (diff) {
+    const rows = lineDiff(text.split("\n"), pcur.text.split("\n"));
+    if (rows.every((r) => r.t === " ")) pre.textContent = "(same text)";
+    for (const r of rows) pre.append(el("div", {class: r.t === "+" ? "add" : r.t === "-" ? "del" : "", text: r.t + " " + r.s}));
+  } else pre.textContent = text;
+  box.append(pre);
+}
+
+// A small line diff: the longest common subsequence of the lines. Returns [{t: " " | "-" | "+", s: line}].
+function lineDiff(a, b) {
+  let lo = 0, ha = a.length, hb = b.length;
+  while (lo < ha && lo < hb && a[lo] === b[lo]) lo++;
+  while (ha > lo && hb > lo && a[ha - 1] === b[hb - 1]) { ha--; hb--; }
+  const x = a.slice(lo, ha), y = b.slice(lo, hb), n = x.length, m = y.length, w = m + 1;
+  const t = new Uint32Array((n + 1) * w);   // t[i*w+j]: the LCS length of x[i..] and y[j..]
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      t[i * w + j] = x[i] === y[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+  const out = a.slice(0, lo).map((s) => ({t: " ", s}));
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) { out.push({t: " ", s: x[i]}); i++; j++; }
+    else if (j < m && (i === n || t[i * w + j + 1] >= t[(i + 1) * w + j])) out.push({t: "+", s: y[j++]});
+    else out.push({t: "-", s: x[i++]});
+  }
+  return out.concat(a.slice(ha).map((s) => ({t: " ", s})));
+}
+
+async function savePrompt(name, text) {
+  const res = await api("PUT", pUrl(name), {text});
+  if (!res.ok) { $("#p-msg").textContent = (res.errors || []).map(message).join("; "); return; }
+  await load(); await drawPrompt();
+  banner("ok", res.changed ? "Saved roles/" + name + ".md. The old text is in roles/.history/" + name + "/." : "No change.");
+}
+async function restoreVersion(name, id) {
+  if (pDirty() && !confirm("The editor has changes that are not saved. Restore replaces them. Continue?")) return;
+  if (!confirm("Restore the version of " + when(id) + "? The current text is kept as a new version.")) return;
+  const text = await versionText(name, id);
+  if (text !== null) await savePrompt(name, text);
+}
+async function renamePrompt(name, to) {
+  if (!to || to === name) return;
+  if (pDirty()) { $("#p-msg").textContent = "Save or revert the text first."; return; }
+  const users = pcur.users;
+  if (users.length && !confirm("Agents use this prompt: " + users.join(", ") + ". Their prompt line changes to roles/" + to + ".md. Rename?")) return;
+  const res = await api("PUT", pUrl(name), {new_name: to});
+  if (!res.ok) { $("#p-msg").textContent = (res.errors || []).map(message).join("; "); return; }
+  psel = res.ref;
+  await load(); await drawPrompt();
+  banner("ok", "Renamed to " + res.ref + ". The history moved to roles/.history/" + to + "/." + (users.length ? " " + OLD_FILE : ""));
+}
+async function deletePrompt(name, users) {
+  if (users.length) { $("#p-msg").textContent = "Cannot delete: used by agents: " + users.join(", ") + "."; return; }
+  if (!confirm("Delete roles/" + name + ".md? The history in roles/.history/" + name + "/ stays.")) return;
+  const res = await api("DELETE", pUrl(name));
+  if (!res.ok) { $("#p-msg").textContent = (res.errors || []).map(message).join("; "); return; }
+  psel = null; pcur = null;
+  $("#p-main").replaceChildren(el("div", {class: "hint", text: "Select a prompt."}));
+  await load();
+  banner("ok", "Deleted roles/" + name + ".md. Its history folder stays.");
+}
+$("#p-filter").addEventListener("input", renderPrompts);
+$("#p-used").addEventListener("change", renderPrompts);
+$("#p-new").addEventListener("click", async () => {
+  const name = $("#p-newname").value.trim();
+  const res = await api("POST", "/api/prompts", {name});
+  if (!res.ok) { banner("bad", "Not created:", (res.errors || []).map(message)); return; }
+  $("#p-newname").value = "";
+  await load(); await selectPrompt(res.ref);
 });
-$("#a-path").addEventListener("input", achanged);
-$("#a-path").addEventListener("change", async () => { await showPrompt(promptValue(), true); achanged(); });
-$("#a-text").addEventListener("input", () => { atext.dirty = true; achanged(); });
-$("#a-customize").addEventListener("click", () => {
-  const text = $("#a-text").value;  // the built-in text becomes the text of the new file
-  $("#a-path").value = "roles/" + (($("#a-name").value.trim()) || "agent") + ".md";
-  $("#a-prompt").value = CUSTOM;
-  atext = {editable: true, dirty: true, exists: false};
-  $("#a-text").value = text;
-  syncPromptView();
-  achanged();
+
+// =====================================================================================================
+// Tab: Skills (mush built-in, this project, global; an agent picks them in its window)
+// =====================================================================================================
+let kopen = {mush: true, project: true, global: false};
+let kuse = new Set();   // the selection on the page; "Save" writes it to [skills].use
+
+const kdirty = () => { const saved = S.use || []; return kuse.size !== saved.length || saved.some((r) => !kuse.has(r)); };
+function renderSkills() {   // the state was (re)loaded: the selection starts from the file
+  kuse = new Set(S.use || []);
+  $("#k-nohint").classList.toggle("hidden", !!S.use_block || !!S.problem);
+  drawSkillList();
+}
+function kStatus() {
+  const n = kuse.size;
+  $("#k-count").textContent = n + (n === 1 ? " skill" : " skills") + " in use" + (kdirty() ? " (not saved)" : "");
+  $("#k-save").disabled = !!S.problem || !kdirty();
+}
+function drawSkillList() {
+  const q = $("#k-filter").value.trim().toLowerCase(), mode = $("#k-use").value;
+  const items = (S.skill_items || []).filter((k) => mode === "all" || (mode === "used") === kuse.has(k.ref));
+  skillGroups($("#k-list"), items, q, kRow, kopen);
+  kStatus();
+}
+function kRow(k) {
+  const used = k.users.length ? "used by " + k.users.join(", ") : "not used";
+  const box = el("input", {type: "checkbox"});
+  box.checked = kuse.has(k.ref);
+  const locked = k.users.length && (S.use || []).includes(k.ref);   // saved as used and an agent has it: cannot be unchecked
+  if (locked) { box.disabled = true; box.title = "Cannot uncheck: used by " + k.users.join(", "); }
+  box.addEventListener("change", () => { box.checked ? kuse.add(k.ref) : kuse.delete(k.ref); kStatus(); });
+  const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}),
+    el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
+    el("span", {class: "hint", text: used}),
+    el("button", {type: "button", class: "small", text: k.source === "project" ? "Edit" : "View", onclick: () => openSkill(k.ref)}));
+  if (k.source !== "project") row.append(el("button", {type: "button", class: "small", text: "Customize", onclick: () => customizeSkill(k)}));
+  return row;
+}
+
+let skcur = null;
+async function openSkill(ref) {
+  const res = await api("GET", "/api/skill?ref=" + encodeURIComponent(ref));
+  if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
+  skcur = res;
+  $("#sk-title").textContent = ref;
+  $("#sk-hint").textContent = res.editable ? "A skill of this project: edit and save SKILL.md." : "Read only. Customize copies it to this project.";
+  $("#sk-err").textContent = "";
+  $("#sk-text").value = res.text;
+  $("#sk-text").readOnly = !res.editable;
+  $("#sk-files").textContent = res.files.length ? "Other files: " + res.files.join(", ") : "No other files.";
+  $("#sk-save").classList.toggle("hidden", !res.editable);
+  $("#sk-delete").classList.toggle("hidden", !res.editable);
+  $("#skdlg").showModal();
+}
+const kLoseDraft = () => !kdirty() || confirm("The skill selection is not saved. Continue? It is lost.");
+async function customizeSkill(k) {
+  if (!kLoseDraft()) return;
+  const res = await api("POST", "/api/skill/customize", {ref: k.ref});
+  if (res.status === 409 && res.exists) {
+    if (confirm("skills/" + k.name + " exists already. Open it instead?")) openSkill(res.ref);
+    return;
+  }
+  if (!res.ok) { banner("bad", "Not customized: '" + k.ref + "'", (res.errors || []).map(message)); return; }
+  kopen.project = true;
+  await load();
+  banner("ok", "Copied to skills/" + k.name + "/. An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
+}
+$("#k-filter").addEventListener("input", drawSkillList);
+$("#k-use").addEventListener("change", drawSkillList);
+$("#k-save").addEventListener("click", async () => {
+  const res = await api("PUT", "/api/skills?base=" + S.base, {spec: {use: [...kuse]}});
+  if (!res.ok) { banner("bad", "Skills not saved:", (res.errors || []).map(message)); return; }
+  S = res.state; render();
+  banner("ok", "Saved [skills].use: " + S.use.length + " skill(s). " + OLD_FILE);
+});
+$("#k-new").addEventListener("click", async () => {
+  if (!kLoseDraft()) return;
+  const res = await api("POST", "/api/skill/new", {name: $("#k-newname").value.trim()});
+  if (!res.ok) { banner("bad", "Not created:", (res.errors || []).map(message)); return; }
+  $("#k-newname").value = ""; kopen.project = true;
+  await load();
+  openSkill(res.ref);
+});
+$("#sk-close").addEventListener("click", () => $("#skdlg").close());
+$("#sk-save").addEventListener("click", async () => {
+  const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text: $("#sk-text").value});
+  if (res.ok) { $("#skdlg").close(); await load(); } else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
+});
+$("#sk-delete").addEventListener("click", async () => {
+  if (!confirm("Delete the folder of skill '" + skcur.ref + "'? This cannot be undone.")) return;
+  const res = await api("DELETE", "/api/skill?ref=" + encodeURIComponent(skcur.ref));
+  if (res.ok) { $("#skdlg").close(); await load(); }
+  else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
 });
 
 // =====================================================================================================

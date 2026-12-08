@@ -27,6 +27,7 @@ import tempfile
 import threading
 import tomllib
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -81,10 +82,14 @@ WORD_OPS, NUMBER_OPS = ("==", "!="), (">", "<", "==")
 WHOLE = re.compile(r"-?\d+")
 EDGE_ORDER = ("from", "to", "when")
 STYLE_ORDER = ("to_agents", "to_user")
-ORDER = {"models": KEY_ORDER, "agents": (*OLD_AGENT_KEYS, *AGENT_ORDER), "flows": ("nodes", "edges"), "style": STYLE_ORDER}
+SKILLS_ORDER = ("use",)
+ONE = ("style", "skills")  # sections that are one `[name]` table, not `[name.<item>]` blocks
+LISTED = ("use",)  # a list of text values that is written one value per line
+ORDER = {"models": KEY_ORDER, "agents": (*OLD_AGENT_KEYS, *AGENT_ORDER), "flows": ("nodes", "edges"), "style": STYLE_ORDER,
+         "skills": SKILLS_ORDER}
 INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER}
 SECTIONS = ("models", "agents", "flows")
-SINGLE = {"models": "model", "agents": "agent", "flows": "flow", "style": "style"}
+SINGLE = {"models": "model", "agents": "agent", "flows": "flow", "style": "style", "skills": "skills"}
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
            "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 TOOLS = ("read", "write")
@@ -236,19 +241,272 @@ def skill_customize(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str,
     if dest.exists():
         return skill_reply(409, f"skills/{folder.name} exists already; open it instead", exists=True, ref=new_ref)
     shutil.copytree(folder, dest)
-    agent = payload.get("agent")
-    if agent:
-        with LOCK:
-            raw, _, text = read_file(path)
-            spec = (parse_text(text).data.get("agents", {}).get(agent) or {})
-            skills = _names(spec.get("skills"))
-        if ref in skills:
-            skills = [new_ref if s == ref else s for s in skills]
-            status, body = apply(path, "agents", "edit", agent, {"spec": {**spec, "skills": list(dict.fromkeys(skills))}}, False)
-            if status >= 300:
-                shutil.rmtree(dest, ignore_errors=True)
-                return status, body
+    with LOCK:
+        raw, bom, text = read_file(path)
+        result = swap_skill(text, path.parent, ref, new_ref, payload.get("agent"))
+        if not result.ok:
+            shutil.rmtree(dest, ignore_errors=True)
+            return result.status, {"ok": False, "errors": result.errors}
+        save(path, raw, bom, result.text or text)
     return skill_reply(200, "", ref=new_ref)
+
+
+def swap_skill(text: str, base: Path, ref: str, new_ref: str, agent: Any) -> Result:
+    """The text after a customize: `new_ref` takes the place of `ref` in `[skills].use` (when it was there) and in the
+    skills of `agent` (when it had it). `ref` stays in `use` while another agent still uses it. Nothing is written."""
+    data = parse_text(text).data
+    use = skills_use(data)
+    spec = (data.get("agents", {}).get(agent) or {}) if isinstance(agent, str) and isinstance(data.get("agents"), dict) else {}
+    swap_agent = ref in _names(spec.get("skills"))
+    cur = text
+    if ref not in use and not swap_agent:
+        return Result(True, 200, [], text)
+    steps = [("skills", "", {"spec": {"use": [*use, new_ref]}})]
+    if swap_agent:
+        skills = list(dict.fromkeys(new_ref if s == ref else s for s in _names(spec.get("skills"))))
+        comment = parse_text(text).blocks["agents"][agent].comment  # an edit without a comment would drop it
+        steps.append(("agents", agent, {"spec": {**spec, "skills": skills}, "comment": comment}))
+    for sec, name, payload in steps:
+        result = run_op(cur, sec, "edit", name, payload, base)
+        if not result.ok:
+            return result
+        cur = result.text or cur
+    if ref in use and not skill_users(parse_text(cur).data, ref):
+        result = run_op(cur, "skills", "edit", "", {"spec": {"use": [u for u in skills_use(parse_text(cur).data) if u != ref]}}, base)
+        if not result.ok:
+            return result
+        cur = result.text or cur
+    return Result(True, 200, [], cur)
+
+
+# --- prompts: built-in ("builtin:name", read-only) and project files (roles/<name>.md) with a history -------
+HISTORY_ID = re.compile(r"\d{8}T\d{6}Z")
+NEW_SKILL = ("---\nname: {name}\ndescription: Say in one line when to use this skill.\n---\n\n"
+             "# {name}\n\nWrite the steps here.\n")
+
+
+def project_roles(base: Path) -> Path | None:
+    """The `roles/` folder next to the toml; None when it would be mush/roles (never written)."""
+    roles = (base / "roles").resolve()
+    return None if roles == ROLES_DIR or roles.is_relative_to(ROLES_DIR) else roles
+
+
+def prompt_path(base: Path, name: Any) -> Path | None:
+    roles = project_roles(base)
+    if roles is None or not isinstance(name, str) or not NAME.fullmatch(name):
+        return None
+    return inside(base, f"roles/{name}.md")
+
+
+def history_dir(base: Path, name: str) -> Path | None:
+    roles = project_roles(base)
+    return roles / ".history" / name if roles and NAME.fullmatch(name) else None
+
+
+def history_ids(base: Path, name: str) -> list[str]:
+    """The version ids (UTC timestamps) of a prompt, newest first."""
+    folder = history_dir(base, name)
+    if folder is None or not folder.is_dir():
+        return []
+    return sorted((p.stem for p in folder.glob("*.md") if p.is_file() and HISTORY_ID.fullmatch(p.stem)), reverse=True)
+
+
+def snapshot_prompt(base: Path, file_path: Path, new_text: str) -> None:
+    """Before a prompt file in roles/ gets other text: copy the old file to roles/.history/<name>/<UTC>.md."""
+    roles = project_roles(base)
+    if roles is None or file_path.parent != roles or file_path.suffix != ".md" or not file_path.is_file():
+        return
+    old = file_path.read_bytes()
+    if old == new_text.encode("utf-8"):
+        return
+    folder = history_dir(base, file_path.stem)
+    if folder is None:
+        return
+    stamp = datetime.now(timezone.utc).replace(microsecond=0)
+    while (folder / (stamp.strftime("%Y%m%dT%H%M%SZ") + ".md")).exists():
+        stamp += timedelta(seconds=1)
+    atomic_write(folder / (stamp.strftime("%Y%m%dT%H%M%SZ") + ".md"), old)
+
+
+def prompt_users(data: dict[str, Any], ref: str) -> list[str]:
+    agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
+    return [a for a, v in agents.items() if isinstance(v, dict) and v.get("prompt") == ref]
+
+
+def first_line(text: str) -> str:
+    if text.startswith("---"):  # front matter: use its `summary:`, else the text after it
+        head, _, rest = text[3:].partition("\n---")
+        m = re.search(r"^summary:\s*(.+)$", head, re.M)
+        text = m[1].strip("\"' ") if m else rest
+    line = next((x.strip().lstrip("#").strip() for x in text.splitlines() if x.strip()), "")
+    return line[:100]
+
+
+def prompt_list(data: dict[str, Any], base: Path) -> list[dict[str, Any]]:
+    """Built-in prompts and the project prompts (roles/*.md), each with the agents that use it."""
+    items: list[dict[str, Any]] = []
+    for p in sorted(ROLES_DIR.glob("*.md")):
+        items.append({"name": p.stem, "ref": "builtin:" + p.stem, "kind": "builtin", "summary": first_line(read_small(p) or ""),
+                      "users": prompt_users(data, "builtin:" + p.stem)})
+    roles = project_roles(base)
+    for p in sorted(roles.glob("*.md")) if roles and roles.is_dir() else []:
+        if p.is_file() and NAME.fullmatch(p.stem):
+            ref = f"roles/{p.stem}.md"
+            items.append({"name": p.stem, "ref": ref, "kind": "project", "summary": first_line(read_small(p) or ""),
+                          "users": prompt_users(data, ref), "versions": len(history_ids(base, p.stem))})
+    return items
+
+
+def prompt_reply(status: int, message: str, **extra: Any) -> tuple[int, dict[str, Any]]:
+    return status, {"ok": status < 300, "errors": [] if status < 300 else [_err("prompt", message)], **extra}
+
+
+def retarget_prompt(text: str, old: str, new: str) -> tuple[str | None, list[str]]:
+    """Change `prompt = "<old>"` to `"<new>"` on the key lines of the agents that use it (those lines only).
+    Returns (new text, agents); the text is None when the result does not read back as expected."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return None, []
+    users = prompt_users(parsed.data, old)
+    lines = list(parsed.lines)
+    pattern = re.compile(r"(^\s*prompt\s*=\s*)([\"'])" + re.escape(old) + r"\2")
+    for agent in users:
+        block = parsed.blocks["agents"][agent]
+        for i in range(block.start + 1, block.keys_end):
+            code, comment = split_comment(lines[i].rstrip("\r\n"))
+            lines[i] = pattern.sub(lambda m: m[1] + json.dumps(new), code) + comment + eol_of(lines[i])
+    out = "".join(lines)
+    again = parse_text(out)
+    if again.problem or prompt_users(again.data, new) != users or prompt_users(again.data, old):
+        return None, users
+    return out, users
+
+
+def move_prompt(path: Path, old: str, new: str) -> tuple[int, dict[str, Any]]:
+    base = path.parent
+    src, dest = prompt_path(base, old), prompt_path(base, new)
+    if not isinstance(new, str) or not NAME.fullmatch(new) or dest is None:
+        return prompt_reply(422, "new_name: letters, digits, '-' and '_'")
+    if src is None or not src.is_file():
+        return prompt_reply(404, f"no project prompt '{old}'")
+    if dest.exists():
+        return prompt_reply(409, f"roles/{new}.md exists already")
+    h_old, h_new = history_dir(base, old), history_dir(base, new)
+    if h_new and h_new.exists() and history_ids(base, new):
+        return prompt_reply(409, f"roles/.history/{new} has versions already; choose another name")
+    raw, bom, text = read_file(path)
+    new_text, users = retarget_prompt(text, f"roles/{old}.md", f"roles/{new}.md")
+    if new_text is None:
+        return prompt_reply(422, "the toml file cannot be changed safely; the prompt was not renamed")
+    os.replace(src, dest)
+    moved = False
+    try:
+        if h_old and h_new and h_old.is_dir():
+            h_new.parent.mkdir(parents=True, exist_ok=True)
+            if h_new.exists():
+                h_new.rmdir()  # an empty folder
+            os.replace(h_old, h_new)
+            moved = True
+        if users:
+            save(path, raw, bom, new_text)
+    except BaseException:
+        os.replace(dest, src)
+        if moved and h_old and h_new:
+            os.replace(h_new, h_old)
+        raise
+    return prompt_reply(200, "", ref=f"roles/{new}.md", users=users)
+
+
+def prompt_api(method: str, parts: list[str], payload: dict[str, Any], path: Path) -> tuple[int, dict[str, Any]]:
+    """/api/prompts[/<name>[/history[/<id>]]] and /api/prompts/customize."""
+    base = path.parent
+    if project_roles(base) is None:
+        return prompt_reply(403, "this folder is mush/roles; it is never written")
+    with LOCK:
+        data = parse_text(read_file(path)[2]).data
+        if parts == [] and method == "GET":
+            return 200, {"ok": True, "errors": [], "prompts": prompt_list(data, base)}
+        if parts == [] and method == "POST":
+            name, file = payload.get("name"), prompt_path(base, payload.get("name"))
+            if file is None:
+                return prompt_reply(422, "name: letters, digits, '-' and '_'")
+            if file.exists():
+                return prompt_reply(409, f"roles/{name}.md exists already", exists=True, ref=f"roles/{name}.md")
+            text = payload.get("text")
+            text = f"# {name}\n\n" if text is None else text
+            if not isinstance(text, str) or len(text) > MAX_TEXT:
+                return prompt_reply(422, "text: the prompt text")
+            atomic_write(file, text.replace("\r\n", "\n").encode("utf-8"))
+            return prompt_reply(200, "", ref=f"roles/{name}.md")
+        if parts == ["customize"] and method == "POST":
+            built, name = payload.get("builtin"), payload.get("name") or payload.get("builtin")
+            src = ROLES_DIR / f"{built}.md" if isinstance(built, str) and NAME.fullmatch(built) else None
+            if src is None or not src.is_file():
+                return prompt_reply(404, f"no built-in prompt '{built}'")
+            file = prompt_path(base, name)
+            if file is None:
+                return prompt_reply(422, "name: letters, digits, '-' and '_'")
+            if file.exists():
+                return prompt_reply(409, f"roles/{name}.md exists already", exists=True, ref=f"roles/{name}.md")
+            atomic_write(file, src.read_bytes())
+            return prompt_reply(200, "", ref=f"roles/{name}.md")
+        if not parts or not NAME.fullmatch(parts[0]):
+            return prompt_reply(404, "not found")
+        name, file = parts[0], prompt_path(base, parts[0])
+        if file is None or not file.is_file():
+            return prompt_reply(404, f"no project prompt '{name}'")
+        ref = f"roles/{name}.md"
+        if len(parts) == 1 and method == "GET":
+            return 200, {"ok": True, "errors": [], "name": name, "ref": ref, "text": read_small(file) or "",
+                         "users": prompt_users(data, ref), "versions": history_ids(base, name)}
+        if len(parts) == 1 and method == "PUT":
+            new_name, text = payload.get("new_name"), payload.get("text")
+            if text is not None:
+                if not isinstance(text, str) or len(text) > MAX_TEXT:
+                    return prompt_reply(422, "text: the prompt text")
+                text = text.replace("\r\n", "\n")
+                changed = file.read_bytes() != text.encode("utf-8")
+                snapshot_prompt(base, file, text)
+                if changed:
+                    atomic_write(file, text.encode("utf-8"))
+            if new_name is not None and new_name != name:
+                return move_prompt(path, name, new_name)
+            return prompt_reply(200, "", ref=ref, changed=text is not None and changed)
+        if len(parts) == 1 and method == "DELETE":
+            users = prompt_users(data, ref)
+            if users:
+                return prompt_reply(409, "cannot delete: used by agents: " + ", ".join(users), used_by=users)
+            file.unlink()  # roles/.history/<name> stays
+            return prompt_reply(200, "")
+        if parts[1:2] == ["history"] and method == "GET":
+            folder = history_dir(base, name)
+            ids = history_ids(base, name)
+            if len(parts) == 2:
+                return 200, {"ok": True, "errors": [], "versions": [{"id": i, "size": (folder / f"{i}.md").stat().st_size} for i in ids]}
+            if len(parts) == 3 and HISTORY_ID.fullmatch(parts[2]) and parts[2] in ids:
+                return 200, {"ok": True, "errors": [], "id": parts[2], "text": read_small(folder / f"{parts[2]}.md") or ""}
+            return prompt_reply(404, "no such version")
+    return prompt_reply(405, "method not allowed")
+
+
+def skill_new(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Create skills/<name>/SKILL.md next to the toml, with a front matter template."""
+    name = payload.get("name")
+    dest = inside(path.parent, f"skills/{name}") if isinstance(name, str) and NAME.fullmatch(name) else None
+    if dest is None:
+        return skill_reply(422, "name: letters, digits, '-' and '_'")
+    if dest.exists():
+        return skill_reply(409, f"skills/{name} exists already", exists=True, ref="project:" + name)
+    atomic_write(dest / "SKILL.md", NEW_SKILL.format(name=name).encode("utf-8"))
+    with LOCK:  # a new project skill is chosen for the project right away
+        raw, bom, text = read_file(path)
+        use = skills_use(parse_text(text).data)
+        result = run_op(text, "skills", "edit", "", {"spec": {"use": [*use, "project:" + name]}}, path.parent)
+        if not result.ok:
+            shutil.rmtree(dest, ignore_errors=True)
+            return result.status, {"ok": False, "errors": result.errors}
+        save(path, raw, bom, result.text or text)
+    return skill_reply(200, "", ref="project:" + name)
 
 
 def prompt_info(value: str, base: Path) -> dict[str, Any]:
@@ -497,8 +755,10 @@ def model_errors(models: dict[str, Any]) -> list[dict[str, Any]]:
     return errors
 
 
-def agent_errors(agents: dict[str, Any], models: dict[str, Any], ctx: dict[str, list[str]]) -> list[dict[str, Any]]:
+def agent_errors(agents: dict[str, Any], models: dict[str, Any], ctx: dict[str, list[str]],
+                 use: list[str] | None = None) -> list[dict[str, Any]]:
     errors: list[dict[str, Any]] = []
+    use = [] if use is None else use
     for name, agent in agents.items():
         where = f"agents.{name}"
 
@@ -536,6 +796,8 @@ def agent_errors(agents: dict[str, Any], models: dict[str, Any], ctx: dict[str, 
                 for s in skills:
                     if s not in ctx["skills"]:
                         bad("skills", f"unknown skill '{s}'")
+                    elif s not in use:
+                        bad("skills", f"agent '{name}' uses skill '{s}', which is not in [skills].use")
         if "output" in agent and (not isinstance(agent["output"], str) or not agent["output"]):
             bad("output", "text: the fixed first line of the reply")
         if "tools" in agent and agent["tools"] not in TOOLS:
@@ -809,6 +1071,26 @@ def style_errors(style: dict[str, Any]) -> list[dict[str, Any]]:
     return errors
 
 
+def skills_use(data: dict[str, Any]) -> list[str]:
+    """The references of `[skills].use` (empty when there is no block or it is wrong)."""
+    block = data.get("skills")
+    use = block.get("use") if isinstance(block, dict) else None
+    return [u for u in use if isinstance(u, str)] if isinstance(use, list) else []
+
+
+def skills_errors(block: Any, ctx: dict[str, list[str]]) -> list[dict[str, Any]]:
+    """`[skills]`: `use` is a list of skill references, and each one exists in its source."""
+    if not isinstance(block, dict):
+        return [_err("skills", "[skills] must be a table", "")]
+    errors = [_err(f"skills.{k}", f"unknown key '{k}'", "", k) for k in sorted(set(block) - set(SKILLS_ORDER))]
+    use = block.get("use")
+    if "use" in block and (not isinstance(use, list) or not all(isinstance(u, str) for u in use)):
+        errors.append(_err("skills.use", "a list of skill references: \"name\", \"project:name\" or \"global:path\"", "", "use"))
+    else:
+        errors += [_err("skills.use", f"unknown skill '{u}'", "", "use") for u in (use or []) if u not in ctx["skills"]]
+    return errors
+
+
 def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """All rules of the new shapes. One dict per problem."""
     ctx = ctx or context(HERE)
@@ -819,7 +1101,9 @@ def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list
         if not isinstance(tables[sec], dict):
             return [_err(sec, f"[{sec}] must be a table")]
     errors += model_errors(tables["models"])
-    errors += agent_errors(tables["agents"], tables["models"], ctx)
+    errors += agent_errors(tables["agents"], tables["models"], ctx, skills_use(data))
+    if "skills" in data:
+        errors += skills_errors(data["skills"], ctx)
     flows = data.get("flows", {})
     for name, flow in (flows.items() if isinstance(flows, dict) else []):
         if isinstance(flow, dict) and "nodes" in flow:
@@ -845,6 +1129,7 @@ HEADER = re.compile(r"^[ \t]*\[{1,2}[ \t]*([^\[\]\"']+?)[ \t]*\]{1,2}[ \t]*(?:#.
 BLOCK_HEADER = re.compile(r"^\[(?P<sec>models|agents|flows)\.(?P<name>[A-Za-z0-9_-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
 JOBS_HEADER = re.compile(r"^\[agents\.(?P<name>[A-Za-z0-9_-]+)\.jobs\](?P<tail>[ \t]*(?:#.*)?)$")
 STYLE_HEADER = re.compile(r"^\[style\](?P<tail>[ \t]*(?:#.*)?)$")
+SKILLS_HEADER = re.compile(r"^\[skills\](?P<tail>[ \t]*(?:#.*)?)$")
 
 
 def split_lines(text: str) -> list[str]:
@@ -892,7 +1177,7 @@ class Block:
 class Parsed:
     lines: list[str]
     data: dict[str, Any] = field(default_factory=dict)
-    blocks: dict[str, dict[str, Block]] = field(default_factory=lambda: {s: {} for s in (*SECTIONS, "style")})
+    blocks: dict[str, dict[str, Block]] = field(default_factory=lambda: {s: {} for s in (*SECTIONS, *ONE)})
     problem: str | None = None
 
 
@@ -939,8 +1224,8 @@ def parse_text(text: str) -> Parsed:
                 end -= 1
             owner.jobs_start, owner.jobs_tail, owner.end = i, jm["tail"], end
             continue
-        if title == "style":
-            m, name = STYLE_HEADER.match(lines[i].rstrip("\r\n")), ""
+        if title in ONE:
+            m, name = (STYLE_HEADER if title == "style" else SKILLS_HEADER).match(lines[i].rstrip("\r\n")), ""
         elif sec in SECTIONS and "." in title:
             m = BLOCK_HEADER.match(lines[i].rstrip("\r\n"))
             name = m["name"] if m else ""
@@ -949,7 +1234,7 @@ def parse_text(text: str) -> Parsed:
         if not m:
             parsed.problem = f"line {i + 1}: the header must be `[{sec}.<name>]`; this spike edits only that layout"
             return parsed
-        sec = "style" if title == "style" else m["sec"]
+        sec = title if title in ONE else m["sec"]
         end = found[n + 1][1] if n + 1 < len(found) else len(lines)
         while end - 1 > i and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
             end -= 1  # blank lines and comments before the next table do not belong to this block
@@ -973,6 +1258,8 @@ def parse_text(text: str) -> Parsed:
             return parsed
     if "style" in data and "" not in parsed.blocks["style"]:
         parsed.problem = "[style] must be a `[style]` table; this spike edits only that layout"
+    if "skills" in data and "" not in parsed.blocks["skills"]:
+        parsed.problem = "[skills] must be a `[skills]` table; this spike edits only that layout"
     return parsed
 
 
@@ -985,7 +1272,7 @@ def header_column(parsed: Parsed, sec: str) -> int:
 
 
 def head_of(sec: str, name: str) -> str:
-    return "[style]" if sec == "style" else f"[{sec}.{name}]"
+    return f"[{sec}]" if sec in ONE else f"[{sec}.{name}]"
 
 
 def value_text(value: Any) -> str:
@@ -1060,6 +1347,11 @@ def render_body(order: tuple[str, ...], spec: dict[str, Any], eol: str, old: lis
             emit(key, f"{head}[")
             for entry in value:
                 emit("entry:" + json.dumps(entry, sort_keys=True), f"  {render_inline(entry, INLINE_ORDER[key])},")
+            emit(key + "]", "]")
+        elif key in LISTED and isinstance(value, list) and value and all(isinstance(e, str) for e in value):
+            emit(key, f"{head}[")
+            for entry in value:
+                emit("entry:" + json.dumps(entry, sort_keys=True), f"  {value_text(entry)},")
             emit(key + "]", "]")
         elif isinstance(value, dict):
             emit(key, f"{head}{render_inline(value, INLINE_ORDER.get(key, KEY_ORDER))}")
@@ -1234,8 +1526,34 @@ def clean_style(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return spec, errors
 
 
-CLEAN = {"models": lambda raw: clean_entry(raw, True), "agents": clean_agent, "flows": clean_flow, "style": clean_style}
-ALLOWED = {"models": MODEL_KEYS, "agents": {*AGENT_KEYS, *OLD_AGENT_KEYS}, "flows": {"nodes", "edges"}, "style": set(STYLE_ORDER)}
+def clean_skills(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """`[skills]` as the page sends it: `use` is a list of references (blank and repeated ones are left out)."""
+    spec: dict[str, Any] = {}
+    errors: list[dict[str, Any]] = []
+    if not isinstance(raw, dict):
+        return spec, [_err("spec", "must be an object")]
+    for key, value in raw.items():
+        if key not in SKILLS_ORDER:
+            errors.append(_err(f"spec.{key}", f"unknown key '{key}'", "", key))
+        elif value is None:
+            continue
+        elif not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            errors.append(_err(f"spec.{key}", "a list of skill references", "", key))
+        else:
+            spec[key] = list(dict.fromkeys(v.strip() for v in value if v.strip()))
+    return spec, errors
+
+
+def stable_use(old: Any, new: list[str]) -> list[str]:
+    """The order rule of `[skills].use`: the references that were there keep their place; new ones go to the end."""
+    old = [u for u in old if isinstance(u, str)] if isinstance(old, list) else []
+    return [*[u for u in old if u in new], *[u for u in new if u not in old]]
+
+
+CLEAN = {"models": lambda raw: clean_entry(raw, True), "agents": clean_agent, "flows": clean_flow, "style": clean_style,
+         "skills": clean_skills}
+ALLOWED = {"models": MODEL_KEYS, "agents": {*AGENT_KEYS, *OLD_AGENT_KEYS}, "flows": {"nodes", "edges"}, "style": set(STYLE_ORDER),
+           "skills": set(SKILLS_ORDER)}
 
 
 def rename_ref(value: Any, old: str, new: str) -> Any:
@@ -1269,8 +1587,8 @@ def refuse(status: int, *errors: dict[str, Any], text: str | None = None, users:
 
 
 def get_items(data: dict[str, Any], sec: str) -> dict[str, Any]:
-    if sec == "style":
-        return {"": data["style"]} if isinstance(data.get("style"), dict) else {}
+    if sec in ONE:
+        return {"": data[sec]} if isinstance(data.get(sec), dict) else {}
     return data[sec] if isinstance(data.get(sec), dict) else {}
 
 
@@ -1298,7 +1616,7 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
         return refuse(422, _err("file", parsed.problem))
     data, blocks, lines = parsed.data, parsed.blocks[sec], list(parsed.lines)
     items = get_items(data, sec)
-    if sec == "style":
+    if sec in ONE:
         op, name = ("edit" if "" in blocks else "add"), ""
     if op in ("edit", "delete") and (name not in blocks or (sec == "flows" and "nodes" not in items.get(name, {}))):
         return refuse(404, _err(sec, f"no {SINGLE[sec]} '{name}'"))
@@ -1321,7 +1639,15 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
     else:
         spec, errors = CLEAN[sec](payload.get("spec"))
         comment = comment_text(payload.get("comment"))
-        if sec == "style":
+        if sec == "skills" and "use" in spec:
+            old_use = skills_use(data)
+            spec["use"] = stable_use(old_use, spec["use"])
+            for ref in old_use:  # an uncheck is refused while an agent uses the skill
+                users = skill_users(data, ref)
+                if ref not in spec["use"] and users:
+                    return refuse(409, _err("skills.use", f"cannot uncheck '{ref}': used by agents: {', '.join(users)}",
+                                            "", "use"), users={"agents": users}, target="")
+        if sec in ONE:
             target = ""
         else:
             target = name if op == "add" else (payload.get("new_name") or name)
@@ -1351,13 +1677,13 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
         if op == "add":
             put_new(lines, parsed, sec, target, spec, comment)
             expected.setdefault(sec, {})
-            if sec == "style":
-                expected["style"] = spec
+            if sec in ONE:
+                expected[sec] = spec
             else:
                 expected[sec][target] = spec
         else:
             old = blocks[name]
-            if sec == "style":
+            if sec in ONE:
                 comment = old.comment
             header = head_of(sec, target)
             if comment == old.comment and target == name:
@@ -1386,8 +1712,8 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             block_lines = [f"{header}{tail}{old.eol}", *body]
             if old.end == len(lines) and not lines[-1].endswith("\n"):
                 block_lines[-1] = block_lines[-1].rstrip("\r\n")
-            if sec == "style":
-                expected["style"] = spec
+            if sec in ONE:
+                expected[sec] = spec
             else:
                 expected[sec] = {(target if k == name else k): (spec if k == name else v) for k, v in expected[sec].items()}
             if target != name:
@@ -1603,11 +1929,17 @@ def state(path: Path) -> dict[str, Any]:
                            "warnings": [] if parsed.problem or not isinstance(parsed.data.get("agents"), dict)
                            else agent_warnings(parsed.data["agents"]),
                            "models": [], "agents": [], "flows": [], "style": {"values": {}, "info": {}, "comment": ""},
-                           "saved": {s: sec_text(text, s) for s in (*SECTIONS, "style")},
+                           "saved": {s: sec_text(text, s) for s in (*SECTIONS, *ONE)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": read_connections()[0], "conditions": read_conditions()[0],
                            "triggers": TRIGGERS}
     out["skill_items"] = skill_list(path.parent)
+    use = skills_use(parsed.data)
+    out["use"], out["use_block"] = use, isinstance(parsed.data.get("skills"), dict)
+    for item in out["skill_items"]:
+        item["users"] = skill_users(parsed.data, item["ref"])
+        item["in_use"] = item["ref"] in use
+    out["prompt_items"] = prompt_list(parsed.data, path.parent)
     if not parsed.problem:
         for sec in ("models", "agents"):
             for name, block in parsed.blocks[sec].items():
@@ -1641,13 +1973,14 @@ def apply(path: Path, sec: str, op: str, name: str | None, payload: dict[str, An
         if result.text is not None:
             if result.target is not None:
                 body["preview"] = block_text(result.text, sec, result.target)
-                body["changed"] = changed_lines(block_text(text, sec, name) if op == "edit" or sec == "style" else "",
+                body["changed"] = changed_lines(block_text(text, sec, name) if op == "edit" or sec in ONE else "",
                                                 body["preview"])
             else:
                 body["preview"], body["changed"] = sec_text(result.text, sec), []
             body["diff"] = file_diff(text, result.text)
         if result.ok and not dry:
             for file_path, content in result.writes:
+                snapshot_prompt(path.parent, file_path, content)
                 atomic_write(file_path, content.encode("utf-8"))
             save(path, raw, bom, result.text or text)
             body["state"] = state(path)
@@ -1698,22 +2031,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, style_info(query.get("value", [""])[0], path.parent))
             if method == "GET" and parts == ["api", "skills"]:
                 return self.reply(200, {"skills": skill_list(path.parent)})
+            if parts[:2] == ["api", "prompts"]:
+                payload = self.body(method)
+                if payload is None:
+                    return
+                return self.reply(*prompt_api(method, parts[2:], payload, path))
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
-            if len(parts) >= 2 and parts[0] == "api" and parts[1] in (*SECTIONS, "style") and len(parts) <= 3:
+            if len(parts) >= 2 and parts[0] == "api" and parts[1] in (*SECTIONS, *ONE) and len(parts) <= 3:
                 sec, name = parts[1], parts[2] if len(parts) == 3 else None
                 payload = self.body(method)
                 if payload is None:
                     return
                 if query.get("base"):
                     payload["base"] = query["base"][0]
-                if sec == "style" and method == "PUT" and name is None:
-                    status, body = apply(path, "style", "edit", "", payload, dry)
-                elif sec != "style" and method == "POST" and name is None:
+                if sec in ONE and method == "PUT" and name is None:
+                    status, body = apply(path, sec, "edit", "", payload, dry)
+                elif sec not in ONE and method == "POST" and name is None:
                     status, body = apply(path, sec, "add", payload.get("name"), payload, dry)
-                elif sec != "style" and method == "PUT" and name:
+                elif sec not in ONE and method == "PUT" and name:
                     status, body = apply(path, sec, "edit", name, payload, dry)
-                elif sec != "style" and method == "DELETE" and name:
+                elif sec not in ONE and method == "DELETE" and name:
                     status, body = apply(path, sec, "delete", name, payload, dry)
                 else:
                     return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
@@ -1727,6 +2065,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "skill", "customize"] and method == "POST":
             payload = self.body(method)
             return None if payload is None else self.reply(*skill_customize(path, payload))
+        if parts == ["api", "skill", "new"] and method == "POST":
+            payload = self.body(method)
+            return None if payload is None else self.reply(*skill_new(path, payload))
         if parts != ["api", "skill"] or method not in ("GET", "PUT", "DELETE"):
             return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
         if method == "GET":
@@ -1750,6 +2091,13 @@ class Handler(BaseHTTPRequestHandler):
             users = skill_users(parse_text(read_file(path)[2]).data, ref)
             if users:
                 return self.reply(*skill_reply(409, "cannot delete: used by agents: " + ", ".join(users), used_by=users))
+            raw, bom, text = read_file(path)
+            use = skills_use(parse_text(text).data)
+            if ref in use:  # a deleted skill leaves `[skills].use` too
+                result = run_op(text, "skills", "edit", "", {"spec": {"use": [u for u in use if u != ref]}}, base)
+                if not result.ok:
+                    return self.reply(result.status, {"ok": False, "errors": result.errors})
+                save(path, raw, bom, result.text or text)
             shutil.rmtree(folder)
         return self.reply(200, {"ok": True, "errors": []})
 
@@ -1822,7 +2170,7 @@ def make_server(path: Path, port: int) -> ThreadingHTTPServer:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Edit the models, agents, style and flows of a mush.toml in the browser.")
+    parser = argparse.ArgumentParser(description="Edit the models, agents, skills, style and flows of a mush.toml in the browser.")
     parser.add_argument("path", nargs="?", type=Path, default=HERE / "mock_mush.toml")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--no-reload", action="store_true", help="do not restart when server.py changes")
