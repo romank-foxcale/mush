@@ -7,6 +7,8 @@ Python stdlib only. It does not import `mush`: these shapes are new and not yet 
   [agents.<name>]  a role with a job: prompt, skills, output, tools, style (the model is set on the flow node)
   [agents.<name>.jobs]  the perspectives a council member of this agent can take: id = "text"
   [style]          to_agents and to_user
+  [gate], [gates.<repo>]  the command that proves the code works: env, image, services, check, one table per target
+  [mushers], [areas]  the lead of a repo: one musher line, one whole-repo area line
   [flows.<name>]   nodes and edges of a flow
 The file is read with `tomllib` and written by editing its text: an add, an edit or a delete replaces only the
 block of the one thing that changed (a rename also changes the lines that name it). Every other byte stays.
@@ -246,7 +248,8 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
         return None
     files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())[:200]
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
-            "files": [f for f in files if f != "SKILL.md"], "editable": source == "project"}
+            "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
+            "copy_name": "" if source == "project" else skill_slug(f"{folder.name}-{project_slug(base)}-adapted")}
 
 
 def skill_users(data: dict[str, Any], ref: str) -> list[str]:
@@ -290,6 +293,33 @@ def set_front_name(text: str, name: str) -> str:
     return text
 
 
+def skill_text_name(text: str) -> str | None:
+    """The `name:` value of the front matter of a SKILL.md text; None when there is no front matter or no such line."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return None
+        found = re.match(r"name\s*:\s*(.*)$", line)
+        if found:
+            return found.group(1).strip().strip("\"'")
+    return None
+
+
+def skill_text_error(text: Any, check_name: bool = False) -> str | None:
+    """Why a SKILL.md text from the page is refused (None when it is fine). Same rules as a new skill: not empty, at most
+    SKILL_TEXT_MAX. `check_name`: a `name:` in the front matter must stay a valid spec name (SKILL_NAME)."""
+    if not isinstance(text, str) or not text.strip():
+        return "text: the skill text must not be empty"
+    if len(text.encode("utf-8")) > SKILL_TEXT_MAX:
+        return f"text: at most {SKILL_TEXT_MAX // 1024} KB"
+    name = skill_text_name(text) if check_name else None
+    if name is not None and not skill_name_ok(name):
+        return f"text: the front matter {SKILL_NAME_HINT}"
+    return None
+
+
 def skill_customize(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """Copy a mush or global skill folder to skills/<skill>-<project>-adapted/ next to the toml; never write anywhere else."""
     base, ref = path.parent, payload.get("ref")
@@ -303,15 +333,21 @@ def skill_customize(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str,
     if dest is None or not NAME.fullmatch(folder.name) or not skill_name_ok(new_name):
         return skill_reply(422, f"the new name '{new_name}' does not fit: {SKILL_NAME_HINT}")
     new_ref = "project:" + new_name
+    edited = payload.get("text")  # the edited SKILL.md from the page; the original text is copied when it is not given
+    if edited is not None:
+        edited = edited.replace("\r\n", "\n") if isinstance(edited, str) else edited
+        problem = skill_text_error(edited)
+        if problem:
+            return skill_reply(422, problem)
     if dest.exists():
         return skill_reply(409, f"skills/{new_name} exists already; open it instead", exists=True, ref=new_ref, name=new_name)
     shutil.copytree(folder, dest)
     md = dest / "SKILL.md"
     try:
         old = md.read_bytes().decode("utf-8")
-        new = set_front_name(old, new_name)
+        new = set_front_name(edited if edited is not None else old, new_name)
         if new != old:
-            md.write_bytes(new.encode("utf-8"))
+            atomic_write(md, new.encode("utf-8"))
     except (OSError, UnicodeDecodeError):
         pass  # not readable as text: the copy stays as it is
     with LOCK:
@@ -1238,6 +1274,101 @@ def skills_errors(block: Any, ctx: dict[str, list[str]]) -> list[dict[str, Any]]
     return errors
 
 
+# --- gates: the command that proves the code works (same rules as mush/config.py `_gate` and `_target`) ------
+GATE_ENVS = ("none", "mise", "pixi", "nix", "docker")
+GATE_TARGETS = ("linux", "windows", "macos")
+GATE_KEYS = {"env", "image", "check", "services", "target"}
+GATE_ORDER = ("env", "target", "image", "services", "check")
+
+
+def gate_target_problems(where: str, gate: dict[str, Any]) -> list[tuple[str, str | None, str]]:
+    """One target (`_target` of mush/config.py). Each problem is (where, field, message)."""
+    out: list[tuple[str, str | None, str]] = []
+    env = gate.get("env", "none")
+    target = gate.get("target", "linux")
+    if not isinstance(env, str) or env not in GATE_ENVS:
+        out.append((f"{where}.env", "env", f"'{env}' is not one of {sorted(GATE_ENVS)}"))
+    if not isinstance(target, str) or target not in GATE_TARGETS:
+        out.append((f"{where}.target", "target", f"'{gate.get('target')}' is not one of {sorted(GATE_TARGETS)}"))
+    check = gate.get("check")
+    if not (isinstance(check, str) and check.strip()) and not (
+            isinstance(check, list) and check and all(isinstance(c, str) and c.strip() for c in check)):
+        out.append((f"{where}.check", "check", "a command, or a list of commands that must all pass"))
+    if env == "docker" and not (isinstance(gate.get("image"), str) and gate["image"]):
+        out.append((f"{where}.image", "image", "a docker gate needs an image: a Dockerfile in the repo or a pinned image"))
+    for key, example in (("image", "gates/api/Dockerfile"), ("services", "gates/api/compose.yml")):
+        value = gate.get(key)
+        if isinstance(value, str) and value.startswith("hub:"):
+            rel = value[4:]
+            if not rel or rel.startswith(("/", "\\")) or Path(rel).is_absolute() or ".." in Path(rel).parts:
+                out.append((f"{where}.{key}", key, f"\"hub:<path>\" names a file inside the workspace, e.g. \"hub:{example}\""))
+    if "image" in gate and env != "docker":
+        out.append((f"{where}.image", "image", "only for env = \"docker\""))
+    if "services" in gate and env != "docker":
+        out.append((f"{where}.services", "services", "only for env = \"docker\""))
+    if env == "docker" and target != "linux":
+        out.append((where, "target", "a docker gate runs Linux containers; its target is linux"))
+    return out
+
+
+def gate_problems(where: str, gate: Any) -> list[tuple[str, str | None, str]]:
+    """One gate: the table itself is a target when it has keys; each sub-table is one more target (`_gate`)."""
+    if not isinstance(gate, dict):
+        return [(where, None, "must be a table")]
+    out: list[tuple[str, str | None, str]] = []
+    subs = {k: v for k, v in gate.items() if isinstance(v, dict)}
+    top = {k: v for k, v in gate.items() if not isinstance(v, dict)}
+    out += [(where, k, f"unknown key '{k}'") for k in sorted(set(top) - GATE_KEYS)]
+    out += [(f"{where}.{k}", None, f"unknown target; targets are {sorted(GATE_TARGETS)}")
+            for k in sorted(set(subs) - set(GATE_TARGETS))]
+    if top:
+        out += gate_target_problems(where, top)
+        name = top.get("target", "linux")
+        if isinstance(name, str) and name in subs:
+            out.append((where, "target", f"target '{name}' is set twice (the table and [{where}.{name}])"))
+    elif not set(subs) & set(GATE_TARGETS):
+        out.append((where, None, f"needs 'check' or a target table such as [{where}.linux]"))
+    for name, sub in subs.items():
+        if name in GATE_TARGETS:
+            out += [(f"{where}.{name}", k, f"unknown key '{k}'") for k in sorted(set(sub) - (GATE_KEYS - {"target"}))]
+            out += gate_target_problems(f"{where}.{name}", sub)
+    return out
+
+
+def gate_errors(data: dict[str, Any]) -> list[dict[str, Any]]:
+    errors: list[dict[str, Any]] = []
+    if "gate" in data:
+        errors += [_err(w, m, "gate", f) for w, f, m in gate_problems("gate", data["gate"])]
+    gates = data.get("gates")
+    if gates is None:
+        return errors
+    if not isinstance(gates, dict):
+        return errors + [_err("gates", "must be a table", "gates")]
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    if gates and not repos:
+        errors.append(_err("gates", "[gates.<repo>] is for a hub with [repos]; use [gate]", "gates"))
+    for name, gate in gates.items():
+        if repos and name not in repos:
+            errors.append(_err(f"gates.{name}", f"unknown repo '{name}'", f"gates.{name}"))
+        errors += [_err(w, m, f"gates.{name}", f) for w, f, m in gate_problems(f"gates.{name}", gate)]
+    return errors
+
+
+def gate_warnings(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """A flow node that runs the gate while no gate is set up: a warning, not an error."""
+    if "gate" in data or data.get("gates"):
+        return []
+    flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+    out = []
+    for name, flow in flows.items():
+        nodes = flow.get("nodes") if isinstance(flow, dict) and isinstance(flow.get("nodes"), list) else []
+        ids = [str(n.get("id")) for n in nodes if isinstance(n, dict) and n.get("gate") is True]
+        if ids:
+            out.append(_err(f"flows.{name}", f"node {', '.join(repr(i) for i in ids)} runs the gate, but no [gate] or "
+                            "[gates.<repo>] is set up (Gates tab)", name, "gate"))
+    return out
+
+
 def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """All rules of the new shapes. One dict per problem."""
     ctx = ctx or context(HERE)
@@ -1257,6 +1388,9 @@ def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list
             errors += flow_errors(name, flow, tables["agents"], models=tables["models"])
     if isinstance(data.get("style"), dict):
         errors += style_errors(data["style"])
+    errors += repo_errors(data)
+    errors += musher_errors(data)
+    errors += gate_errors(data)
     return errors
 
 
@@ -1984,8 +2118,1245 @@ def put_new(lines: list[str], parsed: Parsed, sec: str, name: str, spec: dict[st
     lines += ([eol] if lines else []) + block_lines
 
 
+# --- gates: the text of the file -------------------------------------------------------------------------
+GATE_HEADER = re.compile(r"^\[(?P<title>[A-Za-z0-9_.-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
+
+
+@dataclass
+class GateBlock:
+    group: str  # "" for [gate], else the repo of [gates.<repo>]
+    target: str | None  # None for the table itself, else the name of the sub-table
+    title: str
+    n: int  # the index among all headers
+    start: int
+    end: int
+    tail: str
+    comment: str
+    eol: str
+    ok: bool  # the header is exactly `[title]` with an optional comment
+
+
+def scan_gates(lines: list[str]) -> list[GateBlock]:
+    found = headers(lines)
+    out: list[GateBlock] = []
+    for n, (title, i) in enumerate(found):
+        p = title.split(".")
+        if p[0] == "gate" and len(p) <= 2:
+            group, target = "", (p[1] if len(p) == 2 else None)
+        elif p[0] == "gates" and 2 <= len(p) <= 3:
+            group, target = p[1], (p[2] if len(p) == 3 else None)
+        else:
+            continue
+        m = GATE_HEADER.match(lines[i].rstrip("\r\n"))
+        end = found[n + 1][1] if n + 1 < len(found) else len(lines)
+        while end - 1 > i and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
+            end -= 1
+        tail = m["tail"] if m else ""
+        out.append(GateBlock(group, target, title, n, i, end, tail, comment_text(tail.strip().lstrip("#")),
+                             eol_of(lines[i]), bool(m and m["title"] == title)))
+    return out
+
+
+def gate_label(group: str) -> str:
+    return f"[gates.{group}]" if group else "[gate]"
+
+
+def gate_data(data: dict[str, Any], group: str) -> Any:
+    return data.get("gate") if not group else (data.get("gates") or {}).get(group) if isinstance(data.get("gates"), dict) else None
+
+
+def gate_layout(parsed: Parsed, blocks: list[GateBlock]) -> str | None:
+    """None when the gates are plain `[gate]`, `[gate.<target>]`, `[gates.<repo>]` and `[gates.<repo>.<target>]`
+    tables, each gate in one piece; else the reason this page cannot edit them."""
+    for b in blocks:
+        if not b.ok:
+            return f"line {b.start + 1}: the header must be `[{b.title}]`; this spike edits only that layout"
+    data = parsed.data
+    names = {b.group for b in blocks}
+    if ("gate" in data) != ("" in names):
+        return "[gate] is not a `[gate]` table; this spike edits only that layout"
+    gates = data.get("gates")
+    if gates is not None and (not isinstance(gates, dict) or set(gates) != names - {""}):
+        return "the gates are not all `[gates.<repo>]` tables; this spike edits only that layout"
+    if gates is None and names - {""}:
+        return "the gates are not all `[gates.<repo>]` tables; this spike edits only that layout"
+    for group in sorted(names):
+        value = gate_data(data, group)
+        mine = [b for b in blocks if b.group == group]
+        if not isinstance(value, dict) or any(isinstance(v, dict) and any(isinstance(x, dict) for x in v.values())
+                                              for v in value.values()):
+            return f"{gate_label(group)} has a shape this spike does not edit"
+        order = [b.n for b in mine]
+        if order != list(range(order[0], order[0] + len(order))) or any(b.target is None for b in mine[1:]):
+            return f"the blocks of {gate_label(group)} are not together; this spike edits only that layout"
+    return None
+
+
+def view_checks(value: Any) -> list[str]:
+    return [value] if isinstance(value, str) and value.strip() else \
+        [c for c in value if isinstance(c, str)] if isinstance(value, list) else []
+
+
+def gate_view_targets(group: Any) -> list[dict[str, Any]]:
+    """The targets of one gate for the page: the table's own keys first (`main`), then the sub-tables."""
+    if not isinstance(group, dict):
+        return []
+    top = {k: v for k, v in group.items() if not isinstance(v, dict)}
+    pairs = ([(top.get("target", "linux"), top, True)] if top else []) + \
+        [(k, v, False) for k, v in group.items() if isinstance(v, dict)]
+    return [{"target": str(name), "env": raw.get("env", "none") if isinstance(raw.get("env", "none"), str) else "none",
+             "image": raw["image"] if isinstance(raw.get("image"), str) else "",
+             "services": raw["services"] if isinstance(raw.get("services"), str) else "",
+             "check": view_checks(raw.get("check")), "main": main} for name, raw, main in pairs]
+
+
+def gate_body(t: dict[str, Any], main: bool) -> dict[str, Any]:
+    """The keys written for one target. A sub-table has no `target` key; the table itself has one unless it is linux."""
+    spec: dict[str, Any] = {"env": t["env"]}
+    if main and t["target"] != "linux":
+        spec["target"] = t["target"]
+    for key in ("image", "services"):
+        if t.get(key):
+            spec[key] = t[key]
+    if t["check"]:
+        spec["check"] = t["check"][0] if len(t["check"]) == 1 else list(t["check"])
+    return spec
+
+
+def gate_same(old: dict[str, Any], new: dict[str, Any], main: bool) -> bool:
+    """True when the old keys of a target say what the new keys say (the default env is none; a check may be one
+    string or a list of one)."""
+    def norm(raw: dict[str, Any]) -> dict[str, Any]:
+        out = {"env": raw.get("env", "none")}
+        if main and raw.get("target", "linux") != "linux":
+            out["target"] = raw["target"]
+        out.update({k: raw[k] for k in ("image", "services") if raw.get(k)})
+        out["check"] = view_checks(raw.get("check")) if isinstance(raw.get("check"), (str, list)) else raw.get("check")
+        return out
+    return norm(old) == norm(new)
+
+
+def clean_gate(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The targets as the dialog sends them: a list of {target, was?, env, image?, services?, check: [..]}."""
+    errors: list[dict[str, Any]] = []
+    items = raw.get("targets") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return [], [_err("spec", "targets: a list of targets")]
+    for key in sorted(set(raw) - {"targets"}):
+        errors.append(_err(f"spec.{key}", f"unknown key '{key}'"))
+    targets: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            errors.append(_err(f"spec.targets[{i}]", "must be an object", None, None, i))
+            continue
+        t: dict[str, Any] = {"was": item.get("was") if isinstance(item.get("was"), str) else None}
+        for key in sorted(set(item) - {"target", "was", "main", "env", "image", "services", "check"}):
+            errors.append(_err(f"spec.targets[{i}].{key}", f"unknown key '{key}'", None, key, i))
+        for key, default in (("target", "linux"), ("env", "none"), ("image", ""), ("services", "")):
+            value = item.get(key)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                value = default
+            if not isinstance(value, str):
+                errors.append(_err(f"spec.targets[{i}].{key}", "must be text", None, key, i))
+                value = default
+            t[key] = value.strip()
+        check = item.get("check")
+        if isinstance(check, str):
+            check = [check]
+        if check is None:
+            check = []
+        if not isinstance(check, list) or not all(isinstance(c, str) for c in check):
+            errors.append(_err(f"spec.targets[{i}].check", "a list of commands", None, "check", i))
+            check = []
+        t["check"] = [c.strip() for c in check if c.strip()]
+        targets.append(t)
+    return targets, errors
+
+
+def gate_tail(header: str, old: GateBlock | None, want: str, column: int) -> str:
+    """The text after `]` on a header line when its comment is now `want` (a kept comment keeps its column)."""
+    if not want:
+        return ""
+    if old is not None and old.comment:
+        column = len(f"[{old.title}]") + len(old.tail) - len(old.tail.lstrip())
+    return with_comment(header, (column, f"# {want}"))[len(header):]
+
+
+def gate_run(text: str, op: str, repo: str, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """Add (`op` = "add"), edit or delete one gate: the `[gate]` or `[gates.<repo>]` block and its target tables.
+    With `payload["drop"]`, a delete removes only that target. Nothing is written here."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    lines, data = list(parsed.lines), parsed.data
+    allb = scan_gates(lines)
+    problem = gate_layout(parsed, allb)
+    if problem:
+        return refuse(422, _err("file", problem))
+    prefix = f"gates.{repo}" if repo else "gate"
+    label = gate_label(repo)
+    mine = [b for b in allb if b.group == repo]
+    old_data = gate_data(data, repo)
+    if repo and not NAME.fullmatch(repo):
+        return refuse(422, _err(prefix, "a repo name of letters, digits, '-' and '_'", prefix, "name"), target=prefix)
+    if op == "add" and mine:
+        return refuse(409, _err(prefix, f"{label} exists already", prefix), target=prefix)
+    if op in ("edit", "delete") and not mine:
+        return refuse(404, _err(prefix, f"no gate {label}", prefix), target=prefix)
+    new_repo = payload.get("new_repo")
+    if op == "edit" and repo and isinstance(new_repo, str) and new_repo and new_repo != repo:
+        # a move to another repo: the headers change, then the edit runs on the moved gate
+        repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+        if new_repo not in repos:
+            return refuse(422, _err(prefix, f"unknown repo '{new_repo}'", prefix, "repo"), target=prefix)
+        if new_repo in (data.get("gates") or {}):
+            return refuse(409, _err(prefix, f"the repo '{new_repo}' has its own gate already", prefix, "repo"), target=prefix)
+        for b in mine:
+            head = "[" + b.title.replace(f"gates.{repo}", f"gates.{new_repo}", 1) + "]"
+            gap = len(b.tail) - len(b.tail.lstrip())  # a comment keeps its column when the header allows it
+            pad = " " * max(gap - (len(head) - len(f"[{b.title}]")), 1) if b.comment else ""
+            lines[b.start] = head + (pad + b.tail.lstrip() if b.comment else b.tail) + eol_of(lines[b.start])
+        return gate_run("".join(lines), "edit", new_repo, {k: v for k, v in payload.items() if k != "new_repo"}, base)
+    expected = copy.deepcopy(data)
+    comment = comment_text(payload["comment"]) if "comment" in payload else (mine[0].comment if mine else "")
+
+    def drop_group() -> None:
+        if repo:
+            expected["gates"].pop(repo, None)
+            if not expected["gates"]:
+                del expected["gates"]
+        else:
+            del expected["gate"]
+
+    if op == "edit" or op == "delete":
+        extra = []
+        if isinstance(old_data, dict):
+            extra += [k for k, v in old_data.items() if not isinstance(v, dict) and k not in GATE_KEYS]
+            extra += [k for k, v in old_data.items() if isinstance(v, dict) and k not in GATE_TARGETS]
+            extra += [f"{k}.{x}" for k, v in old_data.items() if isinstance(v, dict)
+                      for x in v if x not in GATE_KEYS - {"target"}]
+        if extra:
+            return refuse(422, _err(prefix, f"has keys this page does not edit ({', '.join(sorted(extra))}); nothing written",
+                                    prefix), target=prefix)
+
+    targets: list[dict[str, Any]] = []
+    if op == "delete":
+        drop = payload.get("drop")
+        keep = [t for t in gate_view_targets(old_data) if t["target"] != drop] if drop else []
+        if drop and len(keep) == len(gate_view_targets(old_data)):
+            return refuse(404, _err(prefix, f"no target '{drop}' in {label}", prefix), target=prefix)
+        if not keep:
+            start, end = mine[0].start, mine[-1].end
+            if end < len(lines) and not lines[end].strip():
+                end += 1  # the blank line that followed the gate goes with it
+            elif end == len(lines) and start > 0 and not lines[start - 1].strip():
+                start -= 1
+            del lines[start:end]
+            drop_group()
+            return gate_finish(text, "".join(lines), data, expected, prefix, [], base)
+        targets = [{**t, "was": t["target"]} for t in keep]
+        comment = mine[0].comment
+    else:
+        targets, errors = clean_gate(payload.get("spec"))
+        if errors:
+            return refuse(422, *[{**e, "item": prefix} for e in errors], target=prefix)
+    errors = []
+    if not targets:
+        errors.append(_err(prefix, "add at least one target", prefix))
+    seen: set[str] = set()
+    for i, t in enumerate(targets):
+        if t["target"] not in GATE_TARGETS:
+            errors.append(_err(f"{prefix}.target", f"'{t['target']}' is not one of {sorted(GATE_TARGETS)}", prefix, "target", i))
+        elif t["target"] in seen:
+            errors.append(_err(prefix, f"target '{t['target']}' is set twice", prefix, "target", i))
+        seen.add(t["target"])
+    if errors:
+        return refuse(422, *errors, target=prefix)
+
+    # which target is the table itself: the old one, or (a new gate) the first
+    old_view = gate_view_targets(old_data) if mine else []
+    old_by_name = {t["target"]: t for t in old_view}
+    mb = next((b for b in mine if b.target is None), None)
+    old_main = next((t["target"] for t in old_view if t["main"]), None)
+    used: set[str] = set()
+    for t in targets:  # a repeated `was` counts as a new target
+        if t["was"] in old_by_name and t["was"] not in used:
+            used.add(t["was"])
+        else:
+            t["was"] = None
+    main_t = targets[0] if not mine else next((t for t in targets if t["was"] is not None and t["was"] == old_main), None)
+    order = ([main_t] if main_t else []) + \
+        [t for b in mine if b.target is not None for t in targets if t["was"] == b.target and t is not main_t] + \
+        [t for t in targets if t["was"] is None and t is not main_t]
+    eol = (mine[0].eol if mine else eol_of(lines[0]) if lines else "") or "\n"
+    old_blocks = {b.target: b for b in mine}
+    want_first = comment != (mine[0].comment if mine else "")
+    column = 0
+    for b in sorted(allb, key=lambda b: b.start, reverse=True):
+        if b.comment:
+            column = len(f"[{b.title}]") + len(b.tail) - len(b.tail.lstrip())
+            break
+    out_blocks: list[list[str]] = []
+    final: dict[str, Any] = {}
+    if mb is not None and old_main is None:  # the table has no keys of its own and stays so
+        out_blocks.append(lines[mb.start:mb.end])
+    for k, t in enumerate(order):
+        main = t is main_t
+        ob = mb if main else (old_blocks.get(t["was"]) if t["was"] else None)
+        spec = gate_body(t, main)
+        header = f"[{prefix}]" if main else f"[{prefix}.{t['target']}]"
+        raw_old = (old_data if main else old_data.get(t["was"])) if ob is not None and isinstance(old_data, dict) else None
+        if main and raw_old is not None:
+            raw_old = {k2: v for k2, v in raw_old.items() if not isinstance(v, dict)}
+        same = ob is not None and raw_old is not None and gate_same(raw_old, spec, main)
+        tail = ob.tail if ob is not None else ""
+        if want_first and not out_blocks:
+            tail = gate_tail(header, ob, comment, column)
+        head = header + tail + (ob.eol if ob is not None else eol)
+        if same:
+            body = lines[ob.start + 1:ob.end]
+            final_raw = raw_old
+        else:
+            body = render_body(GATE_ORDER, spec, eol, lines[ob.start + 1:ob.end] if ob is not None else None)
+            final_raw = spec
+        out_blocks.append([head, *body])
+        if main:
+            final.update(final_raw)
+        else:
+            final[t["target"]] = final_raw
+    new_lines: list[str] = []
+    gaps = [lines[mine[j].end:mine[j + 1].start] for j in range(len(mine) - 1)]
+    for j, block in enumerate(out_blocks):
+        if j:
+            new_lines += gaps[j - 1] if j - 1 < len(gaps) else [eol]
+        new_lines += block if block[-1].endswith("\n") or j == len(out_blocks) - 1 else [*block[:-1], block[-1] + eol]
+    if mine:
+        region = (mine[0].start, mine[-1].end)
+        at_eof = region[1] == len(lines) and not lines[-1].endswith("\n")
+        if at_eof and new_lines:
+            new_lines[-1] = new_lines[-1].rstrip("\r\n")
+        lines[region[0]:region[1]] = new_lines
+    else:
+        gate_insert(lines, allb, repo, new_lines, eol)
+    if repo:
+        expected.setdefault("gates", {})[repo] = final
+    else:
+        expected["gate"] = final
+    return gate_finish(text, "".join(lines), data, expected, prefix, targets, base)
+
+
+def gate_insert(lines: list[str], allb: list[GateBlock], repo: str, block_lines: list[str], eol: str) -> None:
+    """A new gate goes before the first `[gates.*]` block (the default gate) or after the last gate block (a repo gate);
+    when the file has no such block, at the end."""
+    gates = [b for b in allb if b.group]
+    if not repo and gates:
+        at = min(b.start for b in gates)
+        while at > 0 and lines[at - 1].lstrip().startswith("#"):
+            at -= 1  # a comment right above the header belongs to it
+        lines[at:at] = [*block_lines, eol]
+        return
+    last = max(allb, key=lambda b: b.end, default=None) if repo else None
+    if last is not None:
+        if not lines[last.end - 1].endswith("\n"):
+            lines[last.end - 1] += eol
+            block_lines[-1] = block_lines[-1].removesuffix(eol)
+        lines[last.end:last.end] = [eol, *block_lines]
+        return
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += eol
+    lines += ([eol] if lines and lines[-1].strip() else []) + block_lines
+
+
+def gate_finish(old_text: str, new_text: str, data: dict[str, Any], expected: dict[str, Any], prefix: str,
+                targets: list[dict[str, Any]], base: Path = HERE) -> Result:
+    """Parse the new text, run the checks (only a new error blocks) and compare with what the edit should give."""
+    try:
+        after = tomllib.loads(new_text)
+    except tomllib.TOMLDecodeError as error:
+        return refuse(422, _err("file", f"the edit would make the file invalid: {error}"), text=new_text, target=prefix)
+    ctx = context(base)
+    seen = {(e["where"], e["message"]) for e in check(data, ctx)}
+    errors = [e for e in check(after, ctx) if (e["where"], e["message"]) not in seen]
+    names = [t["target"] for t in targets]
+    for e in errors:  # tell the dialog which target card an error belongs to
+        if e["fb"] is None and (e["where"] == prefix or e["where"].startswith(prefix + ".")):
+            rest = e["where"][len(prefix):].lstrip(".").split(".")[0]
+            name = rest if rest in GATE_TARGETS else None
+            if name is None and rest in GATE_KEYS | {""}:
+                name = main_name(after, prefix)
+            if name in names:
+                e["fb"] = names.index(name)
+    if errors:
+        return refuse(422, *errors, text=new_text, target=prefix)
+    if after != expected:
+        return refuse(500, _err("file", "internal error: the edit would change more than the one gate; nothing written"),
+                      text=new_text, target=prefix)
+    return Result(True, 200, [], new_text, target=prefix)
+
+
+def main_name(data: dict[str, Any], prefix: str) -> str | None:
+    """The target that the table itself is (its `target` key, default linux), when it has keys."""
+    node: Any = data
+    for part in prefix.split("."):
+        node = node.get(part) if isinstance(node, dict) else None
+    top = {k: v for k, v in node.items() if not isinstance(v, dict)} if isinstance(node, dict) else {}
+    name = top.get("target", "linux")
+    return name if top and isinstance(name, str) else None
+
+
+def gate_text(text: str, repo: str) -> str:
+    """The blocks of one gate as saved ("" when there are none)."""
+    parsed = parse_text(text)
+    mine = [b for b in scan_gates(parsed.lines) if b.group == repo]
+    if parsed.problem or not mine:
+        return ""
+    return unix("".join(parsed.lines[mine[0].start:mine[-1].end])).rstrip("\n") + "\n"
+
+
+def gates_text(text: str) -> str:
+    """All the gate blocks as saved, one gate after the other."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return ""
+    chunks, seen = [], set()
+    for b in scan_gates(parsed.lines):
+        if b.group not in seen:
+            seen.add(b.group)
+            chunks.append(gate_text(text, b.group).rstrip("\n"))
+    return "\n\n".join(chunks) + "\n" if chunks else ""
+
+
+def gate_state(parsed: Parsed) -> dict[str, Any]:
+    """The gates for the page: the default gate, the repo gates and the repos that have none yet."""
+    out: dict[str, Any] = {"default": None, "repos": [], "available": [], "has_repos": False, "problem": None}
+    if parsed.problem:
+        return out
+    blocks = scan_gates(parsed.lines)
+    out["problem"] = gate_layout(parsed, blocks)
+    data = parsed.data
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    out["has_repos"] = bool(repos)
+    if out["problem"]:
+        return out
+    for group in dict.fromkeys(b.group for b in blocks):
+        mine = [b for b in blocks if b.group == group]
+        item = {"repo": group, "targets": gate_view_targets(gate_data(data, group)), "comment": mine[0].comment,
+                "line": mine[0].start + 1}
+        if group:
+            out["repos"].append(item)
+        else:
+            out["default"] = item
+    have = {g["repo"] for g in out["repos"]}
+    out["available"] = [r for r in repos if r not in have and NAME.fullmatch(r)]
+    if out["default"] is not None:  # the repos that use the default gate: those with no gate of their own
+        out["default"]["used_by"] = [r for r in repos if r not in have]
+        out["default"]["no_repos"] = not repos
+    return out
+
+
+# --- repos: the `[repos]` table, one inline table per line --------------------------------------------------
+REPO_KEYS = {"url", "after", "branch", "extra_checks"}
+REPO_ORDER = ("url", "branch", "after", "extra_checks")
+EXTRA_CHECKS = ("ask", "always", "never")
+REPO_NAME = re.compile(r"[a-z0-9_-]+")  # a new or renamed repo: simple lowercase names
+REPOS_HEADER = re.compile(r"^\[repos\](?P<tail>[ \t]*(?:#.*)?)$")
+REPO_LINE = re.compile(r"^(?P<indent>[ \t]*)(?P<name>[A-Za-z0-9_-]+)(?P<gap>[ \t]*)=(?P<gap2>[ \t]*)(?P<body>\{.*\})[ \t]*$")
+
+
+def repo_cycles(repos: dict[str, Any]) -> list[list[str]]:
+    """The `after` cycles, each as a list of names that starts at its smallest name."""
+    graph = {n: [d for d in _names(r.get("after")) if isinstance(d, str) and d in repos and d != n]
+             for n, r in repos.items() if isinstance(r, dict)}
+    found: list[list[str]] = []
+    done: set[str] = set()
+
+    def walk(node: str, path: list[str]) -> None:
+        if node in path:
+            cycle = path[path.index(node):]
+            k = cycle.index(min(cycle))
+            cycle = cycle[k:] + cycle[:k]
+            if cycle not in found:
+                found.append(cycle)
+            return
+        if node in done:
+            return
+        for nxt in graph.get(node, []):
+            walk(nxt, [*path, node])
+        done.add(node)
+
+    for n in sorted(graph):
+        walk(n, [])
+    return found
+
+
+def repo_errors(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rules of `repos` in mush/config.py, plus: a url, a simple `after` list and no cycle."""
+    repos = data.get("repos")
+    if repos is None:
+        return []
+    if not isinstance(repos, dict):
+        return [_err("repos", "must be a table", "repos")]
+    out: list[dict[str, Any]] = []
+    for name, repo in repos.items():
+        where = f"repos.{name}"
+        if not NAME.fullmatch(name):
+            out.append(_err(where, "a name of letters, digits, '-' and '_'", where, "name"))
+        if not isinstance(repo, dict):
+            out.append(_err(where, "must be a table", where))
+            continue
+        out += [_err(f"{where}.{k}", f"unknown key '{k}'", where, k) for k in sorted(set(repo) - REPO_KEYS)]
+        if not (isinstance(repo.get("url"), str) and repo["url"].strip()):
+            out.append(_err(f"{where}.url", "the repo to clone, e.g. \"github.com/acme/api\"", where, "url"))
+        if "branch" in repo and not (isinstance(repo["branch"], str) and repo["branch"].strip()):
+            out.append(_err(f"{where}.branch", "the branch that trails start from, e.g. \"develop\"", where, "branch"))
+        if "extra_checks" in repo and repo["extra_checks"] not in EXTRA_CHECKS:
+            out.append(_err(f"{where}.extra_checks", f"one of {', '.join(EXTRA_CHECKS)}", where, "extra_checks"))
+        after = repo.get("after", [])
+        if not isinstance(after, list) or not all(isinstance(a, str) for a in after):
+            out.append(_err(f"{where}.after", "a list of repo names", where, "after"))
+            continue
+        for dep in after:
+            if dep == name:
+                out.append(_err(f"{where}.after", "a repo cannot come after itself", where, "after"))
+            elif dep not in repos:
+                out.append(_err(f"{where}.after", f"unknown repo '{dep}'", where, "after"))
+    for cycle in repo_cycles(repos):
+        first = cycle[0]
+        out.append(_err(f"repos.{first}.after", "a cycle: " + " -> ".join([*cycle, first]) + "; a repo cannot wait for itself",
+                        f"repos.{first}", "after"))
+    return out
+
+
+def repo_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
+    """The blocks that name a repo: its gate, the areas, the `after` of other repos and the flow nodes with `repo`."""
+    gates = data.get("gates") if isinstance(data.get("gates"), dict) else {}
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+    nodes = []
+    for flow, value in flows.items():
+        for n in (value.get("nodes") if isinstance(value, dict) and isinstance(value.get("nodes"), list) else []):
+            if isinstance(n, dict) and n.get("repo") == name:
+                nodes.append(f"{flow} (node {n.get('id', '?')})")
+    return {"gates": [name] if name in gates else [],
+            "areas": [a for a, v in areas.items() if isinstance(v, dict) and v.get("repo") == name],
+            "repos": [r for r, v in repos.items() if r != name and isinstance(v, dict) and name in _names(v.get("after"))],
+            "flows": nodes}
+
+
+def repo_table(parsed: Parsed) -> tuple[tuple[int, int] | None, dict[str, int], str | None]:
+    """((header line, line after the table), {repo: its line}, None); or a reason the page cannot edit [repos]."""
+    return inline_table(parsed, "repos", "repo")
+
+
+def inline_table(parsed: Parsed, sec: str, noun: str) -> tuple[tuple[int, int] | None, dict[str, int], str | None]:
+    """The same for a table of one-line inline tables: `[repos]`, `[mushers]` or `[areas]`."""
+    lines, data = parsed.lines, parsed.data
+    own = [(t, i) for t, i in headers(lines) if t == sec or t.startswith(sec + ".")]
+    if any(t != sec for t, _ in own):
+        return None, {}, f"the {sec} are not one `[{sec}]` table (a `[{sec}.<name>]` table was found); this spike edits only one `[{sec}]` table with one inline table per line"
+    if sec in data and not own:
+        return None, {}, f"[{sec}] is not a `[{sec}]` table; this spike edits only that layout"
+    if not own:
+        return None, {}, None
+    if len(own) > 1:
+        return None, {}, f"[{sec}] is set twice"
+    start = own[0][1]
+    if not re.match(rf"^\[{sec}\][ \t]*(?:#.*)?$", lines[start].rstrip("\r\n")):
+        return None, {}, f"line {start + 1}: the header must be `[{sec}]`; this spike edits only that layout"
+    nxt = [i for _, i in headers(lines) if i > start]
+    end = nxt[0] if nxt else len(lines)
+    table = data.get(sec)
+    if not isinstance(table, dict):
+        return None, {}, f"[{sec}] must be a table"
+    found: dict[str, int] = {}
+    for i in range(start + 1, end):
+        code = split_comment(lines[i].rstrip("\r\n"))[0]
+        if not code.strip():
+            continue
+        m = REPO_LINE.match(code)
+        try:
+            same = bool(m) and tomllib.loads(code) == {m["name"]: table.get(m["name"])}
+        except tomllib.TOMLDecodeError:
+            same = False
+        if not m or not same or m["name"] in found:
+            return None, {}, f"line {i + 1}: a {noun} must be one line `<name> = {{ ... }}`; this spike edits only that layout"
+        found[m["name"]] = i
+    if set(found) != set(table):
+        return None, {}, f"the {sec} are not all one-line inline tables; this spike edits only that layout"
+    return (start, end), found, None
+
+
+def repos_text(text: str) -> str:
+    """The `[repos]` table as saved ("" when there is none)."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return ""
+    span, _, problem = repo_table(parsed)
+    if span is None or problem:
+        return ""
+    start, end = span
+    while end - 1 > start and (not parsed.lines[end - 1].strip() or parsed.lines[end - 1].lstrip().startswith("#")):
+        end -= 1
+    return unix("".join(parsed.lines[start:end])).rstrip("\n") + "\n"
+
+
+def repo_view(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    after = raw.get("after") if isinstance(raw.get("after"), list) else []
+    return {"url": raw["url"] if isinstance(raw.get("url"), str) else "",
+            "branch": raw["branch"] if isinstance(raw.get("branch"), str) else "",
+            "after": [a for a in after if isinstance(a, str)],
+            "extra_checks": raw["extra_checks"] if isinstance(raw.get("extra_checks"), str) else ""}
+
+
+def repo_state(parsed: Parsed) -> dict[str, Any]:
+    """The repos for the page, each with its gate and the blocks that name it."""
+    out: dict[str, Any] = {"items": [], "problem": None}
+    if parsed.problem:
+        return out
+    span, found, problem = repo_table(parsed)
+    out["problem"] = problem
+    data = parsed.data
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    gates = data.get("gates") if isinstance(data.get("gates"), dict) else {}
+    for name, raw in repos.items():
+        users = repo_users(data, name)
+        comment = comment_text(split_comment(parsed.lines[found[name]].rstrip("\r\n"))[1].lstrip("#")) if name in found else ""
+        out["items"].append({"name": name, "spec": repo_view(raw), "comment": comment, "lead": lead_of(data, name),
+                             "line": found[name] + 1 if name in found else 0,
+                             "gate": "own" if name in gates else "default" if "gate" in data else "none",
+                             "users": users})
+    return out
+
+
+def clean_repo(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The values of the dialog: {url, branch?, after?, extra_checks?}, in the order they are written."""
+    if not isinstance(raw, dict):
+        return {}, [_err("spec", "must be an object")]
+    errors = [_err(f"spec.{k}", f"unknown key '{k}'", None, k) for k in sorted(set(raw) - REPO_KEYS)]
+    spec: dict[str, Any] = {}
+    for key in ("url", "branch", "extra_checks"):
+        value = raw.get(key)
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            errors.append(_err(f"spec.{key}", "must be text", None, key))
+            continue
+        value = value.strip()
+        if key == "url" and not value:
+            errors.append(_err("spec.url", "required: the repo to clone, e.g. \"github.com/acme/api\"", None, "url"))
+        if key == "extra_checks" and value and value not in EXTRA_CHECKS:
+            errors.append(_err("spec.extra_checks", f"one of {', '.join(EXTRA_CHECKS)}", None, key))
+        if value:
+            spec[key] = value
+    after = raw.get("after", [])
+    if not isinstance(after, list) or not all(isinstance(a, str) for a in after):
+        errors.append(_err("spec.after", "a list of repo names", None, "after"))
+    elif after:
+        spec["after"] = list(dict.fromkeys(after))
+    return {k: spec[k] for k in REPO_ORDER if k in spec}, errors
+
+
+def repo_gap(parsed_lines: list[str], found: dict[str, int], name: str) -> tuple[str, str]:
+    """(indent, the text between the name and `=`) for a new repo line: the `=` of the lines is kept in line
+    when they are aligned."""
+    ms = [REPO_LINE.match(split_comment(parsed_lines[i].rstrip("\r\n"))[0]) for i in found.values()]
+    ms = [m for m in ms if m]
+    if not ms:
+        return "", " "
+    last = ms[-1]
+    cols = {len(m["indent"]) + len(m["name"]) + len(m["gap"]) for m in ms}
+    aligned = len(ms) > 1 and len(cols) == 1 and any(m["gap"] != " " for m in ms)
+    col = len(last["indent"]) + len(last["name"]) + len(last["gap"])
+    return last["indent"], " " * max(1, col - len(last["indent"]) - len(name)) if aligned else last["gap"] or " "
+
+
+def repo_run(text: str, op: str, name: str | None, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """Add, edit (also a rename: `new_name`) or delete one repo line of `[repos]`. Nothing is written here."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    span, found, problem = repo_table(parsed)
+    if problem:
+        return refuse(422, _err("file", problem))
+    lines, data = list(parsed.lines), parsed.data
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    expected = copy.deepcopy(data)
+    eol = (eol_of(lines[found[name]]) if name in found else eol_of(lines[span[0]]) if span else eol_of(lines[0]) if lines else "") or "\n"
+
+    if op in ("edit", "delete") and name not in repos:
+        return refuse(404, _err(f"repos.{name}", f"no repo '{name}'", name))
+    if op == "delete":
+        users = repo_users(data, name)
+        if any(users.values()):
+            return refuse(409, _err(f"repos.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+        i = found[name]
+        del lines[i]
+        del expected["repos"][name]
+        start, end = span
+        end -= 1
+        if len(found) == 1 and all(not l.strip() for l in lines[start + 1:end]):  # no repo, no comment: the table goes
+            if end == len(lines) and start > 0 and not lines[start - 1].strip():
+                start -= 1
+            del lines[start:end]
+            del expected["repos"]
+        return repo_finish(text, "".join(lines), data, expected, name, base)
+
+    spec, errors = clean_repo(payload.get("spec"))
+    lead, lead_errors = clean_lead(payload.get("lead"))
+    errors += lead_errors
+    target = name if op == "edit" and not payload.get("new_name") else payload.get("name") if op == "add" else payload.get("new_name")
+    target = target.strip() if isinstance(target, str) else ""
+    if not NAME.fullmatch(target):
+        errors.append(_err("name", "a name of letters, digits, '-' and '_'", target, "name"))
+    elif (op == "add" or target != name) and not REPO_NAME.fullmatch(target):
+        errors.append(_err("name", "use lowercase letters, digits, '-' and '_'", target, "name"))
+    elif target in repos and (op == "add" or target != name):
+        errors.append(_err("name", f"repo '{target}' exists already", target, "name"))
+    if errors:
+        return refuse(422, *errors, target=target)
+    if op == "edit":
+        old = repos[name]
+        extra = sorted(set(old) - REPO_KEYS) if isinstance(old, dict) else []
+        if extra:
+            return refuse(422, _err(f"repos.{name}", f"has keys this page does not edit ({', '.join(extra)}); nothing written", name),
+                          target=name)
+        if target != name:
+            users = repo_users(data, name)
+            if any(users.values()):
+                return refuse(409, _err(f"repos.{name}", f"cannot rename: '{name}' is named by " + describe_users(users), name, "name"),
+                              users=users, target=target)
+        i = found[name]
+        code, comment = split_comment(lines[i].rstrip("\r\n"))
+        m = REPO_LINE.match(code)
+        gap = m["gap"]
+        if target != name:  # keep the `=` in its column when the names are aligned
+            col = len(m["indent"]) + len(name) + len(gap)
+            gap = gap if gap == " " else " " * max(1, col - len(m["indent"]) - len(target))
+        body = m["body"] if old == spec else render_inline(spec, REPO_ORDER)
+        new_code = f"{m['indent']}{target}{gap}={m['gap2']}{body}"
+        trail = code[len(code.rstrip()):]
+        lines[i] = (with_comment(new_code, (len(code), comment)) if comment else new_code + trail) + eol_of(lines[i])
+        del expected["repos"][name]
+        expected["repos"][target] = spec
+        return repo_lead_finish(text, "".join(lines), data, expected, target, lead, base)
+
+    # add
+    if span is not None:
+        indent, gap = repo_gap(lines, found, target)
+        new_line = f"{indent}{target}{gap}= {render_inline(spec, REPO_ORDER)}"
+        at = max(found.values()) + 1 if found else span[0] + 1
+        if at > len(lines) or (at == len(lines) and lines and not lines[-1].endswith("\n")):
+            lines[-1] += eol
+            lines.append(new_line)
+        else:
+            lines.insert(at, new_line + eol)
+    else:
+        block = ["[repos]" + eol, f"{target} = {render_inline(spec, REPO_ORDER)}" + eol]
+        ws = next((i for t, i in headers(lines) if t == "workspace"), None)
+        if ws is not None:
+            while ws > 0 and lines[ws - 1].lstrip().startswith("#"):
+                ws -= 1  # a comment right above the header belongs to it
+            lead = [eol] if ws > 0 and lines[ws - 1].strip() else []
+            lines[ws:ws] = [*lead, *block, eol]
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += eol
+            lines += ([eol] if lines and lines[-1].strip() else []) + block
+    expected.setdefault("repos", {})[target] = spec
+    return repo_lead_finish(text, "".join(lines), data, expected, target, lead, base)
+
+
+def repo_lead_finish(old_text: str, new_text: str, data: dict[str, Any], expected: dict[str, Any], target: str,
+                     lead: str | None, base: Path = HERE) -> Result:
+    """The repo lines are done. A lead that was sent is written to `[areas]` in the same text: one save, one check."""
+    if lead is not None:
+        new_text, errors = area_apply(new_text, target, lead, expected)
+        if errors:
+            return refuse(422, *errors, target=target)
+    return repo_finish(old_text, new_text, data, expected, target, base)
+
+
+def repo_finish(old_text: str, new_text: str, data: dict[str, Any], expected: dict[str, Any], target: str,
+                base: Path = HERE) -> Result:
+    """Parse the new text, run the checks (only a new error blocks) and compare with what the edit should give."""
+    try:
+        after = tomllib.loads(new_text)
+    except tomllib.TOMLDecodeError as error:
+        return refuse(422, _err("file", f"the edit would make the file invalid: {error}"), text=new_text, target=target)
+    ctx = context(base)
+    seen = {(e["where"], e["message"]) for e in check(data, ctx)}
+    errors = [e for e in check(after, ctx) if (e["where"], e["message"]) not in seen]
+    if errors:
+        return refuse(422, *errors, text=new_text, target=target)
+    if after != expected:
+        return refuse(500, _err("file", "internal error: the edit would change more than the one repo; nothing written"),
+                      text=new_text, target=target)
+    return Result(True, 200, [], new_text, target=target)
+
+
+# --- mushers and areas: the lead of a repo ----------------------------------------------------------------------
+# A repo has no `lead` key. Its lead is the `lead` of the area with `repo = "<repo>"` and no `in` or `paths`
+# (an area for the whole repo). The musher is an id from `[mushers]`.
+MUSHER_KEYS = {"github"}
+AREA_KEYS = {"repo", "in", "paths", "lead"}
+AREA_ORDER = ("repo", "in", "paths", "lead")
+MUSHER_ID = re.compile(r"[a-z0-9_-]+")
+GH_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+
+
+def musher_errors(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rules of `mushers`, `workspace.lead` and `areas` in mush/config.py."""
+    out: list[dict[str, Any]] = []
+    tables: dict[str, dict[str, Any]] = {}
+    for sec in ("mushers", "areas", "repos"):
+        value = data.get(sec)
+        if value is None:
+            tables[sec] = {}
+        elif isinstance(value, dict):
+            tables[sec] = value
+        elif sec != "repos":
+            return [_err(sec, "must be a table", sec)]
+        else:
+            tables[sec] = {}
+    mushers, areas, repos = tables["mushers"], tables["areas"], tables["repos"]
+
+    def keys(where: str, value: Any, allowed: set[str]) -> dict[str, Any] | None:
+        if not isinstance(value, dict):
+            out.append(_err(where, "must be a table", where))
+            return None
+        out.extend(_err(f"{where}.{k}", f"unknown key '{k}'", where, k) for k in sorted(set(value) - allowed))
+        return value
+
+    def ref(where: str, name: Any, item: str, field_: str) -> None:
+        if name not in mushers:
+            out.append(_err(where, f"unknown musher '{name}'", item, field_))
+
+    for name, musher in mushers.items():
+        keys(f"mushers.{name}", musher, MUSHER_KEYS)
+    workspace = data.get("workspace")
+    if isinstance(workspace, dict) and "lead" in workspace:
+        ref("workspace.lead", workspace["lead"], "workspace", "lead")
+    for name, area in areas.items():
+        where = f"areas.{name}"
+        area = keys(where, area, AREA_KEYS)
+        if not area:
+            continue
+        if "repo" in area and "in" in area:
+            out.append(_err(where, "set 'repo' or 'in', not both", where))
+        if not ({"repo", "in", "paths"} & set(area)):
+            out.append(_err(where, "needs 'repo', 'in' or 'paths'", where))
+        if "repo" in area and repos and area["repo"] not in repos:
+            out.append(_err(f"{where}.repo", f"unknown repo '{area['repo']}'", where, "repo"))
+        if "in" in area and area["in"] not in areas:
+            out.append(_err(f"{where}.in", f"unknown area '{area['in']}'", where, "in"))
+        if not isinstance(area.get("paths", []), list):
+            out.append(_err(f"{where}.paths", "must be a list", where, "paths"))
+        if "lead" not in area:
+            out.append(_err(where, "'lead' is required", where, "lead"))
+        else:
+            ref(f"{where}.lead", area["lead"], where, "lead")
+    claims: dict[tuple[Any, str], str] = {}
+    for name in areas:
+        seen, current = set(), name
+        while isinstance(areas.get(current), dict) and "in" in areas[current] and current not in seen:
+            seen.add(current)
+            current = areas[current]["in"]
+        if current in seen:
+            out.append(_err(f"areas.{name}", "'in' forms a loop", f"areas.{name}"))
+        elif isinstance(areas.get(current), dict) and isinstance(areas[name].get("paths", []), list):
+            repo = areas[current].get("repo") if repos else None  # the repo part counts only in a hub
+            for path in areas[name].get("paths") or [""]:
+                claim = (repo, str(path).replace("\\", "/").strip("/"))
+                if claim in claims:
+                    out.append(_err(f"areas.{name}", f"path '{claim[1] or '(whole repo)'}' is already in area "
+                                    f"'{claims[claim]}'; one path belongs to one area", f"areas.{name}"))
+                else:
+                    claims[claim] = name
+    return out
+
+
+def whole_repo_areas(data: dict[str, Any], repo: str) -> list[str]:
+    """The areas that cover the whole repo: `repo = "<repo>"`, no `in`, no `paths`."""
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    return [n for n, v in areas.items() if isinstance(v, dict) and v.get("repo") == repo and "in" not in v and "paths" not in v]
+
+
+def workspace_lead(data: dict[str, Any]) -> str:
+    """`[workspace].lead`, else the only musher, else ""."""
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    ws = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
+    if isinstance(ws.get("lead"), str):
+        return ws["lead"]
+    return next(iter(mushers)) if len(mushers) == 1 else ""
+
+
+def lead_of(data: dict[str, Any], repo: str) -> dict[str, Any]:
+    """The lead of a repo for the page: {area, lead, many}. `lead` is "" when the repo has no whole-repo area."""
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    found = whole_repo_areas(data, repo)
+    if not found:
+        return {"area": "", "lead": "", "many": []}
+    lead = areas[found[0]].get("lead")
+    return {"area": found[0], "lead": lead if isinstance(lead, str) else "", "many": found[1:]}
+
+
+def musher_state(parsed: Parsed) -> dict[str, Any]:
+    """The mushers for the lead select, the workspace lead and a reason the page cannot edit `[mushers]`."""
+    out: dict[str, Any] = {"items": [], "workspace_lead": "", "problem": None, "areas_problem": None}
+    if parsed.problem:
+        return out
+    data = parsed.data
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    for name, raw in mushers.items():
+        github = raw.get("github") if isinstance(raw, dict) else None
+        out["items"].append({"id": name, "github": github if isinstance(github, str) else ""})
+    out["workspace_lead"] = workspace_lead(data)
+    out["problem"] = inline_table(parsed, "mushers", "musher")[2]
+    out["areas_problem"] = inline_table(parsed, "areas", "area")[2]
+    return out
+
+
+def clean_lead(raw: Any) -> tuple[str | None, list[dict[str, Any]]]:
+    """The `lead` of the dialog: None when it was not sent (leave the areas alone), "" for none, else a musher id."""
+    if raw is None:
+        return None, []
+    if not isinstance(raw, str):
+        return None, [_err("lead", "must be text", None, "lead")]
+    return raw.strip(), []
+
+
+def insert_line(lines: list[str], span: tuple[int, int] | None, found: dict[str, int], new_line: str, eol: str) -> None:
+    """Put one new line after the last table line (or right after the header)."""
+    at = max(found.values()) + 1 if found else span[0] + 1
+    if at > len(lines) or (at == len(lines) and lines and not lines[-1].endswith("\n")):
+        lines[-1] += eol
+        lines.append(new_line)
+    else:
+        lines.insert(at, new_line + eol)
+
+
+def block_end(lines: list[str], span: tuple[int, int]) -> int:
+    """The line after the last line of a table that has code or a comment (the blank lines at its end are left out)."""
+    end = span[1]
+    while end - 1 > span[0] and not lines[end - 1].strip():
+        end -= 1
+    return end
+
+
+def put_after(lines: list[str], span: tuple[int, int], block: list[str], eol: str) -> None:
+    """Put a new table after the table `span`, with one blank line before and one after."""
+    at = block_end(lines, span)
+    if at == len(lines) and lines and not lines[-1].endswith("\n"):
+        lines[-1] += eol
+    lines[at:at] = [eol, *block]
+    nxt = at + 1 + len(block)
+    if nxt < len(lines) and lines[nxt].strip():
+        lines.insert(nxt, eol)
+
+
+def table_gap(lines: list[str], found: dict[str, int], name: str) -> tuple[str, str]:
+    return repo_gap(lines, found, name)
+
+
+def area_apply(text: str, repo: str, lead: str, expected: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """Change the lead of a repo in `[areas]`: one line is changed, added or removed. `expected` follows the edit."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return text, [_err("file", parsed.problem)]
+    data = parsed.data
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    now = lead_of(data, repo)
+    if lead == now["lead"]:
+        return text, []
+    if lead and lead not in mushers:
+        return text, [_err("lead", f"unknown musher '{lead}'", None, "lead")]
+    span, found, problem = inline_table(parsed, "areas", "area")
+    if problem:
+        return text, [_err("lead", f"the lead cannot be changed here: {problem}", None, "lead")]
+    lines = list(parsed.lines)
+    eol = (eol_of(lines[span[0]]) if span else eol_of(lines[0]) if lines else "") or "\n"
+    if now["area"]:  # change or remove the line of the area
+        name = now["area"]
+        i = found[name]
+        code, comment = split_comment(lines[i].rstrip("\r\n"))
+        m = REPO_LINE.match(code)
+        old = areas[name]
+        if lead:
+            new = {**old, "lead": lead}
+            body = render_inline(new, AREA_ORDER)
+            new_code = f"{m['indent']}{name}{m['gap']}={m['gap2']}{body}"
+            trail = code[len(code.rstrip()):]
+            lines[i] = (with_comment(new_code, (len(code), comment)) if comment else new_code + trail) + eol_of(lines[i])
+            expected["areas"][name] = new
+        else:  # a whole-repo area has only `repo` and `lead`, and `lead` is required: the line goes
+            del lines[i]
+            del expected["areas"][name]
+            start, end = span
+            end -= 1
+            if len(found) == 1 and all(not l.strip() for l in lines[start + 1:end]):  # no area, no comment: the table goes
+                if end == len(lines) and start > 0 and not lines[start - 1].strip():
+                    start -= 1
+                del lines[start:end]
+                del expected["areas"]
+        return "".join(lines), []
+    if not lead:
+        return text, []
+    if repo in areas:
+        return text, [_err("lead", f"the area name '{repo}' is used by another area; nothing written", None, "lead")]
+    new = {"repo": repo, "lead": lead}
+    if span is not None:
+        indent, gap = table_gap(lines, found, repo)
+        insert_line(lines, span, found, f"{indent}{repo}{gap}= {render_inline(new, AREA_ORDER)}", eol)
+    else:  # a new table after [mushers] (a lead is a musher, so [mushers] is there), else at the end
+        block = ["[areas]" + eol, f"{repo} = {render_inline(new, AREA_ORDER)}" + eol]
+        ms = section(lines, "mushers")
+        if ms is not None:
+            put_after(lines, ms, block, eol)
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += eol
+            lines += ([eol] if lines and lines[-1].strip() else []) + block
+    expected.setdefault("areas", {})[repo] = new
+    return "".join(lines), []
+
+
+def musher_run(text: str, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """Add one musher line to `[mushers]`. Nothing is written here."""
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    span, found, problem = inline_table(parsed, "mushers", "musher")
+    if problem:
+        return refuse(422, _err("file", problem))
+    lines, data = list(parsed.lines), parsed.data
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    ident = payload.get("id")
+    ident = ident.strip() if isinstance(ident, str) else ""
+    github = payload.get("github")
+    github = github.strip() if isinstance(github, str) else ""
+    errors = []
+    if not MUSHER_ID.fullmatch(ident):
+        errors.append(_err("id", "use lowercase letters, digits, '-' and '_'", ident, "id"))
+    elif ident in mushers:
+        errors.append(_err("id", f"musher '{ident}' exists already", ident, "id"))
+    if github and not GH_LOGIN.fullmatch(github):
+        errors.append(_err("github", "a GitHub login: letters, digits and '-'", ident, "github"))
+    if errors:
+        return refuse(422, *errors, target=ident)
+    spec = {"github": github} if github else {}
+    expected = copy.deepcopy(data)
+    expected.setdefault("mushers", {})[ident] = spec
+    eol = (eol_of(lines[span[0]]) if span else eol_of(lines[0]) if lines else "") or "\n"
+    if span is not None:
+        indent, gap = table_gap(lines, found, ident)
+        insert_line(lines, span, found, f"{indent}{ident}{gap}= {render_inline(spec, ('github',))}", eol)
+    else:
+        block = ["[mushers]" + eol, f"{ident} = {render_inline(spec, ('github',))}" + eol]
+        anchor = next((i for t, i in headers(lines) if t == "areas"), None)
+        if anchor is not None:
+            while anchor > 0 and lines[anchor - 1].lstrip().startswith("#"):
+                anchor -= 1  # a comment right above the header belongs to it
+            lead = [eol] if anchor > 0 and lines[anchor - 1].strip() else []
+            lines[anchor:anchor] = [*lead, *block, eol]
+        else:
+            ws = section(lines, "workspace")
+            if ws is not None:
+                put_after(lines, ws, block, eol)
+            else:
+                if lines and not lines[-1].endswith("\n"):
+                    lines[-1] += eol
+                lines += ([eol] if lines and lines[-1].strip() else []) + block
+    return repo_finish(text, "".join(lines), data, expected, ident, base)
+
+
 def describe_users(users: dict[str, list[str]]) -> str:
     return "; ".join(f"{k}: {', '.join(v)}" for k, v in users.items() if v)
+
+
+# --- gates: suggest checks and find files (reads local files only, never runs anything) ----------------------
+SUGGEST_READ = 100_000   # bytes read from one file
+SKIP_DIRS = {".git", "node_modules", ".venv", ".mush", "__pycache__", "venv", "target", "dist", "build"}
+FILE_DEPTH = 3
+FILE_CAP = 200
+DOCKERFILE = re.compile(r"(?i)^(dockerfile(\..+)?|.+\.dockerfile)$")
+COMPOSE = re.compile(r"(?i)^(docker-)?compose.*\.ya?ml$")
+MAKE_TARGETS = ("test", "check", "lint")
+NODE_LOCKS = (  # lockfile, install, run-a-script prefix (npm test is `npm test`; the others are `<tool> <script>`)
+    ("pnpm-lock.yaml", "pnpm install --frozen-lockfile", "pnpm"),
+    ("yarn.lock", "yarn install --frozen-lockfile", "yarn"),
+    ("package-lock.json", "npm ci --no-audit --no-fund", "npm"),
+    ("npm-shrinkwrap.json", "npm ci --no-audit --no-fund", "npm"),
+)
+# (marker file or glob at the repo root, [(command, reason)]); the rules with code are below
+SIMPLE_RULES = (
+    ("Cargo.toml", [("cargo test", "Cargo.toml: run the Rust tests"),
+                    ("cargo clippy -- -D warnings", "Cargo.toml: lint, and fail on a warning")]),
+    ("go.mod", [("go test ./...", "go.mod: run the Go tests"), ("go vet ./...", "go.mod: find common Go mistakes")]),
+)
+DOTNET_GLOBS = ("*.sln", "*.csproj", "*/*.csproj")
+
+
+def repo_text(folder: Path, name: str) -> str | None:
+    """A small file of the repo as text; None when it is missing, too odd or not a plain file."""
+    file = folder / name
+    try:
+        if file.is_symlink() or not file.is_file():
+            return None
+        with file.open("rb") as handle:
+            return handle.read(SUGGEST_READ).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def suggest_node(folder: Path) -> list[tuple[str, str]]:
+    text = repo_text(folder, "package.json")
+    if text is None:
+        return []
+    try:
+        scripts = json.loads(text).get("scripts")
+    except (ValueError, AttributeError):
+        scripts = None
+    scripts = scripts if isinstance(scripts, dict) else {}
+    lock, install, tool = next(((f, i, t) for f, i, t in NODE_LOCKS if (folder / f).is_file()),
+                               (None, "npm install --no-audit --no-fund", "npm"))
+    out = [(install, f"package.json and {lock}: install exactly the locked packages" if lock
+            else "package.json (no lockfile): install the packages")]
+    for script in ("test", "build", "lint"):
+        if script in scripts:
+            cmd = f"{tool} test" if script == "test" else f"{tool} run {script}"
+            out.append((cmd, f'package.json has a "{script}" script'))
+    return out
+
+
+def suggest_python(folder: Path) -> list[tuple[str, str]]:
+    names = [n for n in ("pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini") if (folder / n).is_file()]
+    reqs = sorted(p.name for p in folder.glob("requirements*.txt") if p.is_file())
+    if not names and not reqs:
+        return []
+    texts = {n: repo_text(folder, n) or "" for n in [*names, *reqs]}
+    all_text = "\n".join(texts.values()).lower()
+    out: list[tuple[str, str]] = []
+    if "requirements.txt" in reqs:
+        out.append(("python -m pip install -r requirements.txt", "requirements.txt: install the packages"))
+    if "pyproject.toml" in names:
+        out.append(("python -m pip install -e .", "pyproject.toml: install the project"))
+    if (folder / "tests").is_dir() or (folder / "test").is_dir() or "pytest" in all_text:
+        why = "a tests/ folder" if (folder / "tests").is_dir() else "pytest is mentioned in the project files"
+        out.append(("python -m pytest -q", why + ": run the tests"))
+    if "ruff" in all_text or (folder / "ruff.toml").is_file() or (folder / ".ruff.toml").is_file():
+        out.append(("ruff check .", "ruff is set up: lint"))
+    return out
+
+
+def suggest_make(folder: Path) -> list[tuple[str, str]]:
+    text = repo_text(folder, "Makefile")
+    if text is None:
+        return []
+    return [(f"make {t}", f"Makefile has a {t} target") for t in MAKE_TARGETS
+            if re.search(rf"^{t}\s*:(?!=)", text, re.M)]
+
+
+def suggest_dotnet(folder: Path) -> list[tuple[str, str]]:
+    found = [p for g in DOTNET_GLOBS for p in folder.glob(g) if p.is_file()]
+    return [("dotnet test", f"{found[0].name}: run the .NET tests")] if found else []
+
+
+def suggest_for_dir(folder: Path) -> list[tuple[str, str]]:
+    out = [*suggest_node(folder), *suggest_python(folder)]
+    for marker, rules in SIMPLE_RULES:
+        if (folder / marker).is_file():
+            out += rules
+    return out + suggest_make(folder) + suggest_dotnet(folder)
+
+
+def gate_repo_dirs(path: Path, repo: str) -> tuple[list[tuple[str, Path | None, str]], dict[str, Any] | None]:
+    """The local copies to scan: [(repo label, folder or None, shown path)]; or an error body.
+    Without [repos] the workspace is the repo. `repo` empty: the default gate, so every clone of a hub."""
+    ws = path.parent
+    data = parse_text(read_file(path)[2]).data
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    if not repos:
+        if repo:
+            return [], {"ok": False, "errors": [_err("repo", "this file has no [repos]; use the default gate")]}
+        return [("", ws, ".")], None
+    if repo and (repo not in repos or not NAME.fullmatch(repo)):
+        return [], {"ok": False, "errors": [_err("repo", f"unknown repo '{repo}'")]}
+    out = []
+    for name in ([repo] if repo else [r for r in repos if NAME.fullmatch(r)]):
+        shown = f".mush/repos/{name}"
+        folder = inside(ws, shown)
+        out.append((name, folder if folder and folder.is_dir() else None, shown))
+    return out, None
+
+
+def gate_suggest(path: Path, repo: str) -> tuple[int, dict[str, Any]]:
+    dirs, error = gate_repo_dirs(path, repo)
+    if error:
+        return 422, error
+    many = bool(not repo and dirs and dirs[0][0])   # the default gate of a hub: label each repo
+    suggestions: list[dict[str, str]] = []
+    missing = []
+    for name, folder, shown in dirs:
+        if folder is None:
+            missing.append((name, shown))
+            continue
+        seen = set()
+        for command, reason in suggest_for_dir(folder):
+            if command not in seen:
+                seen.add(command)
+                suggestions.append({"command": command, "reason": reason, **({"repo": name} if many else {})})
+    message = ""
+    if missing:
+        message = " ".join(f"No local copy of {n} at {p}. Run mush once to clone it, or type the checks." for n, p in missing)
+    elif not suggestions:
+        message = "No known project files found (package.json, pyproject.toml, Cargo.toml, go.mod, Makefile, .sln). Type the checks."
+    return 200, {"ok": True, "suggestions": suggestions, "message": message}
+
+
+def find_gate_files(root: Path, prefix: str, base: Path, label: str = "") -> list[dict[str, str]]:
+    """Dockerfiles and compose files under `root`, at most FILE_DEPTH folders deep; `prefix` goes before the path."""
+    out: list[dict[str, str]] = []
+    root = root.resolve()
+    for folder, dirs, files in os.walk(root):
+        rel_parts = Path(folder).relative_to(root).parts
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and len(rel_parts) < FILE_DEPTH
+                         and not (Path(folder) / d).is_symlink())
+        for name in sorted(files):
+            full = Path(folder) / name
+            if full.is_symlink() or not full.resolve().is_relative_to(base.resolve()):
+                continue
+            kind = "image" if DOCKERFILE.match(name) else "services" if COMPOSE.match(name) else None
+            if kind:
+                out.append({"kind": kind, "value": prefix + "/".join((*rel_parts, name)), "label": label})
+        if len(out) >= FILE_CAP:
+            break
+    return out[:FILE_CAP]
+
+
+def gate_files(path: Path, repo: str) -> tuple[int, dict[str, Any]]:
+    dirs, error = gate_repo_dirs(path, repo)
+    if error:
+        return 422, error
+    ws = path.parent
+    many = bool(not repo and dirs and dirs[0][0])
+    items: list[dict[str, str]] = []
+    missing = []
+    for name, folder, shown in dirs:
+        if folder is None:
+            missing.append((name, shown))
+        else:
+            items += find_gate_files(folder, "", folder, name if many else "")
+    hub = inside(ws, "gates")
+    if hub and hub.is_dir():
+        found = find_gate_files(hub, "hub:gates/", ws)
+        mine = f"hub:gates/{repo}/" if repo else ""
+        items += sorted(found, key=lambda i: not (mine and i["value"].startswith(mine)))
+    message = " ".join(f"No local copy of {n} at {p}. Run mush once to clone it, or type the path." for n, p in missing)
+    return 200, {"ok": True, "image": [i for i in items if i["kind"] == "image"],
+                 "services": [i for i in items if i["kind"] == "services"], "message": message}
 
 
 # --- the file ---------------------------------------------------------------------------------------------
@@ -2073,10 +3444,12 @@ def state(path: Path) -> dict[str, Any]:
     ctx = context(path.parent)
     out: dict[str, Any] = {"path": str(path), "project": project(path), "base": digest(raw), "problem": parsed.problem,
                            "errors": [] if parsed.problem else check(parsed.data, ctx),
-                           "warnings": [] if parsed.problem or not isinstance(parsed.data.get("agents"), dict)
-                           else agent_warnings(parsed.data["agents"]),
+                           "warnings": [] if parsed.problem else [
+                               *(agent_warnings(parsed.data["agents"]) if isinstance(parsed.data.get("agents"), dict) else []),
+                               *gate_warnings(parsed.data)],
+                           "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
                            "models": [], "agents": [], "flows": [], "style": {"values": {}, "info": {}, "comment": ""},
-                           "saved": {s: sec_text(text, s) for s in (*SECTIONS, *ONE)},
+                           "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": read_connections()[0], "conditions": read_conditions()[0],
                            "triggers": TRIGGERS}
@@ -2133,6 +3506,64 @@ def apply(path: Path, sec: str, op: str, name: str | None, payload: dict[str, An
             for file_path, content in result.writes:
                 snapshot_prompt(path.parent, file_path, content)
                 atomic_write(file_path, content.encode("utf-8"))
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+def apply_gate(path: Path, op: str, repo: str, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """Add, edit or delete the default gate (`repo` is "") or the gate of one repo."""
+    with LOCK:
+        raw, bom, text = read_file(path)
+        base = payload.get("base")
+        if base and base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        result = gate_run(text, op, repo, payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.text is not None:
+            moved = payload.get("new_repo")
+            body["preview"] = gate_text(result.text, moved if op == "edit" and repo and isinstance(moved, str) and moved else repo)
+            body["changed"] = changed_lines(gate_text(text, repo), body["preview"])
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+def apply_repo(path: Path, op: str, name: str | None, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """Add, edit (or rename) or delete one repo line of `[repos]`."""
+    with LOCK:
+        raw, bom, text = read_file(path)
+        base = payload.get("base")
+        if base and base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        result = repo_run(text, op, name, payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            body["preview"] = repos_text(result.text)
+            body["changed"] = changed_lines(repos_text(text), body["preview"])
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+def apply_musher(path: Path, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """Add one musher line to `[mushers]`."""
+    with LOCK:
+        raw, bom, text = read_file(path)
+        base = payload.get("base")
+        if base and base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        result = musher_run(text, payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.text is not None:
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
             save(path, raw, bom, result.text or text)
             body["state"] = state(path)
         return (200 if result.ok else result.status), body
@@ -2538,6 +3969,41 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(*prompt_api(method, parts[2:], payload, path))
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
+            if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
+                fn = gate_suggest if parts[1] == "gate-suggest" else gate_files
+                return self.reply(*fn(path, query.get("repo", [""])[0]))
+            if parts == ["api", "mushers"] and method == "POST":
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                return self.reply(*apply_musher(path, payload, dry))
+            if parts[:2] == ["api", "repos"] and len(parts) <= 3:
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                name = parts[2] if len(parts) == 3 else None
+                if method == "POST" and name is None:
+                    return self.reply(*apply_repo(path, "add", None, payload, dry))
+                if method in ("PUT", "DELETE") and name:
+                    return self.reply(*apply_repo(path, "edit" if method == "PUT" else "delete", name, payload, dry))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] in (["api", "gate"], ["api", "gates"]) and len(parts) == (2 if parts[1] == "gate" else 3):
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                repo = "" if parts[1] == "gate" else parts[2]
+                if method == "DELETE" and query.get("drop"):
+                    payload["drop"] = query["drop"][0]
+                ops = {"POST": "add", "PUT": "edit", "DELETE": "delete"}
+                if method not in ops:
+                    return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+                return self.reply(*apply_gate(path, ops[method], repo, payload, dry))
             if len(parts) >= 2 and parts[0] == "api" and parts[1] in (*SECTIONS, *ONE) and len(parts) <= 3:
                 sec, name = parts[1], parts[2] if len(parts) == 3 else None
                 payload = self.body(method)
@@ -2583,9 +4049,11 @@ class Handler(BaseHTTPRequestHandler):
             if payload is None:
                 return None
             text = payload.get("text")
-            if not isinstance(text, str) or len(text) > MAX_TEXT:
-                return self.reply(*skill_reply(422, "text: the new SKILL.md"))
-            atomic_write(folder / "SKILL.md", text.replace("\r\n", "\n").encode("utf-8"))
+            text = text.replace("\r\n", "\n") if isinstance(text, str) else text
+            problem = skill_text_error(text, check_name=True)
+            if problem:
+                return self.reply(*skill_reply(422, problem))
+            atomic_write(folder / "SKILL.md", text.encode("utf-8"))
             return self.reply(200, {"ok": True, "errors": []})
         with LOCK:
             users = skill_users(parse_text(read_file(path)[2]).data, ref)

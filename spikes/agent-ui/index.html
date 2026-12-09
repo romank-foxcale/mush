@@ -55,6 +55,18 @@
   .warn { font-size:12px; color:#b54708; font-family:inherit; margin-top:2px; }
   .foot { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
   .hidden { display:none; }
+  /* View first, then Edit: in view mode the fieldset is disabled and the buttons inside it are hidden. */
+  fieldset.vf { border:0; margin:0; padding:0; min-width:0; }
+  fieldset.vf:disabled button { display:none; }
+  fieldset.vf:disabled :is(input, select, textarea) { background:#f9fafb; color:#1d2433; }
+  .vreason { font-size:13px; margin:6px 0; }
+  /* The Edit button and the reason sit at the top right of every View/Edit dialog, next to the title. */
+  .dhead { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .dhead h3 { flex:1; min-width:0; }
+  .dhead .hact { display:flex; flex-direction:column; align-items:flex-end; max-width:45%; text-align:right; }
+  .dhead .hact .vreason { margin:4px 0 0; }
+  details.gatehelp > summary { cursor:pointer; font-size:13px; font-weight:600; margin:6px 0; }
+  details.gatehelp[open] > summary { margin-bottom:8px; }
   .card { border:1px solid var(--line); border-radius:8px; padding:6px 12px 10px; margin:8px 0; background:#fbfcfd; }
   .card .top { display:flex; align-items:center; gap:4px; justify-content:space-between; margin-top:4px; }
   .card .top strong { font-size:12px; }
@@ -126,6 +138,11 @@
   svg .loopbadge path.arc { fill:none; stroke:#667085; stroke-width:1.4; }
   svg .loopbadge path.tip { fill:#667085; }
   svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
+  svg .gatebadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .gatebadge path.sh { fill:#eef7f0; stroke:#667085; stroke-width:1.3; stroke-linejoin:round; }
+  svg .gatebadge path.ck { fill:none; stroke:#2e9e4f; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  svg .toolicon path, svg .toolicon circle { fill:none; stroke:#667085; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
+  svg .toolicon circle.pupil { fill:#667085; stroke:none; }
   svg .node.sel .shape { stroke:var(--accent); stroke-width:2.5; }
   svg .node text { font:12px system-ui, sans-serif; pointer-events:none; fill:#1d2433; }
   svg .node text.sub { font-size:10.5px; fill:var(--muted); }
@@ -167,6 +184,33 @@
   .skrow .nm { font-weight:600; }
   .skrow .ds { color:var(--muted); font-size:12px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .skrow a { font-size:12px; color:var(--accent); cursor:pointer; }
+  /* gates */
+  ul.help { margin:4px 0 0; padding-left:20px; font-size:13px; }
+  ul.help li { margin:2px 0; }
+  .gtarget .envs { display:grid; gap:2px; margin:4px 0; }
+  .gtarget .envs label.inline { margin:0; align-items:baseline; }
+  .gtarget .envs .why { font-size:12px; color:var(--muted); }
+  .gtarget .envs code, ul.help code { font:12px ui-monospace, Consolas, monospace; }
+  .gline { margin:2px 0; }
+  .gdiagram { display:block; width:100%; max-width:640px; height:auto; margin:8px 0 2px; }
+  .gdiagram text { font:12px system-ui, "Segoe UI", sans-serif; fill:#1d2433; text-anchor:middle; dominant-baseline:central; }
+  .gdiagram .box { fill:#fff; stroke:var(--line); stroke-width:1.2; }
+  .gdiagram .gatebox { fill:#eef2ff; stroke:var(--accent); }
+  .gdiagram .pass { fill:#ecfdf3; stroke:#abefc6; }
+  .gdiagram .fail { fill:var(--badbg); stroke:#fda29b; }
+  .gdiagram .ln { stroke:var(--muted); stroke-width:1.4; fill:none; }
+  .gdiagram .lnfail { stroke:var(--bad); stroke-dasharray:4 3; }
+  .gdiagram .tp { fill:var(--ok); font-weight:600; }
+  .gdiagram .tf { fill:var(--bad); font-weight:600; }
+  .gdiagram marker path { fill:var(--muted); }
+  .gdiagram marker.mf path { fill:var(--bad); }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
+  .chip { font:12px ui-monospace, Consolas, monospace; padding:2px 8px; border-radius:10px; background:#eef2ff; border-color:#c7d2fe; color:var(--accent); }
+  .chip:disabled { background:#f2f4f7; border-color:var(--line); color:var(--muted); cursor:default; }
+  .chip .rp { font-family:system-ui, sans-serif; color:var(--muted); }
+  .gpick { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .gpick select { width:auto; max-width:100%; }
+  .gpick input[type=text] { flex:1; min-width:180px; }
 </style>
 </head>
 <body>
@@ -180,6 +224,8 @@
   <a href="#prompts" data-tab="prompts">Prompts</a>
   <a href="#skills" data-tab="skills">Skills</a>
   <a href="#style" data-tab="style">Reply Style</a>
+  <a href="#repos" data-tab="repos">Repos</a>
+  <a href="#gates" data-tab="gates">Gates</a>
   <a href="#flow" data-tab="flow">Flow</a>
 </nav>
 <main>
@@ -256,6 +302,88 @@
     </details>
   </section>
 
+  <section class="tab hidden" id="tab-repos">
+    <details class="panel gatehelp" style="margin-bottom:12px">
+      <summary>What is a repo here?</summary>
+      <ul class="help">
+        <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
+        <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
+        <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
+        <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
+        <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
+      </ul>
+    </details>
+    <div class="bar">
+      <span class="hint" id="r-count"></span>
+      <span class="row" style="margin:0">
+        <button class="primary" id="r-add">+ Repo</button>
+      </span>
+    </div>
+    <div id="r-hint" class="hint hidden" style="margin-bottom:6px"></div>
+    <table>
+      <thead><tr><th>Repo</th><th>Url</th><th>Branch</th><th>After</th><th>Extra checks</th><th>Lead</th><th>Gate and use</th><th></th></tr></thead>
+      <tbody id="r-rows"></tbody>
+    </table>
+    <details class="pv" data-key="r-saved">
+      <summary>[repos] as saved</summary>
+      <pre id="r-saved"></pre>
+    </details>
+  </section>
+
+  <section class="tab hidden" id="tab-gates">
+    <details class="panel gatehelp" style="margin-bottom:12px">
+      <summary>What is a gate?</summary>
+      <svg class="gdiagram" viewBox="0 0 610 150" role="img" aria-label="Agent writes code, the gate runs the checks. A pass gets a stamp and then a push. A fail goes back to the writer.">
+        <defs>
+          <marker id="gar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
+          <marker id="garf" class="mf" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
+        </defs>
+        <rect class="box" x="4" y="45" width="116" height="36" rx="6"/><text x="62" y="63">Agent writes code</text>
+        <rect class="box gatebox" x="150" y="38" width="170" height="50" rx="6"/>
+        <text x="235" y="55">Gate runs the checks</text><text x="235" y="72">(in the chosen env)</text>
+        <path class="ln" d="M120,63 H148" marker-end="url(#gar)"/>
+        <path class="ln" d="M320,55 C340,55 340,26 356,26" marker-end="url(#gar)"/>
+        <path class="ln lnfail" d="M320,71 C340,71 340,106 356,106" marker-end="url(#garf)"/>
+        <rect class="box pass" x="358" y="14" width="50" height="24" rx="12"/><text class="tp" x="383" y="26">Pass</text>
+        <path class="ln" d="M408,26 H436" marker-end="url(#gar)"/>
+        <rect class="box" x="438" y="10" width="64" height="32" rx="6"/><text x="470" y="26">Stamp</text>
+        <path class="ln" d="M502,26 H530" marker-end="url(#gar)"/>
+        <rect class="box" x="532" y="10" width="64" height="32" rx="6"/><text x="564" y="26">Push</text>
+        <rect class="box fail" x="358" y="94" width="50" height="24" rx="12"/><text class="tf" x="383" y="106">Fail</text>
+        <path class="ln lnfail" d="M408,106 H436" marker-end="url(#garf)"/>
+        <rect class="box" x="438" y="90" width="130" height="32" rx="6"/><text x="503" y="106">Writer tries again</text>
+        <path class="ln lnfail" d="M503,122 V140 H62 V83" marker-end="url(#garf)"/>
+      </svg>
+      <div class="hint">Review starts only after a pass.</div>
+      <ul class="help">
+        <li>A gate is a command, or a list of commands, that proves the code works. All of them must pass.</li>
+        <li>mush runs the gate in the environment you choose: on the host, or in mise, pixi, nix or Docker.</li>
+        <li>No agent says the code works. A passing gate run does. A pass puts a stamp on the tree, and a push needs the stamp.</li>
+        <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
+        <li>In a flow, "Run the gate after this step" runs the gate after a writer step. Review starts only after a pass. A fail sends the work back.</li>
+        <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
+      </ul>
+    </details>
+    <div class="bar">
+      <span class="hint" id="g-count"></span>
+      <span class="row" style="margin:0">
+        <button class="primary" id="g-adddef">+ Default gate</button>
+        <button class="primary" id="g-addrepo">+ Repo gate</button>
+        <span class="hint hidden" id="g-norepos">Add repos in the Repos tab first. <a href="#repos">Go to the Repos tab</a></span>
+      </span>
+    </div>
+    <div id="g-warn"></div>
+    <div id="g-hint" class="hint hidden" style="margin-bottom:6px"></div>
+    <table>
+      <thead><tr><th>Gate</th><th>Targets</th><th>Comment</th><th></th></tr></thead>
+      <tbody id="g-rows"></tbody>
+    </table>
+    <details class="pv" data-key="g-saved">
+      <summary>[gate] and [gates] as saved</summary>
+      <pre id="g-saved"></pre>
+    </details>
+  </section>
+
   <section class="tab hidden" id="tab-flow">
     <div class="bar">
       <span>
@@ -300,8 +428,12 @@
   <form id="form" method="dialog" autocomplete="off">
     <div class="dlg">
       <div style="overflow:auto; max-height:92vh">
-        <h3 id="title">Model</h3>
+        <div class="dhead">
+          <h3 id="title">Model</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="m-edit">Edit</button><div class="warn vreason hidden" id="m-reason"></div></div>
+        </div>
         <div id="general" class="err"></div>
+        <fieldset class="vf">
         <label for="f-name">Name</label>
         <input type="text" id="f-name">
         <div class="err" id="err-name"></div>
@@ -331,9 +463,11 @@
           <pre id="diff"></pre>
           <div class="hint" style="margin-top:6px">A rename also changes <code>model</code> in the flow nodes that name the model.</div>
         </details>
+        </fieldset>
         <div class="foot">
-          <button type="button" id="cancel">Cancel</button>
-          <button type="button" class="primary" id="save">Save</button>
+          <button type="button" class="vonly" id="m-close">Close</button>
+          <button type="button" class="eonly" id="cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="save">Save</button>
         </div>
       </div>
     </div>
@@ -344,8 +478,12 @@
   <form method="dialog" autocomplete="off">
     <div class="dlg">
       <div style="overflow:auto; max-height:92vh">
-        <h3 id="a-title">Agent</h3>
+        <div class="dhead">
+          <h3 id="a-title">Agent</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button><div class="warn vreason hidden" id="a-reason"></div></div>
+        </div>
         <div id="a-general" class="err"></div>
+        <fieldset class="vf">
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
         <label for="a-prompt">Prompt</label>
@@ -379,9 +517,127 @@
           <pre id="a-diff"></pre>
           <div class="hint" style="margin-top:6px">A rename also changes the <code>agent</code> of the flow nodes that name the agent.</div>
         </details>
+        </fieldset>
         <div class="foot">
-          <button type="button" id="a-cancel">Cancel</button>
-          <button type="button" class="primary" id="a-save">Save</button>
+          <button type="button" class="vonly" id="a-close">Close</button>
+          <button type="button" class="eonly" id="a-cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="a-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rdlg" style="width:min(640px, 96vw)">
+  <form id="rform" method="dialog" autocomplete="off">
+    <div class="dlg">
+      <div style="overflow:auto; max-height:92vh">
+        <div class="dhead">
+          <h3 id="r-title">Repo</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="r-edit">Edit</button><div class="warn vreason hidden" id="r-reason"></div></div>
+        </div>
+        <div id="r-general" class="err"></div>
+        <fieldset class="vf">
+        <label for="r-name">Name</label>
+        <input type="text" id="r-name" placeholder="api">
+        <div class="hint">Lowercase letters, digits, - and _. Other blocks use this name. A rename works only when no other block names the repo.</div>
+        <div class="err" data-rerr="name"></div>
+        <label for="r-url">Url</label>
+        <input type="text" id="r-url" placeholder="github.com/acme/api">
+        <div class="hint">Required, e.g. github.com/acme/api</div>
+        <div class="err" data-rerr="url"></div>
+        <label for="r-branch">Branch <span class="hint">(optional)</span></label>
+        <input type="text" id="r-branch" placeholder="develop">
+        <div class="hint">The branch that trails start from.</div>
+        <div class="err" data-rerr="branch"></div>
+        <label>After <span class="hint">(optional)</span></label>
+        <div class="chk" id="r-after"></div>
+        <div class="hint">This repo is built and gated after the repos you tick, and gets them as dependencies. No cycles.</div>
+        <div class="err" data-rerr="after"></div>
+        <label for="r-extra">Extra checks <span class="hint">(optional)</span></label>
+        <select id="r-extra"></select>
+        <div class="hint" id="r-extra-why"></div>
+        <div class="err" data-rerr="extra_checks"></div>
+        <label for="r-lead">Lead <span class="hint">(optional)</span></label>
+        <div class="row" style="margin:0">
+          <select id="r-lead"></select>
+          <button type="button" id="r-newm">+ New musher</button>
+        </div>
+        <div class="hint">The lead is the person who approves plans and reviews for this repo.</div>
+        <div class="hint" id="r-lead-note"></div>
+        <div class="err" data-rerr="lead"></div>
+        <div class="panel hidden" id="r-mform" style="margin-top:6px">
+          <label for="m-id">Musher id</label>
+          <input type="text" id="m-id" placeholder="alex">
+          <div class="hint">Lowercase letters, digits, - and _.</div>
+          <div class="err" data-merr="id"></div>
+          <label for="m-gh">GitHub login <span class="hint">(optional)</span></label>
+          <input type="text" id="m-gh" placeholder="alex-example">
+          <div class="hint">Used to match PR authors and reviewers.</div>
+          <div class="err" data-merr="github"></div>
+          <div class="err" id="m-general"></div>
+          <div class="row"><button type="button" class="primary" id="m-add">Add musher</button> <button type="button" id="m-cancel">Cancel</button></div>
+        </div>
+        <details class="pv" data-key="r-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 class="small">[repos] as it will be saved</h3>
+          <pre id="r-preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="r-diff"></pre>
+        </details>
+        </fieldset>
+        <div class="foot">
+          <button type="button" class="vonly" id="r-close">Close</button>
+          <button type="button" class="eonly" id="r-cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="r-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="gdlg" style="width:min(820px, 96vw)">
+  <form id="gform" method="dialog" autocomplete="off">
+    <div class="dlg">
+      <div style="overflow:auto; max-height:92vh">
+        <div class="dhead">
+          <h3 id="g-title">Gate</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="g-edit">Edit</button><div class="warn vreason hidden" id="g-reason"></div></div>
+        </div>
+        <div id="g-general" class="err"></div>
+        <fieldset class="vf">
+        <div class="hint" id="g-scope"></div>
+        <details class="pv" data-key="g-guide" style="margin-top:8px">
+          <summary>How to write a check</summary>
+          <ul class="help">
+            <li>A check is a shell command. It passes when it exits with code 0. Any other code is a fail.</li>
+            <li>All checks must pass. They run in order, so put the install step first.</li>
+            <li>The commands run from the repo root. Do not add <code>mise exec --</code> or <code>docker run</code>: mush adds the env prefix.</li>
+            <li>Python: <code>python -m pip install -r requirements.txt</code>, <code>ruff check .</code>, <code>python -m pytest -q</code></li>
+            <li>Node: <code>npm ci --no-audit --no-fund</code>, <code>npm test</code>, <code>npm run build</code></li>
+            <li>Rust: <code>cargo test</code>, <code>cargo clippy -- -D warnings</code></li>
+            <li>Go: <code>go test ./...</code>, <code>go vet ./...</code></li>
+            <li>Docker has no network (<code>--network none</code>) and a read-only file system. Put the dependencies in the image, not in a check.</li>
+            <li>Press "Suggest checks" on a target to get commands from the files of the repo. mush does not run them to find out.</li>
+          </ul>
+        </details>
+        <div id="g-targets"></div>
+        <button type="button" id="g-addtarget">+ Add target</button>
+        <div class="hint">A target is one platform the gate runs on. Every target must pass before a stamp.</div>
+        <label for="g-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
+        <input type="text" id="g-comment">
+        <details class="pv" data-key="g-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 id="g-preview-title" class="small">Preview</h3>
+          <pre id="g-preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="g-diff"></pre>
+        </details>
+        </fieldset>
+        <div class="foot">
+          <button type="button" class="vonly" id="g-close">Close</button>
+          <button type="button" class="eonly" id="g-cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="g-save">Save</button>
         </div>
       </div>
     </div>
@@ -390,15 +646,21 @@
 
 <dialog id="skdlg" style="width:min(720px, 96vw)">
   <div style="padding:16px 20px">
-    <h3 id="sk-title" style="margin:0 0 4px"></h3>
+    <div class="dhead">
+      <h3 id="sk-title" style="margin:0 0 4px"></h3>
+      <div class="hact"><button type="button" class="vonly primary vedit" id="sk-edit">Edit</button><div class="warn vreason hidden" id="sk-reason"></div></div>
+    </div>
     <div class="hint" id="sk-hint"></div>
+    <div class="hint" id="sk-desc"></div>
+    <div class="warn hidden" id="sk-copy"></div>
     <div id="sk-err" class="err"></div>
-    <textarea id="sk-text" style="margin-top:8px; min-height:320px"></textarea>
+    <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:320px"></textarea>
     <div class="hint" id="sk-files" style="margin-top:6px"></div>
     <div class="foot">
-      <button type="button" class="danger hidden" id="sk-delete">Delete</button>
-      <button type="button" class="primary hidden" id="sk-save">Save</button>
-      <button type="button" id="sk-close">Close</button>
+      <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
+      <button type="button" class="vonly" id="sk-close">Close</button>
+      <button type="button" class="eonly" id="sk-cancel">Cancel</button>
+      <button type="button" class="eonly primary" id="sk-save">Save</button>
     </div>
   </div>
 </dialog>
@@ -462,7 +724,9 @@ function el(tag, attrs = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") node.className = v; else if (k === "text") node.textContent = v;
-    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v === false || v == null) continue;   // a false boolean attribute is no attribute
+    else node.setAttribute(k, v === true ? "" : v);
   }
   for (const kid of kids) node.append(kid);
   return node;
@@ -494,7 +758,7 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
-  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderFlow();
+  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderFlow();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -509,6 +773,28 @@ function paintPreview(pre, diffPre, res) {
     res.preview.split("\n").slice(0, -1).forEach((line, i) => pre.append(el("div", {class: mark.has(i) ? "chg" : "", text: line || " "})));
   } else pre.textContent = "(no preview: " + ((res.errors || []).map(message).join("; ") || "error") + ")";
   diffPre.textContent = res.diff || "(no change)";
+}
+
+// View first, then Edit. One rule for the four dialogs (model, agent, gate, skill):
+// - "View" opens a dialog read-only: the fieldset.vf is disabled (its buttons are hidden by CSS), .vonly buttons show.
+// - "Edit" (.vedit) switches to edit mode: .eonly buttons (Cancel, Save) show. When `reason` is set, Edit is disabled
+//   and the reason is a visible line (.vreason).
+// - Cancel in edit mode returns to view mode with the saved values; Save closes the dialog; "Add" opens in edit mode.
+// - Esc and Close close the dialog; Esc with unsaved edits asks first.
+function setViewMode(dlg, on, reason = "") {
+  dlg.querySelectorAll("fieldset.vf").forEach((f) => { f.disabled = on; });
+  dlg.querySelectorAll(".vonly").forEach((b) => b.classList.toggle("hidden", !on));
+  dlg.querySelectorAll(".eonly").forEach((b) => b.classList.toggle("hidden", on));
+  dlg.querySelectorAll(".vedit").forEach((b) => { b.disabled = !!reason; b.title = reason || ""; });
+  const line = dlg.querySelector(".vreason");
+  line.textContent = on ? reason : "";
+  line.classList.toggle("hidden", !(on && reason));
+}
+const isEditing = (dlg) => !dlg.querySelector(".eonly").classList.contains("hidden");
+function guardClose(dlg, dirty) {   // Esc in edit mode with unsaved edits: ask first
+  dlg.addEventListener("cancel", (ev) => {
+    if (isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost.")) ev.preventDefault();
+  });
 }
 
 async function remove(sec, name, word) {
@@ -547,7 +833,7 @@ function renderModels() {
       el("td", {class: "mono", text: escText(s.escalate)}),
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
-        el("button", {text: "Edit", onclick: () => openModel("edit", a.name)}), " ",
+        el("button", {text: "View", onclick: () => openModel("edit", a.name, true)}), " ",
         el("button", {class: "danger", text: "Delete", onclick: () => remove("models", a.name, "model")}))));
   }
 }
@@ -717,12 +1003,13 @@ function escalateValue() {
   return {};
 }
 
-async function openModel(mode, name) {
+let msnap = "";
+async function openModel(mode, name, view = false) {
   await load();
   const item = name ? S.models.find((a) => a.name === name) : null;
   medit = {mode, orig: item ? item.name : null};
   const s = item ? item.spec : {cli: "claude"};
-  $("#title").textContent = mode === "add" ? "Add model" : "Edit model: " + item.name;
+  $("#title").textContent = mode === "add" ? "Add model" : (view ? "Model: " : "Edit model: ") + item.name;
   $("#f-name").value = item ? item.name : "";
   main = entryView(s, () => { syncEscalate(); mchanged(); });
   $("#main").replaceChildren(main.root);
@@ -730,7 +1017,9 @@ async function openModel(mode, name) {
   for (const entry of s.fallback || []) addFallback(entry);
   syncEscalate(s.escalate || {});
   $("#f-comment").value = item ? item.comment : "";
-  $("#dlg").showModal();
+  setViewMode($("#dlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
+  msnap = JSON.stringify(mcollect());
+  if (!$("#dlg").open) $("#dlg").showModal();
   mchanged();
 }
 
@@ -793,7 +1082,10 @@ async function msave() {
 }
 
 $("#m-add").addEventListener("click", () => openModel("add", null));
-$("#cancel").addEventListener("click", () => $("#dlg").close());
+$("#cancel").addEventListener("click", () => (medit.mode === "add" ? $("#dlg").close() : openModel("edit", medit.orig, true)));
+$("#m-close").addEventListener("click", () => $("#dlg").close());
+$("#m-edit").addEventListener("click", () => { $("#title").textContent = "Edit model: " + medit.orig; setViewMode($("#dlg"), false); mchanged(); });
+guardClose($("#dlg"), () => JSON.stringify(mcollect()) !== msnap);
 $("#save").addEventListener("click", msave);
 $("#add-fb").addEventListener("click", () => { addFallback(); mchanged(); });
 $("#f-name").addEventListener("input", mchanged);
@@ -824,7 +1116,7 @@ function renderAgents() {
       el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
-        el("button", {text: "Edit", onclick: () => openAgent("edit", a.name)}), " ",
+        el("button", {text: "View", onclick: () => openAgent("edit", a.name, true)}), " ",
         el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
   }
 }
@@ -971,12 +1263,13 @@ $("#a-editprompt").addEventListener("click", () => {
   goPrompt(promptValue());
 });
 
-async function openAgent(mode, name) {
+let asnap = "";
+async function openAgent(mode, name, view = false) {
   await load();
   const item = name ? S.agents.find((a) => a.name === name) : null;
   aedit = {mode, orig: item ? item.name : null, legacy: item ? item.spec.model : undefined};  // an old `model` key is kept
   const s = item ? item.spec : {};
-  $("#a-title").textContent = mode === "add" ? "Add agent" : "Edit agent: " + item.name;
+  $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
   $("#a-name").value = item ? item.name : "";
   fillPrompts(s.prompt || "");
   askills = new Set(s.skills || []);
@@ -991,7 +1284,9 @@ async function openAgent(mode, name) {
     el("option", {value: "user", text: "Agent to Person"}));
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
-  $("#adlg").showModal();
+  setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
+  asnap = JSON.stringify(acollect());
+  if (!$("#adlg").open) $("#adlg").showModal();
   drawJobs();
   await showPrompt(promptValue());
   achanged();
@@ -1037,7 +1332,10 @@ async function asave() {
 }
 
 $("#a-add").addEventListener("click", () => openAgent("add", null));
-$("#a-cancel").addEventListener("click", () => $("#adlg").close());
+$("#a-cancel").addEventListener("click", () => (aedit.mode === "add" ? $("#adlg").close() : openAgent("edit", aedit.orig, true)));
+$("#a-close").addEventListener("click", () => $("#adlg").close());
+$("#a-edit").addEventListener("click", () => { $("#a-title").textContent = "Edit agent: " + aedit.orig; setViewMode($("#adlg"), false); achanged(); });
+guardClose($("#adlg"), () => JSON.stringify(acollect()) !== asnap);
 $("#a-save").addEventListener("click", asave);
 for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
 for (const id of ["#a-tools", "#a-style"]) $(id).addEventListener("change", achanged);
@@ -1270,40 +1568,40 @@ function kRow(k) {
   const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}),
     el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
     el("span", {class: "hint", text: used}),
-    el("button", {type: "button", class: "small", text: k.source === "project" ? "Edit" : "View", onclick: () => openSkill(k.ref)}));
-  if (k.source !== "project") row.append(el("button", {type: "button", class: "small", text: "Customize", onclick: () => customizeSkill(k)}));
-  else row.append(el("button", {type: "button", class: "small danger", text: "Delete", onclick: () => deleteSkill(k)}));
+    el("button", {type: "button", class: "small", text: "View", onclick: () => openSkill(k.ref)}));
+  if (k.source === "project") row.append(el("button", {type: "button", class: "small danger", text: "Delete", onclick: () => deleteSkill(k)}));
   return row;
 }
 
 let skcur = null;
-async function openSkill(ref) {
+// View first: the text is read-only. Edit makes it editable. A project skill is saved in place; a Mush or Global skill
+// is saved as a project copy (<skill>-<project>-adapted) and the original stays unchanged.
+async function openSkill(ref, edit = false) {
   const res = await api("GET", "/api/skill?ref=" + encodeURIComponent(ref));
   if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
   skcur = res;
-  $("#sk-title").textContent = ref;
-  $("#sk-hint").textContent = res.editable ? "A skill of this project: edit and save SKILL.md." : "Read only. Customize copies it to skills/<skill>-<project>-adapted/ in this project.";
+  const item = (S.skill_items || []).find((k) => k.ref === ref) || {};
+  const src = {project: "This project", mush: "Mush", global: "Global"}[res.source] || res.source;
+  $("#sk-title").textContent = item.name || ref;
+  $("#sk-hint").textContent = "Source: " + src + (item.group ? " / " + item.group : "") + ". " + ref;
+  $("#sk-desc").textContent = item.description ? "Description: " + item.description : "";
   $("#sk-err").textContent = "";
   $("#sk-text").value = res.text;
-  $("#sk-text").readOnly = !res.editable;
   $("#sk-files").textContent = res.files.length ? "Other files: " + res.files.join(", ") : "No other files.";
-  $("#sk-save").classList.toggle("hidden", !res.editable);
   $("#sk-delete").classList.toggle("hidden", !res.editable);
-  $("#skdlg").showModal();
+  skMode(!edit);
+  if (!$("#skdlg").open) $("#skdlg").showModal();
 }
+function skMode(view) {
+  const why = !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
+  setViewMode($("#skdlg"), view, why);
+  $("#sk-text").readOnly = view;
+  const copy = !skcur.editable && !view;
+  $("#sk-copy").textContent = copy ? "Saving makes a project copy: " + skcur.copy_name + ". The original stays unchanged." : "";
+  $("#sk-copy").classList.toggle("hidden", !copy);
+}
+const skDirty = () => !!skcur && $("#sk-text").value !== skcur.text;
 const kLoseDraft = () => !kdirty() || confirm("The skill selection is not saved. Continue? It is lost.");
-async function customizeSkill(k) {
-  if (!kLoseDraft()) return;
-  const res = await api("POST", "/api/skill/customize", {ref: k.ref});
-  if (res.status === 409 && res.exists) {
-    if (confirm("skills/" + res.name + " exists already (a copy of " + k.ref + " for this project). Open it instead?")) openSkill(res.ref);
-    return;
-  }
-  if (!res.ok) { banner("bad", "Not customized: '" + k.ref + "'", (res.errors || []).map(message)); return; }
-  kopen.project = true;
-  await load();
-  banner("ok", "Copied " + k.ref + " to skills/" + res.name + "/ and set its name: line to " + res.name + ". An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
-}
 $("#k-filter").addEventListener("input", drawSkillList);
 $("#k-use").addEventListener("change", drawSkillList);
 $("#k-save").addEventListener("click", async () => {
@@ -1427,9 +1725,25 @@ async function deleteSkill(k) {
   banner("ok", "Deleted skills/" + k.name + "/ and removed it from [skills].use.");
 }
 $("#sk-close").addEventListener("click", () => $("#skdlg").close());
+$("#sk-edit").addEventListener("click", () => skMode(false));
+$("#sk-cancel").addEventListener("click", () => { $("#sk-text").value = skcur.text; $("#sk-err").textContent = ""; skMode(true); });
+guardClose($("#skdlg"), skDirty);
 $("#sk-save").addEventListener("click", async () => {
-  const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text: $("#sk-text").value});
-  if (res.ok) { $("#skdlg").close(); await load(); } else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
+  const text = $("#sk-text").value;
+  if (skcur.editable) {
+    const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text});
+    if (res.ok) { $("#skdlg").close(); await load(); banner("ok", "Saved " + skcur.ref + "."); }
+    else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
+    return;
+  }
+  if (!kLoseDraft()) return;
+  const k = (S.skill_items || []).find((x) => x.ref === skcur.ref) || {ref: skcur.ref, in_use: false};
+  const res = await api("POST", "/api/skill/customize", {ref: skcur.ref, text});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#skdlg").close();
+  kopen.project = true;
+  await load();
+  banner("ok", "Saved a project copy of " + k.ref + " as skills/" + res.name + "/. The original is unchanged. An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
 });
 $("#sk-delete").addEventListener("click", async () => {
   if (!confirm("Delete the folder of skill '" + skcur.ref + "'? This cannot be undone.")) return;
@@ -1499,6 +1813,536 @@ $("#s-save").addEventListener("click", async () => {
 });
 
 // =====================================================================================================
+// Tab: Repos ([repos]: one inline table per repo)
+// =====================================================================================================
+const R_EXTRA = [
+  ["", "not set", "The repo has no setting. The workspace setting ([flows.pr] extra_checks) is used, else ask."],
+  ["ask", "ask", "mush asks before each PR whether to run the extra checks."],
+  ["always", "always", "Every PR of this repo gets the extra checks before it is ready for review."],
+  ["never", "never", "Every PR of this repo opens ready for review, with no extra checks."],
+];
+let redit = null;        // {mode: "add" | "edit", orig: the repo name}
+let rseq = 0, rtimer = null, rlastOk = false, rsnap = "";
+
+function repoUse(users) {
+  const parts = [];
+  if (users.gates.length) parts.push("gate");
+  if (users.areas.length) parts.push("areas " + users.areas.join(", "));
+  if (users.repos.length) parts.push("after of " + users.repos.join(", "));
+  if (users.flows.length) parts.push("flows " + users.flows.join(", "));
+  return parts.length ? "Used by: " + parts.join("; ") : "Used by: nothing";
+}
+const wsLead = () => {   // what a repo with no lead area shows
+  const w = (S.mushers || {}).workspace_lead;
+  return w ? "(workspace lead: " + w + ")" : "(none)";
+};
+const GATE_TEXT = {own: "Gate: own gate", default: "Gate: default gate", none: "Gate: none"};
+
+function renderRepos() {
+  const r = S.repos || {items: [], problem: null};
+  $("#r-saved").textContent = S.saved.repos || "";
+  $("#r-count").textContent = r.items.length ? r.items.length + " repo(s)" : "No repos: the workspace folder is the one repo.";
+  $("#r-add").disabled = !!S.problem || !!r.problem;
+  const hint = $("#r-hint");
+  hint.textContent = r.problem ? "The repos cannot be edited here: " + r.problem : "";
+  hint.classList.toggle("hidden", !r.problem);
+  const rows = $("#r-rows");
+  rows.replaceChildren();
+  const errs = (name) => (S.errors || []).filter((e) => e.item === "repos." + name).map((e) => el("div", {class: "err", text: message(e)}));
+  if (!r.items.length) rows.append(el("tr", {}, el("td", {colspan: "8", class: "muted", text: "No repos yet."})));
+  for (const item of r.items) {
+    const s = item.spec;
+    rows.append(el("tr", {},
+      el("td", {class: "mono"}, item.name, item.comment ? el("div", {class: "hint", text: item.comment}) : "", ...errs(item.name)),
+      el("td", {class: "mono", text: s.url}),
+      el("td", {class: "mono", text: s.branch}),
+      el("td", {class: "mono", text: s.after.join(", ")}),
+      el("td", {class: "mono", text: s.extra_checks}),
+      el("td", {class: "mono"}, item.lead.lead || el("span", {class: "muted", text: wsLead()}),
+        item.lead.many.length ? el("div", {class: "hint", text: "More areas for the whole repo: " + item.lead.many.join(", ")}) : ""),
+      el("td", {}, el("div", {text: GATE_TEXT[item.gate]}), el("div", {class: "hint", text: repoUse(item.users)})),
+      el("td", {class: "actions"},
+        el("button", {text: "View", onclick: () => openRepo("edit", item.name, true)}), " ",
+        el("button", {class: "danger", text: "Delete", disabled: !!r.problem, onclick: () => deleteRepo(item.name)}))));
+  }
+}
+
+async function deleteRepo(name) {
+  if (!confirm("Delete the repo '" + name + "'? Its line in [repos] is removed.")) return;
+  const res = await api("DELETE", "/api/repos/" + encodeURIComponent(name) + "?base=" + S.base);
+  if (res.ok) { S = res.state; render(); banner("ok", "Deleted the repo '" + name + "'. " + OLD_FILE); return; }
+  const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));
+  banner("bad", "Not deleted: '" + name + "'" + (users.length ? " is named by:" : ""), users.length ? users : (res.errors || []).map(message));
+}
+
+function rcollect() {
+  const spec = {url: $("#r-url").value.trim(), branch: $("#r-branch").value.trim(), extra_checks: $("#r-extra").value,
+    after: [...$("#r-after").querySelectorAll("input:checked")].map((i) => i.value)};
+  const lead = $("#r-lead").value;
+  const name = $("#r-name").value.trim();
+  const out = {spec, lead, base: S.base};
+  if (redit.mode === "add") out.name = name; else if (name !== redit.orig) out.new_name = name;
+  return out;
+}
+const rpath = () => (redit.mode === "add" ? "/api/repos" : "/api/repos/" + encodeURIComponent(redit.orig));
+const rmethod = () => (redit.mode === "add" ? "POST" : "PUT");
+
+async function openRepo(mode, name, view = false) {
+  await load();
+  const item = mode === "edit" ? (S.repos.items.find((r) => r.name === name) || null) : null;
+  if (mode === "edit" && !item) return;
+  redit = {mode, orig: name || ""};
+  $("#r-title").textContent = mode === "add" ? "Add a repo" : (view ? "The repo " : "Edit the repo ") + name;
+  const s = item ? item.spec : {url: "", branch: "", after: [], extra_checks: ""};
+  $("#r-name").value = name || "";
+  $("#r-url").value = s.url; $("#r-branch").value = s.branch;
+  const box = $("#r-after");
+  box.replaceChildren();
+  const others = S.repos.items.filter((r) => r.name !== name);
+  for (const o of others) {
+    const c = el("input", {type: "checkbox", value: o.name});
+    c.checked = s.after.includes(o.name);
+    c.addEventListener("change", rchanged);
+    box.append(el("label", {class: "inline"}, c, o.name));
+  }
+  if (!others.length) box.append(el("span", {class: "hint", text: "No other repo yet."}));
+  const sel = $("#r-extra");
+  sel.replaceChildren(...R_EXTRA.map(([v, t]) => el("option", {value: v, text: t})));
+  sel.value = s.extra_checks;
+  fillLead(item ? item.lead.lead : "");
+  $("#r-lead-note").textContent = item && item.lead.many.length
+    ? "Several areas cover the whole repo (" + [item.lead.area, ...item.lead.many].join(", ") + "). This page shows and changes the first: " + item.lead.area + "." : "";
+  $("#r-mform").classList.add("hidden");
+  const why = S.problem ? "This file cannot be edited here: " + S.problem : S.repos.problem ? "The repos cannot be edited here: " + S.repos.problem : "";
+  setViewMode($("#rdlg"), view, why);
+  rsnap = JSON.stringify(rcollect());
+  rwhy();
+  if (!$("#rdlg").open) $("#rdlg").showModal();
+  rchanged();
+}
+
+// The lead select: the mushers of [mushers], and "none" (the workspace lead decides).
+function fillLead(value) {
+  const m = S.mushers || {items: [], workspace_lead: ""};
+  const w = m.workspace_lead;
+  const sel = $("#r-lead");
+  const none = "(none: " + (w ? "the workspace lead, " + w + ", decides" : "no workspace lead is set") + ")";
+  const opts = [el("option", {value: "", text: none})];
+  for (const u of m.items) opts.push(el("option", {value: u.id, text: u.id + (u.github ? " (" + u.github + ")" : "")}));
+  if (value && !m.items.some((u) => u.id === value)) opts.push(el("option", {value, text: value + " (not in [mushers])"}));
+  sel.replaceChildren(...opts);
+  sel.value = value;
+  const stuck = S.mushers && S.mushers.areas_problem;
+  sel.disabled = !!stuck;
+  sel.title = stuck ? "The lead cannot be edited here: " + stuck : "";
+  $("#r-newm").disabled = !!(S.mushers && S.mushers.problem);
+  $("#r-newm").title = S.mushers && S.mushers.problem ? "[mushers] cannot be edited here: " + S.mushers.problem : "";
+}
+
+async function addMusher() {
+  const res = await api("POST", "/api/mushers", {id: $("#m-id").value.trim(), github: $("#m-gh").value.trim(), base: S.base});
+  const slots = [...document.querySelectorAll("#r-mform [data-merr]")];
+  slots.forEach((n) => { n.textContent = ""; });
+  const general = [];
+  for (const e of res.errors || []) {
+    const slot = slots.find((n) => n.dataset.merr === e.field);
+    if (slot) slot.textContent = e.message; else general.push(message(e));
+  }
+  $("#m-general").replaceChildren(...general.map((t) => el("div", {text: t})));
+  if (!res.ok) { if (res.status === 409) await load(); return; }
+  const id = $("#m-id").value.trim();
+  S = res.state; render();
+  fillLead(id);
+  $("#m-id").value = ""; $("#m-gh").value = "";
+  $("#r-mform").classList.add("hidden");
+  rchanged();
+}
+
+function rwhy() { $("#r-extra-why").textContent = (R_EXTRA.find(([v]) => v === $("#r-extra").value) || R_EXTRA[0])[2]; }
+
+function rshowErrors(errors) {
+  const slots = [...document.querySelectorAll("#rdlg [data-rerr]")];
+  slots.forEach((n) => { n.textContent = ""; });
+  const general = [];
+  for (const e of errors) {
+    const slot = slots.find((n) => n.dataset.rerr === e.field);
+    if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
+    else general.push(message(e));
+  }
+  $("#r-general").replaceChildren(...general.map((t) => el("div", {text: t})));
+}
+
+function rchanged() {
+  if (!$("#rdlg").open) return;
+  rwhy();
+  clearTimeout(rtimer);
+  rlastOk = false; $("#r-save").disabled = true;
+  rtimer = setTimeout(rdry, 200);
+}
+
+async function rdry() {
+  const mine = ++rseq;
+  const res = await api(rmethod(), rpath() + "?dry=1", rcollect());
+  if (mine !== rseq) return;
+  rshowErrors(res.errors || []);
+  rlastOk = !!res.ok; $("#r-save").disabled = !res.ok;
+  paintPreview($("#r-preview"), $("#r-diff"), res);
+}
+
+async function rsave() {
+  if (!rlastOk) return;
+  const res = await api(rmethod(), rpath(), rcollect());
+  if (res.ok) {
+    const name = $("#r-name").value.trim();
+    S = res.state; $("#rdlg").close(); render();
+    banner("ok", (redit.mode === "add" ? "Added the repo '" : "Saved the repo '") + name + "'. " + OLD_FILE);
+  } else {
+    rshowErrors(res.errors || []); $("#r-save").disabled = true;
+    if (res.status === 409) await load();
+  }
+}
+
+$("#r-add").addEventListener("click", () => openRepo("add", ""));
+$("#r-cancel").addEventListener("click", () => (redit.mode === "add" ? $("#rdlg").close() : openRepo("edit", redit.orig, true)));
+$("#r-close").addEventListener("click", () => $("#rdlg").close());
+$("#r-edit").addEventListener("click", () => { $("#r-title").textContent = "Edit the repo " + redit.orig; setViewMode($("#rdlg"), false); rchanged(); });
+guardClose($("#rdlg"), () => JSON.stringify(rcollect()) !== rsnap);
+$("#r-save").addEventListener("click", rsave);
+for (const id of ["#r-name", "#r-url", "#r-branch"]) $(id).addEventListener("input", rchanged);
+$("#r-extra").addEventListener("change", rchanged);
+$("#r-lead").addEventListener("change", rchanged);
+$("#r-newm").addEventListener("click", () => { $("#r-mform").classList.toggle("hidden"); $("#m-id").focus(); });
+$("#m-cancel").addEventListener("click", () => $("#r-mform").classList.add("hidden"));
+$("#m-add").addEventListener("click", addMusher);
+$("#m-id").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addMusher(); } });
+$("#m-gh").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addMusher(); } });
+
+// =====================================================================================================
+// Tab: Gates ([gate] and [gates.<repo>]: the command that proves the code works)
+// =====================================================================================================
+const G_ENVS = [
+  ["none", "Runs the command as is, on the host. Never cached."],
+  ["mise", "mise exec -- <check>"],
+  ["pixi", "pixi run <check>"],
+  ["nix", "nix develop -c <check>"],
+  ["docker", "docker run --rm --network none --read-only <image> <check>. Linux only."],
+];
+const G_TARGETS = ["linux", "windows", "macos"];
+let gedit = null;        // {repo: "" for [gate], else the repo name; mode: "add" | "edit"; to: the repo a moved gate goes to}
+const grepo = () => gedit.to || gedit.repo;   // the repo the gate belongs to now
+let gcards = [], gseq = 0, gtimer = null, glastOk = false, gradio = 0;
+let gfiles = {image: [], services: [], message: ""}, gpickers = new Set(), gfseq = 0;
+const G_OTHER = "\u0000other";
+
+// The files a gate can point at: Dockerfiles and compose files of the repo and of the hub gates/ folder.
+async function loadGateFiles() {
+  const mine = ++gfseq;
+  const res = await fetch("/api/gate-files?repo=" + encodeURIComponent(grepo())).then((r) => r.json()).catch(() => null);
+  if (mine !== gfseq) return;
+  const merge = (list) => {   // one option per path; the repos that have it are in the label
+    const map = new Map();
+    for (const i of list || []) map.set(i.value, [...(map.get(i.value) || []), ...(i.label ? [i.label] : [])]);
+    return [...map].map(([value, labels]) => ({value, text: value + (labels.length ? "  (" + labels.join(", ") + ")" : "")}));
+  };
+  gfiles = res && res.ok ? {image: merge(res.image), services: merge(res.services), message: res.message || ""}
+                         : {image: [], services: [], message: ""};
+  for (const p of gpickers) p.refill();
+}
+
+// A select of the found files plus "Other..." (a text field for a pinned image or any path).
+function gatePicker(kind, init, placeholder, none) {
+  const select = el("select", {});
+  const text = el("input", {type: "text", placeholder});
+  text.value = init || "";
+  let other = false;
+  const view = {
+    root: el("div", {class: "gpick"}, select, text),
+    value: () => (select.value === G_OTHER ? text.value.trim() : select.value),
+    refill() {
+      const cur = view.value(), list = gfiles[kind];
+      select.replaceChildren(el("option", {value: "", text: none}));
+      for (const f of list) select.append(el("option", {value: f.value, text: f.text}));
+      select.append(el("option", {value: G_OTHER, text: "Other\u2026"}));
+      if (cur && list.some((f) => f.value === cur)) select.value = cur;
+      else if (cur || other || !list.length) { select.value = G_OTHER; text.value = cur; }
+      else select.value = "";
+      other = select.value === G_OTHER;
+      text.classList.toggle("hidden", !other);
+    },
+  };
+  select.append(el("option", {value: G_OTHER, text: "Other…"})); select.value = G_OTHER;   // so the first refill sees the given value
+  select.addEventListener("change", () => { other = select.value === G_OTHER; text.classList.toggle("hidden", !other); if (other) text.focus(); gchanged(); });
+  text.addEventListener("input", gchanged);
+  view.refill();
+  gpickers.add(view);
+  return view;
+}
+
+const gname = (repo) => (repo ? "[gates." + repo + "]" : "[gate]");
+const gpath = (repo) => (repo ? "/api/gates/" + encodeURIComponent(repo) : "/api/gate");
+
+function gateWarnings() { return (S.warnings || []).filter((w) => w.field === "gate"); }
+
+function renderGates() {
+  const g = S.gates || {default: null, repos: [], available: []};
+  $("#g-saved").textContent = S.saved.gates || "";
+  const count = (g.default ? 1 : 0) + g.repos.length;
+  const why = [g.default ? "There is a default gate already (only one is allowed)." : "",
+    !g.has_repos ? "This file has no [repos], so there are no repo gates." : !g.available.length ? "Every repo has its own gate already." : ""]
+    .filter(Boolean).join(" ");
+  $("#g-count").textContent = count + " gate(s)" + (why ? ". " + why : "");
+  $("#g-adddef").disabled = !!S.problem || !!g.problem || !!g.default;
+  $("#g-addrepo").disabled = !!S.problem || !!g.problem || !g.available.length;
+  $("#g-addrepo").title = !g.has_repos ? "This file has no [repos]; use the default gate."
+    : !g.available.length ? "Every repo has a gate already." : "";
+  $("#g-norepos").classList.toggle("hidden", g.has_repos || !!S.problem);
+  $("#g-warn").replaceChildren(...gateWarnings().map((w) => el("div", {class: "warn", text: "Warning: " + w.message})));
+  const hint = $("#g-hint");
+  hint.textContent = g.problem ? "The gates cannot be edited here: " + g.problem : "";
+  hint.classList.toggle("hidden", !g.problem);
+  const rows = $("#g-rows");
+  rows.replaceChildren();
+  const errs = (name) => (S.errors || []).filter((e) => e.item === name).map((e) => el("div", {class: "err", text: message(e)}));
+  if (!count) rows.append(el("tr", {}, el("td", {colspan: "4", class: "muted", text: "No gate yet. Without a gate, no run can be stamped."})));
+  for (const item of [g.default, ...g.repos]) {
+    if (!item) continue;
+    const name = item.repo ? "gates." + item.repo : "gate";
+    rows.append(el("tr", {},
+      el("td", {class: "mono"}, gname(item.repo), el("div", {class: "hint", text: item.repo ? "repo " + item.repo : defaultUse(item)}), ...errs(name)),
+      el("td", {}, ...item.targets.map(targetLine)),
+      el("td", {class: "muted", text: item.comment}),
+      el("td", {class: "actions"},
+        el("button", {text: "View", onclick: () => openGate("edit", item.repo, true)}), " ",
+        el("button", {class: "danger", text: "Delete", disabled: !!g.problem, onclick: () => deleteGate(item.repo)}))));
+  }
+}
+
+function defaultUse(item) {   // who uses the default gate
+  if (item.no_repos) return "Used by: the workspace (this file has no [repos])";
+  return item.used_by.length ? "Used by: " + item.used_by.join(", ") : "Used by no repo: every repo has its own gate";
+}
+
+function targetLine(t) {
+  const head = t.target + " · " + t.env + (t.image ? " · image " + t.image : "") + (t.services ? " · services " + t.services : "");
+  return el("div", {class: "gline"}, el("strong", {text: head}),
+    ...t.check.map((c) => el("div", {class: "mono", text: "$ " + c})),
+    t.check.length ? "" : el("div", {class: "err", text: "no check"}));
+}
+
+async function deleteGate(repo) {
+  if (!confirm("Delete the gate " + gname(repo) + "? Its block and its target tables are removed.")) return;
+  const res = await api("DELETE", gpath(repo) + "?base=" + S.base);
+  if (res.ok) { S = res.state; render(); banner("ok", "Deleted " + gname(repo) + ". " + OLD_FILE); }
+  else banner("bad", "Not deleted: " + gname(repo), (res.errors || []).map(message));
+}
+
+let gsnap = "";
+async function openGate(mode, repo, view = false) {
+  await load();
+  const item = repo === null ? null : repo ? (S.gates.repos.find((g) => g.repo === repo) || null) : S.gates.default;
+  if (mode === "edit" && !item) return;
+  let repoName = repo;
+  if (mode === "add" && repo === null) {   // a repo gate: pick the repo
+    const free = S.gates.available;
+    if (!free.length) return;
+    repoName = free[0];
+  }
+  gedit = {mode, repo: repoName || "", to: ""};
+  $("#g-title").textContent = (mode === "add" ? "Add the gate " : view ? "The gate " : "Edit the gate ") + gname(gedit.repo);
+  $("#g-scope").replaceChildren();
+  if (mode === "add" && gedit.repo) {
+    const sel = el("select", {style: "width:auto"});
+    for (const r of S.gates.available) sel.append(el("option", {value: r, text: r}));
+    sel.value = gedit.repo;
+    sel.addEventListener("change", () => { gedit.repo = sel.value; $("#g-title").textContent = "Add the gate " + gname(gedit.repo); gchanged(); loadGateFiles(); });
+    $("#g-scope").append("The gate of the repo ", sel, ". Only a repo from [repos] that has no gate yet.");
+  } else if (gedit.repo) {   // a repo gate: the repo can change to a repo that has no gate yet
+    const sel = el("select", {style: "width:auto"});
+    for (const r of [gedit.repo, ...S.gates.available]) sel.append(el("option", {value: r, text: r}));
+    sel.value = gedit.repo;
+    sel.addEventListener("change", () => {
+      gedit.to = sel.value === gedit.repo ? "" : sel.value;
+      $("#g-title").textContent = "Edit the gate " + gname(grepo());
+      gchanged(); loadGateFiles();
+    });
+    $("#g-scope").append("Repo ", sel, ". Change it to move the gate to a repo that has no gate yet.");
+  } else $("#g-scope").textContent = "The default gate: every repo that has no gate of its own uses it.";
+  $("#g-targets").replaceChildren();
+  gcards = []; gpickers = new Set(); gfiles = {image: [], services: [], message: ""};
+  const targets = item ? item.targets : [{target: "linux", env: "none", image: "", services: "", check: [""]}];
+  for (const t of targets) addGateTarget({...t, was: item ? t.target : null});
+  $("#g-comment").value = item ? item.comment : "";
+  const gwhy = S.problem ? "This file cannot be edited here: " + S.problem : S.gates.problem ? "The gates cannot be edited here: " + S.gates.problem : "";
+  setViewMode($("#gdlg"), view, gwhy);
+  gsnap = JSON.stringify(gcollect());
+  if (!$("#gdlg").open) $("#gdlg").showModal();
+  gchanged();
+  loadGateFiles();
+}
+
+function addGateTarget(init) {
+  const id = "g-env-" + (++gradio);
+  const target = el("select", {style: "width:auto"});
+  for (const t of G_TARGETS) target.append(el("option", {value: t, text: t}));
+  target.value = init.target;
+  const images = gatePicker("image", init.image, "Dockerfile.test or python:3.12-slim@sha256:...", "Choose a file\u2026");
+  const services = gatePicker("services", init.services, "compose.test.yml", "No services");
+  const checks = el("div", {});
+  const envs = el("div", {class: "envs"});
+  const radios = {};
+  for (const [name, why] of G_ENVS) {
+    const r = el("input", {type: "radio", name: id, value: name});
+    radios[name] = r;
+    envs.append(el("label", {class: "inline"}, r, el("strong", {text: name}), el("span", {class: "why", text: why})));
+  }
+  radios[G_ENVS.some(([n]) => n === init.env) ? init.env : "none"].checked = true;
+  const env = () => G_ENVS.find(([n]) => radios[n].checked)[0];
+  const dockerBox = el("div", {},
+    el("label", {text: "Image"}), images.root,
+    el("div", {class: "hint", text: "A Dockerfile in the repo, a hub file (hub:gates/...), or a pinned image name."}),
+    el("div", {class: "err", "data-err": "image"}),
+    el("label", {text: "Services"}), services.root,
+    el("div", {class: "hint", text: "A compose file with the services the checks need (a database, for example)."}),
+    el("div", {class: "err", "data-err": "services"}));
+  const card = el("div", {class: "card gtarget"});
+  const title = el("strong", {});
+  const del = el("button", {type: "button", class: "small danger", text: "Remove target"});
+  const sync = () => {
+    const docker = env() === "docker";
+    dockerBox.classList.toggle("hidden", !docker);
+    if (docker) target.value = "linux";
+    for (const o of target.options) o.disabled = docker && o.value !== "linux";
+  };
+  const addCheck = (value) => {
+    const input = el("input", {type: "text", placeholder: "pytest -q"});
+    input.value = value || "";
+    const x = el("button", {type: "button", class: "small", text: "Remove", "aria-label": "Remove this check"});
+    const row = el("div", {class: "optrow", style: "margin:4px 0"}, input, x);
+    x.addEventListener("click", () => { row.remove(); gchanged(); });
+    input.addEventListener("input", gchanged);
+    checks.append(row);
+  };
+  const view = {
+    root: card,
+    spec: () => ({target: target.value, was: init.was, env: env(), image: images.value(), services: services.value(),
+      check: [...checks.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean)}),
+    renumber(n, many) { title.textContent = "Target " + n + (many ? "" : " (the only one)"); del.classList.toggle("hidden", !many); },
+    show(e) {
+      const slot = card.querySelector('[data-err="' + (e.field || "") + '"]') || card.querySelector('[data-err="general"]');
+      slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
+      return true;
+    },
+    clear() { card.querySelectorAll("[data-err]").forEach((n) => { n.textContent = ""; }); },
+  };
+  del.addEventListener("click", () => { gcards = gcards.filter((c) => c !== view); gpickers.delete(images); gpickers.delete(services); card.remove(); renumberGate(); gchanged(); });
+  for (const o of Object.values(radios)) o.addEventListener("change", () => { sync(); gchanged(); });
+  for (const n of [target]) { n.addEventListener("input", gchanged); n.addEventListener("change", gchanged); }
+  // Suggest checks: commands found in the files of the repo; a click adds one as a check row
+  const chips = el("div", {class: "chips"});
+  const note = el("div", {class: "hint"});
+  const suggest = el("button", {type: "button", class: "small", text: "Suggest checks"});
+  const have = () => [...checks.querySelectorAll("input")].map((i) => i.value.trim());
+  suggest.addEventListener("click", async () => {
+    suggest.disabled = true; note.textContent = "Looking at the files\u2026"; chips.replaceChildren();
+    const res = await fetch("/api/gate-suggest?repo=" + encodeURIComponent(grepo())).then((r) => r.json()).catch(() => null);
+    suggest.disabled = false;
+    if (!res || !res.ok) { note.textContent = res && res.errors ? res.errors.map(message).join(" ") : "Could not read the repo."; return; }
+    const list = res.suggestions || [];
+    note.textContent = res.message || (list.length ? "Click a command to add it as a check. Check the order: the install step goes first."
+      + (env() === "docker" ? " Docker has no network: put the install step in the image." : "") : "");
+    for (const s of list) {
+      const chip = el("button", {type: "button", class: "chip", title: s.reason, disabled: have().includes(s.command)},
+        s.repo ? el("span", {class: "rp", text: s.repo + ": "}) : "", s.command);
+      chip.addEventListener("click", () => {
+        if (have().includes(s.command)) return;
+        const blank = [...checks.querySelectorAll("input")].find((i) => !i.value.trim());
+        if (blank) blank.value = s.command; else addCheck(s.command);
+        chip.disabled = true; gchanged();
+      });
+      chips.append(chip);
+    }
+  });
+  const add = el("button", {type: "button", class: "small", text: "+ Add check"});
+  add.addEventListener("click", () => { addCheck(""); gchanged(); });
+  card.append(
+    el("div", {class: "top"}, title, del),
+    el("label", {text: "Target"}), target, el("div", {class: "err", "data-err": "target"}),
+    el("label", {text: "Environment"}), envs, el("div", {class: "err", "data-err": "env"}),
+    dockerBox,
+    el("label", {}, "Checks ", el("span", {class: "hint", text: "(run in order; all must pass)"})),
+    checks, el("div", {class: "row"}, add, suggest), note, chips, el("div", {class: "err", "data-err": "check"}),
+    el("div", {class: "err", "data-err": "general"}));
+  for (const c of init.check && init.check.length ? init.check : [""]) addCheck(c);
+  sync();
+  gcards.push(view);
+  $("#g-targets").append(card);
+  renumberGate();
+  return view;
+}
+
+function renumberGate() { gcards.forEach((c, i) => c.renumber(i + 1, gcards.length > 1)); }
+
+function gcollect() {
+  const out = {spec: {targets: gcards.map((c) => c.spec())}, comment: $("#g-comment").value.trim(), base: S.base};
+  if (gedit.mode === "edit" && gedit.to) out.new_repo = gedit.to;
+  return out;
+}
+const gmethod = () => (gedit.mode === "add" ? "POST" : "PUT");
+
+function gshowErrors(errors) {
+  gcards.forEach((c) => c.clear());
+  const general = [];
+  for (const e of errors) {
+    if (e.fb !== null && e.fb !== undefined && gcards[e.fb]) gcards[e.fb].show(e);
+    else general.push(message(e));
+  }
+  $("#g-general").replaceChildren(...general.map((t) => el("div", {text: t})));
+}
+
+function gchanged() {
+  if (!$("#gdlg").open) return;
+  clearTimeout(gtimer);
+  glastOk = false; $("#g-save").disabled = true;
+  gtimer = setTimeout(gdry, 200);
+}
+
+async function gdry() {
+  const mine = ++gseq;
+  $("#g-preview-title").textContent = gname(grepo()) + " as it will be saved";
+  const res = await api(gmethod(), gpath(gedit.repo) + "?dry=1", gcollect());
+  if (mine !== gseq) return;
+  gshowErrors(res.errors || []);
+  glastOk = !!res.ok; $("#g-save").disabled = !res.ok;
+  paintPreview($("#g-preview"), $("#g-diff"), res);
+}
+
+async function gsave() {
+  if (!glastOk) return;
+  const res = await api(gmethod(), gpath(gedit.repo), gcollect());
+  if (res.ok) {
+    S = res.state; $("#gdlg").close(); render();
+    banner("ok", (gedit.mode === "add" ? "Added " : "Saved ") + gname(grepo()) + ". " + OLD_FILE);
+  } else {
+    gshowErrors(res.errors || []); $("#g-save").disabled = true;
+    if (res.status === 409) await load();
+  }
+}
+
+$("#g-adddef").addEventListener("click", () => openGate("add", ""));
+$("#g-addrepo").addEventListener("click", () => openGate("add", null));
+$("#g-addtarget").addEventListener("click", () => {
+  const used = new Set(gcards.map((c) => c.spec().target));
+  addGateTarget({target: G_TARGETS.find((t) => !used.has(t)) || "linux", env: "none", check: [""], was: null});
+  gchanged();
+});
+$("#g-cancel").addEventListener("click", () => (gedit.mode === "add" ? $("#gdlg").close() : openGate("edit", gedit.repo, true)));
+$("#g-close").addEventListener("click", () => $("#gdlg").close());
+$("#g-edit").addEventListener("click", () => { $("#g-title").textContent = "Edit the gate " + gname(grepo()); setViewMode($("#gdlg"), false); gchanged(); });
+guardClose($("#gdlg"), () => JSON.stringify(gcollect()) !== gsnap);
+$("#g-save").addEventListener("click", gsave);
+$("#g-comment").addEventListener("input", gchanged);
+
+// =====================================================================================================
 // Tab 4: Flow (a simple canvas)
 // =====================================================================================================
 const NW = 140, NH = 60, GRID = 20, SR = 26;   // SR: radius of the Start circle, the same as End
@@ -1526,6 +2370,37 @@ const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentJobs = (name) => ((S.agents.find((a) => a.name === name) || {spec: {}}).spec || {}).jobs || {};
 const isCouncil = (n) => Array.isArray(n.model);
+// The tools of an agent: "write" (pencil), "read" (eye) or "" (text only: no icon).
+const toolsOf = (name) => { const t = ((S.agents.find((a) => a.name === name) || {spec: {}}).spec || {}).tools; return t === "write" || t === "read" ? t : ""; };
+const TOOL_TIP = {write: "Reads and writes files", read: "Reads files only"};
+const TOOL_GLYPH = {write: "✎", read: "👁"};
+// A small monochrome icon (11 px) for the node, drawn at (x, y).
+function toolIcon(kind, x, y) {
+  const tip = sv("title", {}); tip.textContent = TOOL_TIP[kind];
+  const g = sv("g", {class: "toolicon", transform: `translate(${x},${y})`}, tip, sv("rect", {width: 11, height: 11, fill: "transparent"}));
+  if (kind === "write") g.append(sv("path", {d: "M1.5,9.5 L2,7 L7.5,1.5 L9.5,3.5 L4,9 Z M6.3,2.7 L8.3,4.7"}));
+  else g.append(sv("path", {d: "M0.5,5.5 Q5.5,-0.8 10.5,5.5 Q5.5,11.8 0.5,5.5 Z"}), sv("circle", {class: "pupil", cx: 5.5, cy: 5.5, r: 1.7}));
+  return g;
+}
+// The provider of a model name, from the models of the page: a (kind, provider) pair, or null when the model is unknown.
+function providerOf(name) {
+  const m = S.models.find((x) => x.name === name);
+  return m ? triple(m.spec) : null;
+}
+// One 12 px badge per provider: a distinct letter or shape, drawn here (not a brand logo).
+const PROV_LOOK = {   // key: kind/provider -> [fill, stroke, ink, letter]
+  "cli/claude": ["#d9774a", "#d9774a", "#fff", "C"], "cli/codex": ["#1d2433", "#1d2433", "#fff", "X"], "cli/cursor": ["#667085", "#667085", "#fff", ""],
+  "api/anthropic": ["#fff", "#d9774a", "#d9774a", "A"], "api/openai": ["#fff", "#2e9e4f", "#2e9e4f", "O"],
+};
+function provIcon(name, x, y) {
+  const t = providerOf(name), look = (t && PROV_LOOK[t.kind + "/" + t.provider]) || ["#f2f4f7", "#98a2b3", "#667085", "?"];
+  const tip = sv("title", {}); tip.textContent = name + (t ? " (" + provName(t.kind, t.provider) + ")" : " (not found)");
+  const g = sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("rect", {width: 12, height: 12, rx: 3, fill: look[0], stroke: look[1], "stroke-width": 1.2}));
+  if (look[3]) {
+    const tx = sv("text", {x: 6, y: 9, "text-anchor": "middle", style: `font:bold 9px system-ui,sans-serif;fill:${look[2]}`}); tx.textContent = look[3]; g.append(tx);
+  } else g.append(sv("path", {d: "M3.5,2.5 L3.5,9.5 L5.3,7.8 L6.6,10.6 L7.8,10 L6.6,7.3 L9,7.3 Z", fill: look[2]}));
+  return g;
+}
 // "gpt-headroom ×2, cursor": the members of a council, the same model counted once
 function membersText(n) {
   const count = new Map();
@@ -1755,21 +2630,36 @@ function drawFlow() {
     else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
     const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
     if (k === "agent") {
-      line(trim(n.agent, 20), -6);
+      const tk = toolsOf(n.agent), nm = trim(n.agent, tk ? 15 : 20);
+      if (tk) {   // the pencil or the eye sits before the name; the pair is centred
+        const w = nm.length * 6.3, tx = cx + 7;
+        line(nm, -6, "", tx);
+        g.append(toolIcon(tk, tx - w / 2 - 14, cy - 16));
+      } else line(nm, -6);
+      const ms = isCouncil(n) ? n.model : [n.model].filter(Boolean);   // one icon per model, the provider's badge
+      if (!ms.length) line("(no model)", 8, "sub");
+      else {
+        const room = isCouncil(n) ? 96 : 120, slots = Math.floor((room + 3) / 15), more = ms.length > slots ? ms.length - (slots - 1) : 0;
+        const shown = ms.slice(0, more ? slots - 1 : slots), tw = shown.length * 15 - 3 + (more ? 20 : 0);
+        let ix = cx - tw / 2;
+        for (const m of shown) { g.append(provIcon(m, ix, n.y + 30)); ix += 15; }
+        if (more) { const t = sv("text", {x: ix + 1, y: n.y + 40, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+      }
       if (isCouncil(n)) {
-        line(trim(membersText(n), 26), 8, "sub");
-        line(trim(mergeText(n), 14) + (n.gate ? " · gate" : ""), 21, "sub");
+        line(trim(mergeText(n), 22), 21, "sub");
         const pill = sv("g", {class: "pill", transform: `translate(${n.x + NW - 30},${n.y + NH - 18})`}), tip = sv("title", {});
         tip.textContent = n.model.length + " members";
         const pt_ = sv("text", {x: 13, y: 10, "text-anchor": "middle"}); pt_.textContent = "×" + n.model.length;
         pill.append(tip, sv("rect", {width: 26, height: 14, rx: 7}), pt_);
         g.append(pill);
-      } else {
-        line(trim(n.model || "(no model)", 24), 8, "sub");
-        if (n.gate) line("gate", 21, "sub");
+      }
+      if (n.gate) {   // the gate badge, at the top right; with a loop badge it sits to the left of it
+        const gt = sv("title", {}); gt.textContent = "Runs the gate after this step";
+        g.append(sv("g", {class: "gatebadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, gt, sv("circle", {r: 14}),
+          sv("path", {class: "sh", d: "M0,-8.5 L7,-5.5 L7,1 Q7,7 0,9.5 Q-7,7 -7,1 L-7,-5.5 Z"}), sv("path", {class: "ck", d: "M-3.2,0.5 L-0.6,3.2 L3.6,-2.6"})));
       }
       if (n.loop) {
-        const t = sv("title", {}); t.textContent = "repeats up to " + n.loop + " rounds until it passes";
+        const t = sv("title", {}); t.textContent = "Review loop: up to " + n.loop + " rounds";
         const num = sv("text", {x: 0, y: 3, "text-anchor": "middle"}); num.textContent = n.loop;
         g.append(sv("g", {class: "loopbadge", transform: `translate(${n.x + NW - 4},${n.y + 4})`}, t, sv("circle", {r: 14}),
           sv("path", {class: "arc", d: "M8.5,-8.5 A12,12 0 1 0 12,0"}), sv("path", {class: "tip", d: "M12,-5 L16,1.5 L8,1.5 z"}), num));
@@ -1964,7 +2854,7 @@ function openSettings(id) {
   const fields = {};   // what each kind adds to collect()
   if (k === "agent") {
     const sel = el("select");
-    for (const a of S.agents) sel.append(el("option", {value: a.name, text: a.name}));
+    for (const a of S.agents) sel.append(el("option", {value: a.name, text: (toolsOf(a.name) ? TOOL_GLYPH[toolsOf(a.name)] + " " : "") + a.name}));
     if (!S.agents.some((a) => a.name === n.agent)) sel.append(el("option", {value: n.agent, text: n.agent}));
     sel.value = n.agent;
     // The model part: one Model select, or (Council on) a table of members and the council settings.
@@ -2056,11 +2946,18 @@ function openSettings(id) {
     sel.addEventListener("change", draw);
     draw();
     const gate = el("input", {type: "checkbox"}); gate.checked = !!n.gate;
+    const gateLink = el("a", {href: "#gates", class: "hint", text: "See Gates tab"});
+    const gateWarn = el("div", {class: "warn"});
+    const noGate = () => !(S.gates && (S.gates.default || S.gates.repos.length));
+    const syncGate = () => { gateWarn.textContent = gate.checked && noGate() ? "No gate is set up yet, so this step has nothing to run. Set one up on the Gates tab." : ""; };
+    gate.addEventListener("change", syncGate); syncGate();
     const loop = el("input", {type: "checkbox"}), rounds = el("input", {type: "number", min: "1", max: "100", style: "width:80px"});
     loop.checked = !!n.loop; rounds.value = n.loop || 3; rounds.disabled = !loop.checked;
     loop.addEventListener("change", () => { rounds.disabled = !loop.checked; });
-    body.append(el("label", {text: "Agent"}), sel, area,
-      el("div", {style: "margin-top:8px"}, el("label", {class: "inline"}, gate, "Run the gate after this step")),
+    body.append(el("label", {text: "Agent"}), sel, el("div", {class: "hint", text: "✎ writes code · 👁 reads only"}), area,
+      el("div", {style: "margin-top:8px"}, el("label", {class: "inline"}, gate, "Run the gate after this step"),
+        el("div", {class: "hint", text: "Runs the gate after this agent edits the code. A fail sends the work back; review starts only after a pass."}),
+        gateLink, gateWarn),
       el("div", {}, el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds"));
     fields.collect = () => {
       const r = Number(rounds.value);
