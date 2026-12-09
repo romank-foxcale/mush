@@ -68,7 +68,7 @@ OLD_AGENT_KEYS = ("model",)  # an old file may still have it: a warning; the key
 MODEL_MOVED = "model is set on the flow node now; remove this key"
 NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok", "merge",
               "judge", "judge_model", "connect", "access", "read",
-              "write", "target", "if", "ask", "answer", "options", "default", "end", "outcome", "gate", "loop", "x", "y")
+              "write", "target", "if", "ask", "answer", "options", "default", "end", "outcome", "after", "gate", "loop", "x", "y")
 NODE_KINDS = ("start", "agent", "if", "ask", "end", "connect")
 ASK_ANSWERS = ("radio", "check", "text")  # Ask node: pick one, pick any, a free answer
 ASK_MIN = {"radio": 2, "check": 1}  # the fewest options per answer type; a text answer has none
@@ -97,11 +97,18 @@ STYLE_ORDER = ("to_agents", "to_user")
 SKILLS_ORDER = ("use",)
 ONE = ("style", "skills")  # sections that are one `[name]` table, not `[name.<item>]` blocks
 LISTED = ("use",)  # a list of text values that is written one value per line
-ORDER = {"models": KEY_ORDER, "agents": (*OLD_AGENT_KEYS, *AGENT_ORDER), "flows": ("nodes", "edges"), "style": STYLE_ORDER,
-         "skills": SKILLS_ORDER}
-INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER}
-SECTIONS = ("models", "agents", "flows")
-SINGLE = {"models": "model", "agents": "agent", "flows": "flow", "style": "style", "skills": "skills"}
+FLOW_KEYS = ("on_wait", "on_end", "nodes", "edges")  # the flow-level hooks (a wait, the end), then the graph
+ON_WAIT_ORDER = ("hook", "remind_every")
+HOOK_ORDER = ("run", "repo", "timeout")
+HOOK_KEYS = set(HOOK_ORDER)
+HOOK_TIMEOUT = (1, 3600)  # seconds
+REMIND_RANGE = (1, 1440)  # minutes
+PROTECT_MAX = 50
+ORDER = {"models": KEY_ORDER, "agents": (*OLD_AGENT_KEYS, *AGENT_ORDER), "flows": FLOW_KEYS, "style": STYLE_ORDER,
+         "skills": SKILLS_ORDER, "hooks": HOOK_ORDER}
+INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER, "on_wait": ON_WAIT_ORDER}
+SECTIONS = ("models", "agents", "flows", "hooks")
+SINGLE = {"models": "model", "agents": "agent", "flows": "flow", "hooks": "hook", "style": "style", "skills": "skills"}
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"),
            "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 TOOLS = ("read", "write")
@@ -933,7 +940,8 @@ def agent_warnings(agents: dict[str, Any]) -> list[dict[str, Any]]:
 def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
                 connections: dict[str, dict[str, Any]] | None = None,
                 conditions: dict[str, dict[str, Any]] | None = None,
-                models: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                models: dict[str, Any] | None = None,
+                hooks: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     connections = read_connections()[0] if connections is None else connections
     conditions = read_conditions()[0] if conditions is None else conditions
     where = f"flows.{name}"
@@ -942,9 +950,12 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
     def bad(message: str, field_: str | None = None) -> None:
         errors.append(_err(where, message, name, field_))
 
-    for key in sorted(set(flow) - {"nodes", "edges"}):
+    for key in sorted(set(flow) - set(FLOW_KEYS)):
         bad(f"unknown key '{key}'", key)
+    hook_names = hooks if isinstance(hooks, dict) else {}
+    flow_hook_problems(flow, hook_names, bad)
     nodes, edges = flow.get("nodes"), flow.get("edges", [])
+
     if not isinstance(nodes, list) or not all(isinstance(n, dict) for n in nodes):
         return errors + [_err(where, "nodes must be a list of tables", name, "nodes")]
     if not isinstance(edges, list) or not all(isinstance(e, dict) for e in edges):
@@ -972,6 +983,16 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             if not isinstance(n["agent"], str) or n["agent"] not in agents:
                 bad(f"{label}: no agent '{n['agent']}'")
             agent_node_problems(n, label, agents, models, bad)
+            if "after" in n:
+                after = n["after"]
+                if not isinstance(after, list) or not all(isinstance(h, str) for h in after):
+                    bad(f"{label}: after is a list of hook names")
+                else:
+                    for h in after:
+                        if h not in hook_names:
+                            bad(f"{label}: no hook '{h}'")
+                    if len(set(after)) != len(after):
+                        bad(f"{label}: a hook is listed twice in after")
         elif kind[0] == "connect":
             connect_problems(n, connections, bad, label)
         elif kind[0] == "if":
@@ -1004,7 +1025,7 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
                 if key in n:
                     bad(f"{label}: '{key}' is only for a connect node")
         if kind[0] != "agent":
-            for key in ("model", "gate", "loop", *COUNCIL_KEYS):
+            for key in ("model", "after", "gate", "loop", *COUNCIL_KEYS):
                 if key in n:
                     bad(f"{label}: '{key}' is only for an agent node")
         if "gate" in n and not isinstance(n["gate"], bool):
@@ -1082,6 +1103,35 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             if nid not in seen and nid in incoming:
                 bad(f"node '{nid}': not reachable from Start")
     return errors
+
+
+def flow_hook_problems(flow: dict[str, Any], names: dict[str, Any], bad: Any) -> None:
+    """The flow-level hooks: `on_wait` (a hook name, or { hook, remind_every }) and `on_end` (a hook name)."""
+    if "on_wait" in flow:
+        value = flow["on_wait"]
+        hook: Any = value
+        if isinstance(value, dict):
+            for key in sorted(set(value) - set(ON_WAIT_ORDER)):
+                bad(f"on_wait: unknown key '{key}'", "on_wait")
+            hook = value.get("hook")
+            if "remind_every" in value:
+                every, (low, high) = value["remind_every"], REMIND_RANGE
+                if isinstance(every, bool) or not isinstance(every, int) or not low <= every <= high:
+                    bad(f"on_wait: remind_every is a whole number of minutes from {low} to {high}", "on_wait")
+        elif not isinstance(value, str):
+            bad("on_wait is a hook name, or a table with hook and remind_every", "on_wait")
+            hook = None
+        if not isinstance(hook, str) or not hook:
+            if isinstance(value, (str, dict)):
+                bad("on_wait: hook is the name of a hook", "on_wait")
+        elif hook not in names:
+            bad(f"on_wait: no hook '{hook}'", "on_wait")
+    if "on_end" in flow:
+        value = flow["on_end"]
+        if not isinstance(value, str) or not value:
+            bad("on_end is the name of a hook", "on_end")
+        elif value not in names:
+            bad(f"on_end: no hook '{value}'", "on_end")
 
 
 def ask_problems(n: dict[str, Any], bad: Any, label: str) -> None:
@@ -1385,17 +1435,73 @@ def check(data: dict[str, Any], ctx: dict[str, list[str]] | None = None) -> list
     flows = data.get("flows", {})
     for name, flow in (flows.items() if isinstance(flows, dict) else []):
         if isinstance(flow, dict) and "nodes" in flow:
-            errors += flow_errors(name, flow, tables["agents"], models=tables["models"])
+            errors += flow_errors(name, flow, tables["agents"], models=tables["models"], hooks=data.get("hooks"))
     if isinstance(data.get("style"), dict):
         errors += style_errors(data["style"])
+    errors += hook_errors(data)
     errors += repo_errors(data)
     errors += musher_errors(data)
     errors += gate_errors(data)
     return errors
 
 
+def hook_errors(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rules of `[hooks.<name>]`: a command (`run`), where it runs (`repo`) and a time limit (`timeout`)."""
+    hooks = data.get("hooks")
+    if hooks is None:
+        return []
+    if not isinstance(hooks, dict):
+        return [_err("hooks", "must be a table", "hooks")]
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    out: list[dict[str, Any]] = []
+
+    def bad(name: str, message: str, key: str | None = None) -> None:
+        out.append(_err(f"hooks.{name}" + (f".{key}" if key else ""), message, f"hooks.{name}", key))
+
+    for name, hook in hooks.items():
+        if not NAME.fullmatch(name):
+            bad(name, "a name of letters, digits, '-' and '_'", "name")
+        if not isinstance(hook, dict):
+            bad(name, "must be a table")
+            continue
+        for key in sorted(set(hook) - HOOK_KEYS):
+            bad(name, f"unknown key '{key}'", key)
+        run = hook.get("run")
+        if not (isinstance(run, str) and run.strip()):
+            bad(name, "run is the command to run, e.g. \"ruff format .\"", "run")
+        elif "\n" in run or "\r" in run:
+            bad(name, "run is one line", "run")
+        if "repo" in hook and not (isinstance(hook["repo"], str) and hook["repo"] in repos):
+            bad(name, f"repo '{hook['repo']}' is not a repo of [repos]", "repo")
+        if "timeout" in hook:
+            value, (low, high) = hook["timeout"], HOOK_TIMEOUT
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                bad(name, f"timeout is a whole number of seconds from {low} to {high}", "timeout")
+    return out
+
+
+def hook_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
+    """The flows that run a hook: its agent nodes (`after`) and the flow's `on_wait` and `on_end`."""
+    flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
+    out: list[str] = []
+    for flow, value in flows.items():
+        if not isinstance(value, dict) or "nodes" not in value:
+            continue
+        for n in (value["nodes"] if isinstance(value.get("nodes"), list) else []):
+            if isinstance(n, dict) and name in _names(n.get("after")):
+                out.append(f"{flow} (node {n.get('id', '?')})")
+        wait = value.get("on_wait")
+        if name == (wait.get("hook") if isinstance(wait, dict) else wait):
+            out.append(f"{flow} (on_wait)")
+        if value.get("on_end") == name:
+            out.append(f"{flow} (on_end)")
+    return {"flows": out}
+
+
 def used_by(data: dict[str, Any], sec: str, name: str) -> dict[str, list[str]]:
-    """The flows with a node that names a model (`model`) or an agent (`agent`)."""
+    """The flows with a node that names a model (`model`) or an agent (`agent`); for a hook, see `hook_users`."""
+    if sec == "hooks":
+        return hook_users(data, name)
     flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
     keys = {"models": ("model", "judge_model"), "agents": ("agent", "judge")}.get(sec)
     if keys is None:
@@ -1407,7 +1513,7 @@ def used_by(data: dict[str, Any], sec: str, name: str) -> dict[str, list[str]]:
 
 # --- the text of the file ---------------------------------------------------------------------------------
 HEADER = re.compile(r"^[ \t]*\[{1,2}[ \t]*([^\[\]\"']+?)[ \t]*\]{1,2}[ \t]*(?:#.*)?$")
-BLOCK_HEADER = re.compile(r"^\[(?P<sec>models|agents|flows)\.(?P<name>[A-Za-z0-9_-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
+BLOCK_HEADER = re.compile(r"^\[(?P<sec>models|agents|flows|hooks)\.(?P<name>[A-Za-z0-9_-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
 JOBS_HEADER = re.compile(r"^\[agents\.(?P<name>[A-Za-z0-9_-]+)\.jobs\](?P<tail>[ \t]*(?:#.*)?)$")
 STYLE_HEADER = re.compile(r"^\[style\](?P<tail>[ \t]*(?:#.*)?)$")
 SKILLS_HEADER = re.compile(r"^\[skills\](?P<tail>[ \t]*(?:#.*)?)$")
@@ -1522,7 +1628,7 @@ def parse_text(text: str) -> Parsed:
         parsed.blocks[sec][name] = Block(name, i, end, m["tail"], comment_text(m["tail"].strip().lstrip("#")),
                                          eol_of(lines[i]), end)
     data = parsed.data
-    for sec in ("models", "agents"):
+    for sec in ("models", "agents", "hooks"):
         got = data.get(sec)
         if got is not None and not isinstance(got, dict) or set(got or {}) != set(parsed.blocks[sec]):
             parsed.problem = f"the {sec} are not all `[{sec}.<name>]` tables; this spike edits only that layout"
@@ -1622,7 +1728,12 @@ def render_body(order: tuple[str, ...], spec: dict[str, Any], eol: str, old: lis
 
     keys = [k for k in order if k in spec]
     width = max((len(k) for k in keys), default=0)
+    if order == FLOW_KEYS:  # `on_wait` and `on_end` line up with each other; `nodes` and `edges` keep `key = [`
+        graph = max((len(k) for k in keys if k in ("nodes", "edges")), default=0)
+        hooks = max((len(k) for k in keys if k not in ("nodes", "edges")), default=0)
     for key in keys:
+        if order == FLOW_KEYS:
+            width = graph if key in ("nodes", "edges") else hooks
         head, value = key + " " * (width - len(key)) + " = ", spec[key]
         if isinstance(value, list) and value and all(isinstance(e, dict) for e in value):
             emit(key, f"{head}[")
@@ -1786,10 +1897,72 @@ def clean_flow(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             for k in sorted(set(item) - set(order)):
                 errors.append(_err(f"spec.{key}", f"unknown key '{k}'", None, key))
             spec[key].append({k: item[k] for k in order if k in item and item[k] is not None
-                              and (item[k] != "" or k == "ask") and item[k] is not False})  # x = 0 stays: `0 in (False,)` is true
-    for key in sorted(set(raw) - {"nodes", "edges"}):
+                              and (item[k] != "" or k == "ask") and item[k] is not False
+                              and (k != "after" or item[k] != [])})  # x = 0 stays: `0 in (False,)` is true
+    flow_hooks(raw, spec, errors)
+    for key in sorted(set(raw) - set(FLOW_KEYS)):
         errors.append(_err(f"spec.{key}", f"unknown key '{key}'", None, key))
     return spec, errors
+
+
+def flow_hooks(raw: dict[str, Any], spec: dict[str, Any], errors: list[dict[str, Any]]) -> None:
+    """`on_wait` and `on_end` as typed in the form: no hook = no key; no reminder = just the hook name."""
+    for key in ("on_wait", "on_end"):
+        value = raw.get(key)
+        if value is None or value == "":
+            continue
+        if isinstance(value, dict) and key == "on_wait":
+            for k in sorted(set(value) - set(ON_WAIT_ORDER)):
+                errors.append(_err(f"spec.{key}", f"unknown key '{k}'", None, key))
+            hook, every = value.get("hook"), value.get("remind_every")
+            if hook is not None and not isinstance(hook, str):
+                errors.append(_err(f"spec.{key}", "hook is the name of a hook", None, key))
+            elif not (hook or "").strip():
+                continue
+            elif every is None or every == "":
+                spec[key] = hook.strip()
+            elif isinstance(every, str) and WHOLE.fullmatch(every.strip()):
+                spec[key] = {"hook": hook.strip(), "remind_every": int(every)}
+            elif isinstance(every, bool) or not isinstance(every, int):
+                errors.append(_err(f"spec.{key}", "remind_every is a whole number of minutes", None, key))
+            else:
+                spec[key] = {"hook": hook.strip(), "remind_every": every}
+        elif isinstance(value, str):
+            if value.strip():
+                spec[key] = value.strip()
+        else:
+            errors.append(_err(f"spec.{key}", "the name of a hook" if key == "on_end" else
+                               "a hook name, or an object with hook and remind_every", None, key))
+
+
+def clean_hook(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The values of the hook dialog: {run, repo?, timeout?}, in the order they are written."""
+    if not isinstance(raw, dict):
+        return {}, [_err("spec", "must be an object")]
+    errors = [_err(f"spec.{k}", f"unknown key '{k}'", None, k) for k in sorted(set(raw) - HOOK_KEYS)]
+    spec: dict[str, Any] = {}
+    for key in ("run", "repo"):
+        value = raw.get(key)
+        value = "" if value is None else value
+        if not isinstance(value, str):
+            errors.append(_err(f"spec.{key}", "must be text", None, key))
+            continue
+        value = value.strip()
+        if key == "run" and not value:
+            errors.append(_err("spec.run", "required: the command to run, e.g. \"ruff format .\"", None, "run"))
+        elif key == "run" and ("\n" in value or "\r" in value):
+            errors.append(_err("spec.run", "one line", None, "run"))
+        if value:
+            spec[key] = value
+    timeout = raw.get("timeout")
+    if isinstance(timeout, str) and WHOLE.fullmatch(timeout.strip()):
+        timeout = int(timeout)
+    if timeout is not None and timeout != "":
+        if isinstance(timeout, (bool, str)) or not isinstance(timeout, int):
+            errors.append(_err("spec.timeout", "a whole number of seconds", None, "timeout"))
+        else:
+            spec["timeout"] = timeout
+    return {k: spec[k] for k in HOOK_ORDER if k in spec}, errors
 
 
 def clean_style(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -1832,9 +2005,9 @@ def stable_use(old: Any, new: list[str]) -> list[str]:
 
 
 CLEAN = {"models": lambda raw: clean_entry(raw, True), "agents": clean_agent, "flows": clean_flow, "style": clean_style,
-         "skills": clean_skills}
-ALLOWED = {"models": MODEL_KEYS, "agents": {*AGENT_KEYS, *OLD_AGENT_KEYS}, "flows": {"nodes", "edges"}, "style": set(STYLE_ORDER),
-           "skills": set(SKILLS_ORDER)}
+         "skills": clean_skills, "hooks": clean_hook}
+ALLOWED = {"models": MODEL_KEYS, "agents": {*AGENT_KEYS, *OLD_AGENT_KEYS}, "flows": set(FLOW_KEYS), "style": set(STYLE_ORDER),
+           "skills": set(SKILLS_ORDER), "hooks": HOOK_KEYS}
 
 
 def rename_ref(value: Any, old: str, new: str) -> Any:
@@ -1947,6 +2120,11 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             e["item"] = e["item"] if e["item"] is not None else target
         if errors:
             return refuse(422, *errors, target=target)
+        if sec == "hooks" and op == "edit" and target != name:
+            users = hook_users(data, name)
+            if any(users.values()):
+                return refuse(409, _err(f"hooks.{name}", f"cannot rename: '{name}' is used by " + describe_users(users), name, "name"),
+                              users=users, target=target)
         renames: dict[str, str] = {}
         if sec == "agents" and op == "edit":
             renames, gone = job_changes(items[name].get("jobs"), spec.get("jobs"), payload.get("spec"))
@@ -2106,6 +2284,13 @@ def put_new(lines: list[str], parsed: Parsed, sec: str, name: str, spec: dict[st
             lines[last.end - 1] += eol
             block_lines[-1] = block_lines[-1].removesuffix(eol)
         lines[last.end:last.end] = [eol, *block_lines]
+        return
+    if sec == "hooks" and parsed.blocks["flows"]:  # the first hook goes before the first flow
+        at = min(b.start for b in parsed.blocks["flows"].values())
+        while at > 0 and lines[at - 1].lstrip().startswith("#"):
+            at -= 1  # a comment right above the header belongs to it
+        lead = [eol] if at > 0 and lines[at - 1].strip() else []
+        lines[at:at] = [*lead, *block_lines, eol]
         return
     repos = section(lines, "repos")
     if repos:
@@ -2555,12 +2740,35 @@ def gate_state(parsed: Parsed) -> dict[str, Any]:
 
 
 # --- repos: the `[repos]` table, one inline table per line --------------------------------------------------
-REPO_KEYS = {"url", "after", "branch", "extra_checks"}
-REPO_ORDER = ("url", "branch", "after", "extra_checks")
+REPO_KEYS = {"url", "after", "branch", "extra_checks", "protect"}
+REPO_ORDER = ("url", "branch", "after", "extra_checks", "protect")
 EXTRA_CHECKS = ("ask", "always", "never")
 REPO_NAME = re.compile(r"[a-z0-9_-]+")  # a new or renamed repo: simple lowercase names
 REPOS_HEADER = re.compile(r"^\[repos\](?P<tail>[ \t]*(?:#.*)?)$")
 REPO_LINE = re.compile(r"^(?P<indent>[ \t]*)(?P<name>[A-Za-z0-9_-]+)(?P<gap>[ \t]*)=(?P<gap2>[ \t]*)(?P<body>\{.*\})[ \t]*$")
+
+
+def protect_problems(value: Any) -> list[str]:
+    """The `protect` list of a repo: paths a writer may not change. One message per problem."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return ["a list of paths (text)"]
+    out: list[str] = []
+    if len(value) > PROTECT_MAX:
+        out.append(f"at most {PROTECT_MAX} paths; found {len(value)}")
+    seen: set[str] = set()
+    for path in value:
+        if not path.strip():
+            out.append("a path is empty")
+        elif path.startswith(("/", "\\")) or re.match(r"[A-Za-z]:", path):
+            out.append(f"'{path}': a path inside the repo, with no leading '/' and no drive letter")
+        elif "\\" in path or "\n" in path or "\r" in path:
+            out.append(f"'{path}': use '/' between folders; one line")
+        elif ".." in path.split("/"):
+            out.append(f"'{path}': no '..' in a path")
+        elif path in seen:
+            out.append(f"'{path}': the path is listed twice")
+        seen.add(path)
+    return out
 
 
 def repo_cycles(repos: dict[str, Any]) -> list[list[str]]:
@@ -2611,6 +2819,8 @@ def repo_errors(data: dict[str, Any]) -> list[dict[str, Any]]:
             out.append(_err(f"{where}.branch", "the branch that trails start from, e.g. \"develop\"", where, "branch"))
         if "extra_checks" in repo and repo["extra_checks"] not in EXTRA_CHECKS:
             out.append(_err(f"{where}.extra_checks", f"one of {', '.join(EXTRA_CHECKS)}", where, "extra_checks"))
+        if "protect" in repo:
+            out += [_err(f"{where}.protect", m, where, "protect") for m in protect_problems(repo["protect"])]
         after = repo.get("after", [])
         if not isinstance(after, list) or not all(isinstance(a, str) for a in after):
             out.append(_err(f"{where}.after", "a list of repo names", where, "after"))
@@ -2638,7 +2848,9 @@ def repo_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
         for n in (value.get("nodes") if isinstance(value, dict) and isinstance(value.get("nodes"), list) else []):
             if isinstance(n, dict) and n.get("repo") == name:
                 nodes.append(f"{flow} (node {n.get('id', '?')})")
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     return {"gates": [name] if name in gates else [],
+            "hooks": [h for h, v in hooks.items() if isinstance(v, dict) and v.get("repo") == name],
             "areas": [a for a, v in areas.items() if isinstance(v, dict) and v.get("repo") == name],
             "repos": [r for r, v in repos.items() if r != name and isinstance(v, dict) and name in _names(v.get("after"))],
             "flows": nodes}
@@ -2707,7 +2919,8 @@ def repo_view(raw: Any) -> dict[str, Any]:
     return {"url": raw["url"] if isinstance(raw.get("url"), str) else "",
             "branch": raw["branch"] if isinstance(raw.get("branch"), str) else "",
             "after": [a for a in after if isinstance(a, str)],
-            "extra_checks": raw["extra_checks"] if isinstance(raw.get("extra_checks"), str) else ""}
+            "extra_checks": raw["extra_checks"] if isinstance(raw.get("extra_checks"), str) else "",
+            "protect": [x for x in raw["protect"] if isinstance(x, str)] if isinstance(raw.get("protect"), list) else []}
 
 
 def repo_state(parsed: Parsed) -> dict[str, Any]:
@@ -2755,6 +2968,16 @@ def clean_repo(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         errors.append(_err("spec.after", "a list of repo names", None, "after"))
     elif after:
         spec["after"] = list(dict.fromkeys(after))
+    protect = raw.get("protect", [])
+    if protect is None:
+        protect = []
+    if not isinstance(protect, list) or not all(isinstance(x, str) for x in protect):
+        errors.append(_err("spec.protect", "a list of paths (text)", None, "protect"))
+    else:
+        protect = [x.strip() for x in protect if x.strip()]  # an empty row is left out
+        errors += [_err("spec.protect", m, None, "protect") for m in protect_problems(protect)]
+        if protect:
+            spec["protect"] = protect
     return {k: spec[k] for k in REPO_ORDER if k in spec}, errors
 
 
@@ -3448,7 +3671,7 @@ def state(path: Path) -> dict[str, Any]:
                                *(agent_warnings(parsed.data["agents"]) if isinstance(parsed.data.get("agents"), dict) else []),
                                *gate_warnings(parsed.data)],
                            "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
-                           "models": [], "agents": [], "flows": [], "style": {"values": {}, "info": {}, "comment": ""},
+                           "models": [], "agents": [], "flows": [], "hooks": [], "style": {"values": {}, "info": {}, "comment": ""},
                            "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": read_connections()[0], "conditions": read_conditions()[0],
@@ -3465,6 +3688,9 @@ def state(path: Path) -> dict[str, Any]:
             for name, block in parsed.blocks[sec].items():
                 out[sec].append({"name": name, "spec": parsed.data[sec][name], "comment": block.comment,
                                  "line": block.start + 1})
+        for name, block in parsed.blocks["hooks"].items():
+            out["hooks"].append({"name": name, "spec": parsed.data["hooks"][name], "comment": block.comment,
+                                 "line": block.start + 1, "users": hook_users(parsed.data, name)})
         for name, block in parsed.blocks["flows"].items():
             flow = parsed.data["flows"][name]
             if "nodes" in flow:

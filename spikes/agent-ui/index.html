@@ -149,6 +149,8 @@
   svg .loopbadge path.arc { fill:none; stroke:#667085; stroke-width:1.4; }
   svg .loopbadge path.tip { fill:#667085; }
   svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
+  svg .hookbadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .hookbadge path.hk { fill:none; stroke:#667085; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   svg .gatebadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .gatebadge path.sh { fill:#eef7f0; stroke:#667085; stroke-width:1.3; stroke-linejoin:round; }
   svg .gatebadge path.ck { fill:none; stroke:#2e9e4f; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
@@ -243,6 +245,7 @@
   <a href="#style" data-tab="style">Reply Style</a>
   <a href="#repos" data-tab="repos">Repos</a>
   <a href="#gates" data-tab="gates">Gates</a>
+  <a href="#hooks" data-tab="hooks">Hooks</a>
   <a href="#flow" data-tab="flow">Flow</a>
 </nav>
 <main>
@@ -338,7 +341,7 @@
     </div>
     <div id="r-hint" class="hint hidden" style="margin-bottom:6px"></div>
     <table>
-      <thead><tr><th>Repo</th><th>Url</th><th>Branch</th><th>After</th><th>Extra checks</th><th>Lead</th><th>Gate and use</th><th></th></tr></thead>
+      <thead><tr><th>Repo</th><th>Url</th><th>Branch</th><th>After</th><th>Extra checks</th><th>Protected paths</th><th>Lead</th><th>Gate and use</th><th></th></tr></thead>
       <tbody id="r-rows"></tbody>
     </table>
     <details class="pv" data-key="r-saved">
@@ -401,6 +404,37 @@
     </details>
   </section>
 
+  <section class="tab hidden" id="tab-hooks">
+    <details class="panel gatehelp" style="margin-bottom:12px">
+      <summary>What is a hook?</summary>
+      <ul class="help">
+        <li>A hook is a command that mush runs at a point you choose in a flow.</li>
+        <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
+        <li>When the run waits for you: for example, a notification. Set it in the Flow settings.</li>
+        <li>When the run ends: for example, clean up and stop a dev stack. Set it in the Flow settings.</li>
+        <li>mush runs a hook the same way for every agent, because mush runs it, not the agent.</li>
+        <li>A hook that fails after a step fails that step. A hook on wait or end only logs its failure.</li>
+        <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
+        <li>Hooks run on your machine with your permissions: only add commands you trust.</li>
+        <li>This tab only sets hooks up. mush does not run them yet.</li>
+      </ul>
+    </details>
+    <div class="bar">
+      <span class="hint" id="h-count"></span>
+      <span class="row" style="margin:0">
+        <button class="primary" id="h-add">+ Hook</button>
+      </span>
+    </div>
+    <table>
+      <thead><tr><th>Hook</th><th>Command</th><th>Repo</th><th>Timeout</th><th>Used by</th><th></th></tr></thead>
+      <tbody id="h-rows"></tbody>
+    </table>
+    <details class="pv" data-key="h-saved">
+      <summary>[hooks] as saved</summary>
+      <pre id="h-saved"></pre>
+    </details>
+  </section>
+
   <section class="tab hidden" id="tab-flow">
     <div class="bar">
       <span>
@@ -426,6 +460,7 @@
         <div class="canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
         <div class="npanel" id="npanel">
           <div id="n-empty" class="hint">Click a node to see its settings here.<br>Drag a box to move it. Drag from the OUT port (right) to the IN port (left) of another box to draw an edge. Point at a box to see its × button, which removes it. Pull an arrow away from its node to remove it, or drop it on another node to move it. A node may have several arrows out (parallel branches) and several in (it waits for all).</div>
+          <div id="n-flow"></div>
           <div id="n-form" class="hidden">
             <h3 id="n-title" style="margin:0 0 4px"></h3>
             <div id="n-errs" class="err"></div>
@@ -545,6 +580,52 @@
   </form>
 </dialog>
 
+<dialog id="hdlg" style="width:min(600px, 96vw)">
+  <form id="hform" method="dialog" autocomplete="off">
+    <div class="dlg">
+      <div style="overflow:auto; max-height:92vh">
+        <div class="dhead">
+          <h3 id="h-title">Hook</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="h-edit">Edit</button><div class="warn vreason hidden" id="h-reason"></div></div>
+        </div>
+        <div id="h-general" class="err"></div>
+        <fieldset class="vf">
+        <label for="h-name">Name</label>
+        <input type="text" id="h-name" placeholder="format">
+        <div class="hint">Letters, digits, - and _. A rename works only when no flow uses the hook.</div>
+        <div class="err" data-herr="name"></div>
+        <label for="h-run">Command</label>
+        <input type="text" id="h-run" placeholder="ruff format .">
+        <div class="hint">Required. One line. mush runs it on your machine, with your permissions.</div>
+        <div class="err" data-herr="run"></div>
+        <label for="h-repo">Repo <span class="hint">(optional)</span></label>
+        <select id="h-repo"></select>
+        <div class="hint">Where the command runs. Not set: in every repo the step changed, or in the workspace when there is no [repos].</div>
+        <div class="err" data-herr="repo"></div>
+        <label for="h-timeout">Timeout <span class="hint">(optional, seconds)</span></label>
+        <input type="number" id="h-timeout" min="1" max="3600" step="1" placeholder="300" style="width:120px">
+        <div class="hint">A whole number from 1 to 3600. Not set: 300 seconds.</div>
+        <div class="err" data-herr="timeout"></div>
+        <label for="h-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
+        <input type="text" id="h-comment">
+        <details class="pv" data-key="h-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 class="small">[hooks.<span id="h-ptitle"></span>] as it will be saved</h3>
+          <pre id="h-preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="h-diff"></pre>
+        </details>
+        </fieldset>
+        <div class="foot">
+          <button type="button" class="vonly" id="h-close">Close</button>
+          <button type="button" class="eonly" id="h-cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="h-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="rdlg" style="width:min(640px, 96vw)">
   <form id="rform" method="dialog" autocomplete="off">
     <div class="dlg">
@@ -575,6 +656,11 @@
         <select id="r-extra"></select>
         <div class="hint" id="r-extra-why"></div>
         <div class="err" data-rerr="extra_checks"></div>
+        <label>Protected paths <span class="hint">(optional)</span></label>
+        <div id="r-protect"></div>
+        <button type="button" id="r-addpath">+ Add path</button>
+        <div class="hint">A writer may not change these files. mush checks each writer's changes; a change here fails the step, is undone, and the writer tries again. A path ending in / is a folder; * matches any text in a name.</div>
+        <div class="err" data-rerr="protect"></div>
         <label for="r-lead">Lead <span class="hint">(optional)</span></label>
         <div class="row" style="margin:0">
           <select id="r-lead"></select>
@@ -801,12 +887,12 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
-  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderFlow();
+  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderHooks(); renderFlow();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
   else banner("");
-  for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new"]) $(id).disabled = !!S.problem;
+  for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
 }
 
 function paintPreview(pre, diffPre, res) {
@@ -1876,6 +1962,7 @@ function repoUse(users) {
   if (users.gates.length) parts.push("gate");
   if (users.areas.length) parts.push("areas " + users.areas.join(", "));
   if (users.repos.length) parts.push("after of " + users.repos.join(", "));
+  if ((users.hooks || []).length) parts.push("hooks " + users.hooks.join(", "));
   if (users.flows.length) parts.push("flows " + users.flows.join(", "));
   return parts.length ? "Used by: " + parts.join("; ") : "Used by: nothing";
 }
@@ -1896,7 +1983,7 @@ function renderRepos() {
   const rows = $("#r-rows");
   rows.replaceChildren();
   const errs = (name) => (S.errors || []).filter((e) => e.item === "repos." + name).map((e) => el("div", {class: "err", text: message(e)}));
-  if (!r.items.length) rows.append(el("tr", {}, el("td", {colspan: "8", class: "muted", text: "No repos yet."})));
+  if (!r.items.length) rows.append(el("tr", {}, el("td", {colspan: "9", class: "muted", text: "No repos yet."})));
   for (const item of r.items) {
     const s = item.spec;
     rows.append(el("tr", {},
@@ -1905,6 +1992,8 @@ function renderRepos() {
       el("td", {class: "mono", text: s.branch}),
       el("td", {class: "mono", text: s.after.join(", ")}),
       el("td", {class: "mono", text: s.extra_checks}),
+      el("td", {class: "mono"}, s.protect.length ? el("div", {text: s.protect.length + (s.protect.length === 1 ? " path" : " paths")}) : "",
+        s.protect.length ? el("div", {class: "hint", text: s.protect.slice(0, 3).join(", ") + (s.protect.length > 3 ? ", +" + (s.protect.length - 3) + " more" : "")}) : ""),
       el("td", {class: "mono"}, item.lead.lead || el("span", {class: "muted", text: wsLead()}),
         item.lead.many.length ? el("div", {class: "hint", text: "More areas for the whole repo: " + item.lead.many.join(", ")}) : ""),
       el("td", {}, el("div", {text: GATE_TEXT[item.gate]}), el("div", {class: "hint", text: repoUse(item.users)})),
@@ -1924,7 +2013,8 @@ async function deleteRepo(name) {
 
 function rcollect() {
   const spec = {url: $("#r-url").value.trim(), branch: $("#r-branch").value.trim(), extra_checks: $("#r-extra").value,
-    after: [...$("#r-after").querySelectorAll("input:checked")].map((i) => i.value)};
+    after: [...$("#r-after").querySelectorAll("input:checked")].map((i) => i.value),
+    protect: [...$("#r-protect").querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean)};
   const lead = $("#r-lead").value;
   const name = $("#r-name").value.trim();
   const out = {spec, lead, base: S.base};
@@ -1940,8 +2030,10 @@ async function openRepo(mode, name, view = false) {
   if (mode === "edit" && !item) return;
   redit = {mode, orig: name || ""};
   $("#r-title").textContent = mode === "add" ? "Add a repo" : (view ? "The repo " : "Edit the repo ") + name;
-  const s = item ? item.spec : {url: "", branch: "", after: [], extra_checks: ""};
+  const s = item ? item.spec : {url: "", branch: "", after: [], extra_checks: "", protect: []};
   $("#r-name").value = name || "";
+  $("#r-protect").replaceChildren();
+  for (const path of s.protect) addPathRow(path);
   $("#r-url").value = s.url; $("#r-branch").value = s.branch;
   const box = $("#r-after");
   box.replaceChildren();
@@ -2004,6 +2096,16 @@ async function addMusher() {
   $("#r-mform").classList.add("hidden");
   rchanged();
 }
+
+function addPathRow(value) {   // one row of the protected paths: a text box and a remove button
+  const input = el("input", {type: "text", placeholder: ".env or migrations/", value: value || ""});
+  input.addEventListener("input", rchanged);
+  const row = el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:6px"}, el("div", {style: "flex:1;min-width:0"}, input),
+    el("button", {type: "button", class: "small", title: "Remove this path", text: "×", onclick: () => { row.remove(); rchanged(); }}));
+  $("#r-protect").append(row);
+  return input;
+}
+$("#r-addpath").addEventListener("click", () => { addPathRow("").focus(); rchanged(); });
 
 function rwhy() { $("#r-extra-why").textContent = (R_EXTRA.find(([v]) => v === $("#r-extra").value) || R_EXTRA[0])[2]; }
 
@@ -2505,6 +2607,120 @@ $("#g-save").addEventListener("click", gsave);
 $("#g-comment").addEventListener("input", gchanged);
 
 // =====================================================================================================
+// Tab: Hooks ([hooks.<name>]: a named command that mush runs after a step, on a wait or at the end)
+// =====================================================================================================
+let hedit = null;        // {mode: "add" | "edit", orig: the hook name}
+let hseq = 0, htimer = null, hlastOk = false, hsnap = "";
+
+function renderHooks() {
+  const hooks = S.hooks || [];
+  $("#h-saved").textContent = S.saved.hooks || "";
+  $("#h-count").textContent = hooks.length ? hooks.length + " hook(s)" : "No hooks yet.";
+  const rows = $("#h-rows");
+  rows.replaceChildren();
+  if (!hooks.length) rows.append(el("tr", {}, el("td", {colspan: "6", class: "muted", text: "No hooks yet."})));
+  for (const h of hooks) {
+    const s = h.spec, used = h.users.flows;
+    const errs = (S.errors || []).filter((e) => e.item === "hooks." + h.name).map((e) => el("div", {class: "err", text: message(e)}));
+    rows.append(el("tr", {},
+      el("td", {class: "mono"}, h.name, h.comment ? el("div", {class: "hint", text: h.comment}) : "", ...errs),
+      el("td", {class: "mono", text: s.run || ""}),
+      el("td", {class: "mono"}, s.repo || el("span", {class: "muted", text: "(the repos the step changed)"})),
+      el("td", {class: "mono"}, s.timeout !== undefined ? String(s.timeout) : el("span", {class: "muted", text: "300"})),
+      el("td", {}, used.length ? el("div", {class: "hint", text: "Used by: " + used.join(", ")}) : el("div", {class: "hint", text: "Used by: nothing"})),
+      el("td", {class: "actions"},
+        el("button", {text: "View", onclick: () => openHook("edit", h.name, true)}), " ",
+        el("button", {class: "danger", text: "Delete", onclick: () => remove("hooks", h.name, "hook")}))));
+  }
+}
+
+function hcollect() {
+  const spec = {run: $("#h-run").value.trim(), repo: $("#h-repo").value, timeout: $("#h-timeout").value.trim()};
+  const name = $("#h-name").value.trim();
+  const out = {spec, comment: $("#h-comment").value.trim(), base: S.base};
+  if (hedit.mode === "add") out.name = name; else out.new_name = name;
+  return out;
+}
+const hpath = () => (hedit.mode === "add" ? "/api/hooks" : "/api/hooks/" + encodeURIComponent(hedit.orig));
+const hmethod = () => (hedit.mode === "add" ? "POST" : "PUT");
+
+async function openHook(mode, name, view = false) {
+  await load();
+  const item = mode === "edit" ? ((S.hooks || []).find((h) => h.name === name) || null) : null;
+  if (mode === "edit" && !item) return;
+  hedit = {mode, orig: name || ""};
+  $("#h-title").textContent = mode === "add" ? "Add a hook" : (view ? "The hook " : "Edit the hook ") + name;
+  const s = item ? item.spec : {};
+  $("#h-name").value = name || "";
+  $("#h-run").value = s.run || "";
+  $("#h-timeout").value = s.timeout === undefined ? "" : s.timeout;
+  $("#h-comment").value = item ? item.comment : "";
+  const repos = S.repos.items.map((r) => r.name);
+  const sel = $("#h-repo");
+  sel.replaceChildren(el("option", {value: "", text: repos.length ? "(every repo the step changed)" : "(the workspace)"}),
+    ...repos.map((r) => el("option", {value: r, text: r})));
+  if (s.repo && !repos.includes(s.repo)) sel.append(el("option", {value: s.repo, text: s.repo + " (not found)"}));
+  sel.value = s.repo || "";
+  const why = S.problem ? "This file cannot be edited here: " + S.problem : "";
+  setViewMode($("#hdlg"), view, why);
+  hsnap = JSON.stringify(hcollect());
+  $("#h-ptitle").textContent = name || "";
+  if (!$("#hdlg").open) $("#hdlg").showModal();
+  hchanged();
+}
+
+function hshowErrors(errors) {
+  const slots = [...document.querySelectorAll("#hdlg [data-herr]")];
+  slots.forEach((n) => { n.textContent = ""; });
+  const general = [];
+  for (const e of errors) {
+    const slot = slots.find((n) => n.dataset.herr === e.field);
+    if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
+    else general.push(message(e));
+  }
+  $("#h-general").replaceChildren(...general.map((t) => el("div", {text: t})));
+}
+
+function hchanged() {
+  if (!$("#hdlg").open) return;
+  clearTimeout(htimer);
+  hlastOk = false; $("#h-save").disabled = true;
+  htimer = setTimeout(hdry, 200);
+}
+
+async function hdry() {
+  const mine = ++hseq;
+  const res = await api(hmethod(), hpath() + "?dry=1", hcollect());
+  if (mine !== hseq) return;
+  hshowErrors(res.errors || []);
+  hlastOk = !!res.ok; $("#h-save").disabled = !res.ok;
+  $("#h-ptitle").textContent = $("#h-name").value.trim();
+  paintPreview($("#h-preview"), $("#h-diff"), res);
+}
+
+async function hsave() {
+  if (!hlastOk) return;
+  const res = await api(hmethod(), hpath(), hcollect());
+  if (res.ok) {
+    const name = $("#h-name").value.trim();
+    S = res.state; $("#hdlg").close(); render();
+    banner("ok", (hedit.mode === "add" ? "Added the hook '" : "Saved the hook '") + name + "'. " + OLD_FILE);
+  } else {
+    hshowErrors(res.errors || []); $("#h-save").disabled = true;
+    if (res.status === 409) await load();
+  }
+}
+
+$("#h-add").addEventListener("click", () => openHook("add", ""));
+$("#h-cancel").addEventListener("click", () => (hedit.mode === "add" ? $("#hdlg").close() : openHook("edit", hedit.orig, true)));
+$("#h-close").addEventListener("click", () => $("#hdlg").close());
+$("#h-edit").addEventListener("click", () => { $("#h-title").textContent = "Edit the hook " + hedit.orig; setViewMode($("#hdlg"), false); hchanged(); });
+guardClose($("#hdlg"), () => JSON.stringify(hcollect()) !== hsnap);
+$("#h-save").addEventListener("click", hsave);
+for (const id of ["#h-name", "#h-run", "#h-timeout", "#h-comment"]) $(id).addEventListener("input", hchanged);
+$("#h-repo").addEventListener("change", hchanged);
+
+// =====================================================================================================
 // Tab 4: Flow (a simple canvas)
 // =====================================================================================================
 const NW = 140, NH = 60, GRID = 20, SR = 26;   // SR: radius of the Start circle, the same as End
@@ -2608,13 +2824,13 @@ function renderFlow() {
     const first = F && names.includes(F.name) ? F.name : names[0];
     openFlow(first);
   } else sel.value = F.name;
-  renderPalette();
+  renderPalette(); drawFlowSettings();
 }
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, comment: flow.comment || "", nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
-  fdirty = false; fsel = null; clearSettings();
+  F = flow ? {name, isNew: false, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  fdirty = false; fsel = null; clearSettings(); drawFlowSettings();
   $("#f-select").value = name || "";
   drawFlow(); flowChanged(false);
 }
@@ -2865,10 +3081,16 @@ function drawFlow() {
           g.append(sv("g", {class: "mergebadge", transform: `translate(${n.x + NW - 6 - 44},${n.y + NH - 7})`}, mt, sv("rect", {width: 44, height: 16, rx: 8}), ic, mtx));
         }
       }
-      if (n.gate) {   // the gate badge, at the top right; with a loop badge it sits to the left of it
+      const hasHooks = Array.isArray(n.after) && n.after.length > 0;
+      if (n.gate) {   // the badges sit at the top right, side by side: gate, hooks, loop (the loop is the rightmost)
         const gt = sv("title", {}); gt.textContent = "Runs the gate after this step";
-        g.append(sv("g", {class: "gatebadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, gt, sv("circle", {r: 14}),
+        g.append(sv("g", {class: "gatebadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0) - (hasHooks ? 30 : 0)},${n.y + 4})`}, gt, sv("circle", {r: 14}),
           sv("path", {class: "sh", d: "M0,-8.5 L7,-5.5 L7,1 Q7,7 0,9.5 Q-7,7 -7,1 L-7,-5.5 Z"}), sv("path", {class: "ck", d: "M-3.2,0.5 L-0.6,3.2 L3.6,-2.6"})));
+      }
+      if (hasHooks) {   // a hook: a fishing hook
+        const ht = sv("title", {}); ht.textContent = "Runs hooks after this step: " + n.after.join(", ");
+        g.append(sv("g", {class: "hookbadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, ht, sv("circle", {r: 14}),
+          sv("path", {class: "hk", d: "M0,-8 V3.5 A3.5,3.5 0 1 1 -3.5,0.5 M-5.5,2.5 L-3.5,0.5 L-1.5,2.5"})));
       }
       if (n.loop) {
         const t = sv("title", {}); t.textContent = "Review loop: up to " + n.loop + " rounds";
@@ -3164,6 +3386,31 @@ function openSettings(id) {
     const noGate = () => !(S.gates && (S.gates.default || S.gates.repos.length));
     const syncGate = () => { gateWarn.textContent = gate.checked && noGate() ? "No gate is set up yet, so this step has nothing to run. Set one up on the Gates tab." : ""; };
     gate.addEventListener("change", syncGate); syncGate();
+    // The hooks that run after this step: the ticked hooks, in the order of the list; the arrows move one up or down.
+    const hookNames = (S.hooks || []).map((h) => h.name);
+    let order = [...(n.after || [])];
+    const hookBox = el("div", {});
+    const drawHooks = () => {
+      hookBox.replaceChildren();
+      const rest = hookNames.filter((h) => !order.includes(h));
+      for (const h of [...order, ...rest]) {
+        const on = order.includes(h), c = el("input", {type: "checkbox"});
+        c.checked = on;
+        c.addEventListener("change", () => { if (c.checked) order.push(h); else order = order.filter((x) => x !== h); drawHooks(); });
+        const row = el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:2px"}, el("label", {class: "inline", style: "flex:1"}, c, h + (hookNames.includes(h) ? "" : " (not found)")));
+        if (on) {
+          const i = order.indexOf(h);
+          const up = el("button", {type: "button", class: "small", title: "Run earlier", text: "↑", disabled: i === 0});
+          const down = el("button", {type: "button", class: "small", title: "Run later", text: "↓", disabled: i === order.length - 1});
+          up.addEventListener("click", () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; drawHooks(); });
+          down.addEventListener("click", () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; drawHooks(); });
+          row.append(el("span", {class: "hint", text: String(i + 1)}), up, down);
+        }
+        hookBox.append(row);
+      }
+      if (!hookNames.length) hookBox.append(el("span", {class: "hint", text: "No hooks yet."}));
+    };
+    drawHooks();
     const loop = el("input", {type: "checkbox"}), rounds = el("input", {type: "number", min: "1", max: "100", style: "width:80px"});
     loop.checked = !!n.loop; rounds.value = n.loop || 3; rounds.disabled = !loop.checked;
     loop.addEventListener("change", () => { rounds.disabled = !loop.checked; });
@@ -3171,11 +3418,14 @@ function openSettings(id) {
       el("div", {style: "margin-top:8px"}, el("label", {class: "inline"}, gate, "Run the gate after this step"),
         el("div", {class: "hint", text: "Runs the gate after this agent edits the code. A fail sends the work back; review starts only after a pass."}),
         gateLink, gateWarn),
+      el("div", {style: "margin-top:8px"}, el("label", {text: "Run these hooks after this step"}), hookBox,
+        el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
+        el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
       el("div", {}, el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds"));
     fields.collect = () => {
       const r = Number(rounds.value);
       if (loop.checked && !(Number.isInteger(r) && r >= 1 && r <= 100)) return "Rounds: a whole number from 1 to 100.";
-      const out = {agent: sel.value, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
+      const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return "Model: choose one.";
@@ -3439,7 +3689,7 @@ function openSettings(id) {
     grp.append(c);
     if (c.classList && c.classList.contains("chk")) grp.classList.add("wide");
   }
-  $("#n-empty").classList.add("hidden"); $("#n-form").classList.remove("hidden");
+  $("#n-empty").classList.add("hidden"); $("#n-flow").classList.add("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
 }
 
@@ -3451,7 +3701,47 @@ function showNodeErrors(own) {
   $("#n-errs").replaceChildren(...mine.map((m) => el("div", {text: m})));
 }
 
-function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#n-empty").classList.remove("hidden"); }
+function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#n-empty").classList.remove("hidden"); $("#n-flow").classList.remove("hidden"); }
+
+// Flow settings: the hooks of the whole flow. Shown when no node is selected. A change goes straight to the flow (then Save).
+function drawFlowSettings() {
+  const box = $("#n-flow");
+  box.replaceChildren();
+  if (!F) return;
+  const hooks = (S.hooks || []).map((h) => h.name);
+  const wait = typeof F.on_wait === "string" ? {hook: F.on_wait} : (F.on_wait || {});
+  const hookSel = (value, onchange) => {
+    const s = el("select", {}, el("option", {value: "", text: "(none)"}), ...hooks.map((h) => el("option", {value: h, text: h})));
+    if (value && !hooks.includes(value)) s.append(el("option", {value, text: value + " (not found)"}));
+    s.value = value || "";
+    s.addEventListener("change", () => onchange(s.value));
+    return s;
+  };
+  const every = el("input", {type: "number", min: "1", max: "1440", step: "1", style: "width:100px", placeholder: "once"});
+  every.value = wait.remind_every === undefined ? "" : wait.remind_every;
+  const note = el("div", {class: "warn"});
+  const setWait = () => {
+    const hook = waitSel.value, v = every.value.trim();
+    every.disabled = !hook;
+    const n = Number(v);
+    note.textContent = v !== "" && !(Number.isInteger(n) && n >= 1 && n <= 1440) ? "Remind every: a whole number from 1 to 1440, or empty." : "";
+    F.on_wait = hook ? (v === "" ? hook : {hook, remind_every: Number.isInteger(n) ? n : v}) : undefined;
+    flowChanged(true);
+  };
+  const waitSel = hookSel(wait.hook, setWait);
+  every.disabled = !wait.hook;
+  every.addEventListener("input", setWait);
+  const endSel = hookSel(F.on_end, (v) => { F.on_end = v || undefined; flowChanged(true); });
+  box.append(el("h3", {style: "margin:0 0 4px", text: "Flow settings"}),
+    el("div", {class: "hint", text: "Hooks for the whole flow. Click a node to see its settings."}),
+    el("label", {text: "When the run waits for you"}), waitSel,
+    el("div", {class: "hint", text: "Runs this hook when the run stops and waits for you, for example to send a notification."}),
+    el("label", {text: "Remind every N minutes (empty: once)"}), every, note,
+    el("label", {text: "When the run ends"}), endSel,
+    el("div", {class: "hint", text: "Runs always: done, failed or stopped."}),
+    el("div", {}, el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
+    hooks.length ? "" : el("div", {class: "hint", text: "No hooks yet. Add one in the Hooks tab."}));
+}
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
   if (!NS) return;
@@ -3475,7 +3765,7 @@ $("#n-delete").addEventListener("click", () => {
   removeNode(NS.id);
 });
 
-const flowSpec = () => ({nodes: F.nodes, edges: F.edges});
+const flowSpec = () => ({on_wait: F.on_wait, on_end: F.on_end || undefined, nodes: F.nodes, edges: F.edges});
 const ftarget = () => (F.isNew ? "/api/flows" : "/api/flows/" + encodeURIComponent(F.name));
 
 function flowChanged(dirty) {
@@ -3509,7 +3799,7 @@ $("#f-new").addEventListener("click", () => {
   if (!name) return;
   if (S.flows.some((f) => f.name === name)) { flowMessage("A flow named '" + name + "' exists."); return; }
   // A new flow starts with its Start and one End; you build the steps between them.
-  F = {name, isNew: true, nodes: [{id: "start", start: true, x: 0, y: 120}, {id: "end", end: true, x: 600, y: 120}], edges: []};
+  F = {name, isNew: true, on_wait: undefined, on_end: undefined, nodes: [{id: "start", start: true, x: 0, y: 120}, {id: "end", end: true, x: 600, y: 120}], edges: []};
   fdirty = true; fsel = null;
   renderFlow(); $("#f-select").value = name;
   drawFlow(); flowChanged(true);

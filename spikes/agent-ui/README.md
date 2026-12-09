@@ -189,15 +189,28 @@ web = { url = "github.com/acme/web", after = ["api"], extra_checks = "ask" }
 
 The tab has a collapsed help box, a list and an "as saved" preview. Each row shows the url, branch, after, extra_checks, "Gate: own gate / default gate / none" and "Used by: ..." (the gate, areas, other repos' `after`, flow nodes with `repo`). Buttons: "+ Repo", View, Delete. The dialog is View, Edit, Save/Cancel like the others: name, url (required), branch (optional), after (a checkbox per other repo) and extra_checks (not set, ask, always, never; each has a one-line explanation).
 
-- Rules (as `repos` in `mush/config.py`): keys are `url`, `after`, `branch`, `extra_checks`; `after` names must be repos; `branch` is non-empty text; `extra_checks` is `ask`, `always` or `never`. The page adds: `url` is required, no repo is after itself, and no cycle in `after`. A new or renamed name uses lowercase letters, digits, `-` and `_`.
+- Protected paths: the repo key `protect = [".env", "migrations/"]` (see "Protected paths" below). The dialog has "Protected paths" rows (+ Add path, a remove button per row) and the list has a "Protected paths" column (the count and the first three paths).
+- Rules (as `repos` in `mush/config.py`, plus the new `protect`): keys are `url`, `after`, `branch`, `extra_checks`, `protect`; `after` names must be repos; `branch` is non-empty text; `extra_checks` is `ask`, `always` or `never`. The page adds: `url` is required, no repo is after itself, and no cycle in `after`. A new or renamed name uses lowercase letters, digits, `-` and `_`.
 - `after` means the repo is built and gated after those repos and gets them as dependencies. `extra_checks` is the PR setting of one repo: ask before a PR, always run the draft, council review and fix loop, or never (it overrides `[flows.pr] extra_checks`).
-- Write: one line per repo, key order `url`, `branch`, `after`, `extra_checks`. A save changes only that line (a comment on the line and the key spacing stay; a rename keeps the aligned `=`). A new repo goes after the last repo line. With no `[repos]`, "+ Repo" creates the table before `[workspace]`, else at the end. Deleting the last repo removes the table when it has no comment.
-- Rename and Delete are refused while another block names the repo (its gate, an area, another repo's `after`, a flow node with `repo`); the reply lists them in `used_by`.
+- Write: one line per repo, key order `url`, `branch`, `after`, `extra_checks`, `protect`. A save changes only that line (a comment on the line and the key spacing stay; a rename keeps the aligned `=`). A new repo goes after the last repo line. With no `[repos]`, "+ Repo" creates the table before `[workspace]`, else at the end. Deleting the last repo removes the table when it has no comment.
+- Rename and Delete are refused while another block names the repo (its gate, an area, another repo's `after`, a hook with `repo`, a flow node with `repo`); the reply lists them in `used_by`.
 - Layout: only one `[repos]` table with one inline table per line. Another layout (for example `[repos.app]` sub-tables) is shown with a reason and not written.
-- API: `POST /api/repos` (`{name, spec}`), `PUT /api/repos/<name>` (`{spec, new_name?}`), `DELETE /api/repos/<name>`; `spec` is `{url, branch?, after?, extra_checks?}`. `/api/state` has `repos` (`items`, `problem`) and `saved.repos`.
+- API: `POST /api/repos` (`{name, spec}`), `PUT /api/repos/<name>` (`{spec, new_name?}`), `DELETE /api/repos/<name>`; `spec` is `{url, branch?, after?, extra_checks?, protect?}`. `/api/state` has `repos` (`items`, `problem`) and `saved.repos`.
 - Lead: a repo has no `lead` key. The lead is the `lead` of the `[areas]` entry with `repo = "<repo>"` and no `in` or `paths` (a whole-repo area). The dialog has a "Lead" select with the ids of `[mushers]` and "(none: the workspace lead, <name>, decides)". A save changes that one area line in the same write as the repo line: it changes `lead`, adds `<repo> = { repo = "<repo>", lead = "<musher>" }` (the area name is the repo name; a clash with another area is refused; `[areas]` is created after `[mushers]` when missing), or removes the line for "none" (an area needs a `lead`). With several whole-repo areas the first is shown and changed, and a note says so. The list has a "Lead" column.
 - "+ New musher" in the dialog adds one line `<id> = { github = "<login>" }` to `[mushers]` (id: lowercase letters, digits, `-`, `_`; login optional, used to match PR authors and reviewers). Mushers are not edited or deleted here. `POST /api/mushers` (`{id, github?}`); `PUT`/`POST /api/repos` take `lead` (a musher id, or "" for none; leave it out to keep the areas as they are). The page checks the musher and area rules of `mush/config.py` (unknown musher, area `repo` in `[repos]`, `[workspace].lead` is a musher). The area of a repo counts as a user: Rename and Delete stay refused.
 - Gates tab: a repo gate has a "Repo" select in edit mode (its repo plus the repos with no gate). `PUT /api/gates/<repo>` with `new_repo` moves the gate (`[gates.<old>]` and its target tables are renamed). Each gate row says who it covers. With no `[repos]`, "+ Repo gate" is disabled and a link opens the Repos tab.
+
+#### Protected paths
+
+```toml
+[repos]
+api = { url = "github.com/acme/api", protect = [".env", "migrations/"] }
+```
+
+- `protect` is a list of paths in the repo that a writer may not change. A path ending in `/` is a folder; `*` matches any text in a name.
+- Rules (checked on every save; a new error blocks the write): a list of text; at most 50 paths; each path is not empty, is relative (no leading `/` or `\`, no drive letter), has no `..` part, uses `/` between folders, and is not listed twice. The dialog drops empty rows. An empty list removes the key.
+- It is a repo key, so there is only a per-repo rule. A workspace with no `[repos]` has no repo dialog, so it has no protected paths here.
+- How mush will run it: see "How mush will run it (not built yet)".
 
 ### 7. Gates
 
@@ -232,9 +245,31 @@ The tab has a help box, a list (the default gate and one row per repo gate, each
   - The draft fills the target cards (a confirm first when the dialog has checks already), shows the notes, and shows each file in an editable text box with its path (`gates/<repo>/Dockerfile`, `gates/<repo>/compose.yml`; `gates/default/...` for the default gate) and "Write this file when I save" (on). "Overwrite the existing file" shows only when the file exists. The repo select is locked once files are drafted. The image and services of a docker target point at `hub:gates/<repo>/Dockerfile` and `hub:gates/<repo>/compose.yml`.
   - API: `POST /api/gate-assist` `{repo, model, answers: {stack, stack_other?, platforms, service, service_other?, tests?, extra?}}` returns `{id, context: {bytes, sections}}`; poll `GET /api/adapt/<id>`; a finished job has `draft: {targets, notes, files: [{kind, path, text, exists}]}`. The save is the normal gate call with `files: [{path, text, overwrite?}]`: only `gates/<repo or default>/Dockerfile` or `compose.yml`, inside `<workspace>/gates/`, atomic write, written together with the toml. If anything is refused (a bad target, a path outside, an existing file without `overwrite`), nothing is written. `?dry=1` checks the files too and writes nothing. The reply of a save has `written`.
 
-### 8. Flow
+### 8. Hooks
 
-A simple canvas. `[flows.<name>]` has `nodes` and `edges`, one per line.
+A hook is a named command that mush runs at a point you choose in a flow: after a step (for example format the code after the writer), when the run waits for you (a notification), or when the run ends (cleanup, for example stop a dev stack). mush runs it the same way for every agent, because mush runs it, not the agent. The tab is after Gates and before Flow.
+
+```toml
+[hooks.format]                 # a hook is a named command
+run     = "ruff format ."
+timeout = 120                  # seconds; optional, default 300
+
+[hooks.devdown]
+run  = "docker compose -f dev.yml down"
+repo = "app"
+```
+
+The tab has a collapsed help box, a list and an "as saved" preview. The list shows name, command, repo, timeout and "Used by" (flows: node ids, `on_wait`, `on_end`). Buttons: "+ Hook", View, Delete. The dialog is View, Edit, Save/Cancel like the others: name, command, repo (a select of `[repos]`; not set = every repo the step changed, or the workspace without `[repos]`), timeout and the header comment.
+
+- Keys, in this write order: `run` (required, non-empty, one line), `repo` (optional, a name from `[repos]`), `timeout` (optional, a whole number from 1 to 3600 seconds; default 300 when mush runs it). The name uses letters, digits, `-` and `_`.
+- Write: `[hooks.<name>]` is a block like `[models.<name>]`. A new hook goes after the last hook, or before the first `[flows.*]` block when there is none. A save changes only that block.
+- Delete and rename are refused while a flow uses the hook (an agent node `after`, `on_wait` or `on_end`); the reply lists them in `used_by.flows`. A repo that a hook names cannot be renamed or deleted either (`used_by.hooks`).
+- API: `POST /api/hooks` (`{name, spec, comment?}`), `PUT /api/hooks/<name>` (`{spec, new_name?, comment?}`), `DELETE /api/hooks/<name>`; `spec` is `{run, repo?, timeout?}`. `/api/state` has `hooks` (`name`, `spec`, `comment`, `users`) and `saved.hooks`.
+- Flow keys that use hooks: see "Flow hooks" in the Flow section.
+
+### 9. Flow
+
+A simple canvas. `[flows.<name>]` has `nodes` and `edges`, one per line (and the optional hook keys `on_wait` and `on_end`, see "Flow hooks").
 
 ```toml
 [flows.build]                        # build flow
@@ -282,6 +317,23 @@ A node has exactly one of `start = true`, `agent = "<agents name>"` (with `model
 - **If**: the condition is not free text. `conditions.toml` (next to `server.py`, edited by hand, read on every request, returned in `/api/state` as `conditions`) lists what an If node can test: one table per test with `label` and either `values = [...]` or `number = true`. Tests: `group`, `gate`, `review`, `risky`, `diff_lines`, `diff_files`. Checks: the test is a key of `conditions.toml`; the op is `==` or `!=` for a value test and `>`, `<` or `==` for a number test; the value is in `values`, or a whole number.
 - **Connection**: one palette item per service. `connections.toml` (next to `server.py`, edited by hand, read on every request, returned as `connections`) has one table per service: `label`, `target` (the name of the target field in the settings window), `read = [...]` and `write = [...]` (the items a node can tick). Services: Trello, Slack, Notion, GitHub, Docker. Node keys: `access` (`"read"` is read only; `"write"` is read and write), `read` (ticked read items), `write` (ticked write items, only with `access = "write"`), `target` (optional text: board, channel, page, repo or gate). Checks: the service exists; every ticked item is in the list of the service; `write` items need `access = "write"`; at least one item is ticked. The old `action` key is gone. The box shows the service on line 1 and "read: board, card" or "write: card" on line 2.
 - Edges: `when = "yes"|"no"` only from an If node, which needs exactly one of each. `when = "<option>"` only from a Pick one Ask node (see "Ask"). The End node has no outgoing edge.
+
+#### Flow hooks
+
+An agent node can run hooks after its step, and a flow can run a hook when the run waits and when it ends.
+
+```toml
+[flows.build]
+on_wait = { hook = "ping", remind_every = 15 }   # or: on_wait = "ping"
+on_end  = "devdown"
+nodes = [
+  { id = "write", agent = "writer", model = "claude", after = ["format"], gate = true, x = 680, y = 140 },
+  ...
+]
+```
+
+- Node key `after = ["format", ...]`: a list of hook names, in the order they run. It is only for an agent node (an error on any other node) and each name must be a hook. It is written right before `gate` in the node (key order: `... outcome, after, gate, loop, x, y`). The node settings have "Run these hooks after this step": a checkbox per hook (the ticked ones run in the order shown; small up and down buttons move one), the hint "They run after this agent's step and before the gate. A fail fails the step." and a "See Hooks tab" link. A node with `after` shows a small fishing-hook badge at the top right, next to the gate and loop badges (gate, hooks, loop, side by side); its tooltip lists the hook names.
+- Flow keys `on_wait` and `on_end` are flow-level (not on a node). The "Flow settings" panel is in the node panel when no node is selected. "When the run waits for you" is a hook (or none) plus "Remind every N minutes" (a whole number from 1 to 1440; empty means once). TOML: `on_wait = { hook = "ping", remind_every = 15 }`, or `on_wait = "ping"` with no reminder. "When the run ends" is a hook (or none): `on_end = "devdown"`. Both are written inside `[flows.<name>]` before `nodes`, and a save keeps the other lines of the flow and its header comment. Checks: the hook exists; `remind_every` is in range; `on_wait` has only `hook` and `remind_every`.
 
 #### Ask
 
@@ -332,7 +384,7 @@ An agent node can be a council: several calls in parallel, then the replies are 
 Page:
 
 - Left: a palette in three collapsible sections (the open state is kept in localStorage). Agents: one item per agent. Logic: If, Ask, End. Start is not in the palette: a flow has exactly one, and a new flow gets it. Connections: one item per service. Drag an item onto the canvas.
-- Canvas (SVG): drag a box to move it (snaps to 20 px). Every node has an IN port (left, middle) and an OUT port (right, middle); `start` has only OUT, `end` only IN. Drag from an OUT port onto another box to draw an edge. An edge from an If takes the free yes/no (the first free one; "yes" when both are used). When an agent or connection box has several arrows on one side, their ends spread along that side of the box; a circle or a diamond keeps one port and the curves fan out. Click an edge to select it; the Delete key removes it. The yes/no label of an edge from an If is a small toggle: click it to flip (the other edge takes the old value). Agent boxes show the agent name with a pencil (write) or an eye (read) icon, and one provider badge per model (Claude C orange, Codex X dark, Cursor arrow grey, Anthropic API A and OpenAI API O outlined, unknown ?; the tooltip has the model name; no model id, headroom or effort). A `gate = true` agent shows a shield-with-check badge and a `loop = N` agent a circular-arrows badge, side by side at the top-right. The agent select of the node settings prefixes ✎ / 👁; a connection box is light green; `if` is a diamond; `ask` is a lilac speech bubble (round box, tail at the bottom-left, "?" badge) with the shortened question on line 1 and the answer type ("Pick one · 3", "Check list · 2", "Free answer") on line 2; `end` is a circle. An Ask node with Pick one spreads its arrows along its right side like an agent box does, and each arrow shows its option as the label (fixed; rename the option in the settings).
+- Canvas (SVG): drag a box to move it (snaps to 20 px). Every node has an IN port (left, middle) and an OUT port (right, middle); `start` has only OUT, `end` only IN. Drag from an OUT port onto another box to draw an edge. An edge from an If takes the free yes/no (the first free one; "yes" when both are used). When an agent or connection box has several arrows on one side, their ends spread along that side of the box; a circle or a diamond keeps one port and the curves fan out. Click an edge to select it; the Delete key removes it. The yes/no label of an edge from an If is a small toggle: click it to flip (the other edge takes the old value). Agent boxes show the agent name with a pencil (write) or an eye (read) icon, and one provider badge per model (Claude C orange, Codex X dark, Cursor arrow grey, Anthropic API A and OpenAI API O outlined, unknown ?; the tooltip has the model name; no model id, headroom or effort). A `gate = true` agent shows a shield-with-check badge, an agent with `after` hooks a fishing-hook badge and a `loop = N` agent a circular-arrows badge, side by side at the top-right. The agent select of the node settings prefixes ✎ / 👁; a connection box is light green; `if` is a diamond; `ask` is a lilac speech bubble (round box, tail at the bottom-left, "?" badge) with the shortened question on line 1 and the answer type ("Pick one · 3", "Check list · 2", "Free answer") on line 2; `end` is a circle. An Ask node with Pick one spreads its arrows along its right side like an agent box does, and each arrow shows its option as the label (fixed; rename the option in the settings).
 - Settings window (a `<dialog>`, like the Agents and Models windows). It opens when a node is dropped, on double-click of a node, and with the gear icon on the selected node. Fields: Start: id, "Starts when" and the keys of the trigger. End: id and outcome (with a hint). Agent: id, agent, model (a select of `[models.*]`), "Run the gate after this step" (`gate`), "Repeat until it passes, up to N rounds" (`loop`, 1 to 100). If: id, test (by label), op, value (a select, or a number field for a number test), a preview `if = "group == C"` and a hint about the yes and no arrows Connection: id, the service (read-only), target, Access ("Read only" or "Read and write"), "Read" checkboxes, and "Write" checkboxes (only for Read and write). The check errors of the node show in the window. Ask: id, Question (text area), Answer type (Pick one, Check list, Free answer), and "Answer options" (one row per option with a text field and a remove button, "+ Add option"; hidden for Free answer; the problem of a row shows next to it: empty, same as another option, too long). Apply keeps the arrows in line with the options: a renamed option renames the `when` of its arrow; a removed option removes its arrow (the page asks first when it has one); a change from Pick one to Check list or Free answer drops the `when` values and keeps one arrow (asks first when there are several); the reverse gives the arrows the options in order. Each node also shows a hint about parallel branches (out for Start, in for End, both for the others). Buttons: Cancel, Apply (changes the flow in the page; Save writes the file), Delete node.
 - Check errors of the flow show in a box above the canvas. Save writes only that `[flows.<name>]` block.
 - A real `[flows]` table (`build = { council = true }`) is never touched. This page lists only `[flows.<name>]` tables that have `nodes`.
@@ -365,6 +417,17 @@ Page:
 - The reply is a draft in the editor. A person reviews it and clicks Save. The server never writes it by itself.
 - A model block with `base_url` sends the call to that endpoint through `ANTHROPIC_BASE_URL`. The call uses the login of the `claude` CLI.
 
+## How mush will run it (not built yet)
+
+Hooks (`[hooks.*]`, the node key `after`, the flow keys `on_wait` and `on_end`) and protected paths (the repo key `protect`) are new shapes. Like the Ask node, mush itself does not read or run them yet, and this spike does not import mush for them. This is how mush will run them.
+
+- Hooks: mush runs each hook command itself, never an agent. It runs on your machine with your permissions, in the repo named by `repo` (default: every repo the step changed, or the workspace without `[repos]`), with the `timeout` (default 300 seconds). Only add commands you trust.
+- After a step: the hooks of `after` run in the listed order after the agent's step and before the gate. A hook that fails fails the step. The step is not passed on, and the writer tries again as it does for a failed gate.
+- When the run waits for you: the `on_wait` hook runs (for example a notification). With `remind_every` it runs again every N minutes until you answer. A failure is only logged.
+- When the run ends: the `on_end` hook runs always: done, failed, stopped or crashed (like `finally`), for example to stop a dev stack. A failure is only logged.
+- Protected paths: after each writer step, mush compares the writer's changes in the repo with `protect`. A change to a protected path fails the step, mush undoes that change, and the writer tries again. A path ending in `/` is a folder; `*` matches any text in a name.
+- The UI checks only the shape of these keys. It never runs a hook or a check.
+
 ## What it does not do
 
 - A file with another layout (a quoted name, a dotted key, an extra sub-table, an old `[agents]` or `[roles]` table). The page shows the reason and does not write.
@@ -381,8 +444,9 @@ Page:
 - `[flows.<name>]` `nodes` and `edges`, next to the flow files and the existing `[flows]` keys (`council`, `max_rounds`).
 - The runtime must map connection nodes to mush sources (`mush/sources`: Trello, Notion, Slack via MCP), the GitHub plugin, and the gate runner (Docker).
 - The runtime must build council calls from these keys (`model` list, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`); `engine.py` has the pieces: `gather_jobs`, `labelled`, the judge.
+- The runtime must run hooks (`[hooks.*]`, `after`, `on_wait`, `on_end`) and enforce `protect`; see "How mush will run it (not built yet)".
 - The runtime must send the SKILL.md of a ticked skill as prompt text to every model. Codex and cursor cannot load Claude Code skills themselves.
 
 ## View first, then Edit
 
-Models, Agents, Repos, Gates and Skills: the row button is "View" (always enabled). It opens the dialog read-only (inputs, selects, row buttons and chips are disabled or hidden). "Edit" in the dialog switches to edit mode with "Save" and "Cancel". Edit is disabled, with the reason shown as a line, when the file or the gates cannot be edited. Cancel returns to view mode with the saved values. Save saves as before and closes the dialog. Esc and "Close" close it; Esc with unsaved edits asks first. The "+ Add" buttons open directly in edit mode. Delete stays in the rows.
+Models, Agents, Repos, Gates, Hooks and Skills: the row button is "View" (always enabled). It opens the dialog read-only (inputs, selects, row buttons and chips are disabled or hidden). "Edit" in the dialog switches to edit mode with "Save" and "Cancel". Edit is disabled, with the reason shown as a line, when the file or the gates cannot be edited. Cancel returns to view mode with the saved values. Save saves as before and closes the dialog. Esc and "Close" close it; Esc with unsaved edits asks first. The "+ Add" buttons open directly in edit mode. Delete stays in the rows.
