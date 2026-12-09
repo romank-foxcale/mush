@@ -129,6 +129,11 @@
   svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
   #flow-errors { margin-bottom:10px; }
+  .nkbar { height:4px; background:#eef2ff; border-radius:2px; overflow:hidden; margin:6px 0 2px; }
+  .nkbar div { height:100%; width:30%; background:#4f6bed; border-radius:2px; animation:nkmove 1.2s ease-in-out infinite; }
+  @keyframes nkmove { 0% { margin-left:-30%; } 100% { margin-left:100%; } }
+  #nk-text.streaming { background:#f6f8ff; color:#555; }
+  #nk-text.fresh { outline:2px solid #4f6bed; }
   #a-skills { max-height:260px; overflow:auto; margin-top:6px; }
   #a-skills details, #k-list details { border:1px solid var(--line); border-radius:6px; margin-bottom:4px; background:#fff; }
   #a-skills summary, #k-list summary { padding:4px 8px; cursor:pointer; font-weight:600; font-size:13px; }
@@ -225,7 +230,7 @@
   <section class="tab hidden" id="tab-skills">
     <div class="bar">
       <span class="row" style="margin:0"><input type="text" id="k-filter" placeholder="Filter skills…" style="width:220px"><select id="k-use" title="Show skills by use in this project" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used in project</option><option value="unused">Not used</option></select> <span class="hint" id="k-count"></span></span>
-      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><input type="text" id="k-newname" placeholder="new-skill-name" style="width:200px"><button class="primary" id="k-new">+ New project skill</button></span>
+      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button></span>
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
@@ -387,6 +392,45 @@
       <button type="button" class="danger hidden" id="sk-delete">Delete</button>
       <button type="button" class="primary hidden" id="sk-save">Save</button>
       <button type="button" id="sk-close">Close</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="nkdlg" style="width:min(760px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 style="margin:0 0 4px">New project skill</h3>
+    <div class="hint">Write the skill, or load a .md or .txt file and edit it. Save writes skills/&lt;name&gt;/SKILL.md and checks the skill for this project.</div>
+    <div id="nk-err" class="err"></div>
+    <label for="nk-name">Name</label>
+    <input type="text" id="nk-name" placeholder="lowercase letters, digits and single - (e.g. pdf-processing)">
+    <label for="nk-url">Adapt from a URL</label>
+    <div class="row" style="margin:0 0 4px">
+      <input type="text" id="nk-url" placeholder="https://github.com/owner/repo or a web page" style="flex:1">
+    </div>
+    <div class="row" style="margin:0 0 4px">
+      <label for="nk-writer" style="margin:0">Writing skill</label>
+      <select id="nk-writer"></select>
+      <label for="nk-model" style="margin:0">Model</label>
+      <select id="nk-model"></select>
+      <button type="button" id="nk-adapt">Adapt</button>
+      <button type="button" id="nk-cancel" class="hidden">Cancel</button>
+    </div>
+    <div class="hint">The server fetches the page (http or https, text only, at most 300 KB). An agent with no tools writes a draft into the editor. Nothing is saved until you click Save.</div>
+    <div id="nk-progress" class="hidden">
+      <div class="nkbar"><div></div></div>
+      <div class="hint" id="nk-status"></div>
+    </div>
+    <label>Text of SKILL.md</label>
+    <div class="row" style="margin:0 0 4px">
+      <button type="button" id="nk-load">Load file…</button>
+      <input type="file" id="nk-file" accept=".md,.txt,text/markdown,text/plain" class="hidden">
+      <span class="hint" id="nk-filename">No file loaded.</span>
+    </div>
+    <textarea id="nk-text" style="min-height:340px"></textarea>
+    <div id="nk-note" class="hint hidden"></div>
+    <div class="foot">
+      <button type="button" class="primary" id="nk-save">Save</button>
+      <button type="button" id="nk-close">Cancel</button>
     </div>
   </div>
 </dialog>
@@ -780,7 +824,7 @@ function renderAgents() {
 
 // --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
 let askills = new Set();
-const SKSRC = [["mush", "mush"], ["project", "This project"], ["global", "Global (~/.claude/skills)"]];
+const SKSRC = [["project", "This project"], ["mush", "Mush"], ["global", "Global (~/.claude/skills)"]];
 const skmatch = (k, q) => !q || (k.name + " " + k.ref + " " + (k.description || "")).toLowerCase().includes(q);
 
 // The skills in one collapsible group per source (the global ones also by sub-group); `row(k)` makes one row.
@@ -1213,6 +1257,7 @@ function kRow(k) {
     el("span", {class: "hint", text: used}),
     el("button", {type: "button", class: "small", text: k.source === "project" ? "Edit" : "View", onclick: () => openSkill(k.ref)}));
   if (k.source !== "project") row.append(el("button", {type: "button", class: "small", text: "Customize", onclick: () => customizeSkill(k)}));
+  else row.append(el("button", {type: "button", class: "small danger", text: "Delete", onclick: () => deleteSkill(k)}));
   return row;
 }
 
@@ -1222,7 +1267,7 @@ async function openSkill(ref) {
   if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
   skcur = res;
   $("#sk-title").textContent = ref;
-  $("#sk-hint").textContent = res.editable ? "A skill of this project: edit and save SKILL.md." : "Read only. Customize copies it to this project.";
+  $("#sk-hint").textContent = res.editable ? "A skill of this project: edit and save SKILL.md." : "Read only. Customize copies it to skills/<skill>-<project>-adapted/ in this project.";
   $("#sk-err").textContent = "";
   $("#sk-text").value = res.text;
   $("#sk-text").readOnly = !res.editable;
@@ -1236,13 +1281,13 @@ async function customizeSkill(k) {
   if (!kLoseDraft()) return;
   const res = await api("POST", "/api/skill/customize", {ref: k.ref});
   if (res.status === 409 && res.exists) {
-    if (confirm("skills/" + k.name + " exists already. Open it instead?")) openSkill(res.ref);
+    if (confirm("skills/" + res.name + " exists already (a copy of " + k.ref + " for this project). Open it instead?")) openSkill(res.ref);
     return;
   }
   if (!res.ok) { banner("bad", "Not customized: '" + k.ref + "'", (res.errors || []).map(message)); return; }
   kopen.project = true;
   await load();
-  banner("ok", "Copied to skills/" + k.name + "/. An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
+  banner("ok", "Copied " + k.ref + " to skills/" + res.name + "/ and set its name: line to " + res.name + ". An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
 }
 $("#k-filter").addEventListener("input", drawSkillList);
 $("#k-use").addEventListener("change", drawSkillList);
@@ -1252,14 +1297,120 @@ $("#k-save").addEventListener("click", async () => {
   S = res.state; render();
   banner("ok", "Saved [skills].use: " + S.use.length + " skill(s). " + OLD_FILE);
 });
-$("#k-new").addEventListener("click", async () => {
+// The new-skill dialog: write the text, or load a .md / .txt file into the editor and edit it.
+const nkTemplate = (name) => "---\nname: " + (name || "<name>") + "\ndescription: Say in one line when to use this skill.\n---\n\n# " + (name || "<name>") + "\n\nWrite the steps here.\n";
+let nkTouched = false;   // the text was typed or loaded: the name no longer rewrites the template
+$("#k-new").addEventListener("click", () => {
   if (!kLoseDraft()) return;
-  const res = await api("POST", "/api/skill/new", {name: $("#k-newname").value.trim()});
-  if (!res.ok) { banner("bad", "Not created:", (res.errors || []).map(message)); return; }
-  $("#k-newname").value = ""; kopen.project = true;
-  await load();
-  openSkill(res.ref);
+  $("#nk-name").value = ""; $("#nk-err").textContent = ""; $("#nk-file").value = "";
+  $("#nk-filename").textContent = "No file loaded.";
+  $("#nk-text").value = nkTemplate(""); nkTouched = false;
+  $("#nk-url").value = ""; $("#nk-note").classList.add("hidden"); adFill();
+  $("#nkdlg").showModal(); $("#nk-name").focus();
 });
+$("#nkdlg").addEventListener("close", () => { if (adJob) { adStop(true); adRestore(); } });   // Esc also stops a running job
+$("#nk-name").addEventListener("input", () => { if (!nkTouched && !adJob) $("#nk-text").value = nkTemplate($("#nk-name").value.trim()); });
+$("#nk-text").addEventListener("input", () => { nkTouched = true; });
+$("#nk-load").addEventListener("click", () => $("#nk-file").click());
+$("#nk-file").addEventListener("change", async () => {
+  const f = $("#nk-file").files[0];
+  if (!f) return;
+  if (!/\.(md|txt)$/i.test(f.name)) { $("#nk-err").textContent = "Only .md and .txt files: " + f.name; $("#nk-file").value = ""; return; }
+  if (f.size > 256 * 1024) { $("#nk-err").textContent = "The file is too large (at most 256 KB): " + f.name; $("#nk-file").value = ""; return; }
+  if (nkTouched && $("#nk-text").value.trim() && !confirm("Replace the text in the editor with " + f.name + "?")) { $("#nk-file").value = ""; return; }
+  $("#nk-text").value = await f.text(); nkTouched = true;
+  $("#nk-filename").textContent = "Loaded: " + f.name + " (" + f.size + " bytes). Edit it below; the file itself is not changed.";
+  $("#nk-err").textContent = "";
+  if (!$("#nk-name").value.trim()) $("#nk-name").value = f.name.replace(/\.(md|txt)$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+});
+// Adapt: the server fetches the URL and runs a claude call with no tools; the draft goes into the editor, not to disk.
+let adJob = null, adTimer = null;
+function adFill() {
+  const writer = $("#nk-writer"), model = $("#nk-model");
+  const refs = [S.adapt.writer, ...(S.use || []).filter((r) => r !== S.adapt.writer)];
+  const label = (r) => (S.skill_items.find((k) => k.ref === r) || {}).name || r;
+  writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default, mock)" : "")})));
+  model.replaceChildren(...S.adapt.models.map((m) => {
+    const o = el("option", {value: m.name, text: m.name + (m.reason ? " (" + m.reason + ")" : "")});
+    o.disabled = !!m.reason;
+    return o;
+  }));
+  const first = S.adapt.models.find((m) => !m.reason);
+  if (first) model.value = first.name;
+  $("#nk-adapt").disabled = !first;
+  if (!first) $("#nk-status").textContent = "No model of [models] can run this yet (only cli = \"claude\").";
+  else $("#nk-status").textContent = "";
+}
+let adBefore = null;     // the editor text before the job; it comes back when the job fails or is cancelled
+function adBusy(on) {
+  for (const id of ["#nk-url", "#nk-writer", "#nk-model", "#nk-adapt", "#nk-load", "#nk-save"]) $(id).disabled = on;
+  $("#nk-cancel").classList.toggle("hidden", !on);
+  $("#nk-progress").classList.toggle("hidden", !on);
+  $("#nk-text").readOnly = on;
+  $("#nk-text").classList.toggle("streaming", on);
+}
+function adRestore() { if (adBefore !== null) $("#nk-text").value = adBefore; adBefore = null; }
+function adStop(cancel) {
+  if (adTimer) { clearInterval(adTimer); adTimer = null; }
+  if (cancel && adJob) api("DELETE", "/api/adapt/" + adJob);
+  adJob = null; adBusy(false);
+}
+$("#nk-adapt").addEventListener("click", async () => {
+  const url = $("#nk-url").value.trim();
+  $("#nk-err").textContent = "";
+  if (!/^https?:\/\/[^/\s]+/i.test(url)) { $("#nk-err").textContent = "url: only http and https URLs"; return; }
+  if (nkTouched && $("#nk-text").value.trim() && !confirm("Replace the text in the editor with the draft?")) return;
+  const model = $("#nk-model").value;
+  const res = await api("POST", "/api/adapt", {url, skill: $("#nk-writer").value, model, name: $("#nk-name").value.trim()});
+  if (!res.ok) { $("#nk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  adJob = res.id; adBefore = $("#nk-text").value; adBusy(true);
+  $("#nk-note").classList.add("hidden"); $("#nk-text").classList.remove("fresh");
+  $("#nk-text").value = ""; $("#nk-text").placeholder = "The draft appears here while the agent writes it…";
+  $("#nk-status").textContent = "Starting… 0s";
+  adTimer = setInterval(async () => {
+    const job = adJob, r = await api("GET", "/api/adapt/" + job);
+    if (job !== adJob) return;
+    if (r.state === "running") {
+      $("#nk-status").textContent = (r.phase || "Working") + "… " + r.seconds + "s";
+      if (r.partial) { const t = $("#nk-text"); t.value = r.partial; t.scrollTop = t.scrollHeight; }
+      return;
+    }
+    adStop(false);
+    $("#nk-text").placeholder = "";
+    if (r.state === "failed") { adRestore(); $("#nk-err").textContent = r.error || "Adapt failed."; return; }
+    if (r.state === "cancelled") { adRestore(); return; }
+    adBefore = null;
+    const t = $("#nk-text");
+    t.value = r.text; nkTouched = true; t.scrollTop = 0; t.classList.add("fresh"); t.focus(); t.setSelectionRange(0, 0);
+    setTimeout(() => t.classList.remove("fresh"), 2500);
+    if (!$("#nk-name").value.trim() && r.name) $("#nk-name").value = r.name;
+    $("#nk-note").textContent = "Draft from " + url + " by " + model + " in " + r.seconds + "s. Review and edit it, then Save.";
+    $("#nk-note").classList.remove("hidden");
+  }, 1000);
+});
+$("#nk-cancel").addEventListener("click", () => { adStop(true); adRestore(); $("#nk-text").placeholder = ""; $("#nk-err").textContent = "Adapt cancelled."; });
+$("#nk-close").addEventListener("click", () => {
+  if (nkTouched && !confirm("Close without saving? The text is lost.")) return;
+  adStop(true);
+  $("#nkdlg").close();
+});
+$("#nk-save").addEventListener("click", async () => {
+  const res = await api("POST", "/api/skill/new", {name: $("#nk-name").value.trim(), text: $("#nk-text").value});
+  if (res.status === 409 && res.exists) { $("#nk-err").textContent = "skills/" + $("#nk-name").value.trim() + " exists already. Pick another name."; return; }
+  if (!res.ok) { $("#nk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#nkdlg").close(); kopen.project = true;
+  await load();
+  banner("ok", "Created skills/" + $("#nk-name").value.trim() + "/SKILL.md. It is checked as " + res.ref + ".");
+});
+async function deleteSkill(k) {
+  if (k.users.length) { banner("bad", "Not deleted: '" + k.ref + "' is used by agents:", k.users); return; }
+  if (!kLoseDraft()) return;
+  if (!confirm("Delete the folder skills/" + k.name + "/? This cannot be undone.")) return;
+  const res = await api("DELETE", "/api/skill?ref=" + encodeURIComponent(k.ref));
+  if (!res.ok) { banner("bad", "Not deleted: '" + k.ref + "'", (res.errors || []).map(message)); return; }
+  await load();
+  banner("ok", "Deleted skills/" + k.name + "/ and removed it from [skills].use.");
+}
 $("#sk-close").addEventListener("click", () => $("#skdlg").close());
 $("#sk-save").addEventListener("click", async () => {
   const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text: $("#sk-text").value});
