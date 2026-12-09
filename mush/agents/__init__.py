@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from mush import sandbox
-from mush.agents import api
+from mush.agents import api, skills
 from mush.agents.events import Transcript, Usage, strip_fence
 from mush.config import WRITING_CLIS, Config
 from mush.sandbox import Kind
@@ -191,9 +191,20 @@ def styled(config: Config, request: Request) -> Request:
     return replace(request, prompt=request.prompt + style.section(style.safe(config)))
 
 
+def with_skills(config: Config, agent: str, request: Request) -> tuple[Request, bool]:
+    """Fill in the prompt's skills marker (see `agents.skills`) and say whether the skills folder is mounted. A call
+    that can read files (READ or WRITE through a CLI agent) gets the list; every other call gets the bodies."""
+    listed = request.access in (Access.READ, Access.WRITE) and "api" not in config.agents[agent]
+    prompt, mounted = skills.resolve(request.prompt, listed)
+    return replace(request, prompt=prompt), mounted
+
+
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
+    """The one way to a model: every prompt leaves here, with its skills filled in and the style added."""
     check_access(config, agent, request.access)
+    request, mounted = with_skills(config, agent, request)
     request = styled(config, request)
+    assert not skills.pending(request.prompt), "a skills marker reached a model"
     spec = config.agents[agent]
     if "api" in spec:
         return api.call(config, eng, image, agent, request)
@@ -212,7 +223,8 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort")), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
-            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line), eng)
+            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
+            skills=skills.SKILLS if mounted else None), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:

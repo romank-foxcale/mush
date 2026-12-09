@@ -236,3 +236,16 @@ def test_the_proxy_log_is_read_after_squid_stops(tmp_path):
 def test_no_proxy_log_is_no_lines(tmp_path):
     proxy, _ = proxy_with_log(tmp_path, None)
     assert proxy.log() == []
+
+
+@pytest.mark.parametrize("kind", [sc.Kind.READER, sc.Kind.WRITER])
+def test_the_skills_folder_is_mounted_read_only(tmp_path, kind):
+    skills = tmp_path / "skills"
+    args = args_for(kind, tmp_path, skills=skills)
+    assert f"{skills}:/mush/skills:ro" in mount(args)
+
+
+@pytest.mark.parametrize("kind", [sc.Kind.COLLECT, sc.Kind.GATE])
+def test_collect_and_gate_mount_no_skills(tmp_path, kind):
+    with pytest.raises(sandbox.SandboxError, match="mounts no skills"):
+        args_for(kind, tmp_path, skills=tmp_path)

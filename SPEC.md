@@ -342,6 +342,15 @@ A failed call must not stop a run when another agent can do the job. `fallback` 
   A usage limit is not stuck: it goes to the fallbacks, because the stronger agent is often on the same subscription. The stronger agent keeps the flow rules, as a fallback does. The switch line says `REASON: stuck: ...`.
 - Only flow calls (plan, build, fix, review) have fallbacks. `triage`, `note` and `digest` do not yet.
 
+### Skills
+
+A skill is a plain folder with a `SKILL.md` (the Agent Skills format) in `mush/roles/skills/`. A role names its skills in its front matter (`skills: [lean-code, tdd]`). mush puts them into the prompt itself, so nothing depends on a CLI's own skill loader and any model gets them.
+
+- An agent that can read files (READ or WRITE through claude, codex or cursor) gets a short list: the name, the one-line `description` and the path of each skill. mush mounts the skills folder read-only at `/mush/skills` in that call. The agent opens a `SKILL.md` only when the task needs it, and other files next to it only when the `SKILL.md` points to them.
+- An agent that cannot read files (TEXT, COLLECT and every api agent) gets the full skill bodies inline, as `# Skill: <name>`.
+- The prompt order is: role text, skills, input, then the style.
+- A prompt holds one marker line for the skills until `agents.call` knows the access and the agent kind. It fills the marker in, and no marker reaches a model.
+
 ### Style
 
 The style says how every agent writes, for the person and for other agents. One file is used everywhere: at the end of every agent prompt that mush sends (`agents.call`; not for COLLECT calls, which return JSON only), and in the generated block of `AGENTS.md`, which Claude Code, Codex and Cursor read in the workspace.
@@ -517,8 +526,8 @@ install_hosts = ["pypi.org", "files.pythonhosted.org"]   # optional; default: Py
 
 | Call | Mounts | Network |
 |---|---|---|
-| reader (propose, judge, review, assess) | trail read-only | Headroom only (a Cursor agent: the Cursor hosts instead) |
-| writer, tester | trail read-write | Headroom only (a Cursor agent: the Cursor hosts instead) |
+| reader (propose, judge, review, assess) | trail read-only; skills read-only at `/mush/skills` (claude, codex, cursor) | Headroom only (a Cursor agent: the Cursor hosts instead) |
+| writer, tester | trail read-write; skills read-only at `/mush/skills` | Headroom only (a Cursor agent: the Cursor hosts instead) |
 | install (no agent) | trail read-write | package registries only; after a writer's `DEPENDENCY:` line it updates the lockfile (`uv lock`, `npm install --package-lock-only`; `[sandbox] install` adds commands) |
 | gate (no agent) | a copy of the trail; writable temp and output | none, except the gate's services |
 | collect (task sources) | nothing | Headroom and the connector hosts of that source (`via = "claude"`: `api.anthropic.com`, `mcp-proxy.anthropic.com`) |

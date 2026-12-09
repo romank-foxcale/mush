@@ -138,15 +138,21 @@ def read_small(path: Path) -> str | None:
 def context(base: Path) -> dict[str, list[str]]:
     """The built-in prompts and the skill references that an agent can name."""
     prompts = ["builtin:" + p.stem for p in sorted(ROLES_DIR.glob("*.md"))]
-    return {"prompts": prompts, "skills": [s["ref"] for s in skill_list(base)]}
+    return {"prompts": prompts, "skills": list(dict.fromkeys(s["ref"] for s in skill_list(base)))}
 
 
 # --- skills: mush built-in ("name"), this project ("project:name"), global ("global:path") -----------------
 GLOBAL_DEPTH = 3  # ~/.claude/skills/<group>/<id>/<skill>
 
 
-def global_skills_dir() -> Path:
-    return Path(os.environ.get("MUSH_UI_GLOBAL_SKILLS") or Path.home() / ".claude" / "skills")
+def global_skills_roots() -> list[tuple[str, Path]]:
+    """(label, folder) of each global skills root that exists, in search order: `~/.agents/skills`, then
+    `~/.claude/skills`. `MUSH_UI_GLOBAL_SKILLS` (folders split by os.pathsep) replaces them."""
+    env = os.environ.get("MUSH_UI_GLOBAL_SKILLS")
+    folders = [Path(x) for x in env.split(os.pathsep) if x.strip()] if env else         [Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills"]
+    home = Path.home()
+    return [(("~/" + p.relative_to(home).as_posix()) if p.is_relative_to(home) else str(p), p)
+            for p in folders if p.is_dir()]
 
 
 def skill_description(text: str) -> str:
@@ -167,7 +173,8 @@ def skill_description(text: str) -> str:
 
 
 def skill_list(base: Path) -> list[dict[str, str]]:
-    """Every skill of the three sources: {name, ref, source, group, description}."""
+    """Every skill of the three sources: {name, ref, source, group, description}. A global one also has `root`
+    (its root, when there are two) and `hidden_by` (the earlier root that has the same path, else \"\")."""
     out: list[dict[str, str]] = []
 
     def add(folder: Path, name: str, ref: str, source: str, group: str) -> None:
@@ -184,18 +191,26 @@ def skill_list(base: Path) -> list[dict[str, str]]:
         add(p, p.name, p.name, "mush", "")
     for p in kids(base / "skills"):
         add(p, p.name, "project:" + p.name, "project", "")
-    root = global_skills_dir()
-    def walk(folder: Path, rel: list[str]) -> None:
+    roots = global_skills_roots()
+    seen: dict[str, str] = {}  # reference -> the root label that holds it first
+
+    def walk(folder: Path, rel: list[str], label: str) -> None:
         """A folder with SKILL.md is a skill; else look inside, up to GLOBAL_DEPTH levels
-        (synced skills are at synced/<id>/<skill>). The group is the first folder (synced, deprecated)."""
+        (synced skills are at synced/<id>/<skill>). The group is the first folder (synced, deprecated).
+        A path that an earlier root has already is hidden by it: shown, but not pickable."""
         for p in kids(folder):
             parts = [*rel, p.name]
+            ref = "global:" + "/".join(parts)
             if (p / "SKILL.md").is_file():
-                add(p, p.name, "global:" + "/".join(parts), "global", parts[0] if len(parts) > 1 else "")
+                add(p, p.name, ref, "global", parts[0] if len(parts) > 1 else "")
+                out[-1]["root"] = label if len(roots) > 1 else ""
+                out[-1]["hidden_by"] = seen[ref] if ref in seen and seen[ref] != label else ""
+                seen.setdefault(ref, label)
             elif len(parts) < GLOBAL_DEPTH:
-                walk(p, parts)
+                walk(p, parts, label)
 
-    walk(global_skills_dir(), [])
+    for label, root in roots:
+        walk(root, [], label)
     return out
 
 
@@ -207,13 +222,18 @@ def skill_dir(ref: Any, base: Path) -> tuple[Path | None, str]:
         source, rel, root = "project", ref[8:], base / "skills"
         ok = NAME.fullmatch(rel) is not None
     elif ref.startswith("global:"):
-        source, rel, root = "global", ref[7:], global_skills_dir()
+        source, rel, root = "global", ref[7:], None
         parts = rel.split("/")
         ok = 1 <= len(parts) <= GLOBAL_DEPTH and all(NAME.fullmatch(p) for p in parts)
+        for _, candidate in global_skills_roots():  # the first root that has it
+            if ok and (candidate / rel / "SKILL.md").is_file():
+                root = candidate
+                break
+        ok = ok and root is not None
     else:
         source, rel, root = "mush", ref, SKILLS_DIR
         ok = NAME.fullmatch(rel) is not None
-    folder = root / rel if ok else None
+    folder = root / rel if ok and root is not None else None
     return (folder if folder and (folder / "SKILL.md").is_file() else None), source
 
 
@@ -1995,8 +2015,8 @@ def state(path: Path) -> dict[str, Any]:
     use = skills_use(parsed.data)
     out["use"], out["use_block"] = use, isinstance(parsed.data.get("skills"), dict)
     for item in out["skill_items"]:
-        item["users"] = skill_users(parsed.data, item["ref"])
-        item["in_use"] = item["ref"] in use
+        item["users"] = [] if item.get("hidden_by") else skill_users(parsed.data, item["ref"])
+        item["in_use"] = item["ref"] in use and not item.get("hidden_by")
     out["prompt_items"] = prompt_list(parsed.data, path.parent)
     if not parsed.problem:
         for sec in ("models", "agents"):

@@ -73,6 +73,7 @@ Style:
 - Use the imperative. Be direct. Use the same term for the same thing everywhere.
 - Explain why only when a rule is not obvious. Keep it to one clause.
 - Use forward slashes in paths.
+- Keep the skill model-neutral. Do not name the tools of one product ("use the Task tool", "use WebFetch"). Say the action: read the file, run the command, search the code.
 - Do not include dates or version claims that will go stale, unless the source says a version is required.
 
 ## Size

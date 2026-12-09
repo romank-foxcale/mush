@@ -184,3 +184,86 @@ def test_diff_has_new_changed_and_deleted_files_and_leaves_the_index_alone(tmp_p
     assert files == ["/dev/null", "b/keep.txt", "b/new.txt"] and "deleted file mode" in changed
     assert "ignored" not in changed
     assert git(tmp_path, "status", "--porcelain").stdout.splitlines() == [" D gone.txt", " M keep.txt", "?? new.txt"]
+
+
+# Skills: a list for a call that can read files, the full bodies for every other call.
+SKILL_AGENTS = """[agents]
+claude = { cli = "claude", model = "m" }
+gpt = { api = "openai", model = "g", key_env = "K" }
+"""
+
+
+def sent_calls(tmp_path: Path, monkeypatch, agent: str, access: Access, prompt: str):
+    from mush.sandbox.call import Result
+
+    c = cfg.Config(tmp_path / "mush.toml", tomllib.loads(SKILL_AGENTS + '[style]\nfile = "none"\n'))
+    seen = []
+    monkeypatch.setattr(agents.sandbox, "run", lambda call, eng: seen.append(call) or Result(0, "{}", "", 0.1, False))
+    monkeypatch.setattr(agents.sandbox, "network_for", lambda *a: type("N", (), {
+        "base_url": "http://x/v1", "hosts": [], "ports": [], "env": {}})())
+    trail = tmp_path if access in (Access.READ, Access.WRITE) else None
+    agents.call(c, object(), "img", agent, agents.Request(prompt, trail, access))
+    return seen[-1]
+
+
+def role_prompt(role: str = "draft") -> str:
+    from mush.flows import prompts
+
+    return prompts.build(role, [("Task", "do it")])
+
+
+@pytest.mark.parametrize("access", [Access.READ, Access.WRITE])
+def test_a_cli_call_that_reads_files_gets_the_skill_list(tmp_path, monkeypatch, access):
+    from mush.agents import skills
+
+    call = sent_calls(tmp_path, monkeypatch, "claude", access, role_prompt())
+    assert call.skills == skills.SKILLS
+    assert "# Skills\n" in call.stdin and "- lean-code: Write the least code" in call.stdin
+    assert "File: /mush/skills/tdd/SKILL.md" in call.stdin
+    assert "# Skill: " not in call.stdin and "[[mush-skills" not in call.stdin
+    assert call.stdin.index("# Skills") < call.stdin.index("\n# Input")
+
+
+def test_a_text_call_gets_the_skill_bodies(tmp_path, monkeypatch):
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.TEXT, role_prompt())
+    assert call.skills is None
+    assert "# Skill: lean-code\n\n# Lean code" in call.stdin and "# Skill: tdd\n" in call.stdin
+    assert "# Skills\n" not in call.stdin and "/mush/skills" not in call.stdin and "[[mush-skills" not in call.stdin
+
+
+def test_an_api_call_gets_the_skill_bodies(tmp_path, monkeypatch):
+    call = sent_calls(tmp_path, monkeypatch, "gpt", Access.TEXT, role_prompt())
+    sent = json.loads(call.stdin)["messages"][0]["content"]
+    assert call.skills is None and "# Skill: lean-code\n" in sent and "[[mush-skills" not in sent
+
+
+def test_a_collect_call_mounts_nothing(tmp_path, monkeypatch):
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.COLLECT, role_prompt("collect"))
+    assert call.skills is None and call.trail is None
+
+
+def test_a_prompt_without_skills_is_unchanged(tmp_path, monkeypatch):
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, role_prompt("note"))
+    assert call.skills is None and "# Skills" not in call.stdin
+
+
+def test_the_marker_sits_before_the_input_in_every_role():
+    from mush.agents import skills
+    from mush.flows import prompts
+
+    for role in prompts.HEADERS:
+        prompt = prompts.build(role, [("Task", "[[mush-skills: tdd]]")])
+        found = skills.pending(prompt)
+        names = prompts.role_text(role).count("[[mush-skills")
+        assert bool(found) == bool(names), role
+        resolved, _ = skills.resolve(prompt, True)
+        assert not skills.pending(resolved), role
+        assert resolved.count("[[mush-skills: tdd]]") == 1 and resolved.endswith("[[mush-skills: tdd]]\n"), role
+
+
+def test_every_listed_skill_has_a_description():
+    from mush.agents import skills
+
+    for folder in sorted(skills.SKILLS.iterdir()):
+        meta, body = skills.split(folder / "SKILL.md")
+        assert meta["name"] == folder.name and meta["description"].strip() and body

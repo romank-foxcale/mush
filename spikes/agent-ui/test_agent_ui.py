@@ -349,3 +349,23 @@ def test_api_refuses_foreign_requests(live):
     assert call("GET", "/api/state", headers={"Origin": "https://evil.example"})[0] == 403
     assert call("POST", "/api/agents", {"name": "x"}, headers={"Content-Type": "text/plain"})[0] == 415
     assert call("GET", "/nothing")[0] == 404
+
+
+def test_global_skills_read_two_roots_and_the_first_hides_the_second(tmp_path, monkeypatch):
+    agents_root, claude_root = tmp_path / "agents", tmp_path / "claude"
+    for root, names in ((agents_root, ["news", "only-a"]), (claude_root, ["news", "only-c"])):
+        for name in names:
+            (root / name).mkdir(parents=True)
+            (root / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: from {root.name}\n---\n", encoding="utf-8")
+    monkeypatch.setenv("MUSH_UI_GLOBAL_SKILLS", f"{agents_root}{server.os.pathsep}{claude_root}")
+    (a_label, _), (c_label, _) = server.global_skills_roots()
+    items = {(i["root"], i["name"]): i for i in server.skill_list(tmp_path) if i["source"] == "global"}
+    assert len(items) == 4 and items[(a_label, "news")]["hidden_by"] == ""
+    assert items[(c_label, "news")]["hidden_by"] == a_label
+    assert items[(c_label, "only-c")]["hidden_by"] == ""
+    folder, _ = server.skill_dir("global:news", tmp_path)  # the reference resolves in the first root
+    assert folder == agents_root / "news"
+    folder, _ = server.skill_dir("global:only-c", tmp_path)
+    assert folder == claude_root / "only-c"
+    monkeypatch.setenv("MUSH_UI_GLOBAL_SKILLS", str(agents_root))  # one root: no sub-group by root
+    assert {i["root"] for i in server.skill_list(tmp_path) if i["source"] == "global"} == {""}

@@ -824,10 +824,10 @@ function renderAgents() {
 
 // --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
 let askills = new Set();
-const SKSRC = [["project", "This project"], ["mush", "Mush"], ["global", "Global (~/.claude/skills)"]];
+const SKSRC = [["project", "This project"], ["mush", "Mush"], ["global", "Global"]];
 const skmatch = (k, q) => !q || (k.name + " " + k.ref + " " + (k.description || "")).toLowerCase().includes(q);
 
-// The skills in one collapsible group per source (the global ones also by sub-group); `row(k)` makes one row.
+// The skills in one collapsible group per source (the global ones also by root and sub-group); `row(k)` makes one row.
 function skillGroups(box, items, q, row, open) {
   box.replaceChildren();
   for (const [src, title] of SKSRC) {
@@ -839,7 +839,8 @@ function skillGroups(box, items, q, row, open) {
     det.addEventListener("toggle", () => { if (!q) open[src] = det.open; });
     let group = null;
     for (const k of shown) {
-      if (k.group !== group) { group = k.group; if (group) det.append(el("div", {class: "sub", text: group})); }
+      const sub = [k.root, k.group].filter(Boolean).join(" / ");   // global: the root (when there are two) and the group
+      if (sub !== group) { group = sub; if (group) det.append(el("div", {class: "sub", text: group})); }
       det.append(row(k));
     }
     if (!all.length) det.append(el("div", {class: "hint", style: "padding:2px 8px", text: "(none)"}));
@@ -858,7 +859,7 @@ function drawSkills() {
   const q = $("#a-skfilter").value.trim().toLowerCase();
   const box = $("#a-skills");
   // Only the skills chosen for the project; a skill the agent has already stays (with a warning) so nothing is lost silently.
-  const items = (S.skill_items || []).filter((k) => k.in_use || askills.has(k.ref));
+  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref)));
   if (!items.length && !askills.size) {
     const link = el("a", {href: "#skills", text: "Skills tab"});
     link.addEventListener("click", (ev) => {
@@ -1246,6 +1247,13 @@ function drawSkillList() {
   kStatus();
 }
 function kRow(k) {
+  if (k.hidden_by) {   // the same path is in an earlier root: that one is used, this one cannot be picked
+    const off = el("input", {type: "checkbox"});
+    off.disabled = true;
+    return el("div", {class: "skrow", title: k.ref}, off, el("span", {class: "nm", text: k.name}),
+      el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
+      el("span", {class: "hint", text: "(hidden by " + k.hidden_by + ")"}));
+  }
   const used = k.users.length ? "used by " + k.users.join(", ") : "not used";
   const box = el("input", {type: "checkbox"});
   box.checked = kuse.has(k.ref);
