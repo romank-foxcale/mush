@@ -198,6 +198,12 @@
   /* gates */
   ul.help { margin:4px 0 0; padding-left:20px; font-size:13px; }
   ul.help li { margin:2px 0; }
+  #ga-panel { border:1px solid #c9d3f5; background:#f6f8ff; }
+  #ga-panel .gaq { margin:6px 0; }
+  #ga-panel .gaq > label:first-child { display:block; margin:6px 0 2px; font-weight:600; }
+  #ga-panel .gachecks { display:flex; gap:14px; }
+  #ga-partial { max-height:120px; overflow:auto; font:11px ui-monospace, Consolas, monospace; white-space:pre-wrap; color:#555; margin:4px 0; }
+  #ga-panel textarea.gafile { min-height:180px; font:12px ui-monospace, Consolas, monospace; }
   .gtarget .envs { display:grid; gap:2px; margin:4px 0; }
   .gtarget .envs label.inline { margin:0; align-items:baseline; }
   .gtarget .envs .why { font-size:12px; color:var(--muted); }
@@ -632,6 +638,32 @@
             <li>Press "Suggest checks" on a target to get commands from the files of the repo. mush does not run them to find out.</li>
           </ul>
         </details>
+        <div class="row" style="margin:8px 0 0"><button type="button" class="eonly" id="ga-open">Help me set it up</button>
+          <span class="hint">An agent with no tools drafts the targets (and a Dockerfile) from your answers and the files of the repo.</span></div>
+        <div id="ga-panel" class="card hidden">
+          <div class="top"><strong>Gate assistant</strong></div>
+          <div id="ga-err" class="err"></div>
+          <div id="ga-form">
+            <div class="gaq"><label for="ga-stack">What is the main language or stack?</label>
+              <div class="row"><select id="ga-stack" style="width:auto"></select>
+              <input type="text" id="ga-stack-other" class="hidden" placeholder="which one?" style="flex:1"></div></div>
+            <div class="gaq"><label>Where must the code run?</label>
+              <div class="gachecks" id="ga-platforms"></div></div>
+            <div class="gaq"><label for="ga-service">Does it need a service to test, such as a database?</label>
+              <div class="row"><select id="ga-service" style="width:auto"></select>
+              <input type="text" id="ga-service-other" class="hidden" placeholder="which one?" style="flex:1"></div></div>
+            <div class="gaq"><label for="ga-tests">How do you run the tests today, if you know?</label>
+              <input type="text" id="ga-tests" placeholder="for example: pytest -q"></div>
+            <div class="gaq"><label for="ga-extra">Anything else?</label>
+              <input type="text" id="ga-extra"></div>
+            <div class="row"><label for="ga-model" style="margin:0">Model</label><select id="ga-model"></select>
+              <button type="button" class="primary" id="ga-ask">Ask the assistant</button>
+              <button type="button" id="ga-cancel">Cancel</button></div>
+            <div class="hint">The server sends your answers, the repo name, the file list and a few small project files to the model. It runs no command of the repo. Nothing is saved until you click Save.</div>
+          </div>
+          <div id="ga-progress" class="hidden"><div class="nkbar"><div></div></div><div class="hint" id="ga-status"></div><div id="ga-partial"></div></div>
+          <div id="ga-draft" class="hidden"></div>
+        </div>
         <div id="g-targets"></div>
         <button type="button" id="g-addtarget">+ Add target</button>
         <div class="hint">A target is one platform the gate runs on. Every target must pass before a stamp.</div>
@@ -1649,11 +1681,7 @@ $("#nk-file").addEventListener("change", async () => {
 });
 // Adapt: the server fetches the URL and runs a claude call with no tools; the draft goes into the editor, not to disk.
 let adJob = null, adTimer = null;
-function adFill() {
-  const writer = $("#nk-writer"), model = $("#nk-model");
-  const refs = [S.adapt.writer, ...(S.use || []).filter((r) => r !== S.adapt.writer)];
-  const label = (r) => (S.skill_items.find((k) => k.ref === r) || {}).name || r;
-  writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default, mock)" : "")})));
+function fillModels(model) {   // the models of [models] that can run; the first one that can is the default
   model.replaceChildren(...S.adapt.models.map((m) => {
     const o = el("option", {value: m.name, text: m.name + (m.reason ? " (" + m.reason + ")" : "")});
     o.disabled = !!m.reason;
@@ -1661,6 +1689,14 @@ function adFill() {
   }));
   const first = S.adapt.models.find((m) => !m.reason);
   if (first) model.value = first.name;
+  return first;
+}
+function adFill() {
+  const writer = $("#nk-writer"), model = $("#nk-model");
+  const refs = [S.adapt.writer, ...(S.use || []).filter((r) => r !== S.adapt.writer)];
+  const label = (r) => (S.skill_items.find((k) => k.ref === r) || {}).name || r;
+  writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default, mock)" : "")})));
+  const first = fillModels(model);
   $("#nk-adapt").disabled = !first;
   if (!first) $("#nk-status").textContent = "No model of [models] can run this yet (only cli = \"claude\").";
   else $("#nk-status").textContent = "";
@@ -2158,7 +2194,8 @@ async function openGate(mode, repo, view = false) {
     if (!free.length) return;
     repoName = free[0];
   }
-  gedit = {mode, repo: repoName || "", to: ""};
+  gedit = {mode, repo: repoName || "", to: "", was: new Set(item ? item.targets.map((t) => t.target) : [])};
+  gaReset();
   $("#g-title").textContent = (mode === "add" ? "Add the gate " : view ? "The gate " : "Edit the gate ") + gname(gedit.repo);
   $("#g-scope").replaceChildren();
   if (mode === "add" && gedit.repo) {
@@ -2295,6 +2332,8 @@ function renumberGate() { gcards.forEach((c, i) => c.renumber(i + 1, gcards.leng
 
 function gcollect() {
   const out = {spec: {targets: gcards.map((c) => c.spec())}, comment: $("#g-comment").value.trim(), base: S.base};
+  const files = gaFiles.filter((f) => f.write.checked).map((f) => ({path: gaPath(f.name), text: f.text.value, overwrite: f.exists && f.over.checked}));
+  if (files.length) out.files = files;
   if (gedit.mode === "edit" && gedit.to) out.new_repo = gedit.to;
   return out;
 }
@@ -2332,12 +2371,123 @@ async function gsave() {
   const res = await api(gmethod(), gpath(gedit.repo), gcollect());
   if (res.ok) {
     S = res.state; $("#gdlg").close(); render();
-    banner("ok", (gedit.mode === "add" ? "Added " : "Saved ") + gname(grepo()) + ". " + OLD_FILE);
+    banner("ok", (gedit.mode === "add" ? "Added " : "Saved ") + gname(grepo()) + ". " + OLD_FILE
+      + (res.written && res.written.length ? " Wrote " + res.written.join(", ") + "." : ""));
   } else {
     gshowErrors(res.errors || []); $("#g-save").disabled = true;
     if (res.status === 409) await load();
   }
 }
+
+
+// Gate assistant: the server sends the answers and the repo files to a claude call with no tools. The reply is a draft:
+// targets for the cards, notes, and maybe a Dockerfile and a compose file that are written when the gate is saved.
+let gaJob = null, gaTimer = null, gaFiles = [];   // gaFiles: [{name, exists, text, write, over}]
+const GA_STACKS = ["Python", "Node/JavaScript/TypeScript", "Rust", "Go", ".NET", "Java/Kotlin", "Other"];
+const GA_SERVICES = ["none", "PostgreSQL", "MySQL", "Redis", "Other"];
+const GA_PLATFORMS = ["Linux", "Windows", "macOS"];
+const gaPath = (name) => "gates/" + (grepo() || "default") + "/" + name;
+function gaInit() {
+  $("#ga-stack").replaceChildren(...GA_STACKS.map((v) => el("option", {value: v, text: v})));
+  $("#ga-service").replaceChildren(...GA_SERVICES.map((v) => el("option", {value: v, text: v === "none" ? "No service" : v})));
+  $("#ga-platforms").replaceChildren(...GA_PLATFORMS.map((v) => {
+    const box = el("input", {type: "checkbox", value: v}); box.checked = v === "Linux";
+    return el("label", {class: "inline"}, box, v);
+  }));
+  for (const [sel, other] of [["#ga-stack", "#ga-stack-other"], ["#ga-service", "#ga-service-other"]])
+    $(sel).addEventListener("change", () => $(other).classList.toggle("hidden", $(sel).value !== "Other"));
+}
+function gaBusy(on) {
+  $("#ga-form").querySelectorAll("input, select").forEach((n) => { n.disabled = on; });
+  $("#ga-ask").disabled = on || !S.adapt.models.some((m) => !m.reason);
+  $("#ga-progress").classList.toggle("hidden", !on);
+}
+function gaStop(cancel) {
+  if (gaTimer) { clearInterval(gaTimer); gaTimer = null; }
+  if (cancel && gaJob) api("DELETE", "/api/adapt/" + gaJob);
+  gaJob = null; gaBusy(false);
+}
+function gaReset() {   // a new dialog, or the dialog closed: stop a running job and hide the panel
+  gaStop(true);
+  gaFiles = [];
+  $("#ga-panel").classList.add("hidden"); $("#ga-draft").classList.add("hidden"); $("#ga-draft").replaceChildren();
+  $("#ga-err").textContent = ""; $("#ga-partial").textContent = "";
+  $("#g-scope").querySelectorAll("select").forEach((n) => { n.disabled = false; });
+}
+function gaShowDraft(d) {
+  const box = $("#ga-draft");
+  box.replaceChildren(el("h3", {class: "small", text: "Draft from the assistant"}),
+    el("div", {class: "hint", text: "The targets above are filled in. Read the notes, edit anything, then Save."}));
+  if (d.notes.length) box.append(el("ul", {class: "help"}, ...d.notes.map((n) => el("li", {text: n}))));
+  gaFiles = [];
+  for (const f of d.files) {
+    const name = f.path.split("/").pop();
+    const text = el("textarea", {class: "gafile", spellcheck: "false"}); text.value = f.text;
+    const write = el("input", {type: "checkbox"}); write.checked = true;
+    const over = el("input", {type: "checkbox"});
+    const entry = {name, exists: f.exists, text, write, over};
+    const overRow = el("label", {class: "inline" + (f.exists ? "" : " hidden")}, over, "Overwrite the existing file");
+    box.append(el("label", {}, el("code", {text: gaPath(name)}), f.exists ? el("span", {class: "hint", text: "  (this file exists already)"}) : ""),
+      text, el("div", {}, el("label", {class: "inline"}, write, "Write this file when I save"), " ", overRow));
+    for (const n of [text, write, over]) { n.addEventListener("input", gchanged); n.addEventListener("change", gchanged); }
+    gaFiles.push(entry);
+  }
+  if (d.files.length) {   // the file paths follow the repo, so the repo stays fixed now
+    $("#g-scope").querySelectorAll("select").forEach((n) => { n.disabled = true; });
+    box.append(el("div", {class: "hint", text: "The repo cannot change now, because the files are for it. Cancel and start again to change it."}));
+  }
+  box.classList.remove("hidden");
+}
+function gaApply(d) {
+  const filled = gcards.some((c) => c.spec().check.length);
+  if (filled && !confirm("Replace the targets in this dialog with the draft?")) { $("#ga-err").textContent = "The draft was not applied. Your targets are unchanged."; return; }
+  gcards = []; gpickers = new Set(); $("#g-targets").replaceChildren();
+  for (const t of d.targets) addGateTarget({...t, was: gedit.was.has(t.target) ? t.target : null});
+  loadGateFiles();
+  gaShowDraft(d);
+  gchanged();
+}
+$("#ga-open").addEventListener("click", () => {
+  const panel = $("#ga-panel");
+  if (!panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
+  const first = fillModels($("#ga-model"));
+  $("#ga-err").textContent = first ? "" : "No model of [models] can run this yet (only cli = \"claude\").";
+  gaBusy(false);
+  panel.classList.remove("hidden");
+});
+$("#ga-ask").addEventListener("click", async () => {
+  $("#ga-err").textContent = "";
+  const platforms = [...$("#ga-platforms").querySelectorAll("input:checked")].map((b) => b.value);
+  if (!platforms.length) { $("#ga-err").textContent = "Pick at least one place where the code must run."; return; }
+  const body = {repo: grepo(), model: $("#ga-model").value, answers: {
+    stack: $("#ga-stack").value, stack_other: $("#ga-stack-other").value.trim(), platforms,
+    service: $("#ga-service").value, service_other: $("#ga-service-other").value.trim(),
+    tests: $("#ga-tests").value.trim(), extra: $("#ga-extra").value.trim()}};
+  const res = await api("POST", "/api/gate-assist", body);
+  if (!res.ok) { $("#ga-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  gaJob = res.id; gaBusy(true);
+  $("#ga-draft").classList.add("hidden"); $("#ga-partial").textContent = "";
+  const kb = Math.ceil(res.context.bytes / 1024);
+  $("#ga-status").textContent = "Sending " + kb + " KB of context… 0s";
+  gaTimer = setInterval(async () => {
+    const job = gaJob, r = await api("GET", "/api/adapt/" + job);
+    if (job !== gaJob) return;
+    if (r.state === "running") {
+      $("#ga-status").textContent = (r.phase || "Working") + "… " + r.seconds + "s";
+      if (r.partial) { const p = $("#ga-partial"); p.textContent = r.partial; p.scrollTop = p.scrollHeight; }
+      return;
+    }
+    gaStop(false);
+    if (r.state === "failed") { $("#ga-err").textContent = r.error || "The assistant failed."; return; }
+    if (r.state === "cancelled") { $("#ga-err").textContent = "Cancelled."; return; }
+    gaApply(r.draft);
+  }, 1000);
+});
+$("#ga-cancel").addEventListener("click", () => {
+  if (gaJob) { gaStop(true); $("#ga-err").textContent = "Cancelled."; return; }
+  $("#ga-panel").classList.add("hidden");
+});
+gaInit();
 
 $("#g-adddef").addEventListener("click", () => openGate("add", ""));
 $("#g-addrepo").addEventListener("click", () => openGate("add", null));
@@ -2350,6 +2500,7 @@ $("#g-cancel").addEventListener("click", () => (gedit.mode === "add" ? $("#gdlg"
 $("#g-close").addEventListener("click", () => $("#gdlg").close());
 $("#g-edit").addEventListener("click", () => { $("#g-title").textContent = "Edit the gate " + gname(grepo()); setViewMode($("#gdlg"), false); gchanged(); });
 guardClose($("#gdlg"), () => JSON.stringify(gcollect()) !== gsnap);
+$("#gdlg").addEventListener("close", () => gaReset());   // closing the dialog (also Esc) stops a running job
 $("#g-save").addEventListener("click", gsave);
 $("#g-comment").addEventListener("input", gchanged);
 
