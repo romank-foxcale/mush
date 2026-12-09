@@ -114,6 +114,17 @@
   .optrow { display:flex; gap:6px; align-items:center; }
   .optrow input[type=text] { flex:1; min-width:0; }
   svg .node .stack { fill:#f6f8ff; stroke:#c5cbd6; stroke-width:1.2; }
+  svg .node .judge .jshape { fill:#fff8e1; stroke:#dc9a00; stroke-width:1.5; cursor:pointer; }
+  svg .node.sel .judge .jshape { stroke:var(--accent); stroke-width:2.5; }
+  svg .node .judge { cursor:pointer; }
+  svg .node .judge .jlink { stroke:#b54708; stroke-width:3; stroke-dasharray:none; pointer-events:none; }
+  svg .node .judge .jlock rect { fill:#b54708; stroke:none; }
+  svg .node .judge .jlock path { fill:none; stroke:#b54708; stroke-width:1.4; }
+  svg .node .judge .gavel rect, svg .node .judge .gavel path { fill:#f5d48a; stroke:#7a4b00; stroke-width:1.3; stroke-linecap:round; }
+  svg .node .judge text.jname { font-size:11.5px; font-weight:600; }
+  svg .node .mergebadge rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .node .mergebadge path.mic { fill:none; stroke:#344054; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+  svg .node .mergebadge text { font:bold 10px system-ui, sans-serif; fill:#344054; }
   svg .node .pill rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .node .pill text { font:bold 10px system-ui, sans-serif; fill:#344054; }
   svg .node.end .shape { fill:#d1f5d8; stroke:#2e9e4f; }
@@ -2361,10 +2372,18 @@ function spread(n, e, dir) {
   const list = F.edges.filter((x) => (dir === "out" ? x.from === n.id : x.to === n.id) && other(x));
   if (list.length < 2 || !list.includes(e)) return 0;
   list.sort((a, b) => other(a).y - other(b).y || other(a).x - other(b).x);
-  const step = Math.min(14, (NH - 20) / (list.length - 1));
+  const step = Math.min(14, ((hasJudge(n) ? JH : NH) - 20) / (list.length - 1));
   return (list.indexOf(e) - (list.length - 1) / 2) * step;
 }
-const outPt = (n, e) => ({x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (nkind(n) === "end" ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")});
+// A council with merge "judge" has an attached Judge box under it (derived, no x/y of its own); the out port is on that box.
+const JW = 110, JH = 44, JGAP = 24, STACK = 8;
+const hasJudge = (n) => Array.isArray(n.model) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
+const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
+const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
+const outPt = (n, e) => {
+  if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
+  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (nkind(n) === "end" ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
+};
 const inPt = (n, e) => ({x: n.x + (nkind(n) === "end" ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
@@ -2387,21 +2406,21 @@ function providerOf(name) {
   const m = S.models.find((x) => x.name === name);
   return m ? triple(m.spec) : null;
 }
-// One 12 px icon per provider: a PNG from icons/ when there is one, else a drawn letter badge.
+// One icon per provider (20 px on a node, 16 px on the judge box): a PNG from icons/ when there is one, else a drawn letter badge.
 const PROV_LOOK = {   // key: kind/provider -> [fill, stroke, ink, letter]
   "cli/claude": ["#d9774a", "#d9774a", "#fff", "C"], "cli/codex": ["#1d2433", "#1d2433", "#fff", "X"], "cli/cursor": ["#667085", "#667085", "#fff", ""],
   "api/anthropic": ["#fff", "#d9774a", "#d9774a", "A"], "api/openai": ["#fff", "#2e9e4f", "#2e9e4f", "O"],
 };
 const PROV_PNG = {"cli/claude": "claude", "api/anthropic": "claude", "cli/cursor": "cursor", "cli/codex": "openai", "api/openai": "openai"};
-function provIcon(name, x, y) {
+function provIcon(name, x, y, s = 20) {
   const t = providerOf(name), look = (t && PROV_LOOK[t.kind + "/" + t.provider]) || ["#f2f4f7", "#98a2b3", "#667085", "?"];
   const tip = sv("title", {}); tip.textContent = name + (t ? " (" + provName(t.kind, t.provider) + ")" : " (not found)");
   const png = t && PROV_PNG[t.kind + "/" + t.provider];
-  if (png) return sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("image", {href: "/icons/" + png + ".png", width: 12, height: 12}));
-  const g = sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("rect", {width: 12, height: 12, rx: 3, fill: look[0], stroke: look[1], "stroke-width": 1.2}));
+  if (png) return sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("image", {href: "/icons/" + png + ".png", width: s, height: s}));
+  const g = sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("rect", {width: s, height: s, rx: s / 4, fill: look[0], stroke: look[1], "stroke-width": 1.2}));
   if (look[3]) {
-    const tx = sv("text", {x: 6, y: 9, "text-anchor": "middle", style: `font:bold 9px system-ui,sans-serif;fill:${look[2]}`}); tx.textContent = look[3]; g.append(tx);
-  } else g.append(sv("path", {d: "M3.5,2.5 L3.5,9.5 L5.3,7.8 L6.6,10.6 L7.8,10 L6.6,7.3 L9,7.3 Z", fill: look[2]}));
+    const tx = sv("text", {x: s / 2, y: s * 0.75, "text-anchor": "middle", style: `font:bold ${Math.round(s * 0.75)}px system-ui,sans-serif;fill:${look[2]}`}); tx.textContent = look[3]; g.append(tx);
+  } else g.append(sv("path", {d: "M3.5,2.5 L3.5,9.5 L5.3,7.8 L6.6,10.6 L7.8,10 L6.6,7.3 L9,7.3 Z", fill: look[2], transform: `scale(${s / 12})`}));
   return g;
 }
 // "gpt-headroom ×2, cursor": the members of a council, the same model counted once
@@ -2410,7 +2429,7 @@ function membersText(n) {
   for (const m of n.model) count.set(m, (count.get(m) || 0) + 1);
   return [...count].map(([m, c]) => m + (c > 1 ? " ×" + c : "")).join(", ");
 }
-const mergeText = (n) => (n.merge || "judge") === "judge" ? "judge: " + (n.judge || "?") : n.merge === "all" ? "pass all on" : "vote";
+const MERGE_TIP = {all: "Every member's result goes on", vote: "The majority result goes on"};
 const triggers = () => S.triggers || {};
 const TRIGGER_KEYS = ["board", "list", "repo", "event", "label"];
 const OUTCOME_NAME = {done: "Done", failed: "Failed", person: "Needs a person"};
@@ -2492,7 +2511,7 @@ const canvas = $("#f-canvas");
 // Zoom: the SVG keeps its 1400 x 700 coordinates (viewBox); only its size on screen changes.
 // PAD: an empty margin around the area where nodes can be; the stored x, y start at 0 inside it.
 const CW = 1400, CH = 700, PAD = 40, ZMIN = 0.25, ZMAX = 2;
-const clampX = (x) => Math.min(CW - NW, Math.max(0, x)), clampY = (y) => Math.min(CH - NH, Math.max(0, y));
+const clampX = (x) => Math.min(CW - NW, Math.max(0, x)), clampY = (y, n) => Math.min(CH - NH - (n ? extraH(n) : 0), Math.max(0, y));
 let zoom = Number(localStorage.getItem("flow-zoom")) || 1;
 const pt = (ev) => { const r = canvas.getBoundingClientRect(); return {x: (ev.clientX - r.left) / zoom - PAD, y: (ev.clientY - r.top) / zoom - PAD}; };
 function setZoom(z, cx, cy) {
@@ -2510,7 +2529,7 @@ function setZoom(z, cx, cy) {
 function fitZoom() {
   const box = canvas.parentElement;
   if (!F || !F.nodes.length) return setZoom(1);
-  const maxX = Math.max(...F.nodes.map((n) => n.x)) + NW + 2 * PAD, maxY = Math.max(...F.nodes.map((n) => n.y)) + NH + 2 * PAD;
+  const maxX = Math.max(...F.nodes.map((n) => Math.max(n.x + NW, boxOf(n).x1))) + 2 * PAD, maxY = Math.max(...F.nodes.map((n) => Math.max(n.y + NH, boxOf(n).y1))) + 2 * PAD;
   setZoom(Math.min(box.clientWidth / maxX, box.clientHeight / maxY));
   box.scrollLeft = 0; box.scrollTop = 0;
 }
@@ -2531,8 +2550,8 @@ function boxOf(n, x = n.x, y = n.y) {
   const k = nkind(n);
   if (k === "start") return {x0: x, y0: y + NH / 2 - SR, x1: x + 2 * SR, y1: y + NH / 2 + SR};
   if (k === "end") return {x0: x + NW / 2 - 26, y0: y + NH / 2 - 26, x1: x + NW / 2 + 26, y1: y + NH / 2 + 26};
-  const stack = k === "agent" && isCouncil(n) ? 8 : 0;   // the two copies behind a council box
-  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack};
+  const stack = k === "agent" && isCouncil(n) ? STACK : 0;   // the two copies behind a council box
+  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n)};   // with the judge box under it, if any
 }
 function blocked(n, x, y) {
   const a = boxOf(n, x, y);
@@ -2589,11 +2608,44 @@ function flipWhen(e) {
   flowChanged(true); drawFlow();
 }
 
+// The Judge box of a council: derived from the council node, so it has no place of its own. A click on it selects the
+// council node and opens its settings at the judge part. The link from the council is fixed: it has no hit area.
+function gavel(x, y) {
+  return sv("g", {class: "gavel", transform: `translate(${x},${y})`}, sv("rect", {x: 1.5, y: 1.5, width: 8, height: 4.5, rx: 1, transform: "rotate(45 5.5 3.75)"}),
+    sv("path", {d: "M7.5,7.5 L14,14"}), sv("path", {d: "M1.5,15 H8"}));
+}
+function judgeNode(n) {
+  const j = judgeBox(n), cx = n.x + NW / 2, top = n.y + NH + STACK;
+  const lock = "The judge is part of this council; it cannot be removed or split";
+  const g = sv("g", {class: "judge"});
+  const tip = sv("title", {}); tip.textContent = lock;
+  g.append(sv("line", {class: "jlink", x1: cx, y1: top, x2: cx, y2: j.y, "marker-end": "url(#arrow-lock)"}),
+    sv("g", {class: "jlock", transform: `translate(${cx + 5},${top + JGAP / 2 - 5})`}, tip, sv("rect", {x: 0, y: 4, width: 8, height: 6, rx: 1}), sv("path", {d: "M1.8,4 V2.6 A2.2,2.2 0 0 1 6.2,2.6 V4"})));
+  g.append(sv("rect", {class: "jshape", x: j.x, y: j.y, width: j.w, height: j.h, rx: 8}));
+  g.append(gavel(j.x + 7, j.y + 6));
+  const jn = n.judge || "?", tk = toolsOf(n.judge), nm = trim(jn, tk ? 8 : 11);
+  let tx = j.x + 28;
+  if (tk) { g.append(toolIcon(tk, tx, j.y + 7)); tx += 14; }
+  const t = sv("text", {x: tx, y: j.y + 17, class: "jname"}); t.textContent = nm; g.append(t);
+  if (n.judge_model) g.append(provIcon(n.judge_model, j.x + 28, j.y + 23, 16));
+  else { const m = sv("text", {x: j.x + 28, y: j.y + 36, class: "sub"}); m.textContent = "(no model)"; g.append(m); }
+  g.addEventListener("pointerdown", (ev) => {
+    if (ev.target.dataset && ev.target.dataset.handle) return;   // the out handle works as on any node
+    ev.stopPropagation(); ev.preventDefault();
+    fsel = {type: "node", id: n.id};
+    openSettings(n.id); drawFlow();
+    const lab = [...$("#n-body").querySelectorAll("label")].find((l) => l.textContent === "Judge agent");
+    if (lab) lab.scrollIntoView({block: "center"});
+  });
+  return g;
+}
+
 function drawFlow() {
   canvas.replaceChildren();
   if (NS && !(F && nodeById(NS.id))) clearSettings();
   canvas.append(sv("defs", {}, sv("marker", {id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"},
-    sv("path", {d: "M0,0 L10,5 L0,10 z", fill: "#667085"}))));
+    sv("path", {d: "M0,0 L10,5 L0,10 z", fill: "#667085"})),
+    sv("marker", {id: "arrow-lock", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto"}, sv("path", {d: "M0,0 L10,5 L0,10 z", fill: "#b54708"}))));
   if (!F) return;
   F.edges.forEach((e, i) => {
     const a = nodeById(e.from), b = nodeById(e.to);
@@ -2621,7 +2673,7 @@ function drawFlow() {
     const cx = n.x + NW / 2, cy = n.y + NH / 2;
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
-      for (const d of [8, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
+      for (const d of [STACK, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
     if (k === "agent" || k === "conn") g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
     else if (k === "ask") {   // a speech bubble: a round box with a tail at the bottom-left and a "?" badge
       g.append(sv("polygon", {class: "tail", points: `${n.x + 18},${n.y + NH - 2} ${n.x + 14},${n.y + NH + 9} ${n.x + 32},${n.y + NH - 2}`}));
@@ -2636,25 +2688,31 @@ function drawFlow() {
       const tk = toolsOf(n.agent), nm = trim(n.agent, tk ? 15 : 20);
       if (tk) {   // the pencil or the eye sits before the name; the pair is centred
         const w = nm.length * 6.3, tx = cx + 7;
-        line(nm, -6, "", tx);
-        g.append(toolIcon(tk, tx - w / 2 - 14, cy - 16));
-      } else line(nm, -6);
+        line(nm, -8, "", tx);
+        g.append(toolIcon(tk, tx - w / 2 - 14, cy - 18));
+      } else line(nm, -8);
       const ms = isCouncil(n) ? n.model : [n.model].filter(Boolean);   // one icon per model, the provider's badge
-      if (!ms.length) line("(no model)", 8, "sub");
+      if (!ms.length) line("(no model)", 12, "sub");
       else {
-        const room = isCouncil(n) ? 96 : 120, slots = Math.floor((room + 3) / 15), more = ms.length > slots ? ms.length - (slots - 1) : 0;
-        const shown = ms.slice(0, more ? slots - 1 : slots), tw = shown.length * 15 - 3 + (more ? 20 : 0);
+        const IS = 20, ST = IS + 4, room = 120, slots = Math.floor((room + 4) / ST), more = ms.length > slots ? ms.length - (slots - 1) : 0;
+        const shown = ms.slice(0, more ? slots - 1 : slots), tw = shown.length * ST - 4 + (more ? 22 : 0);
         let ix = cx - tw / 2;
-        for (const m of shown) { g.append(provIcon(m, ix, n.y + 30)); ix += 15; }
-        if (more) { const t = sv("text", {x: ix + 1, y: n.y + 40, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+        for (const m of shown) { g.append(provIcon(m, ix, n.y + 32, IS)); ix += ST; }
+        if (more) { const t = sv("text", {x: ix + 1, y: n.y + 46, class: "sub"}); t.textContent = "+" + more; g.append(t); }
       }
       if (isCouncil(n)) {
-        line(trim(mergeText(n), 22), 21, "sub");
-        const pill = sv("g", {class: "pill", transform: `translate(${n.x + NW - 30},${n.y + NH - 18})`}), tip = sv("title", {});
+        // the "×N" pill straddles the bottom-left edge; "all" / "vote" put a badge on the bottom-right, near the out port
+        const pill = sv("g", {class: "pill", transform: `translate(${n.x + 6},${n.y + NH - 7})`}), tip = sv("title", {});
         tip.textContent = n.model.length + " members";
         const pt_ = sv("text", {x: 13, y: 10, "text-anchor": "middle"}); pt_.textContent = "×" + n.model.length;
         pill.append(tip, sv("rect", {width: 26, height: 14, rx: 7}), pt_);
         g.append(pill);
+        if (!hasJudge(n)) {
+          const mt = sv("title", {}); mt.textContent = MERGE_TIP[n.merge] || "";
+          const ic = n.merge === "all" ? sv("path", {class: "mic", d: "M4,4.5 H9 M4,8 H9 M4,11.5 H9 M11,4.5 L14,8 L11,11.5"}) : sv("path", {class: "mic", d: "M3.5,8.5 L6.5,11.5 L12.5,4.5"});
+          const mtx = sv("text", {x: 17, y: 11.5}); mtx.textContent = n.merge === "all" ? "all" : "vote";
+          g.append(sv("g", {class: "mergebadge", transform: `translate(${n.x + NW - 6 - 44},${n.y + NH - 7})`}, mt, sv("rect", {width: 44, height: 16, rx: 8}), ic, mtx));
+        }
       }
       if (n.gate) {   // the gate badge, at the top right; with a loop badge it sits to the left of it
         const gt = sv("title", {}); gt.textContent = "Runs the gate after this step";
@@ -2680,6 +2738,7 @@ function drawFlow() {
     }
     else if (k === "start") { line("Start", 4, "", n.x + SR); line(trim(triggerText(n), 24), SR + 14, "sub", n.x + SR); }
     else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
+    if (hasJudge(n)) g.append(judgeNode(n));
     const ip = inPt(n), op = outPt(n);
     // A port with an arrow on it is hidden; the OUT port comes back on hover, to draw one more arrow.
     const usedIn = F.edges.some((e) => e.to === n.id), usedOut = F.edges.some((e) => e.from === n.id);
@@ -2724,7 +2783,7 @@ function nodeDown(ev, n) {
     const p = pt(e);
     if (Math.abs(p.x - fdrag.sx) + Math.abs(p.y - fdrag.sy) > 3) fdrag.moved = true;
     if (!fdrag.moved) return;
-    const nx = clampX(snap(fdrag.x0 + p.x - fdrag.sx)), ny = clampY(snap(fdrag.y0 + p.y - fdrag.sy));
+    const nx = clampX(snap(fdrag.x0 + p.x - fdrag.sx)), ny = clampY(snap(fdrag.y0 + p.y - fdrag.sy), n);
     if (!blocked(n, nx, ny)) { n.x = nx; n.y = ny; }          // too close to a node: stay at the last free place
     else if (!blocked(n, nx, n.y)) n.x = nx;                  // or slide along the free axis
     else if (!blocked(n, n.x, ny)) n.y = ny;
