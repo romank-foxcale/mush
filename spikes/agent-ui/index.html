@@ -94,6 +94,13 @@
   svg .node { cursor:move; }
   svg .node .shape { fill:#eef2ff; stroke:#98a2b3; stroke-width:1.5; }
   svg .node.if .shape { fill:#fff7e6; }
+  svg .node.ask .shape { fill:#f1ecff; stroke:#7a5af8; }
+  svg .node.ask .tail { fill:#f1ecff; stroke:#7a5af8; stroke-width:1.5; }
+  svg .node.ask .qbadge circle { fill:#7a5af8; stroke:#fff; stroke-width:1.5; }
+  svg .node.ask .qbadge text { font:bold 13px system-ui, sans-serif; fill:#fff; }
+  svg .etoggle.fixed rect, svg .etoggle.fixed text { cursor:default; }
+  .optrow { display:flex; gap:6px; align-items:center; }
+  .optrow input[type=text] { flex:1; min-width:0; }
   svg .node .stack { fill:#f6f8ff; stroke:#c5cbd6; stroke-width:1.2; }
   svg .node .pill rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .node .pill text { font:bold 10px system-ui, sans-serif; fill:#344054; }
@@ -1499,13 +1506,13 @@ let F = null;                 // {name, isNew, nodes, edges}: the flow on the ca
 let fdirty = false, fsel = null, fdrag = null, ftmp = null, fok = false, fseq = 0, ftimer = null;
 let ferrs = [];
 const snap = (v) => Math.max(0, Math.round(v / GRID) * GRID);
-const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
+const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "ask" in n ? "ask" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
 const nodeById = (id) => F.nodes.find((n) => n.id === id);
 // Ports. A box (agent, connection) with several arrows on one side spreads their ends along that side, in the order
 // of the other nodes from top to bottom. A circle or a diamond keeps one port and the curves fan out from it.
 function spread(n, e, dir) {
   const k = nkind(n);
-  if (!e || (k !== "agent" && k !== "conn")) return 0;
+  if (!e || (k !== "agent" && k !== "conn" && k !== "ask")) return 0;
   const other = (x) => nodeById(dir === "out" ? x.to : x.from);
   const list = F.edges.filter((x) => (dir === "out" ? x.from === n.id : x.to === n.id) && other(x));
   if (list.length < 2 || !list.includes(e)) return 0;
@@ -1558,7 +1565,7 @@ function renderFlow() {
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  F = flow ? {name, isNew: false, comment: flow.comment || "", nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
   fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
   drawFlow(); flowChanged(false);
@@ -1581,7 +1588,7 @@ function renderPalette() {
     pal.append(d);
   };
   group("Agents", S.agents.map((a) => item(a.name, {kind: "agent", name: a.name})));
-  group("Logic", [item("Start", {kind: "start"}), item("If", {kind: "if"}), item("End", {kind: "end"})]);
+  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
   group("Connections", Object.entries(conns()).map(([id, c]) => item(c.label, {kind: "conn", service: id})));
 }
 
@@ -1678,7 +1685,8 @@ canvas.addEventListener("drop", (e) => {
   const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...(first ? {model: first} : {}), x, y}
     : p.kind === "conn" ? newConn(p.service, x, y)
     : p.kind === "start" ? {id: uniqueId("start"), start: true, x, y}
-    : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y} : {id: uniqueId("end"), end: true, x, y};
+    : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
+    : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
   if (!spot) { flowMessage("No free place on the canvas for a new node."); return; }
   node.x = spot.x; node.y = spot.y;
@@ -1720,10 +1728,12 @@ function drawFlow() {
     if (e.when) {
       const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
       const t = sv("text", {x: mx, y: my + 4, "text-anchor": "middle"});
-      t.textContent = e.when;
-      const tip = sv("title", {}); tip.textContent = "click to flip yes / no";
-      const tog = sv("g", {class: "etoggle"}, tip, sv("rect", {x: mx - 14, y: my - 7, width: 28, height: 15, rx: 7}), t);
-      tog.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); flipWhen(e); });
+      const isAsk = nkind(a) === "ask";   // an option of an Ask node: the text is fixed (rename it in the settings)
+      t.textContent = isAsk ? trim(e.when, 14) : e.when;
+      const tip = sv("title", {}); tip.textContent = isAsk ? "option: " + e.when : "click to flip yes / no";
+      const w = isAsk ? Math.max(28, t.textContent.length * 6.4 + 12) : 28;
+      const tog = sv("g", {class: "etoggle" + (isAsk ? " fixed" : "")}, tip, sv("rect", {x: mx - w / 2, y: my - 7, width: w, height: 15, rx: 7}), t);
+      tog.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); if (!isAsk) flipWhen(e); });
       canvas.append(tog);
     }
   });
@@ -1735,6 +1745,11 @@ function drawFlow() {
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
       for (const d of [8, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
     if (k === "agent" || k === "conn") g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
+    else if (k === "ask") {   // a speech bubble: a round box with a tail at the bottom-left and a "?" badge
+      g.append(sv("polygon", {class: "tail", points: `${n.x + 18},${n.y + NH - 2} ${n.x + 14},${n.y + NH + 9} ${n.x + 32},${n.y + NH - 2}`}));
+      g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 20}));
+      g.append(sv("line", {x1: n.x + 19, y1: n.y + NH, x2: n.x + 31, y2: n.y + NH, stroke: "#f1ecff", "stroke-width": 2.5}));
+    }
     else if (k === "if") { g.append(sv("polygon", {class: "shape", points: `${cx},${n.y} ${n.x + NW},${cy} ${cx},${n.y + NH} ${n.x},${cy}`})); gx = (n.x + cx) / 2; gy = (n.y + cy) / 2; }
     else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR - SR * 0.72; gy = cy - SR * 0.72; }
     else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
@@ -1763,6 +1778,13 @@ function drawFlow() {
       line(trim(connName(n), 20), -2);
       line(trim(connInfo(n), 26), 13, "sub");
     } else if (k === "if") line(trim(n.if, 16), 4);
+    else if (k === "ask") {
+      line(trim(n.ask, 16), -2);
+      line(ASK_NAME[n.answer] ? ASK_NAME[n.answer] + (n.answer === "text" ? "" : " · " + (n.options || []).length) : "(no answer type)", 13, "sub");
+      const qt = sv("text", {x: 0, y: 4.5, "text-anchor": "middle"}), qtip = sv("title", {});
+      qt.textContent = "?"; qtip.textContent = "Asks you a question and waits";
+      g.append(sv("g", {class: "qbadge", transform: `translate(${n.x + NW - 6},${n.y + 6})`}, qtip, sv("circle", {r: 10}), qt));
+    }
     else if (k === "start") { line("Start", 4, "", n.x + SR); line(trim(triggerText(n), 24), SR + 14, "sub", n.x + SR); }
     else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
     const ip = inPt(n), op = outPt(n);
@@ -1774,7 +1796,7 @@ function drawFlow() {
     xt.textContent = "×"; xtip.textContent = "Remove this node";
     const xb = sv("g", {class: "nodex", transform: `translate(${gx},${gy})`}, xtip, sv("circle", {r: 8}), xt);
     xb.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); removeNode(n.id); });
-    g.append(xb);
+    if (!keepReason(n.id)) g.append(xb);   // no × on the Start and on the last End
     g.addEventListener("pointerdown", (ev) => nodeDown(ev, n));
     canvas.append(g);
   }
@@ -1830,6 +1852,9 @@ function addEdge(from, to) {
   if (nkind(n) === "if") {
     const used = F.edges.filter((x) => x.from === from).map((x) => x.when);
     e.when = ["yes", "no"].find((w) => !used.includes(w)) || "yes";   // the first free one; a click on the label flips it
+  } else if (nkind(n) === "ask" && n.answer === "radio") {
+    const used = F.edges.filter((x) => x.from === from).map((x) => x.when);
+    e.when = (n.options || []).find((w) => !used.includes(w)) || (n.options || [])[0];   // the first option with no arrow yet
   }
   F.edges.push(e);
   fsel = {type: "edge", index: F.edges.length - 1};
@@ -1838,8 +1863,18 @@ function addEdge(from, to) {
 
 function flowMessage(text) { $("#f-status").textContent = text; }
 
+// A flow always has its one Start and at least one End: those cannot be removed.
+function keepReason(id) {
+  const n = nodeById(id);
+  if (!n) return "";
+  if (nkind(n) === "start") return "The Start node cannot be removed: every flow has exactly one.";
+  if (nkind(n) === "end" && F.nodes.filter((m) => nkind(m) === "end").length < 2) return "The last End node cannot be removed: every flow needs at least one.";
+  return "";
+}
 function removeNode(id) {
   if (!F) return;
+  const why = keepReason(id);
+  if (why) { flowMessage(why); return; }
   const arrows = F.edges.filter((e) => e.from === id || e.to === id).length;
   if (!confirm(`Remove the node "${id}"` + (arrows ? ` and its ${arrows} arrow(s)?` : "?") + " The file changes only when you press Save.")) return;
   F.nodes = F.nodes.filter((n) => n.id !== id);
@@ -1894,13 +1929,16 @@ document.addEventListener("keydown", (e) => {
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
-const KIND_NAME = {start: "Start", agent: "Agent", if: "If", conn: "Connection", end: "End"};
+const KIND_NAME = {start: "Start", agent: "Agent", if: "If", ask: "Ask", conn: "Connection", end: "End"};
+const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
+const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
 // What many arrows mean, shown in the settings panel.
 const HINT_OUT = "Several arrows out: the next nodes run in parallel.";
 const HINT_IN = "Several arrows in: this node waits until every branch that runs has reached it, and gets all their replies (a judge or a writer can take several). A branch that an If skipped does not count.";
 const FLOW_HINT = {
   start: HINT_OUT, end: HINT_IN, agent: HINT_OUT + " " + HINT_IN, conn: HINT_OUT + " " + HINT_IN,
   if: "Draw exactly one yes arrow and exactly one no arrow. " + HINT_IN,
+  ask: "The flow stops here and asks you. Pick one: each option is a branch. Check list and Free answer: one way out; the answer is passed to the next node.",
 };
 
 function chkRow(items, ticked) {
@@ -2074,6 +2112,134 @@ function openSettings(id) {
     body.append(el("label", {text: "Test"}), test, el("div", {class: "two fgroup"}, el("div", {}, el("label", {text: "Op"}), op), el("div", {}, el("label", {text: "Value"}), val)),
       preview);
     fields.collect = () => (/^-?\d+$/.test(cur.v) || !(conds()[cur.t] || {}).number) && cur.v !== "" ? {if: `${cur.t} ${cur.o} ${cur.v}`} : "Value: a whole number.";
+  } else if (k === "ask") {
+    const cur = {answer: ASK_NAME[n.answer] ? n.answer : "radio", rows: (n.options || []).map((o) => ({text: o, was: o})),
+      def: n.default === undefined ? null : n.default};   // radio: an option text; check: a list of option texts; text: text
+    // The default follows the rows: a row object is in cur.defRows for radio and check, so a rename keeps it.
+    cur.defRows = new Set(cur.rows.filter((r) => Array.isArray(cur.def) ? cur.def.includes(r.text) : r.text === cur.def));
+    const defBox = el("div", {class: "fgroup wide"});
+    if (!cur.rows.length && cur.answer !== "text") cur.rows = ["", ""].slice(0, ASK_MIN[cur.answer]).map(() => ({text: "", was: null}));
+    const q = el("textarea", {rows: "3", style: "min-height:60px"});
+    q.value = n.ask || "";
+    const kinds = el("div", {}), optBox = el("div", {class: "fgroup wide"});
+    for (const [v, t] of Object.entries(ASK_NAME)) {
+      const r = el("input", {type: "radio", name: "n-answer"}); r.checked = cur.answer === v;
+      r.addEventListener("change", () => {
+        cur.answer = v; cur.defRows.clear(); cur.def = null;
+        while (v !== "text" && cur.rows.length < ASK_MIN[v]) cur.rows.push({text: "", was: null});
+        drawOpts();
+      });
+      kinds.append(el("label", {class: "inline"}, r, t));
+    }
+    // The problem of every row (empty, a copy of another row, too long), in the order of the rows.
+    const rowProblems = () => {
+      const seen = new Set();
+      return cur.rows.map((r) => {
+        const t = r.text.trim(), low = t.toLowerCase();
+        const dup = seen.has(low); seen.add(low);
+        return !t ? "Empty." : dup ? "Same as another option." : t.length > ASK_MAX ? "Too long: " + t.length + " of " + ASK_MAX + " characters." : "";
+      });
+    };
+    const drawOpts = () => {
+      optBox.replaceChildren();
+      optBox.classList.toggle("hidden", cur.answer === "text");
+      if (cur.answer === "text") return;
+      optBox.append(el("label", {text: "Answer options"}));
+      const errs = rowProblems(), msgs = [];
+      cur.rows.forEach((r, i) => {
+        const inp = el("input", {type: "text", placeholder: "Option " + (i + 1)});
+        inp.value = r.text;
+        inp.classList.toggle("bad", !!errs[i]);
+        const msg = el("div", {class: "err", text: errs[i]});
+        inp.addEventListener("input", () => {   // update the messages only: the field keeps its focus
+          r.text = inp.value;
+          const now = rowProblems();
+          cur.rows.forEach((_, j) => { msgs[j].textContent = now[j]; msgs[j].previousSibling.firstChild.classList.toggle("bad", !!now[j]); });
+          drawDefault();
+        });
+        const rm = el("button", {class: "small", type: "button", title: "Remove this option", text: "×"});
+        rm.addEventListener("click", () => { cur.defRows.delete(r); cur.rows.splice(i, 1); drawOpts(); });
+        msgs.push(msg);
+        optBox.append(el("div", {class: "optrow"}, inp, rm), msg);
+      });
+      const add = el("button", {class: "small", type: "button", text: "+ Add option"});
+      add.addEventListener("click", () => { cur.rows.push({text: "", was: null}); drawOpts(); });
+      optBox.append(add);
+      if (cur.rows.length < ASK_MIN[cur.answer])
+        optBox.append(el("div", {class: "err", text: (cur.answer === "radio" ? "Pick one" : "Check list") + " needs at least " + ASK_MIN[cur.answer] + " option" + (ASK_MIN[cur.answer] > 1 ? "s" : "") + "."}));
+      if (cur.answer === "radio") optBox.append(el("div", {class: "hint", text: "Each option is one arrow out of this node. Rename an option here: the label of its arrow changes too."}));
+      drawDefault();
+    };
+    // Default: the answer `--yes` uses. None: the run stops and waits for the person, also with --yes.
+    const drawDefault = () => {
+      defBox.replaceChildren(el("label", {text: "Default (used with --yes)"}));
+      const hint = el("div", {class: "hint", text: "With --yes, mush answers with the default. With no default, the run stops and waits for you, also with --yes."});
+      if (cur.answer === "radio") {
+        const sel = el("select", {}, el("option", {value: "", text: "(none: wait for me)"}),
+          ...cur.rows.map((r, i) => el("option", {value: String(i), text: r.text.trim() || "Option " + (i + 1)})));
+        const at = cur.rows.findIndex((r) => cur.defRows.has(r));
+        sel.value = at < 0 ? "" : String(at);
+        sel.addEventListener("change", () => { cur.defRows.clear(); if (sel.value !== "") cur.defRows.add(cur.rows[+sel.value]); });
+        defBox.append(sel);
+      } else if (cur.answer === "check") {
+        const box = el("div", {});
+        cur.rows.forEach((r, i) => {
+          const c = el("input", {type: "checkbox"}); c.checked = cur.defRows.has(r);
+          c.addEventListener("change", () => { c.checked ? cur.defRows.add(r) : cur.defRows.delete(r); });
+          box.append(el("label", {class: "inline"}, c, r.text.trim() || "Option " + (i + 1)));
+        });
+        const none = el("input", {type: "checkbox"}); none.checked = cur.def !== null || cur.defRows.size > 0;
+        const wrap = el("label", {class: "inline"}, none, "Set a default (empty is allowed: no option checked)");
+        const show = () => box.classList.toggle("hidden", !none.checked);
+        none.addEventListener("change", () => { if (!none.checked) cur.defRows.clear(); cur.def = none.checked ? [] : null; show(); });
+        show();
+        defBox.append(wrap, box);
+      } else {
+        const t = el("input", {type: "text", placeholder: "(empty: wait for me)"}); t.value = typeof cur.def === "string" ? cur.def : "";
+        t.addEventListener("input", () => { cur.def = t.value; });
+        defBox.append(t);
+      }
+      defBox.append(hint);
+    };
+    drawOpts();
+    body.append(el("label", {text: "Question"}), q, el("label", {text: "Answer type"}), kinds, optBox, defBox);
+    fields.collect = () => {
+      const ask = q.value.trim();
+      if (!ask) return "Question: write the question.";
+      const out = {ask, answer: cur.answer, options: undefined, default: undefined};
+      if (cur.answer === "text") {
+        out.options = undefined;
+        if (typeof cur.def === "string" && cur.def.trim()) out.default = cur.def.trim();
+      } else {
+        if (cur.rows.length < ASK_MIN[cur.answer]) return "Answer options: at least " + ASK_MIN[cur.answer] + ".";
+        if (rowProblems().some(Boolean)) return "Answer options: fix the rows that show a problem.";
+        out.options = cur.rows.map((r) => r.text.trim());
+        const picked = cur.rows.filter((r) => cur.defRows.has(r)).map((r) => r.text.trim());
+        if (cur.answer === "radio" && picked.length) out.default = picked[0];
+        if (cur.answer === "check" && (cur.def !== null || picked.length)) out.default = picked;
+      }
+      // The arrows follow the options. fix.confirm is a question to ask first; fix.run changes F.edges.
+      const mine = F.edges.filter((e) => e.from === n.id), was = n.answer === "radio";
+      let confirmText = "", run = () => {};
+      if (cur.answer === "radio") {
+        const rename = new Map(cur.rows.filter((r) => r.was !== null && r.was !== r.text.trim()).map((r) => [r.was, r.text.trim()]));
+        const kept = new Set(cur.rows.map((r) => r.was));
+        const gone = was ? mine.filter((e) => e.when !== undefined && !kept.has(e.when)) : [];
+        if (gone.length) confirmText = "Remove " + gone.length + " arrow(s) (" + gone.map((e) => "to " + e.to + ", option '" + e.when + "'").join("; ") + ") with the removed option(s)?";
+        run = () => {
+          if (was) {
+            for (const e of gone) F.edges.splice(F.edges.indexOf(e), 1);
+            for (const e of F.edges) if (e.from === n.id && rename.has(e.when)) e.when = rename.get(e.when);
+          } else mine.forEach((e, i) => { if (i < out.options.length) e.when = out.options[i]; });   // from check or free answer: one arrow per option, in order
+        };
+      } else if (mine.length > 1 || mine.some((e) => e.when !== undefined)) {
+        const rest = mine.slice(1);
+        if (rest.length) confirmText = "A " + ASK_NAME[cur.answer] + " node has one way out. Keep the arrow to " + mine[0].to + " and remove " + rest.length + " other arrow(s) (to " + rest.map((e) => e.to).join(", ") + ")?";
+        run = () => { for (const e of rest) F.edges.splice(F.edges.indexOf(e), 1); for (const e of mine) delete e.when; };
+      }
+      Object.defineProperty(out, "__fix", {value: {confirm: confirmText, run}, enumerable: false});
+      return out;
+    };
   } else if (k === "conn") {
     const c = conns()[n.connect] || {label: n.connect, target: "", read: [], write: []};
     const target = el("input", {type: "text"}); target.value = n.target || "";
@@ -2143,12 +2309,16 @@ function openSettings(id) {
     fields.collect = () => ({outcome: cur.outcome === "done" ? undefined : cur.outcome});
   } else fields.collect = () => ({});
   if (FLOW_HINT[k]) body.append(el("div", {class: "hint", style: "margin-top:8px", text: FLOW_HINT[k]}));
+  $("#n-delete").classList.toggle("hidden", !!keepReason(n.id));
   NS = {id: n.id, collect: () => {
     const v = idIn.value.trim();
     if (!/^[A-Za-z0-9_-]+$/.test(v)) return "Id: letters, digits, '-' and '_'.";
     if (v !== n.id && nodeById(v)) return "Id: '" + v + "' is used by another node.";
     const got = fields.collect();
-    return typeof got === "string" ? got : {id: v, ...got};
+    if (typeof got === "string") return got;
+    const out = {id: v, ...got};
+    if (got.__fix) Object.defineProperty(out, "__fix", {value: got.__fix, enumerable: false});
+    return out;
   }};
   // Group each label with the controls after it, so the grid keeps a field together.
   const kids = [...body.childNodes]; body.replaceChildren();
@@ -2177,6 +2347,10 @@ $("#n-apply").addEventListener("click", () => {
   if (!NS) return;
   const n = nodeById(NS.id), got = NS.collect();
   if (typeof got === "string") { showNodeErrors(got); return; }
+  if (got.__fix) {   // the arrows of an Ask node follow its options; ask first when an arrow would go
+    if (got.__fix.confirm && !confirm(got.__fix.confirm)) return;
+    got.__fix.run();
+  }
   if (got.id !== n.id) {
     for (const e of F.edges) { if (e.from === n.id) e.from = got.id; if (e.to === n.id) e.to = got.id; }
     if (fsel && fsel.type === "node") fsel.id = got.id;
@@ -2204,7 +2378,7 @@ function flowChanged(dirty) {
 }
 async function flowDry() {
   const mine = ++fseq;
-  const res = await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), base: S.base});
+  const res = await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (mine !== fseq) return;
   const errs = res.errors || [];
   ferrs = errs;
@@ -2224,7 +2398,8 @@ $("#f-new").addEventListener("click", () => {
   const name = (prompt("Name of the new flow (letters, digits, - and _):") || "").trim();
   if (!name) return;
   if (S.flows.some((f) => f.name === name)) { flowMessage("A flow named '" + name + "' exists."); return; }
-  F = {name, isNew: true, nodes: [], edges: []};
+  // A new flow starts with its Start and one End; you build the steps between them.
+  F = {name, isNew: true, nodes: [{id: "start", start: true, x: 0, y: 120}, {id: "end", end: true, x: 600, y: 120}], edges: []};
   fdirty = true; fsel = null;
   renderFlow(); $("#f-select").value = name;
   drawFlow(); flowChanged(true);
@@ -2237,7 +2412,7 @@ $("#f-delete").addEventListener("click", async () => {
 });
 $("#f-save").addEventListener("click", async () => {
   if (!fok) return;
-  const name = F.name, res = await api(F.isNew ? "POST" : "PUT", ftarget(), {name, new_name: name, spec: flowSpec(), base: S.base});
+  const name = F.name, res = await api(F.isNew ? "POST" : "PUT", ftarget(), {name, new_name: name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (res.ok) {
     S = res.state; fdirty = false; F = null; render(); $("#f-select").value = name; openFlow(name);
     banner("ok", "Saved flow '" + name + "'. " + OLD_FILE);

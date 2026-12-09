@@ -200,13 +200,14 @@ edges = [
 ]
 ```
 
-A node has exactly one of `start = true`, `agent = "<agents name>"` (with `model = "<models name>"`, and optional `gate = true`, `loop = N`), `if = "<test> <op> <value>"`, `end = true` or `connect = "<service>"`.
+A node has exactly one of `start = true`, `agent = "<agents name>"` (with `model = "<models name>"`, and optional `gate = true`, `loop = N`), `if = "<test> <op> <value>"`, `ask = "<question>"`, `end = true` or `connect = "<service>"`.
 
 - **Agent node model**: the agent is the job (prompt, skills, output, tools, writes). Which model runs it is set on the node: `model` is required and is one `[models.*]` name. Checks: the model exists; when the agent has `tools = "write"`, the model's cli is claude or codex. The box shows the agent name and, on line 2, the model name. The settings panel has a Model select right under Agent (each model with its label). A new agent node gets the first model.
 - **A council** is one agent node with a list of models (see "Council nodes" below).
 - **Parallel branches**: any node except End may have several arrows out; any node except Start may have several arrows in.
   - Several arrows out of an agent, connection or Start node: the next nodes run in parallel.
   - An If node: exactly one yes arrow and exactly one no arrow.
+  - An Ask node: one arrow per option (Pick one), or exactly one arrow (Check list, Free answer). See "Ask".
   - Several arrows into a node (the join): it waits until every branch that runs has reached it, and gets all their replies (a judge or a writer can take several replies). A branch that an If skipped does not count.
   - Two arrows with the same from and to are refused.
 
@@ -216,6 +217,7 @@ A node has exactly one of `start = true`, `agent = "<agents name>"` (with `model
   { id = "card", connect = "trello", access = "write", read = ["card"], write = ["card"], target = "sprint", x = 1040, y = 240 },
 ```
 
+- **Start and End are always there**: a new flow starts with a Start (`id = "start"`) and one End (`id = "end"`). The Start cannot be removed (no × and no Delete node), and neither can the last End. More End nodes come from the palette (for example one per outcome). Check: at least one `end` node per flow.
 - **Start**: has only an OUT port; drawn as a small green circle. Checks: exactly one `start` node per flow; it has no incoming edge and at least one outgoing edge (several are allowed: parallel branches); every other node is reachable from it. A node with no incoming edge that is not the Start gets "not connected: <id>".
 - **Start trigger**: `on` = `"manual"` (default, may be left out), `"trello"` (`board`, `list`: a card moved to the list starts a run; the card is the input) or `"github"` (`repo`, `event` = `"PR opened"`, `"PR comment"` or `"label added"`, and `label` only for "label added"; the PR or the comment is the input). The triggers are hard-coded in `server.py` (`TRIGGERS`), returned in `/api/state` as `triggers`, and the window is built from them. Checks: `on` is in the list; the keys of another trigger are refused; `board`/`list`/`repo`/`event` are required for their trigger; `label` is required for and only for "label added". The box shows the trigger on line 2: "manual", "Trello: Ready", "GitHub: label mush".
   ```toml
@@ -225,7 +227,34 @@ A node has exactly one of `start = true`, `agent = "<agents name>"` (with `model
 - **End outcome**: `outcome` = `"done"` (default, may be left out), `"failed"` or `"person"` (needs a person). A flow may have several End nodes. The circle is green, red or amber, with the label "done", "failed" or "needs a person" under it.
 - **If**: the condition is not free text. `conditions.toml` (next to `server.py`, edited by hand, read on every request, returned in `/api/state` as `conditions`) lists what an If node can test: one table per test with `label` and either `values = [...]` or `number = true`. Tests: `group`, `gate`, `review`, `risky`, `diff_lines`, `diff_files`. Checks: the test is a key of `conditions.toml`; the op is `==` or `!=` for a value test and `>`, `<` or `==` for a number test; the value is in `values`, or a whole number.
 - **Connection**: one palette item per service. `connections.toml` (next to `server.py`, edited by hand, read on every request, returned as `connections`) has one table per service: `label`, `target` (the name of the target field in the settings window), `read = [...]` and `write = [...]` (the items a node can tick). Services: Trello, Slack, Notion, GitHub, Docker. Node keys: `access` (`"read"` is read only; `"write"` is read and write), `read` (ticked read items), `write` (ticked write items, only with `access = "write"`), `target` (optional text: board, channel, page, repo or gate). Checks: the service exists; every ticked item is in the list of the service; `write` items need `access = "write"`; at least one item is ticked. The old `action` key is gone. The box shows the service on line 1 and "read: board, card" or "write: card" on line 2.
-- Edges: `when = "yes"|"no"` only from an If node, which needs exactly one of each. The End node has no outgoing edge.
+- Edges: `when = "yes"|"no"` only from an If node, which needs exactly one of each. `when = "<option>"` only from a Pick one Ask node (see "Ask"). The End node has no outgoing edge.
+
+#### Ask
+
+An Ask node stops the flow and asks the person a question. The flow goes on with the answer.
+
+```toml
+  { id = "ask", ask = "Should I post Trello card updates?", answer = "radio", options = ["yes", "no"], default = "no", x = 980, y = 260 },
+```
+
+Keys, in this order: `id`, `ask`, `answer`, `options`, `default`, then `x`, `y`.
+
+- `ask`: the question. Required, not empty.
+- `answer`: `"radio"` (Pick one), `"check"` (Check list: pick any) or `"text"` (Free answer).
+- `options`: a list of text. Required for radio (at least 2) and check (at least 1). Each option is not empty, unique (case-insensitive), at most 40 characters, one line. A text answer has no `options` key.
+- Arrows out of a radio node: one per option, with `when = "<option text>"` (like `yes`/`no` of an If node). Every option has exactly one arrow; no arrow has a `when` that is not an option; no arrow lacks a `when`.
+- Arrows out of a check or text node: exactly one, without `when`.
+- `default` (optional): the answer that `--yes` uses. Radio: one of the options. Check: a list of options, each at most once (`[]` is allowed: nothing checked). Text: text, not empty. With no `default`, the run stops and waits for the person, also with `--yes`. Settings window: "Default (used with --yes)": a select with "(none: wait for me)" (Pick one), checkboxes behind "Set a default" (Check list), or a text field (Free answer). A renamed option stays the default; a removed option leaves the default.
+- `answer`, `options` and `default` are only for an Ask node.
+- The mock has `ask` after `review`: yes goes to `card`, no goes to `end`.
+
+How mush will run it (not built yet; the UI is not connected to mush):
+
+1. mush saves the run before the Ask node, so nothing is lost.
+2. In a terminal, mush shows the question and the numbered options and reads the answer. With no terminal, the run stops in the "waiting" state: `<question> Resume with mush <flow> --resume <run>`.
+3. `mush <flow> --resume <run> --answer "<answer>"` gives the answer without a terminal (for example from a chat agent). With `--yes`, mush uses `default`.
+4. The answer goes to the run log and the report. Pick one follows the arrow of the answer. Check list and Free answer follow the one arrow, and the answer is added to the next node's prompt ("Answer from the person: <question>").
+5. A resumed run skips the finished nodes and asks only the open question.
 
 #### Council nodes
 
@@ -248,9 +277,9 @@ An agent node can be a council: several calls in parallel, then the replies are 
 
 Page:
 
-- Left: a palette in three collapsible sections (the open state is kept in localStorage). Agents: one item per agent. Logic: Start, If, End. Connections: one item per service. Drag an item onto the canvas.
-- Canvas (SVG): drag a box to move it (snaps to 20 px). Every node has an IN port (left, middle) and an OUT port (right, middle); `start` has only OUT, `end` only IN. Drag from an OUT port onto another box to draw an edge. An edge from an If takes the free yes/no (the first free one; "yes" when both are used). When an agent or connection box has several arrows on one side, their ends spread along that side of the box; a circle or a diamond keeps one port and the curves fan out. Click an edge to select it; the Delete key removes it. The yes/no label of an edge from an If is a small toggle: click it to flip (the other edge takes the old value). Agent boxes show the agent name and the model of the node; a `loop = N` agent shows a circular-arrows badge; a connection box is light green; `if` is a diamond; `end` is a circle.
-- Settings window (a `<dialog>`, like the Agents and Models windows). It opens when a node is dropped, on double-click of a node, and with the gear icon on the selected node. Fields: Start: id, "Starts when" and the keys of the trigger. End: id and outcome (with a hint). Agent: id, agent, model (a select of `[models.*]`), "Run the gate after this step" (`gate`), "Repeat until it passes, up to N rounds" (`loop`, 1 to 100). If: id, test (by label), op, value (a select, or a number field for a number test), a preview `if = "group == C"` and a hint about the yes and no arrows Connection: id, the service (read-only), target, Access ("Read only" or "Read and write"), "Read" checkboxes, and "Write" checkboxes (only for Read and write). The check errors of the node show in the window. Each node also shows a hint about parallel branches (out for Start, in for End, both for the others). Buttons: Cancel, Apply (changes the flow in the page; Save writes the file), Delete node.
+- Left: a palette in three collapsible sections (the open state is kept in localStorage). Agents: one item per agent. Logic: If, Ask, End. Start is not in the palette: a flow has exactly one, and a new flow gets it. Connections: one item per service. Drag an item onto the canvas.
+- Canvas (SVG): drag a box to move it (snaps to 20 px). Every node has an IN port (left, middle) and an OUT port (right, middle); `start` has only OUT, `end` only IN. Drag from an OUT port onto another box to draw an edge. An edge from an If takes the free yes/no (the first free one; "yes" when both are used). When an agent or connection box has several arrows on one side, their ends spread along that side of the box; a circle or a diamond keeps one port and the curves fan out. Click an edge to select it; the Delete key removes it. The yes/no label of an edge from an If is a small toggle: click it to flip (the other edge takes the old value). Agent boxes show the agent name and the model of the node; a `loop = N` agent shows a circular-arrows badge; a connection box is light green; `if` is a diamond; `ask` is a lilac speech bubble (round box, tail at the bottom-left, "?" badge) with the shortened question on line 1 and the answer type ("Pick one · 3", "Check list · 2", "Free answer") on line 2; `end` is a circle. An Ask node with Pick one spreads its arrows along its right side like an agent box does, and each arrow shows its option as the label (fixed; rename the option in the settings).
+- Settings window (a `<dialog>`, like the Agents and Models windows). It opens when a node is dropped, on double-click of a node, and with the gear icon on the selected node. Fields: Start: id, "Starts when" and the keys of the trigger. End: id and outcome (with a hint). Agent: id, agent, model (a select of `[models.*]`), "Run the gate after this step" (`gate`), "Repeat until it passes, up to N rounds" (`loop`, 1 to 100). If: id, test (by label), op, value (a select, or a number field for a number test), a preview `if = "group == C"` and a hint about the yes and no arrows Connection: id, the service (read-only), target, Access ("Read only" or "Read and write"), "Read" checkboxes, and "Write" checkboxes (only for Read and write). The check errors of the node show in the window. Ask: id, Question (text area), Answer type (Pick one, Check list, Free answer), and "Answer options" (one row per option with a text field and a remove button, "+ Add option"; hidden for Free answer; the problem of a row shows next to it: empty, same as another option, too long). Apply keeps the arrows in line with the options: a renamed option renames the `when` of its arrow; a removed option removes its arrow (the page asks first when it has one); a change from Pick one to Check list or Free answer drops the `when` values and keeps one arrow (asks first when there are several); the reverse gives the arrows the options in order. Each node also shows a hint about parallel branches (out for Start, in for End, both for the others). Buttons: Cancel, Apply (changes the flow in the page; Save writes the file), Delete node.
 - Check errors of the flow show in a box above the canvas. Save writes only that `[flows.<name>]` block.
 - A real `[flows]` table (`build = { council = true }`) is never touched. This page lists only `[flows.<name>]` tables that have `nodes`.
 

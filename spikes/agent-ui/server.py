@@ -66,8 +66,11 @@ OLD_AGENT_KEYS = ("model",)  # an old file may still have it: a warning; the key
 MODEL_MOVED = "model is set on the flow node now; remove this key"
 NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok", "merge",
               "judge", "judge_model", "connect", "access", "read",
-              "write", "target", "if", "end", "outcome", "gate", "loop", "x", "y")
-NODE_KINDS = ("start", "agent", "if", "end", "connect")
+              "write", "target", "if", "ask", "answer", "options", "default", "end", "outcome", "gate", "loop", "x", "y")
+NODE_KINDS = ("start", "agent", "if", "ask", "end", "connect")
+ASK_ANSWERS = ("radio", "check", "text")  # Ask node: pick one, pick any, a free answer
+ASK_MIN = {"radio": 2, "check": 1}  # the fewest options per answer type; a text answer has none
+OPTION_MAX = 40
 # A council: an agent node whose `model` is a list. These keys are only for a council.
 COUNCIL_KEYS = ("jobs", "min_ok", "merge", "judge", "judge_model")
 MERGES = ("judge", "all", "vote")
@@ -912,6 +915,7 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
         return errors + [_err(where, "edges must be a list of tables", name, "edges")]
     ids: set[str] = set()
     kinds: dict[str, str] = {}
+    asks: dict[str, tuple[str, list[Any]]] = {}  # Ask nodes with a known answer type: (answer, options)
     for n in nodes:
         nid = n.get("id")
         label = f"node '{nid}'"
@@ -938,6 +942,10 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             problem = condition_problem(n["if"], conditions) if isinstance(n["if"], str) else "the condition must be text"
             if problem:
                 bad(f"{label}: {problem}")
+        elif kind[0] == "ask":
+            ask_problems(n, bad, label)
+            if n.get("answer") in ASK_ANSWERS:
+                asks[nid] = (n["answer"], n.get("options") if isinstance(n.get("options"), list) else [])
         elif kind[0] in ("end", "start") and n[kind[0]] is not True:
             bad(f"{label}: {kind[0]} must be true")
         if kind[0] == "start":
@@ -951,6 +959,10 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
                 bad(f"{label}: outcome is one of {list(OUTCOMES)}")
         elif "outcome" in n:
             bad(f"{label}: 'outcome' is only for an End node")
+        if kind[0] != "ask":
+            for key in ("answer", "options", "default"):
+                if key in n:
+                    bad(f"{label}: '{key}' is only for an Ask node")
         if kind[0] != "connect":
             for key in ("access", "read", "write", "target"):
                 if key in n:
@@ -985,18 +997,36 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
         incoming.add(b)
         outgoing.setdefault(a, []).append(b)
         if "when" in e:
-            if kinds.get(a) != "if":
-                bad(f"edge {a} -> {b}: 'when' is only for an edge from an if node")
-            elif e["when"] not in ("yes", "no"):
-                bad(f"edge {a} -> {b}: when is \"yes\" or \"no\"")
-        if kinds.get(a) == "if":
+            if kinds.get(a) == "if":
+                if e["when"] not in ("yes", "no"):
+                    bad(f"edge {a} -> {b}: when is \"yes\" or \"no\"")
+            elif a in asks and asks[a][0] == "radio":
+                if e["when"] not in asks[a][1]:
+                    bad(f"edge {a} -> {b}: when = {e['when']!r} is not an option of the Ask node")
+            elif a in asks:
+                bad(f"edge {a} -> {b}: 'when' is only for a Pick one (radio) Ask node")
+            else:
+                bad(f"edge {a} -> {b}: 'when' is only for an edge from an if node or a Pick one Ask node")
+        if kinds.get(a) == "if" or a in asks:
             whens.setdefault(a, []).append(e.get("when"))
     for nid, kind in kinds.items():
         if kind == "if" and sorted(map(str, whens.get(nid, []))) != ["no", "yes"]:
             bad(f"node '{nid}': an if node needs exactly one yes arrow and exactly one no arrow")
+    for nid, (answer, options) in asks.items():
+        given = whens.get(nid, [])
+        if answer == "radio":
+            if None in given:
+                bad(f"node '{nid}': every arrow out of a Pick one Ask node needs a 'when' (one of its options)")
+            for opt in options:
+                if isinstance(opt, str) and given.count(opt) != 1:
+                    bad(f"node '{nid}': the option '{opt}' needs exactly one arrow with when = \"{opt}\"; found {given.count(opt)}")
+        elif len(outgoing.get(nid, [])) != 1:
+            bad(f"node '{nid}': an Ask node with a {'Check list' if answer == 'check' else 'Free answer'} needs exactly one arrow out; found {len(outgoing.get(nid, []))}")
     starts = [nid for nid, kind in kinds.items() if kind == "start"]
     if len(starts) != 1:
         bad("the flow needs exactly one Start node; found " + (", ".join(starts) or "none"))
+    if kinds and not any(kind == "end" for kind in kinds.values()):
+        bad("the flow needs at least one End node")
     for nid in starts:
         if nid in incoming:
             bad(f"node '{nid}': the Start node has no incoming edge")
@@ -1016,6 +1046,45 @@ def flow_errors(name: str, flow: dict[str, Any], agents: dict[str, Any],
             if nid not in seen and nid in incoming:
                 bad(f"node '{nid}': not reachable from Start")
     return errors
+
+
+def ask_problems(n: dict[str, Any], bad: Any, label: str) -> None:
+    """An Ask node: `ask` (the question), `answer` (radio, check or text) and, except for text, `options`."""
+    if not isinstance(n["ask"], str) or not n["ask"].strip():
+        bad(f"{label}: ask is the question and is required")
+    answer = n.get("answer")
+    if answer not in ASK_ANSWERS:
+        bad(f"{label}: answer is one of {list(ASK_ANSWERS)}")
+        return
+    default = n.get("default")  # optional: the answer `--yes` uses; without it, the run waits for the person
+    if answer == "text":
+        if "options" in n:
+            bad(f"{label}: a Free answer (text) has no 'options'")
+        if default is not None and (not isinstance(default, str) or not default.strip()):
+            bad(f"{label}: default of a Free answer is text, not empty")
+        return
+    options = n.get("options")
+    if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
+        bad(f"{label}: 'options' is a list of text (at least {ASK_MIN[answer]})")
+        return
+    if len(options) < ASK_MIN[answer]:
+        bad(f"{label}: a {'Pick one' if answer == 'radio' else 'Check list'} needs at least {ASK_MIN[answer]} option" + ("s" if ASK_MIN[answer] > 1 else ""))
+    seen: set[str] = set()
+    for opt in options:
+        if not opt.strip():
+            bad(f"{label}: an option is empty")
+        elif len(opt) > OPTION_MAX or "\n" in opt or "\r" in opt:
+            bad(f"{label}: option '{opt[:20]}': at most {OPTION_MAX} characters, one line")
+        if opt.strip().lower() in seen:
+            bad(f"{label}: the option '{opt}' is used twice")
+        seen.add(opt.strip().lower())
+    if default is None:
+        return
+    if answer == "radio" and default not in options:
+        bad(f"{label}: default is one of the options")
+    if answer == "check" and (not isinstance(default, list) or not all(d in options for d in default)
+                              or len(set(default)) != len(default)):
+        bad(f"{label}: default is a list of options, each at most once")
 
 
 def agent_node_problems(n: dict[str, Any], label: str, agents: dict[str, Any], models: dict[str, Any] | None,
@@ -1582,8 +1651,8 @@ def clean_flow(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         for item in items:
             for k in sorted(set(item) - set(order)):
                 errors.append(_err(f"spec.{key}", f"unknown key '{k}'", None, key))
-            spec[key].append({k: item[k] for k in order if k in item and item[k] is not None and item[k] != ""
-                              and item[k] is not False})  # x = 0 stays: `0 in (False,)` is true
+            spec[key].append({k: item[k] for k in order if k in item and item[k] is not None
+                              and (item[k] != "" or k == "ask") and item[k] is not False})  # x = 0 stays: `0 in (False,)` is true
     for key in sorted(set(raw) - {"nodes", "edges"}):
         errors.append(_err(f"spec.{key}", f"unknown key '{key}'", None, key))
     return spec, errors

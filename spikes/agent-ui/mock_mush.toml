@@ -104,26 +104,29 @@ prompt = "roles/debugger.md"
 skills = ["debug"]
 tools  = "write"
 
-[flows.build]                        # build flow
+[flows.build]
 nodes = [
-  { id = "start",           start = true,                                                 x = 0,    y = 120 },
-  { id = "plan",            agent = "planner",  model = "gpt-headroom",                   x = 80,   y = 120 },
-  { id = "big",             if = "group == C",                                            x = 280,  y = 120 },
-  { id = "critique",        agent = "critique", model = ["claude", "cursor"], jobs = ["task", "break"], merge = "all", x = 500, y = 40 },
-  { id = "write",           agent = "writer",   model = "claude",       gate = true,      x = 720,  y = 120 },
-  { id = "review",          agent = "reviewer", model = ["gpt-headroom", "gpt-headroom", "cursor"], jobs = ["break", "task", "plan"], min_ok = 2, merge = "judge", judge = "judge", judge_model = "gpt-headroom", loop = 3, x = 920, y = 120 },
-  { id = "card",            connect = "trello", access = "write",       write = ["card"], x = 1120, y = 240 },
-  { id = "end",             end = true,                                                   x = 1240, y = 120 },
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "plan", agent = "planner", model = "gpt-headroom", x = 80, y = 120 },
+  { id = "big", if = "group == C", x = 280, y = 120 },
+  { id = "critique", agent = "critique", model = ["claude", "cursor"], jobs = ["task", "break"], merge = "all", x = 500, y = 40 },
+  { id = "write", agent = "writer", model = "claude", gate = true, x = 660, y = 140 },
+  { id = "review", agent = "reviewer", model = ["gpt-headroom", "gpt-headroom", "cursor"], jobs = ["break", "task", "plan"], min_ok = 2, merge = "judge", judge = "judge", judge_model = "gpt-headroom", loop = 3, x = 840, y = 140 },
+  { id = "card", connect = "trello", access = "write", write = ["card"], x = 1180, y = 300 },
+  { id = "end", end = true, x = 1260, y = 120 },
+  { id = "ask", ask = "Should I post Trello card updates?", answer = "radio", options = ["yes", "no"], x = 980, y = 260 },
 ]
 edges = [
-  { from = "start",    to = "plan" },
-  { from = "plan",     to = "big" },
-  { from = "big",      to = "critique", when = "yes" },
-  { from = "big",      to = "write",    when = "no" },
+  { from = "start", to = "plan" },
+  { from = "big", to = "critique", when = "yes" },
+  { from = "big", to = "write", when = "no" },
   { from = "critique", to = "write" },
-  { from = "write",    to = "review" },
-  { from = "review",   to = "card" },
-  { from = "card",     to = "end" },
+  { from = "write", to = "review" },
+  { from = "card", to = "end" },
+  { from = "plan", to = "big" },
+  { from = "review", to = "ask" },
+  { from = "ask", to = "card", when = "yes" },
+  { from = "ask", to = "end", when = "no" },
 ]
 
 [skills]
