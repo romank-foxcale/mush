@@ -2387,14 +2387,17 @@ function providerOf(name) {
   const m = S.models.find((x) => x.name === name);
   return m ? triple(m.spec) : null;
 }
-// One 12 px badge per provider: a distinct letter or shape, drawn here (not a brand logo).
+// One 12 px icon per provider: a PNG from icons/ when there is one, else a drawn letter badge.
 const PROV_LOOK = {   // key: kind/provider -> [fill, stroke, ink, letter]
   "cli/claude": ["#d9774a", "#d9774a", "#fff", "C"], "cli/codex": ["#1d2433", "#1d2433", "#fff", "X"], "cli/cursor": ["#667085", "#667085", "#fff", ""],
   "api/anthropic": ["#fff", "#d9774a", "#d9774a", "A"], "api/openai": ["#fff", "#2e9e4f", "#2e9e4f", "O"],
 };
+const PROV_PNG = {"cli/claude": "claude", "api/anthropic": "claude", "cli/cursor": "cursor", "cli/codex": "openai", "api/openai": "openai"};
 function provIcon(name, x, y) {
   const t = providerOf(name), look = (t && PROV_LOOK[t.kind + "/" + t.provider]) || ["#f2f4f7", "#98a2b3", "#667085", "?"];
   const tip = sv("title", {}); tip.textContent = name + (t ? " (" + provName(t.kind, t.provider) + ")" : " (not found)");
+  const png = t && PROV_PNG[t.kind + "/" + t.provider];
+  if (png) return sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("image", {href: "/icons/" + png + ".png", width: 12, height: 12}));
   const g = sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip, sv("rect", {width: 12, height: 12, rx: 3, fill: look[0], stroke: look[1], "stroke-width": 1.2}));
   if (look[3]) {
     const tx = sv("text", {x: 6, y: 9, "text-anchor": "middle", style: `font:bold 9px system-ui,sans-serif;fill:${look[2]}`}); tx.textContent = look[3]; g.append(tx);

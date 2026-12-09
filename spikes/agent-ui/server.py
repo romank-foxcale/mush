@@ -3947,6 +3947,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if method == "GET" and parts == [""]:
                 return self.reply(200, (HERE / "index.html").read_bytes(), "text/html")
+            if method == "GET" and len(parts) == 2 and parts[0] == "icons" and parts[1] in ICONS:
+                return self.reply(200, (HERE / "icons" / parts[1]).read_bytes(), "image/png")
             if method == "GET" and parts == ["api", "version"]:
                 return self.reply(200, {"version": version()})
             if method == "GET" and parts == ["api", "state"]:
@@ -4094,6 +4096,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 WATCHED = ("server.py", "index.html")
+ICONS = ("claude.png", "cursor.png", "openai.png")  # the provider icons of the flow nodes; only these files are served
 CHILD = "AGENT_UI_CHILD"
 
 
