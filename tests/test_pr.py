@@ -123,7 +123,7 @@ def test_the_setting_per_repo_wins_and_bad_values_are_errors(space):
     data = {"flows": {"pr": {"extra_checks": "sometimes", "max_rounds": 0, "reviewers": "dana", "x": 1}},
             "repos": {"api": {"url": "u", "extra_checks": "maybe"}}}
     errors = cfg.validate(data)
-    assert "flows.pr: unknown key 'x'" in errors
+    assert "flows.pr.x: unknown key 'x'" in errors
     assert "flows.pr.extra_checks: one of ask, always, never" in errors
     assert "flows.pr.max_rounds: a whole number, 1 or more" in errors
     assert "flows.pr.reviewers: a list of musher ids or GitHub logins" in errors

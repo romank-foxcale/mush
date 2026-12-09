@@ -161,15 +161,15 @@ def threads(ctx: Context, pr_arg: str, repo_arg: str | None, run_gh: github.Gh =
     team = Team(config)
     files = [(repo if workspace.hub else None, f) for f in scan.files(head.diff)]
     rules = notes.render(notes.rules_for_files(team, notes.load(workspace), files), team)
-    listed = config.get("roles", {}).get("review") or [n for n, a in config.get("agents", {}).items() if "cli" in a]
+    listed = workspace.config.model_of("review") or [n for n, a in config.get("models", {}).items() if "cli" in a]
     listed = [listed] if isinstance(listed, str) else list(listed)
     if not listed:
-        raise WorkspaceError("no agent for the sceptics: set [roles] review")
+        raise WorkspaceError("no model for the sceptics: set agents.review.model")
     sceptics = (listed * 2)[:2]  # two sceptics; one agent gives two independent calls
-    judge = config.get("roles", {}).get("judge") or sceptics[0]
+    judge = workspace.config.model_of("judge") or sceptics[0]
 
     def access(agent: str) -> Access:
-        return Access.TEXT if "api" in workspace.config.agents[agent] else Access.READ
+        return Access.TEXT if "api" in workspace.config.models[agent] else Access.READ
 
     run = runs.new(workspace, "threads", f"Threads of PR #{number} of {repo}: {pr.title}", None,
                    {"pr_head": head.head, "verdicts": {}})

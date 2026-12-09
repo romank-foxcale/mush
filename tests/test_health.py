@@ -93,7 +93,7 @@ def test_a_success_clears_an_old_mark_when_the_agent_is_last_in_its_chain(space)
     agents = team()
     run = engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert [agent for agent, _ in calls(agents, "draft")] == ["a"]  # b is down: its fallback a plans
+    assert [agent for agent, _ in calls(agents, "draft")] == ["b/fallback1"]  # b is down: its fallback entry (the model of a) plans
     assert health.down("codex")
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_remote
+from helpers import MODELS, by_role, config_text
 from mush import cli, trails
 from mush import workspace as ws
 from mush.agents import Reply, Usage
@@ -16,19 +17,8 @@ from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
 from mush.workspace import git
 
-CONFIG = """
-[agents]
-a = { cli = "claude", model = "m" }
-b = { cli = "codex", model = "m" }
-c = { cli = "cursor", model = "m" }
-
-[roles]
-propose = ["a", "b"]
-judge = "c"
-review = ["a", "c"]
-assess = ["a", "b"]
-
-[workspace]
+ROLES = {"propose": ["a", "b"], "judge": "c", "review": ["a", "c"], "assess": ["a", "b"]}
+TEAM = """[workspace]
 lead = "roman"
 
 [mushers]
@@ -38,6 +28,7 @@ dana = { github = "d" }
 [areas]
 db = { repo = "app", paths = ["db/"], lead = "dana" }
 """
+CONFIG = config_text(MODELS, by_role(ROLES), TEAM)
 
 FIRST_LINES = {prompts.role_text(role).splitlines()[0]: role for role in prompts.HEADERS}
 
@@ -178,7 +169,7 @@ def test_build_council_runs_every_step_and_stamps_at_the_end(space):
 
 def test_judge_is_anonymous_and_the_same_agent_twice_keeps_both_proposals(space):
     """M15: the same agent twice gives two invocations, two labels, two proposals."""
-    (space.root / "mush.toml").write_text(CONFIG.replace('propose = ["a", "b"]', 'propose = ["a", "a"]'),
+    (space.root / "mush.toml").write_text(config_text(MODELS, by_role({**ROLES, "propose": ["a", "a"]}), TEAM),
                                           encoding="utf-8")
     space = ws.load(space.root)
     agents = build_agents()
@@ -232,7 +223,7 @@ def test_weakened_tests_are_flagged_to_the_security_reviewers(space):
 
 def test_solo_runs_one_agent_without_a_judge(space):
     agents = build_agents()
-    run = engine.start(runtime(space, agents), "build", "x", Options(council=False, agent="b", yes=True))
+    run = engine.start(runtime(space, agents), "build", "x", Options(council=False, model="b", yes=True))
     assert run.data["status"] == "done"
     assert agents.roles() == ["propose", "write", "security"]
     assert {agent for _, agent, _ in agents.calls} == {"b"}
@@ -240,7 +231,7 @@ def test_solo_runs_one_agent_without_a_judge(space):
 
 
 def test_council_setting_and_the_flags(space):
-    text = CONFIG + '\n[flows]\nbuild = { council = false, agent = "a" }\n'
+    text = CONFIG + '\n[flows.build]\ncouncil = false\nsolo_model = "a"\n'
     (space.root / "mush.toml").write_text(text, encoding="utf-8")
     space = ws.load(space.root)
     assert engine.describe(space, "build", Options())[0] == "build: solo (a)"
@@ -687,7 +678,7 @@ def test_hub_trail_diff_names_each_repo(tmp_path):
     ws.init(tmp_path / "hub", [str(r) for r in remotes])
     space = ws.load(tmp_path / "hub")
     (space.root / "mush.toml").write_text((space.root / "mush.toml").read_text(encoding="utf-8")
-                                          + CONFIG.split("[workspace]")[0], encoding="utf-8")
+                                          + config_text(MODELS, by_role(ROLES)), encoding="utf-8")
     space = classic(ws.load(space.root))
 
     def both(agent, request, n):

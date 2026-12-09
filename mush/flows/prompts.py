@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from mush.agents import skills, strip_fence
+from mush.config import ROLE_AGENT, Config
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
 
@@ -37,17 +38,23 @@ HEADERS = {
 }
 
 
-def role_text(role: str) -> str:
+def role_text(role: str, config: Config | None = None) -> str:
     """The role's instructions, then one marker line for the skills it names (`agents.skills` fills it in just
-    before the call). The style comes last, from agents.call."""
+    before the call). The skills are the `skills` of the role's agent in mush.toml, else those in the front matter
+    of the role file. The style comes last, from agents.call."""
     meta, body = skills.split(ROLES / f"{role}.md")
-    return "\n\n".join(part for part in (body, skills.marker(re.findall(r"[\w-]+", meta.get("skills", "")))) if part)
+    names = re.findall(r"[\w:./-]+", meta.get("skills", ""))
+    agent = config.agents.get(ROLE_AGENT.get(role, "")) if config is not None else None
+    if agent is not None and "skills" in agent:
+        names = list(agent["skills"])
+    return "\n\n".join(part for part in (body, skills.marker(names)) if part)
 
 
-def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##") -> str:
+def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##",
+          config: Config | None = None) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
     inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
-    lines = [role_text(role), "", "---"] + ([] if heading == "#" else ["", first])
+    lines = [role_text(role, config), "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:
         lines += ["", f"{heading} {title}", "", body.rstrip()]
     return "\n".join(lines) + "\n"

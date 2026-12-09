@@ -6,13 +6,27 @@ import sys
 import threading
 from pathlib import Path
 
-from mush.flows.engine import FLOWS, FlowError, GateRun, Options, Runtime, describe, resume, start
-from mush.workspace import Workspace
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from mush.flows.engine import FLOWS, FlowError, GateRun, Options, Runtime, describe, resume, start
+    from mush.workspace import Workspace
 
 __all__ = ["FLOWS", "FlowError", "GateRun", "Options", "Runtime", "describe", "real_runtime", "resume", "start"]
+ENGINE = {"FLOWS", "FlowError", "GateRun", "Options", "Runtime", "describe", "resume", "start"}
+
+
+def __getattr__(name: str) -> Any:
+    """The engine loads on first use: `mush.config` imports `mush.flows.graph`, and the engine imports `mush.config`."""
+    if name in ENGINE:
+        from mush.flows import engine
+
+        return getattr(engine, name)
+    raise AttributeError(f"module 'mush.flows' has no attribute {name!r}")
 
 
 def real_gate(workspace: Workspace, trail: str) -> GateRun:
+    from mush.flows.engine import GateRun
     from mush.gates import check
 
     lines: list[str] = []
@@ -45,6 +59,7 @@ def terminal_ask(question: str) -> str | None:
 def real_runtime(workspace: Workspace, say=print) -> Runtime:
     """Agent calls in the sandbox image (built once, on the first call), the real gate, questions on the terminal."""
     from mush import agents, sandbox
+    from mush.flows.engine import Runtime
 
     state: dict = {}
     lock = threading.Lock()

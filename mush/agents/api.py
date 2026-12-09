@@ -75,7 +75,7 @@ def parse(kind: str, text: str) -> tuple[str, Usage | None, str]:
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: "Request") -> "Reply":
     from mush.agents import Reply  # the contract lives in the package
 
-    spec = config.agents[agent]
+    spec = config.models[agent]
     kind, key_env = spec["api"], spec.get("key_env")
     net = sandbox.network_for(config, eng, sandbox.Kind.READER, agent)
     url = endpoint(kind, net.base_url or "")

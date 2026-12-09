@@ -134,14 +134,14 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
         rt.say("no accepted comments; nothing to learn")
         return []
     all_notes = notes.load(workspace)
-    roles = workspace.config.data.get("roles", {})
-    agent = roles.get("learn") or roles.get("judge") or next(iter(workspace.config.agents), None)
+    agent = workspace.config.default_model("learn", "judge")
     if agent is None:
-        raise WorkspaceError("no agent: set [roles] learn")
+        raise WorkspaceError("no model: set agents.learn.model")
     run = runs.new(workspace, "learn", f"learn from {len(prs)} merged PR(s)", None, {})
     for warning in warnings:  # kept in the run, as `mush threads` does (found by mush review of PR #4)
         run.event("warning", warning)
-    reply = rt.call(agent, Request(prompt(workspace, chosen, all_notes), None, Access.TEXT, timeout=900))
+    reply = rt.call(agent, Request(prompt(workspace, chosen, all_notes), None, Access.TEXT, timeout=900,
+                                   style=workspace.config.style_slot("learn")))
     Recorder(run)("learn", reply)
     if not reply.ok:
         run.finish("failed", reply.error[:300])

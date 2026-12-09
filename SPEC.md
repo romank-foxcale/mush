@@ -19,9 +19,9 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 
 | Concept | What it is |
 |---|---|
-| **Agent** | A named provider + model pair you plug in, e.g. `sol` = Codex with GPT-6.1 Sol, `luna` = Codex with another model. One provider can give many agents. One adapter contract: prompt + folder + access in; text + diff + tokens out. |
-| **Role** | What an agent does in a flow: `propose`, `judge`, `write`, `review`, `assess`. A role is a prompt plus an access level. |
-| **Flow** | One pipeline shape: ask N agents in parallel → judge them anonymously → (you approve) → one agent writes → gate. |
+| **Model** | A named provider + model pair you plug in, e.g. `sol` = Codex with GPT-6.1 Sol, `luna` = Codex with another model. One provider can give many models. One adapter contract: prompt + folder + access in; text + diff + tokens out. |
+| **Agent** | A job: a prompt, skills, a reply format, tools and a default model. E.g. `writer`, `judge`, `triage`. A flow node runs an agent, with its model or another. |
+| **Flow** | A graph of nodes and edges. The built-in shape: ask N models in parallel → judge them anonymously → (you approve) → one model writes → gate. |
 | **Workspace** | Where the code lives: 0, 1 or N repos. |
 | **Gate** | A command that proves the code works, run in an environment backend. |
 | **Area** | A part of the workspace with a lead musher: the whole workspace, a repo, or paths inside a repo. Areas nest. |
@@ -57,41 +57,98 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
+| `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
-Common flags: `--solo` (one agent, no council), `--dry-run` (no model call), `--agent <name>`. Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
+Common flags: `--solo` (one model, no council), `--dry-run` (no model call), `--model <name>` (the model of a solo run; the old `--agent` is refused and names `--model`). Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
 
 ## Config: `mush.toml`
 
 ```toml
 [defaults]
-base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-agent value wins
+base_url = "http://localhost:8787"     # e.g. a Headroom proxy; per-model value wins
 
-[agents]
-claude = { cli = "claude", model = "claude-opus-5-5", effort = "high", fallback = ["gpt"], escalate = "opus" }   # fallback: tried in order when it fails
-opus   = { cli = "claude", model = "claude-opus-5-5", effort = "max" }   # the stronger agent: `claude` escalates to it
-gpt    = { cli = "codex",  model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1", fallback = ["claude"] }
-grok   = { cli = "cursor", model = "grok-4.7-high", login = "wsl:~/.config/cursor/auth.json", fallback = ["gpt", "claude"] }  # login: only when not in the usual place
-glm    = { api = "openai", model = "<model>", base_url = "<endpoint>", key_env = "ZAI_API_KEY" }
+[models.claude]                        # a model: a provider and a model name
+cli      = "claude"
+model    = "claude-opus-5-5"
+effort   = "high"
+escalate = { effort = "max" }          # a stuck step: the same model, more effort
+fallback = [                           # tried in order when it fails
+  { cli = "codex", model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" },
+]
 
-luna   = { cli = "codex",  model = "<another codex model>" }   # same provider, another model
+[models.gpt]
+cli      = "codex"
+model    = "gpt-6.1-sol"
+base_url = "http://localhost:8787/v1"
+fallback = [{ cli = "claude", model = "claude-opus-5-5" }]
 
-[roles]
-planner  = "gpt"            # writes the build plan (and the plan of `mush plan`)
-critique = ["claude", "grok"]  # check the build plan; default: every CLI agent except the planner
-propose = ["claude", "gpt", "grok"]   # the proposers of a flow with a `propose` step (`fix`, or an override)
-judge   = "luna"            # roles name agents, so the judge can be another model of the same provider
-write   = "claude"          # never the planner; "winner" (default): the winning proposal's agent, else the least-used writer
-review  = ["claude", "gpt", "grok"]
-assess  = ["claude", "gpt"]
-triage  = "glm"             # cheap model: turns meeting notes and messages into tasks
+[models.grok]
+cli      = "cursor"
+model    = "grok-4.7-high"
+login    = "wsl:~/.config/cursor/auth.json"   # only when not in the usual place
+escalate = { cli = "codex", model = "gpt-6.1-sol", effort = "high" }   # a stronger model of another provider
 
-[flows]                     # council on or off per flow; off = one agent, no judge
-plan   = { council = true }
-build  = { council = true }
-fix    = { council = false, agent = "gpt" }
-review = { council = true, comments = "Japanese" }   # comments: language of the drafted review comments (default English)
-pr     = { extra_checks = "ask", max_rounds = 3, reviewers = ["dana"] }   # see Pull requests
+[models.glm]
+api      = "openai"
+model    = "<model>"
+base_url = "<endpoint>"
+key_env  = "ZAI_API_KEY"
+
+[models.luna]                          # same provider, another model
+cli      = "codex"
+model    = "<another codex model>"
+
+[agents.draft]                         # a job: a prompt, skills, a reply format, tools and a default model
+prompt = "builtin:draft"               # "builtin:<name>" (mush/roles) or a file next to mush.toml
+skills = ["lean-code", "tdd"]          # see Skills
+output = "PLAN:"                       # the first line of the reply; for a custom prompt this is a prefix
+tools  = "read"                        # read | write
+model  = "gpt"                         # writes the build plan (and the plan of `mush plan`)
+
+[agents.critique]
+prompt = "builtin:critique"
+tools  = "read"
+model  = ["claude", "grok"]            # a list is a pool: the council members, one call each
+
+[agents.writer]
+prompt = "builtin:write"
+tools  = "write"
+model  = "winner"                      # never the planner; "winner": the winning proposal's model, else the least-used writer
+
+[agents.judge]
+prompt = "builtin:judge"
+tools  = "read"
+model  = "luna"                        # an agent names a model, so the judge can be another model of the same provider
+
+[agents.triage]
+prompt = "builtin:triage"
+tools  = "read"
+style  = "user"                        # the reply is read by the person: see Style
+model  = "glm"                         # cheap model: turns meeting notes and messages into tasks
+
+[skills]
+use = ["lean-code", "tdd"]             # the skills the agents of this workspace may name
+
+[hooks.format]                         # a command mush runs at a point of a flow (runs from a later phase)
+run     = "ruff format ."
+timeout = 120                          # seconds; default 300
+
+[flows.build]                          # settings of a built-in flow; council on or off per flow
+council    = true
+solo_model = "gpt"                     # the model of a solo run; `--model` wins
+
+[flows.fix]
+council    = false
+solo_model = "gpt"
+
+[flows.review]
+comments = "Japanese"                  # language of the drafted review comments (default English)
+
+[flows.pr]                             # see Pull requests
+extra_checks = "ask"
+max_rounds   = 3
+reviewers    = ["dana"]
 
 [napkin]
 max_lines = 40              # the lessons kept; the ones seen least and longest ago drop out first
@@ -101,10 +158,11 @@ max_summary_chars = 160     # above it, a warning: the summary goes into every p
 max_body_bytes = 2048       # above it, a warning: split the note into linked notes
 
 [style]
-file = "plain"              # how agents write: "plain" (built in), "none", a path, or an https URL (see Style)
+to_agents = "plain"         # what agents write to other agents: "plain" (built in), "none", a path, or an https URL (see Style)
+to_user   = "~/.agents/style.md"   # what the person reads
 
 [repos]                     # omit for 0 or 1 repo
-api = { url = "github.com/acme/api" }
+api = { url = "github.com/acme/api", protect = [".env", "migrations/"] }   # protect: paths a writer may not change
 web = { url = "github.com/acme/web", after = ["api"] }
 
 [dev]
@@ -127,6 +185,13 @@ check = "npm test"
 ```
 
 Secrets are never in the file: only the name of an environment variable (`key_env`).
+
+**One shape.** mush reads only this shape. An old file (`[agents]` with `cli` or `api` keys, `[roles]`, `[style] file`, `[flows] build = { ... }`) is refused with the line `run mush migrate`. `mush migrate` rewrites it (see Migration of the file). `mush.toml` is a base file: it holds no task, no data and no plan of a project.
+
+**Model and agent.** A *model* is a provider and a model name: `[models.<name>]`. An *agent* is a job: `[agents.<name>]` with a prompt, skills, a reply format, tools and a default model. A flow node names an agent and may name another model. The word "agent" never means a model.
+
+**Checks.** `mush.config.validate(data)` gives one text per problem and reads nothing from the disk. `mush.config.problems(data, root)` gives `Problem(where, message, item, field)` objects, and also checks the files: a prompt file next to `mush.toml`, and each skill reference. `mush doctor` and `mush ui` use the second one. The check of a flow graph is in `mush/flows/graph.py`.
+
 
 ## Mushers and areas
 
@@ -299,6 +364,10 @@ Only the read tools of each connector are allowed in a collect call. Writing bac
 
 ## Agents
 
+A *model* is a provider and a model name (`[models.<name>]`). An *agent* is a job (`[agents.<name>]`). This section has the models first, then the agents.
+
+### Models
+
 Each adapter maps the same fields to its CLI or API:
 
 | Field | claude | codex | cursor | api |
@@ -310,61 +379,119 @@ Each adapter maps the same fields to its CLI or API:
 | write | trail mounted read-write; adds Edit, Write | trail mounted read-write | not allowed | not allowed |
 | tokens | from CLI output | from CLI output | from CLI output | from response |
 
-Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api agent's request runs from the container with `curl`; its key is passed by variable name.
+Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api model's request runs from the container with `curl`; its key is passed by variable name.
+
+A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
+
+### Agents (jobs)
+
+An agent is a job with a prompt, skills, a reply format, tools and a default model. The built-in agents are:
+
+| Agent | Job | Built-in prompt |
+|---|---|---|
+| `propose`, `investigate` | propose an approach, diagnose a bug | `propose`, `investigate` |
+| `assess` | audit the risks of a plan | `assess` |
+| `draft`, `planner` | write the build plan; plan with questions | `draft`, `planner` |
+| `critique` | check the build plan | `critique` |
+| `writer`, `test-first` | write the change; write the failing test | `write`, `test-first` |
+| `review`, `check` | review a PR; review a change | `review`, `check` |
+| `judge`, `assess-judge`, `plan-judge`, `review-judge`, `check-judge` | verify the replies of a council; each has its own reply format | the same names |
+| `triage`, `note`, `digest`, `learn` | tasks from messages; a note; a session digest; rules from merged PRs | the same names |
+
+Keys of an agent:
+
+| Key | Meaning |
+|---|---|
+| `prompt` | Required. `"builtin:<name>"` (`mush/roles/<name>.md`) or a path next to `mush.toml`, e.g. `"roles/debugger.md"`. |
+| `skills` | A list of skill references (see Skills). Each one must be in `[skills].use`. With no `skills`, the skills in the front matter of a built-in prompt apply. |
+| `output` | The first line of the reply. A built-in prompt keeps its exact pattern (for example `PLAN: GROUP (NC\|C)`). For a custom prompt, `output` is a prefix: the first line must start with it. |
+| `tools` | `read` or `write`. Write includes read. Only a claude or codex model may write. |
+| `style` | `agents` (default) or `user`: which `[style]` slot ends the prompt. Use `user` for a reply the person reads. |
+| `model` | The default model: one model name, a list (a pool; the members of a council), or `"winner"` (a write agent only). A flow node may name another model. |
+| `jobs` | A table `[agents.<name>.jobs]`: `id = "text"`. A job is a perspective that a council member takes; its text is added to the prompt. |
+
+- The reply handler comes from the `role:` line in the front matter of the prompt file. A copy of a built-in prompt keeps that line, so it keeps its reply contract. A custom prompt with no `role:` gets the generic handler.
+- A call outside a flow (`mush note`, `triage`, `digest`, `learn`, threads) uses the default `model` of its agent. With none set, it uses the first model of the file.
+- An agent with no `model` and no node model uses every CLI model, as before. The `critique` agent skips the planner's model. A judge agent with no `model` uses the model of `judge`.
+- An api model may be the model of a text-only agent only: `judge`, the other judges, `triage`, `note`, `digest`, `learn`.
+- The planner (`draft`, `planner`) and the writer (`writer`, `test-first`) must not have the same model.
 
 ### Fallback
 
-A failed call must not stop a run when another agent can do the job. `fallback` lists the agents to try after this one, in order; their own fallbacks come after them, each agent once.
+A failed call must not stop a run when another model can do the job. `fallback` is a list of model entries to try after this model, in order. An entry has the same keys as a model, except `fallback` and `escalate`. mush names the entry `<model>/fallback<n>`; stats and run logs show that name.
 
-- Any failed call goes to the next agent: an error, a usage limit, a timeout or the tool-call cap. A reply in the wrong format does not: it gets the format reminder, as before.
-- A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api agent only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other agent in the chain can.
+- Any failed call goes to the next entry: an error, a usage limit, a timeout or the tool-call cap. A reply in the wrong format does not: it gets the format reminder, as before.
+- A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api model only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other model in the chain can. An entry that is the same entry as the writer's model counts as the writer.
 - A failed writer's edits are undone before its fallback writes (files that git ignores stay). The fallback writer keeps the change: it also gets the review's fixes.
-- An agent that failed once is not asked again in that run while it has a fallback.
-- **Health, shared by every hub** (`~/.mush/health.json`). A subscription is a CLI and its login (two claude agents with other models share one), or an api and its key. Each failed call gets a class:
+- A model that failed once is not asked again in that run while it has a fallback.
+- **Health, shared by every hub** (`~/.mush/health.json`). A subscription is a CLI and its login (two claude models with other model names share one), or an api and its key. Each failed call gets a class:
 
   | Class | Example | What mush does |
   |---|---|---|
   | quota | usage limit, 429, quota exceeded | the subscription is down until its reset: the time in the error, else 1 hour (at least 5 minutes, at most 8 days) |
   | login | OAuth token revoked, not logged in | the subscription is down for 7 days, or until `mush health clear` |
-  | transient | 5xx, overloaded, connection reset | the same agent once more after 20 s, then the next agent |
-  | stuck | mush's timeout, the tool-call cap | the next agent; only this run skips the agent |
-  | other | anything else | the next agent; only this run skips the agent |
+  | transient | 5xx, overloaded, connection reset | the same model once more after 20 s, then the next entry |
+  | stuck | mush's timeout, the tool-call cap | the next entry; only this run skips the model |
+  | other | anything else | the next entry; only this run skips the model |
 
-  Every run in every hub skips a subscription that is down, without a call, while the chain has another agent. A successful call clears its subscription's mark. `mush health` lists the marks; `mush health clear [subscription]` ends one or all.
-- The last agent of the chain keeps the old handling: its failure counts as a failed call.
+  Every run in every hub skips a subscription that is down, without a call, while the chain has another entry. A successful call clears its subscription's mark. `mush health` lists the marks; `mush health clear [subscription]` ends one or all.
+- The last entry of the chain keeps the old handling: its failure counts as a failed call.
 - Each switch is one line in the run log and again at the end of the run:
   `5. REVIEW (BREAK CHECK): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`
-- **Escalation.** `escalate` names one stronger agent, for example the same model with a higher `effort` (`sonnet = { ..., escalate = "opus" }`). It gets the step when the agent is stuck:
-  - the call timed out or hit the tool-call cap: the stronger agent goes before the fallbacks;
+- **Escalation.** `escalate` names one stronger model. It is `{ effort = "max" }` (the same model with a higher `effort`) or a full entry (`{ cli = "claude", model = "claude-opus-5-5", effort = "max" }`). mush names it `<model>/escalate`. It gets the step when the model is stuck:
+  - the call timed out or hit the tool-call cap: the stronger model goes before the fallbacks;
   - the gate failed on every write attempt but the last: the stronger writer does the last attempt and keeps the change;
-  - the reply had no format line, also after the reminder: the stronger agent gets one try.
+  - the reply had no format line, also after the reminder: the stronger model gets one try.
 
-  A usage limit is not stuck: it goes to the fallbacks, because the stronger agent is often on the same subscription. The stronger agent keeps the flow rules, as a fallback does. The switch line says `REASON: stuck: ...`.
+  A usage limit is not stuck: it goes to the fallbacks, because the stronger model is often on the same subscription. The stronger model keeps the flow rules, as a fallback does. The switch line says `REASON: stuck: ...`.
 - Only flow calls (plan, build, fix, review) have fallbacks. `triage`, `note` and `digest` do not yet.
 
 ### Skills
 
-A skill is a plain folder with a `SKILL.md` (the Agent Skills format) in `mush/roles/skills/`. A role names its skills in its front matter (`skills: [lean-code, tdd]`). mush puts them into the prompt itself, so nothing depends on a CLI's own skill loader and any model gets them.
+A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A reference names it, in three forms:
 
-- An agent that can read files (READ or WRITE through claude, codex or cursor) gets a short list: the name, the one-line `description` and the path of each skill. mush mounts the skills folder read-only at `/mush/skills` in that call. The agent opens a `SKILL.md` only when the task needs it, and other files next to it only when the `SKILL.md` points to them.
-- An agent that cannot read files (TEXT, COLLECT and every api agent) gets the full skill bodies inline, as `# Skill: <name>`.
+| Reference | Folder |
+|---|---|
+| `lean-code` | built in: `mush/roles/skills/<name>/` |
+| `project:debug-notes` | this project: `skills/<name>/` next to `mush.toml` |
+| `global:news` | global: the path under `~/.agents/skills`, then `~/.claude/skills` (the first folder that has it). `MUSH_GLOBAL_SKILLS` (folders split by the path separator) replaces both. |
+
+`[skills].use` lists the references the workspace may use; an agent's `skills` must be in it. mush puts the skills into the prompt itself, so nothing depends on a CLI's own skill loader and any model gets them.
+
+- A model that can read files (READ or WRITE through claude, codex or cursor) gets a short list: the name, the one-line `description` and the path of each skill. mush copies only the chosen skill folders into one temporary folder for the call and mounts it read-only at `/mush/skills`. The model opens a `SKILL.md` only when the task needs it, and other files next to it only when the `SKILL.md` points to them.
+- A model that cannot read files (TEXT, COLLECT and every api model) gets the full skill bodies inline, as `# Skill: <name>`.
 - The prompt order is: role text, skills, input, then the style.
-- A prompt holds one marker line for the skills until `agents.call` knows the access and the agent kind. It fills the marker in, and no marker reaches a model.
+- A prompt holds one marker line for the skills until `agents.call` knows the access and the model kind. It fills the marker in, and no marker reaches a model.
 
 ### Style
 
-The style says how every agent writes, for the person and for other agents. One file is used everywhere: at the end of every agent prompt that mush sends (`agents.call`; not for COLLECT calls, which return JSON only), and in the generated block of `AGENTS.md`, which Claude Code, Codex and Cursor read in the workspace.
+The style says how agents write, for the person and for other agents. It is at the end of every agent prompt that mush sends (`agents.call`; not for COLLECT calls, which return JSON only), and in the generated block of `AGENTS.md`, which Claude Code, Codex and Cursor read in the workspace.
 
-- `[style] file` picks it: `"plain"` (the default, built in), `"none"`, a Markdown file the team writes (a path from the workspace root, or with `~`), or an https URL to a shared file. A GitHub page link to a file works; mush reads its raw form.
+- `[style]` has two slots: `to_agents` (what other agents read) and `to_user` (what the person reads). The `style` key of an agent picks its slot. The `to_agents` style goes into `AGENTS.md`.
+- A slot is `"plain"` (the default, built in), `"none"`, a Markdown file the team writes (a path from the workspace root, or with `~`), or an https URL to a shared file. A GitHub page link to a file works; mush reads its raw form.
 - `plain` (`mush/styles/plain.md`) is based on ASD-STE100 (about 80% strict) and an answer-first shape: short by default, details only when asked; the result or the next action first; at most 5 items in a list; one fact per sentence; every "not", "never", "no" and "only" kept; code, commands, paths and errors copied exactly.
-- A URL is fetched by `mush sync` into `.mush/style.md`; runs read that copy. When the fetch fails, sync warns and keeps the copy.
+- A URL is fetched by `mush sync` into `.mush/style.md` (`.mush/style-to_user.md` for `to_user`); runs read that copy. When the fetch fails, sync warns and keeps the copy.
 - At most 8 KiB, because it goes into every prompt.
 - A broken style never stops a run: agents get `plain`, and `mush sync` and `mush doctor` name the error.
 - A fixed reply format of a role wins over the style.
 
+### Migration of the file
+
+`mush migrate [--dry-run] [--stop-runs]` rewrites an old `mush.toml`. It shows the diff, asks, and keeps the old file as `mush.toml.pre-migrate.bak`.
+
+- Each `[agents]` entry becomes `[models.<name>]`. A `fallback` list of names becomes inline entries, flattened in the order the old engine used (the list, then the lists of those, each once). `escalate = "opus"` becomes `{ effort = "max" }` when only the effort differs, else a full entry.
+- Each `[roles]` key becomes `[agents.*]` blocks with `prompt`, `skills`, `output` and `tools` from the role file, and the old value as `model`. One role feeds more than one agent: `propose` feeds `propose` and `investigate`; `review` feeds `review` and `check`; `write` feeds `writer` and `test-first`; `judge` feeds the five judge agents; `planner` feeds `draft` and `planner`. A role that is not set gives no block. `[skills] use` lists the skills the new agents name.
+- `[flows] build = { ... }` becomes `[flows.build]`; its `agent` key becomes `solo_model`. `[style] file = X` becomes `to_agents = X` and `to_user = X`.
+- It keeps comments and every block it does not change. It checks the result with `config.problems` and writes nothing when the result has a problem.
+- It refuses while a run is waiting, running or blocked, because such a run cannot resume in the new format. `--stop-runs` marks them `stopped` and lifts the push block of their trees. It never overwrites an existing `mush.toml.pre-migrate.bak`.
+- `.mush/flows/*.toml` (an old flow override with `steps`) is not migrated yet; migrate names the file.
+
+
 ## Flows
 
-Built-in flows are short files; a workspace can override them in `.mush/flows/`.
+A flow is a graph of nodes and edges. A built-in flow is a short file; a workspace may define a flow in `mush.toml` as `[flows.<name>]` with `nodes` and `edges`. A flow in `mush.toml` wins over the built-in flow of the same name.
+
+**State of the code.** The engine runs the four built-in flows from a linear `steps` list (`mush/flows/builtin/*.toml`, or `.mush/flows/<flow>.toml` to override). A flow with `nodes` in `mush.toml` is read and checked, but `mush <flow>` refuses to run it: "graph flows run from phase 2". The graph engine replaces `steps` in the next phase (plan: `plans/ui-integration.md`). The built-in `steps` today:
 
 ```toml
 # build
@@ -380,26 +507,89 @@ steps = [
 | Flow | Steps |
 |---|---|
 | `plan` | `assess` ×N → judge → risk register → plan interview (the planner asks only what the code cannot answer; `--yes` lets it decide) |
-| `build` | plan (one planner) → critique (one critic; none for S) → approve → write (another agent) → gate → review loop (the break check is also the security review). See Build: plan, write, review. |
+| `build` | plan (one planner) → critique (one critic; none for NC) → approve → write (another agent) → gate → review loop (the break check is also the security review). See Build: plan, write, review. |
 | `fix` | `propose` ×N (diagnose) → judge → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | `review` ×N → judge verifies each finding → one review |
 
-**Council on or off.** `[flows].<flow>.council` sets the default per flow; `--council` / `--solo` override it for one run. Solo runs one agent (`agent`, else the first in the role list): no judge, the same approve → write → gate steps.
+### The graph
+
+```toml
+[flows.build]
+council    = true                 # settings of the flow sit next to the graph
+solo_model = "gpt"
+nodes = [
+  { id = "start",    start = true,                                          x = 0,   y = 120 },
+  { id = "plan",     agent = "draft", model = "gpt",                        x = 80,  y = 120 },
+  { id = "big",      if = "group == C",                                     x = 280, y = 120 },
+  { id = "critique", agent = "critique", model = ["claude", "grok"], jobs = ["task", "break"], merge = "all", x = 500, y = 40 },
+  { id = "ok",       approve = true,                                        x = 600, y = 140 },
+  { id = "write",    agent = "writer", model = "claude", gate = true,       x = 680, y = 140 },
+  { id = "review",   agent = "check", model = ["gpt", "gpt", "grok"], jobs = ["break", "task", "plan"], min_ok = 2, merge = "judge", judge = "check-judge", judge_model = "gpt", loop = 3, x = 860, y = 140 },
+  { id = "end",      end = true,                                            x = 1060, y = 120 },
+]
+edges = [
+  { from = "start", to = "plan" },
+  { from = "plan", to = "big" },
+  { from = "big", to = "critique", when = "yes" },
+  { from = "big", to = "ok", when = "no" },
+  { from = "critique", to = "ok" },
+  { from = "ok", to = "write" },
+  { from = "write", to = "review" },
+  { from = "review", to = "end" },
+]
+```
+
+The agents, jobs and models that the example names (`check`, `check-judge`, the jobs `break`, `task`, `plan`) are set in `[agents.*]` and `[models.*]`. A node has an `id` (letters, digits, `-`, `_`; unique) and exactly one of the kind keys below. `x` and `y` are the place on the canvas of `mush ui`; the engine ignores them.
+
+| Kind | Key | What it does |
+|---|---|---|
+| Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll` (a later plan). |
+| Agent | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
+| If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
+| Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
+| Approve | `approve = true` | The person approves the plan: the plan, the checks that are missing, the group and the areas are shown. `--yes` approves, except a "not checked" job or a high finding. |
+| Check | `check = true` | A gate run with no writer. With `evidence = true`, its output is the evidence of the investigators (the `fix` flow). |
+| Connect | `connect = "<service>"` | A service: `trello`, `slack`, `notion`, `github`, `docker`. Keys: `access` (`"read"` or `"write"`), `read` and `write` (the items the node uses), `target`. At run, only the Trello card and GitHub work, each after a yes; mush never posts to Slack or Notion on its own. |
+| End | `end = true` | Ends the run. `outcome` is `"done"` (default), `"failed"` or `"person"` (needs a person: the run waits). |
+
+Keys of an Agent node:
+
+- `model`: one model name (solo), `"winner"` (a write agent), or a list of 2 to 8 names (a council: one call per name; a name may repeat). With no `model`, the default `model` of the agent applies (see Agents).
+- `jobs`: one job per member, in the order of `model`; `""` is no job. A job is one of the jobs of the agent. With a pool of the agent and no `model` list, the members are drawn from the pool, rotated by run id.
+- `min_ok`: how many members must answer. A failed member first tries the fallback of its model. Fewer answers than `min_ok` fail the step. Between `min_ok` and all, the "not checked" rule applies as before.
+- `merge`: `"judge"` (default; a judge reads the replies under shuffled, anonymous labels), `"all"` (every reply goes on unchanged) or `"vote"` (the most common first line; a tie counts as the agent's "no"). `judge` names an agent and `judge_model` a model; both are for `merge = "judge"` only.
+- `solo = "skip"`: the node is skipped in a solo run (the critique).
+- `gate = true`: the gate runs after the write step. A write agent is never a council.
+- `loop = N`: on a write node, N attempts. On a review node, N rounds: review, fix by the nearest write node upstream, gate, recheck of the fix diff only.
+- `after = ["<hook>", ...]`: hooks that run after the step and before the gate (runs from a later phase).
+- `interview = N`: the agent asks the person up to N rounds of questions; answers survive a resume (the `plan` flow).
+- `red = true`: the write agent adds only a reproduction test; the gate must fail and name it. `keep_test = true`: a later write step must not change that test (the `fix` flow).
+
+Rules of the graph:
+
+- Exactly one Start node. At least one End node. Every other node is reachable from Start. A node that nothing leads to is an error: "not connected".
+- Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or Agent node run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
+- An If node has exactly one yes arrow and one no arrow. A radio Ask has one arrow per option, each with `when = "<option>"`. A check or text Ask has exactly one arrow, with no `when`.
+- The If tests are `group` (`NC`, `C`), `gate` (`passed`, `failed`), `review` (`LGTM`, `findings`), `risky` (`yes`, `no`) with `==` or `!=`, and `diff_lines`, `diff_files` with `>`, `<` or `==` and a whole number. The tests, the services and the triggers are tables in `mush/flows/conditions.py`; the engine and the UI read the same tables.
+- Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). Hooks run from a later phase.
+
+**Council on or off.** `[flows.<flow>] council` sets the default per flow; `--council` / `--solo` override it for one run. Solo runs one model (`--model`, else `solo_model`, else the first model of the first role): no judge, the same approve → write → gate steps.
 
 **Every reply counts or says why.** Each role's reply starts with a fixed format line. Text before that line is cut. A reply with no such line is asked once more with a format reminder; if it still has none, it is dropped and kept in the run folder (`dropped-<call>.md`). When a council judges fewer replies than it asked for, the report starts with a "council degraded" warning, so a half council never reads like a full one.
 
 **A writer is judged on its own edits.** A trail can hold work that is not committed yet. A write step compares the trail after the agent with the trail just before it, so "the test-first agent changed only tests" and "the writer changed nothing" are about that agent's edits only. The diff the run reports and the gate still cover the whole trail against its last commit.
 
+
 ### Build: plan, write, review
 
 One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
 
-1. **Plan.** `[roles] planner` writes the plan and its group: `NC` (no critic, one reviewer: text only, or one small change on no risky path) or `C` (one critic, two reviewers: everything else). `--group` sets it instead.
-2. **Critique.** The first agent of `[roles] critique` checks the plan for one job, `PLAN CHECK`: does the plan do what the task asks, and how does it fail? `NC`: no critique.
+1. **Plan.** The `draft` agent (`[agents.draft] model`) writes the plan and its group: `NC` (no critic, one reviewer: text only, or one small change on no risky path) or `C` (one critic, two reviewers: everything else). `--group` sets it instead.
+2. **Critique.** The first model of the `critique` agent checks the plan for one job, `PLAN CHECK`: does the plan do what the task asks, and how does it fail? `NC`: no critique.
 3. **Final plan.** No judge call. When the critic reports problems, the writer gets the plan with the problems under `## Plan critique`. The writer checks each against the code, applies the ones that hold, and refutes the rest with a `path:line`. The person sees the plan and the problems at approval. A workspace that wants a plan judge adds `{ judge = "plan-judge" }` after the critique in its own `build` flow.
 4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
 5. **Gate.** Review starts only on a change that passes the gate.
-6. **Review loop.** Fresh reviewers (`[roles] review`) get one job each and only the inputs that job needs:
+6. **Review loop.** Fresh reviewers (the `check` agent) get one job each and only the inputs that job needs:
 
    | Job | Sees | Answers |
    |---|---|---|
@@ -418,7 +608,7 @@ One agent plans, other agents check the plan, a different agent writes, and fres
 
 **Tokens and time.** Every reviewer of a round gets the same context pack first (rules, napkin, areas, changed files, diff) and its job last, so the providers can cache the shared part. Independent calls run in parallel. A clean review ends the loop at once. `mush stats` shows, per job and agent, the findings the judge confirmed per 1,000 tokens, so a job that never finds anything can be dropped with evidence.
 
-**One provider only.** A council does not need several providers: `propose = ["sol", "luna"]` with `judge = "luna"` mixes models of one provider. `propose = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
+**One provider only.** A council does not need several providers: `[agents.propose] model = ["sol", "luna"]` with `[agents.judge] model = "luna"` mixes models of one provider. `model = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
 
 ## Pull requests
 

@@ -31,7 +31,7 @@ def network_for(config: Config, eng: Engine, kind: Kind, agent: str | None = Non
         return Network(list(hosts), [443], None, {})
     if agent is None:
         raise SandboxError(f"a {kind.value} call needs an agent")
-    spec = config.agents[agent]
+    spec = config.models[agent]
     if spec.get("cli") == "cursor":
         if kind is Kind.COLLECT:
             raise SandboxError("collect through cursor is not proved; use a claude agent as `via`")

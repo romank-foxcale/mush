@@ -88,11 +88,20 @@ def test_strip_fence(text, expected):
 CONFIG = """
 [defaults]
 base_url = "http://localhost:8787"
-[agents]
-claude = { cli = "claude", model = "m" }
-gpt    = { cli = "codex", model = "m", base_url = "http://localhost:8787/v1" }
-grok   = { cli = "cursor", model = "m" }
-glm    = { api = "openai", model = "m", key_env = "ZAI_API_KEY" }
+[models.claude]
+cli = "claude"
+model = "m"
+[models.gpt]
+cli = "codex"
+model = "m"
+base_url = "http://localhost:8787/v1"
+[models.grok]
+cli = "cursor"
+model = "m"
+[models.glm]
+api = "openai"
+model = "m"
+key_env = "ZAI_API_KEY"
 """
 
 
@@ -103,9 +112,9 @@ def conf() -> cfg.Config:
 
 
 @pytest.mark.parametrize("agent, access, error", [
-    ("glm", Access.READ, "api agent"), ("glm", Access.WRITE, "api agent"), ("glm", Access.COLLECT, "api agent"),
-    ("grok", Access.WRITE, "cannot write"), ("gpt", Access.COLLECT, "only through a claude agent"),
-    ("nobody", Access.READ, "unknown agent"),
+    ("glm", Access.READ, "api model"), ("glm", Access.WRITE, "api model"), ("glm", Access.COLLECT, "api model"),
+    ("grok", Access.WRITE, "cannot write"), ("gpt", Access.COLLECT, "only through a claude model"),
+    ("nobody", Access.READ, "unknown model"),
 ])
 def test_access_rules(agent, access, error):
     with pytest.raises(AgentError, match=error):
@@ -163,8 +172,8 @@ def test_api_parse(kind, text, expected):
 
 
 def test_key_env_must_be_a_variable_name():
-    data = tomllib.loads('[agents]\na = { api = "openai", model = "m", key_env = "$(rm -rf /)" }')
-    assert cfg.validate(data) == ["agents.a.key_env: the name of an environment variable, e.g. ZAI_API_KEY"]
+    data = tomllib.loads('[models]\na = { api = "openai", model = "m", key_env = "$(rm -rf /)" }')
+    assert cfg.validate(data) == [f"models.a.key_env: {cfg.KEY_HINT}"]
 
 
 def test_diff_has_new_changed_and_deleted_files_and_leaves_the_index_alone(tmp_path: Path):
@@ -187,18 +196,31 @@ def test_diff_has_new_changed_and_deleted_files_and_leaves_the_index_alone(tmp_p
 
 
 # Skills: a list for a call that can read files, the full bodies for every other call.
-SKILL_AGENTS = """[agents]
-claude = { cli = "claude", model = "m" }
-gpt = { api = "openai", model = "g", key_env = "K" }
+SKILL_AGENTS = """[models.claude]
+cli = "claude"
+model = "m"
+[models.gpt]
+api = "openai"
+model = "g"
+key_env = "K"
 """
 
 
-def sent_calls(tmp_path: Path, monkeypatch, agent: str, access: Access, prompt: str):
+STAGED: dict[int, list[str] | None] = {}  # what a call mounted at /mush/skills (the folder is gone after the call)
+
+
+def sent_calls(tmp_path: Path, monkeypatch, agent: str, access: Access, prompt: str, extra: str = ""):
     from mush.sandbox.call import Result
 
-    c = cfg.Config(tmp_path / "mush.toml", tomllib.loads(SKILL_AGENTS + '[style]\nfile = "none"\n'))
+    c = cfg.Config(tmp_path / "mush.toml", tomllib.loads(SKILL_AGENTS + extra + '[style]\nto_agents = "none"\nto_user = "none"\n'))
     seen = []
-    monkeypatch.setattr(agents.sandbox, "run", lambda call, eng: seen.append(call) or Result(0, "{}", "", 0.1, False))
+
+    def fake_run(call, eng):
+        STAGED[id(call)] = sorted(p.relative_to(call.skills).as_posix() for p in call.skills.rglob("*")) if call.skills else None
+        seen.append(call)
+        return Result(0, "{}", "", 0.1, False)
+
+    monkeypatch.setattr(agents.sandbox, "run", fake_run)
     monkeypatch.setattr(agents.sandbox, "network_for", lambda *a: type("N", (), {
         "base_url": "http://x/v1", "hosts": [], "ports": [], "env": {}})())
     trail = tmp_path if access in (Access.READ, Access.WRITE) else None
@@ -217,11 +239,50 @@ def test_a_cli_call_that_reads_files_gets_the_skill_list(tmp_path, monkeypatch, 
     from mush.agents import skills
 
     call = sent_calls(tmp_path, monkeypatch, "claude", access, role_prompt())
-    assert call.skills == skills.SKILLS
+    assert [n for n in STAGED[id(call)] if n.count("/") == 0] == ["lean-code", "tdd"]  # only the chosen skills
+    assert "lean-code/SKILL.md" in STAGED[id(call)] and "debug" not in STAGED[id(call)]
     assert "# Skills\n" in call.stdin and "- lean-code: Write the least code" in call.stdin
     assert "File: /mush/skills/tdd/SKILL.md" in call.stdin
     assert "# Skill: " not in call.stdin and "[[mush-skills" not in call.stdin
     assert call.stdin.index("# Skills") < call.stdin.index("\n# Input")
+
+
+def make_skill(folder: Path, name: str, text: str) -> None:
+    (folder / name).mkdir(parents=True)
+    (folder / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: about {name}\n---\n\n{text}\n",
+                                            encoding="utf-8")
+
+
+def test_an_agent_names_builtin_project_and_global_skills(tmp_path, monkeypatch):
+    """The agent's `skills` replace the skills of the prompt file. A call mounts one folder with only those."""
+    make_skill(tmp_path / "skills", "mine", "PROJECT-BODY")
+    make_skill(tmp_path / "home", "news", "GLOBAL-BODY")
+    make_skill(tmp_path / "home", "unused", "NOT-SENT")
+    monkeypatch.setenv("MUSH_GLOBAL_SKILLS", str(tmp_path / "home"))
+    extra = ('[agents.draft]\nprompt = "builtin:draft"\nskills = ["lean-code", "project:mine", "global:news"]\n'
+             '[skills]\nuse = ["lean-code", "project:mine", "global:news"]\n')
+    from mush.flows import prompts
+
+    text = SKILL_AGENTS + extra
+    conf_ = cfg.Config(tmp_path / "mush.toml", tomllib.loads(text))
+    prompt = prompts.build("draft", [("Task", "do it")], config=conf_)
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, prompt, extra)
+    assert sorted(n for n in STAGED[id(call)] if "/" not in n) == ["global-news", "lean-code", "project-mine"]
+    assert "- project:mine: about mine File: /mush/skills/project-mine/SKILL.md" in call.stdin
+    assert "- global:news: about news File: /mush/skills/global-news/SKILL.md" in call.stdin
+    assert "tdd/SKILL.md" not in call.stdin and "NOT-SENT" not in call.stdin and "PROJECT-BODY" not in call.stdin
+    text_call = sent_calls(tmp_path, monkeypatch, "claude", Access.TEXT, prompt, extra)
+    assert "PROJECT-BODY" in text_call.stdin and "GLOBAL-BODY" in text_call.stdin and text_call.skills is None
+
+
+def test_an_unknown_skill_is_an_error_not_a_crash(tmp_path, monkeypatch):
+    extra = '[agents.draft]\nprompt = "builtin:draft"\nskills = ["project:gone"]\n[skills]\nuse = ["project:gone"]\n'
+    from mush.flows import prompts
+
+    prompt = prompts.build("draft", [("Task", "x")], config=cfg.Config(tmp_path / "mush.toml", tomllib.loads(
+        SKILL_AGENTS + extra)))
+    with pytest.raises(AgentError, match="unknown skill 'project:gone'"):
+        sent_calls(tmp_path, monkeypatch, "claude", Access.READ, prompt, extra)
 
 
 def test_a_text_call_gets_the_skill_bodies(tmp_path, monkeypatch):

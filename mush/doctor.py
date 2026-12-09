@@ -33,31 +33,48 @@ def run(command: list[str], timeout: float = 20) -> subprocess.CompletedProcess[
         return None
 
 
+def checked(config: Config) -> dict[str, dict]:
+    """The models to check: every `[models.<name>]`, then each inline fallback or escalate entry that has a login,
+    key or address the lines above do not cover. A fallback to a model of another name is not a second line."""
+    def route(spec: dict) -> tuple:
+        return tuple(spec.get(k) for k in ("cli", "api", "login", "key_env", "base_url"))
+
+    named = config.data.get("models", {})
+    found = dict(named)
+    seen = {route(spec) for spec in named.values()}
+    for name, spec in config.models.items():
+        if name not in named and route(spec) not in seen:
+            seen.add(route(spec))
+            found[name] = spec
+    return found
+
+
 def checks(config: Config) -> list[Check]:
     found: list[Check] = [Check("git", shutil.which("git") is not None, "on PATH" if shutil.which("git") else "not found")]
 
-    for name, agent in sorted(config.agents.items()):
+    for name, agent in sorted(checked(config).items()):
         if agent.get("cli") == "cursor":  # plan D11
             found.append(Check(f"route {name}", True, "direct to the Cursor hosts, not through Headroom"))
         if "cli" in agent:  # the CLI runs in the sandbox image (D1); the call needs only the login (D12)
             cli = agent["cli"]
             variable = logins.TOKENS.get(cli)
             if variable and os.environ.get(variable):
-                found.append(Check(f"agent {name}", True, f"{cli}: token variable {variable} is set"))
+                found.append(Check(f"model {name}", True, f"{cli}: token variable {variable} is set"))
             else:
                 where = logins.source(cli, agent.get("login"))
                 ok = where.read() is not None
-                found.append(Check(f"agent {name}", ok, f"{cli}: login at {where.spec}" if ok else
+                found.append(Check(f"model {name}", ok, f"{cli}: login at {where.spec}" if ok else
                                    f"{cli}: no login at {where.spec}; log in with {BINARIES[cli]} or set `login`"))
         else:
             variable = agent.get("key_env")
             ok = variable is None or bool(os.environ.get(variable))
-            found.append(Check(f"agent {name}", ok, f"{variable} is set" if variable and ok else
+            found.append(Check(f"model {name}", ok, f"{variable} is set" if variable and ok else
                                f"{variable} is not set" if variable else "no key_env"))
 
     found.extend(upstreams(config))
     found.extend(hooks(config))
-    found.append(style_check(config))
+    found.extend(style_checks(config))
+    found.append(files_check(config))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
     binary = find_binary(engine)
@@ -70,16 +87,28 @@ def checks(config: Config) -> list[Check]:
     return found
 
 
-def style_check(config: Config) -> Check:
-    """The [style] file loads: agents write in it. A URL is read from the copy `mush sync` keeps, or fetched once."""
+def files_check(config: Config) -> Check:
+    """The prompt files and skills that mush.toml names exist (the checks that read the disk)."""
+    from mush import config as cfg
+
+    found = cfg.disk_problems(config.data, config.root)
+    return Check("files", not found, "; ".join(str(p) for p in found) or "prompts and skills found")
+
+
+def style_checks(config: Config) -> list[Check]:
+    """Each [style] slot loads: agents write in it. A URL is read from the copy `mush sync` keeps, or fetched once."""
     from mush import style
 
-    chosen = style.choice(config)
-    try:
-        text = style.load(config)
-    except style.StyleError as error:
-        return Check("style", False, f"{error}; agents get the built-in style until it is fixed")
-    return Check("style", True, f"{chosen}: {len(text.encode())} bytes" if text else "none")
+    found = []
+    for slot in style.SLOTS:
+        chosen = style.choice(config, slot)
+        try:
+            text = style.load(config, slot=slot)
+        except style.StyleError as error:
+            found.append(Check(f"style {slot}", False, f"{error}; agents get the built-in style until it is fixed"))
+            continue
+        found.append(Check(f"style {slot}", True, f"{chosen}: {len(text.encode())} bytes" if text else "none"))
+    return found
 
 
 def hooks(config: Config) -> list[Check]:
@@ -124,7 +153,7 @@ def upstreams(config: Config) -> list[Check]:
             cache[url] = fetch(url.replace("://localhost:", "://127.0.0.1:", 1))
         return cache[url]
 
-    for name, agent in sorted(config.agents.items()):
+    for name, agent in sorted(checked(config).items()):
         if agent.get("cli") == "cursor":
             continue
         base = config.base_url(name)

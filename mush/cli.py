@@ -31,6 +31,7 @@ VERBS = {
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
+    "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -54,6 +55,12 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "migrate":
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                             help="show the diff and what would be refused; write nothing")
+            sub.add_argument("--stop-runs", action="store_true",
+                             help="stop the runs that are waiting, running or blocked, and lift their push blocks")
+            sub.add_argument("--yes", action="store_true", help="write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
         if verb == "clean":
@@ -74,7 +81,8 @@ def parser() -> argparse.ArgumentParser:
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
             mode.add_argument("--solo", action="store_true", help="run with one agent for this run")
-            sub.add_argument("--agent", help="the agent for a solo run")
+            sub.add_argument("--model", help="the model for a solo run")
+            sub.add_argument("--agent", dest="old_agent", help=argparse.SUPPRESS)  # renamed: says so
             if verb == "review":
                 sub.add_argument("--repo", help="in a hub: the repo of a PR given by number")
                 sub.add_argument("--threads", action="store_true",
@@ -202,7 +210,10 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
         return 1
     space = workspace.Workspace(config.root, config)
-    opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent,
+    if args.old_agent is not None:
+        print("--agent is now --model (a model is a provider and a model name; an agent is a job)", file=sys.stderr)
+        return 2
+    opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
                          group=getattr(args, "group", None))
     task = " ".join(args.args)
@@ -233,7 +244,10 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print("usage: mush review <pr number or URL>", file=sys.stderr)
         return 1
     space = workspace.Workspace(config.root, config)
-    opts = flows.Options(council=True if args.council else False if args.solo else None, agent=args.agent)
+    if args.old_agent is not None:
+        print("--agent is now --model (a model is a provider and a model name; an agent is a job)", file=sys.stderr)
+        return 2
+    opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model)
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)
@@ -360,10 +374,9 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     if not text:
         print('usage: mush note "<what was learned>"', file=sys.stderr)
         return 1
-    roles = config.data.get("roles", {})
-    agent = roles.get("note") or roles.get("judge") or next(iter(config.agents), None)
+    agent = config.default_model("note", "judge")
     if agent is None:
-        print("no agent: add one to [agents]", file=sys.stderr)
+        print("no model: add one to [models]", file=sys.stderr)
         return 1
     if args.dry_run:
         print(f"would ask {agent} to draft a note; nothing is written")
@@ -371,7 +384,8 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     runtime = flows.real_runtime(space, say=lambda s: print(s, file=sys.stderr))
 
     def drafter(prompt: str) -> str:
-        reply = runtime.call(agent, Request(prompts.build("note", [("Input", prompt)]), None, Access.TEXT, timeout=600))
+        reply = runtime.call(agent, Request(prompts.build("note", [("Input", prompt)], config=config), None, Access.TEXT,
+                                            timeout=600, style=config.style_slot("note")))
         if not reply.ok:
             raise ValueError(f"the note call failed: {reply.error[:300]}")
         return reply.text
@@ -535,6 +549,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
         return health_command(args.args)
+    if args.verb == "migrate":  # an old file does not load: migrate reads the text itself
+        from mush import migrate
+
+        path = cfg.find(Path.cwd())
+        if path is None:
+            print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+            return 1
+        return migrate.run(path, args.dry_run, args.stop_runs, args.yes, clean_confirm())
     if args.verb == "init":  # init works on this folder, not on a mush.toml found above it
         try:
             actions = workspace.init(Path.cwd(), args.args, dry_run=args.dry_run)

@@ -124,7 +124,7 @@ def test_the_comment_language_comes_from_the_config_and_none_writes_no_file(tmp_
 def test_solo_review_has_no_judge(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
     team = agents()
-    run = review.review(runtime(space, team), "7", Options(council=False, agent="a"), run_gh=fake_gh)
+    run = review.review(runtime(space, team), "7", Options(council=False, model="a"), run_gh=fake_gh)
     assert run.data["status"] == "done" and team.roles() == ["review"]
     assert "FINDINGS: 1" in (run.folder / "review.md").read_text(encoding="utf-8")
 

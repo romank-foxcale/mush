@@ -10,17 +10,12 @@ from mush import cli, sources
 from mush import workspace as ws
 from mush.agents import Access, Reply
 from mush.team import Identity
+from helpers import config_text
 
 MARKER = "PRIVATE-MARKER-7f3a"
-CONFIG = """
-[agents]
-claude = { cli = "claude", model = "m" }
-glm = { api = "openai", model = "m", base_url = "http://x", key_env = "K" }
-
-[roles]
-triage = "glm"
-
-[workspace]
+MODELS = {"claude": {"cli": "claude", "model": "m"},
+          "glm": {"api": "openai", "model": "m", "base_url": "http://x", "key_env": "K"}}
+TEAM = """[workspace]
 lead = "roman"
 
 [mushers]
@@ -44,6 +39,7 @@ via = "claude"
 channels = { "#pv-db" = "db" }
 since = "7d"
 """
+CONFIG = config_text(MODELS, {"triage": "glm"}, TEAM)
 
 CARDS = [
     {"id": "trello:1", "title": "Migrate the index", "link": "https://trello.com/c/1", "source": "trello",
@@ -161,7 +157,7 @@ def test_allow_agents_keeps_text_from_other_agents(space):
     (space.root / "mush.toml").write_text(CONFIG.replace('since = "7d"', 'since = "7d"\nallow_agents = ["glm"]'),
                                           encoding="utf-8")
     result = sources.next_tasks(ws.load(space.root), Fake(), ME)
-    assert "slack: agent 'claude' is not in allow_agents" in result.errors
+    assert "slack: model 'claude' is not in allow_agents" in result.errors
 
 
 def test_bad_replies_are_reported_not_guessed(space):

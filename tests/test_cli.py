@@ -18,20 +18,20 @@ def test_council_and_solo_exclude_each_other(workspace):
 
 
 def test_invalid_config_stops_every_verb(workspace, capsys):
-    (workspace / "mush.toml").write_text("[agents]\nx = { cli = \"vim\", model = \"m\" }\n", encoding="utf-8")
+    (workspace / "mush.toml").write_text("[models]\nx = { cli = \"vim\", model = \"m\" }\n", encoding="utf-8")
     assert cli.main(["doctor"]) == 1
-    assert "agents.x.cli" in capsys.readouterr().err
+    assert "models.x.cli" in capsys.readouterr().err
 
 
 def test_doctor_reports_missing_login_and_engine(workspace, capsys, monkeypatch):
-    (workspace / "mush.toml").write_text('[agents]\nc = { cli = "claude", model = "m", login = "none.json" }\n',
+    (workspace / "mush.toml").write_text('[models]\nc = { cli = "claude", model = "m", login = "none.json" }\n',
                                          encoding="utf-8")
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setattr(doctor.shutil, "which", lambda name: "/bin/git" if name == "git" else None)
     monkeypatch.setattr(engine_module, "DESKTOP_DOCKER", workspace / "no-docker.exe")
     assert cli.main(["doctor"]) == 1
     out = capsys.readouterr().out
-    assert "FAIL agent c: claude: no login at none.json; log in with claude or set `login`" in out
+    assert "FAIL model c: claude: no login at none.json; log in with claude or set `login`" in out
     assert "FAIL upstream c: no base_url: set [defaults] base_url to Headroom" in out
     assert "FAIL engine docker: not found" in out
 
@@ -39,7 +39,7 @@ def test_doctor_reports_missing_login_and_engine(workspace, capsys, monkeypatch)
 def test_doctor_accepts_a_login_file_or_a_token_variable(workspace, capsys, monkeypatch):
     (workspace / "auth.json").write_text("{}", encoding="utf-8")
     (workspace / "mush.toml").write_text(
-        '[defaults]\nbase_url = "http://localhost:8787"\n[agents]\n'
+        '[defaults]\nbase_url = "http://localhost:8787"\n[models]\n'
         'a = { cli = "codex", model = "m", login = "auth.json" }\nb = { cli = "claude", model = "m", login = "none.json" }\n',
         encoding="utf-8")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
@@ -48,14 +48,14 @@ def test_doctor_accepts_a_login_file_or_a_token_variable(workspace, capsys, monk
     monkeypatch.setattr(doctor, "run", lambda command, timeout=20: type("R", (), {"returncode": 0, "stdout": "1\n"})())
     assert cli.main(["doctor"]) == 0
     out = capsys.readouterr().out
-    assert "ok   agent a: codex: login at auth.json" in out
-    assert "ok   agent b: claude: token variable CLAUDE_CODE_OAUTH_TOKEN is set" in out
+    assert "ok   model a: codex: login at auth.json" in out
+    assert "ok   model b: claude: token variable CLAUDE_CODE_OAUTH_TOKEN is set" in out
 
 
 def test_doctor_with_everything_present(workspace, capsys, monkeypatch):
     (workspace / "mush.toml").write_text(
         '[defaults]\nbase_url = "http://localhost:8787/v1"\n'
-        '[agents]\nz = { api = "openai", model = "m", key_env = "MUSH_TEST_KEY" }\n', encoding="utf-8")
+        '[models]\nz = { api = "openai", model = "m", key_env = "MUSH_TEST_KEY" }\n', encoding="utf-8")
     monkeypatch.setattr(doctor, "fetch", lambda url, timeout=5: (200, HEALTH))
     monkeypatch.setenv("MUSH_TEST_KEY", "x")
     monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/bin/{name}")
@@ -66,7 +66,7 @@ def test_doctor_with_everything_present(workspace, capsys, monkeypatch):
 
 def test_doctor_names_cursor_agents_as_direct(workspace, capsys, monkeypatch):
     (workspace / "auth.json").write_text("{}", encoding="utf-8")
-    (workspace / "mush.toml").write_text('[agents]\ng = { cli = "cursor", model = "m", login = "auth.json" }\n',
+    (workspace / "mush.toml").write_text('[models]\ng = { cli = "cursor", model = "m", login = "auth.json" }\n',
                                          encoding="utf-8")
     monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(doctor, "run", lambda command, timeout=20: type("R", (), {"returncode": 0, "stdout": "1\n"})())
@@ -78,7 +78,7 @@ HEALTH = '{"version": "0.39.1", "checks": {"upstream": {"status": "healthy", "ur
 AGENTS = """
 [defaults]
 base_url = "http://localhost:8787"
-[agents]
+[models]
 claude = { cli = "claude", model = "m" }
 gpt    = { cli = "codex", model = "m", base_url = "http://localhost:8787/v1" }
 grok   = { cli = "cursor", model = "m" }
@@ -154,3 +154,17 @@ def test_a_null_device_that_looks_like_a_terminal_means_nobody_answers(monkeypat
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     assert flows.terminal_confirm("post?") is True
+
+
+def test_an_old_file_is_refused_and_names_migrate(workspace, capsys):
+    (workspace / "mush.toml").write_text('[agents]\nx = { cli = "claude", model = "m" }\n[roles]\njudge = "x"\n',
+                                         encoding="utf-8")
+    assert cli.main(["doctor"]) == 1
+    assert "run `mush migrate`" in capsys.readouterr().err
+
+
+def test_the_old_agent_flag_names_the_new_one(workspace, capsys):
+    (workspace / "mush.toml").write_text('[models.x]\ncli = "claude"\nmodel = "m"\n', encoding="utf-8")
+    assert cli.main(["build", "--solo", "--agent", "x", "task"]) == 2
+    assert "--agent is now --model" in capsys.readouterr().err
+    assert cli.main(["--dry-run", "build", "--solo", "--model", "x", "task"]) == 0

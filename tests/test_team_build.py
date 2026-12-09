@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_remote
+from helpers import MODELS, by_role, config_text
 from mush import cli, napkin, notes
 from mush import workspace as ws
 from mush.config import validate
@@ -15,18 +16,8 @@ from mush.flows.engine import Options
 from mush.workspace import git
 from test_flows import CLEAN, Agents, gate_on, runtime, writer
 
-CONFIG = """
-[agents]
-a = { cli = "claude", model = "m" }
-b = { cli = "codex", model = "m" }
-c = { cli = "cursor", model = "m" }
-
-[roles]
-planner = "b"
-critique = ["a", "c"]
-judge = "c"
-review = ["a", "b", "c"]
-"""
+ROLES = {"planner": "b", "critique": ["a", "c"], "judge": "c", "review": ["a", "b", "c"]}
+CONFIG = config_text(MODELS, by_role(ROLES))
 
 
 @pytest.fixture
@@ -231,7 +222,7 @@ def test_a_judge_that_says_changes_without_readable_findings_is_not_lgtm(space):
 def test_solo_plans_writes_and_reviews_with_one_agent(space):
     agents = team(check=lambda agent, request, n: BUG if n == 1 else LGTM, write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x",
-                       Options(council=False, agent="b", yes=True))
+                       Options(council=False, model="b", yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert {agent for _, agent, _ in agents.calls} == {"b"}
     assert "critique" not in agents.roles() and "check-judge" not in agents.roles()
@@ -254,14 +245,15 @@ def test_a_writer_retry_that_fixes_the_gate_leaves_a_lesson(space):
 
 
 def test_planner_is_never_the_writer(space):
-    (space.root / "mush.toml").write_text(CONFIG.replace('planner = "b"', 'planner = "a"\nwrite = "b"'),
+    (space.root / "mush.toml").write_text(config_text(MODELS, by_role({**ROLES, "planner": "a", "write": "b"})),
                                           encoding="utf-8")
     space = ws.load(space.root)
     run = engine.start(runtime(space, team()), "build", "x", Options(yes=True))
     assert run.data["results"]["3"]["writer"] == "b"
-    assert validate({"agents": {"a": {"cli": "claude", "model": "m"}},
-                     "roles": {"planner": "a", "write": "a"}}) == [
-        "roles.write: 'a' is the planner; the writer must be another agent"]
+    assert validate({"models": {"a": {"cli": "claude", "model": "m"}},
+                     "agents": {"draft": {"prompt": "builtin:draft", "model": "a"},
+                                "writer": {"prompt": "builtin:write", "tools": "write", "model": "a"}}}) == [
+        "agents.writer.model: 'a' is the model of agent 'draft'; the writer must be another model"]
 
 
 def test_dry_run_names_who_does_each_step(space, monkeypatch, capsys):

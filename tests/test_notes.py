@@ -381,8 +381,8 @@ def test_cli_notes_and_sync(tmp_path: Path, monkeypatch, capsys):
     (w.root / "notes" / "bad.md").write_text(note(kind="idea"), encoding="utf-8")
     assert cli.main(["sync"]) == 1
     assert "error: notes/bad.md: kind must be one of" in capsys.readouterr().err
-    assert cli.main(["note", "x"]) == 1  # this workspace has no agent
-    assert "no agent" in capsys.readouterr().err
+    assert cli.main(["note", "x"]) == 1  # this workspace has no model
+    assert "no model" in capsys.readouterr().err
 
 
 def test_mush_note_drafts_through_the_note_role_and_writes_after_yes(tmp_path, monkeypatch, capsys):
@@ -391,8 +391,8 @@ def test_mush_note_drafts_through_the_note_role_and_writes_after_yes(tmp_path, m
     from mush import workspace as ws_
 
     ws_.init(tmp_path, [])
-    (tmp_path / "mush.toml").write_text('[agents]\nglm = { api = "openai", model = "m", key_env = "K" }\n'
-                                        '[roles]\nnote = "glm"\n', encoding="utf-8")
+    (tmp_path / "mush.toml").write_text('[models.glm]\napi = "openai"\nmodel = "m"\nkey_env = "K"\n'
+                                        '[agents.note]\nprompt = "builtin:note"\nmodel = "glm"\n', encoding="utf-8")
     calls = []
 
     def call(agent, request):
