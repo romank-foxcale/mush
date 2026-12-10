@@ -341,7 +341,8 @@ def test_api_state_and_writes(live):
     assert [t for t in ("models", "agents", "flows") if state[t]] == ["models", "agents", "flows"]
     assert "builtin:planner" in state["prompts"] and "lean-code" in state["skills"] and state["style"]["info"]["to_agents"]["kind"] == "plain"
     status, page = call("GET", "/")
-    assert status == 200 and b'id="tabs"' in page and all(f'data-tab="{t}"'.encode() in page for t in ("models", "agents", "style", "flow"))
+    assert status == 200 and b'id="tabs"' in page and all(f'data-tab="{t}"'.encode() in page for t in ("models", "agents", "prompts", "flow"))
+    assert b'id="sec-style"' in page
     assert call("GET", "/api/version")[1]["version"]
     assert call("GET", "/api/prompt?path=builtin:planner")[1]["kind"] == "builtin"
     new = {"name": "neo", "spec": {"model": ["gpt-headroom", "cursor"], "prompt": "builtin:review", "tools": "read"}, "base": state["base"]}
