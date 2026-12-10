@@ -14,18 +14,12 @@ from mush import config as cfg
 from mush import workspace as ws
 from mush.agents import Reply, Usage
 from mush.plugins import data, sessions
+from helpers import config_text
 from mush.sources import local_tasks
 
-BASE = """
-[agents]
-a = { cli = "claude", model = "m" }
-
-[roles]
-judge = "a"
-
-[plugins]
+BASE = config_text({"a": {"cli": "claude", "model": "m"}}, {"judge": "a"}, """[plugins]
 use = ["data", "sessions"]
-"""
+""")
 
 
 def make_space(tmp_path: Path, extra: str = "") -> ws.Workspace:

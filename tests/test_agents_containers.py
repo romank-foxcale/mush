@@ -70,7 +70,7 @@ def config(tmp_path: Path, headroom: str) -> cfg.Config:
     path = login.as_posix()
     data = {
         "defaults": {"base_url": headroom},
-        "agents": {"claude": {"cli": "claude", "model": "m", "login": path},
+        "models": {"claude": {"cli": "claude", "model": "m", "login": path},
                    "gpt": {"cli": "codex", "model": "m", "login": path, "base_url": f"{headroom}/v1"},
                    "grok": {"cli": "cursor", "model": "m", "login": path},
                    "oai": {"api": "openai", "model": "om", "key_env": "MUSH_TEST_KEY", "base_url": f"{headroom}/v1"},

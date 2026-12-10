@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from mush import sandbox
-from mush.agents import api
+from mush.agents import api, skills
 from mush.agents.events import Transcript, Usage, strip_fence
 from mush.config import WRITING_CLIS, Config
 from mush.sandbox import Kind
@@ -58,6 +58,7 @@ class Request:
     tool_cap: int = DEFAULT_TOOL_CAP
     allowed_tools: list[str] = field(default_factory=list)  # COLLECT: the connector's read tools, by exact name
     env: dict[str, str] = field(default_factory=dict)  # extra container variables (tests put a fake CLI on PATH)
+    style: str = "to_agents"  # the [style] slot at the end of the prompt: to_agents, or to_user for a reply the person reads
 
 
 @dataclass
@@ -79,24 +80,24 @@ class Reply:
 
 
 def check_access(config: Config, agent: str, access: Access) -> None:
-    """Plan D6 and the Agents table: api agents only get text; Cursor never writes; collect is claude only."""
-    if agent not in config.agents:
-        raise AgentError(f"unknown agent '{agent}'")
-    spec = config.agents[agent]
+    """Plan D6 and the Models table: api models only get text; Cursor never writes; collect is claude only."""
+    if agent not in config.models:
+        raise AgentError(f"unknown model '{agent}'")
+    spec = config.models[agent]
     cli = spec.get("cli")
     if "api" in spec and access is not Access.TEXT:
-        raise AgentError(f"agent '{agent}' is an api agent: it has no tools, so it can only work on text (plan D6)")
+        raise AgentError(f"model '{agent}' is an api model: it has no tools, so it can only work on text (plan D6)")
     if access is Access.WRITE and cli not in WRITING_CLIS:
-        raise AgentError(f"agent '{agent}' ({cli}) cannot write; use a claude or codex agent")
+        raise AgentError(f"model '{agent}' ({cli}) cannot write; use a claude or codex model")
     if access is Access.COLLECT and cli != "claude":
-        raise AgentError(f"agent '{agent}': collect works only through a claude agent (S3)")
+        raise AgentError(f"model '{agent}': collect works only through a claude model (S3)")
 
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
-    reasoning effort ([agents] effort); none: the CLI's default."""
+    reasoning effort (`effort` of the model); none: the CLI's default."""
     if cli == "claude":
         argv = ["claude", "--print", "--model", model, "--no-session-persistence", "--setting-sources", "user",
                 "--settings", '{"disableAllHooks": true}', "--output-format", "stream-json", "--verbose",
@@ -137,7 +138,14 @@ def snapshot(trail: Path) -> dict[str, str]:
     return {prefix: _index(repo, "write-tree").strip() for repo, prefix in _repos(trail)}
 
 
-def restore(trail: Path, since: dict[str, str]) -> None:
+def changed_paths(trail: Path, since: dict[str, str]) -> list[str]:
+    """Literal changed paths, including both sides of renames and unusual file names."""
+    return [prefix + path for repo, prefix in _repos(trail)
+            for path in _index(repo, 'diff', '--cached', '--no-renames', '--name-only', '-z',
+                               since.get(prefix, 'HEAD')).split('\0') if path]
+
+
+def restore(trail: Path, since: dict[str, str], paths: list[str] | None = None) -> None:
     """Put the trail back to a `snapshot`: the edits a failed writer call made are undone, so its fallback starts
     from the same files. Files that git ignores stay."""
     for repo, prefix in _repos(trail):
@@ -154,6 +162,22 @@ def restore(trail: Path, since: dict[str, str]) -> None:
                 return result.stdout
 
             git("read-tree", since[prefix])
+            if paths is not None:
+                selected = [p[len(prefix):] for p in paths if p.startswith(prefix)]
+                if not selected:
+                    continue
+                tracked = set(git('ls-files', '-z').split('\0'))
+                for name in selected:
+                    path = repo / name
+                    if Path(name).is_absolute() or '..' in Path(name).parts or not path.parent.resolve().is_relative_to(repo.resolve()):
+                        raise AgentError(f'cannot restore path outside the repo: {name}')
+                    if path.is_symlink():
+                        path.unlink()
+                    if name in tracked:
+                        git('checkout-index', '--force', '--', name)
+                    else:
+                        path.unlink(missing_ok=True)
+                continue
             git("checkout-index", "--all", "--force")
             for name in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
                 if name:
@@ -188,13 +212,29 @@ def styled(config: Config, request: Request) -> Request:
 
     if request.access is Access.COLLECT or not request.prompt.strip():
         return request
-    return replace(request, prompt=request.prompt + style.section(style.safe(config)))
+    return replace(request, prompt=request.prompt + style.section(style.safe(config, request.style)))
+
+
+def with_skills(config: Config, agent: str, request: Request) -> tuple[Request, list[str]]:
+    """Fill in the prompt's skills marker (see `agents.skills`) and name the skills to mount: none, unless the call
+    gets the list. A call that can read files (READ or WRITE through a CLI model) gets the list; every other call
+    gets the bodies."""
+    listed = request.access in (Access.READ, Access.WRITE) and "api" not in config.models[agent]
+    names = skills.refs(request.prompt) if listed else []
+    try:
+        prompt, _ = skills.resolve(request.prompt, listed, config.root)
+    except FileNotFoundError as error:
+        raise AgentError(str(error)) from None
+    return replace(request, prompt=prompt), names
 
 
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
+    """The one way to a model: every prompt leaves here, with its skills filled in and the style added."""
     check_access(config, agent, request.access)
+    request, mounted = with_skills(config, agent, request)
     request = styled(config, request)
-    spec = config.agents[agent]
+    assert not skills.pending(request.prompt), "a skills marker reached a model"
+    spec = config.models[agent]
     if "api" in spec:
         return api.call(config, eng, image, agent, request)
     cli, kind = spec["cli"], KINDS[request.access]
@@ -205,14 +245,17 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         transcript.feed(line)
         return transcript.tool_calls <= request.tool_cap
 
-    with tempfile.TemporaryDirectory(prefix="mush-text-") as empty:
+    with tempfile.TemporaryDirectory(prefix="mush-text-") as empty,             tempfile.TemporaryDirectory(prefix="mush-skills-") as staged:
+        if mounted:
+            skills.stage(mounted, config.root, Path(staged))
         trail = {Access.TEXT: Path(empty), Access.COLLECT: None}.get(request.access, request.trail)
         if request.access in (Access.READ, Access.WRITE) and trail is None:
             raise AgentError(f"a {request.access.value} call needs a trail")
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort")), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
-            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line), eng)
+            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
+            skills=Path(staged) if mounted else None), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:

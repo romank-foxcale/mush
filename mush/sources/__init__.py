@@ -197,11 +197,11 @@ def _ranges(numbers: list[int]) -> str:
 def collect(workspace: Workspace, call: Caller, name: str, spec: dict, me: Identity) -> Collected:
     via = spec["via"]
     if via in VIA_LATER:
-        return Collected(name, errors=[f"{name}: via = \"{via}\" is not built yet; use a claude agent"])
+        return Collected(name, errors=[f"{name}: via = \"{via}\" is not built yet; use a claude model"])
     if via == "paste":
         return Collected(name)  # its items come from `mush next --paste`
     if not allowed(spec, via):
-        return Collected(name, errors=[f"{name}: agent '{via}' is not in allow_agents"])
+        return Collected(name, errors=[f"{name}: model '{via}' is not in allow_agents"])
     try:
         names = tools(name, spec)
     except SourceError as error:
@@ -304,10 +304,11 @@ def triage(workspace: Workspace, call: Caller, items: list[Item], known: list[Ta
         return [], []
     if agent is None:
         return [Task(i.id, i.title, i.source, i.status, [i.link], i.area, [], i.due,
-                     ["not triaged: set [roles] triage"], [i.id]) for i in items], []
+                     ["not triaged: set agents.triage.model"], [i.id]) for i in items], []
     prompt = triage_prompt(team.as_json(me), items, known)
     try:
-        reply = call(agent, Request(prompt, None, Access.TEXT, timeout=600))
+        reply = call(agent, Request(prompt, None, Access.TEXT, timeout=600,
+                                    style=workspace.config.style_slot("triage")))
         if not reply.ok:
             raise SourceError(reply.error[:300])
         return check_tasks(parse_json(reply.text), items, known, team)
@@ -372,7 +373,7 @@ def write_card(workspace: Workspace, call: Caller, name: str, spec: dict, task: 
     if kind not in CARD_TOOLS:
         raise SourceError(f"{name}: mush writes cards only to trello")
     if not allowed(spec, spec["via"]):
-        raise SourceError(f"{name}: agent '{spec['via']}' is not in allow_agents")
+        raise SourceError(f"{name}: model '{spec['via']}' is not in allow_agents")
     names = tools(name, spec, CARD_TOOLS)
     reply = call(spec["via"], Request(card_prompt(name, spec, task), None, Access.COLLECT, timeout=300, tool_cap=10,
                                       allowed_tools=names))
@@ -457,7 +458,7 @@ def next_tasks(workspace: Workspace, call: Caller, me: Identity, area: str | Non
                 known.append(from_item(item, spec, team))
             else:
                 unstructured.setdefault(c.source, []).append(item)
-    agent = config.get("roles", {}).get("triage") or next(iter(config.get("agents", {})), None)
+    agent = workspace.config.default_model("triage")
     tasks = list(known)
     by_id = {t.id: t for t in known}
     for name, items in unstructured.items():
@@ -466,7 +467,7 @@ def next_tasks(workspace: Workspace, call: Caller, me: Identity, area: str | Non
         found, triage_errors = triage(workspace, call, items, known, me, who)
         if agent is not None and who is None:
             for task in found:
-                task.unresolved = [f"not triaged: agent '{agent}' is not in {name}'s allow_agents"]
+                task.unresolved = [f"not triaged: model '{agent}' is not in {name}'s allow_agents"]
         errors += triage_errors
         for task in found:
             twin = by_id.get(task.known or "")

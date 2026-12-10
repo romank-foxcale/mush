@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_remote
+from helpers import MODELS, by_role, config_text, set_flow
 from mush import cli, trails
 from mush import workspace as ws
 from mush.agents import Reply, Usage
@@ -16,19 +17,8 @@ from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
 from mush.workspace import git
 
-CONFIG = """
-[agents]
-a = { cli = "claude", model = "m" }
-b = { cli = "codex", model = "m" }
-c = { cli = "cursor", model = "m" }
-
-[roles]
-propose = ["a", "b"]
-judge = "c"
-review = ["a", "c"]
-assess = ["a", "b"]
-
-[workspace]
+ROLES = {"propose": ["a", "b"], "judge": "c", "review": ["a", "c"], "assess": ["a", "b"]}
+TEAM = """[workspace]
 lead = "roman"
 
 [mushers]
@@ -38,6 +28,7 @@ dana = { github = "d" }
 [areas]
 db = { repo = "app", paths = ["db/"], lead = "dana" }
 """
+CONFIG = config_text(MODELS, by_role(ROLES), TEAM)
 
 FIRST_LINES = {prompts.role_text(role).splitlines()[0]: role for role in prompts.HEADERS}
 
@@ -101,22 +92,20 @@ def gate_on(check):
     return gate
 
 
-CLASSIC = """steps = [
-  { ask = "propose" },
-  { judge = "judge" },
-  { approve = true },
-  { write = "write", retries = 2, gate = true },
-  { ask = "security", judge = "judge" },
-]
-"""
+CLASSIC = {
+    'nodes': [{'id': 'start', 'start': True}, {'id': 'propose', 'agent': 'propose', 'merge': 'all'},
+              {'id': 'judge', 'agent': 'judge'}, {'id': 'approve', 'approve': True},
+              {'id': 'write', 'agent': 'writer', 'loop': 3, 'gate': True},
+              {'id': 'security', 'agent': 'security', 'judge': 'judge'}, {'id': 'end', 'end': True}],
+    'edges': [{'from': a, 'to': b} for a, b in zip(
+        ['start', 'propose', 'judge', 'approve', 'write', 'security'],
+        ['propose', 'judge', 'approve', 'write', 'security', 'end'])],
+}
 
 
 def classic(space: ws.Workspace) -> ws.Workspace:
-    """The build flow before the team review (propose x N -> judge -> write -> security), as a workspace override:
-    the engine tests here test those steps; test_team_build.py tests the built-in build flow."""
-    (space.state / "flows").mkdir(parents=True, exist_ok=True)
-    (space.state / "flows" / "build.toml").write_text(CLASSIC, encoding="utf-8")
-    return space
+    """Keep the original scripted council, with its override stored in mush.toml."""
+    return set_flow(space, 'build', CLASSIC)
 
 
 def feature_done(folder):
@@ -162,9 +151,9 @@ def test_build_council_runs_every_step_and_stamps_at_the_end(space):
     judge_prompt = agents.calls[2][2].prompt
     assert "BEGIN PROPOSAL A" in judge_prompt and "BEGIN PROPOSAL B" in judge_prompt
     assert "plan 1" in judge_prompt and "plan 2" in judge_prompt
-    labels = run.data["results"]["1"]["labels"]
-    picked = next(r for r in run.data["results"]["0"]["replies"] if r["id"] == labels["A"])
-    assert run.data["results"]["3"]["writer"] == picked["agent"]  # the winner writes (both can write)
+    labels = run.data["nodes"]["judge"]["result"]["labels"]
+    picked = next(r for r in run.data["nodes"]["propose"]["result"]["replies"] if r["id"] == labels["A"])
+    assert run.data["nodes"]["write"]["result"]["writer"] == picked["agent"]  # the winner writes (both can write)
     write_prompt = agents.calls[3][2].prompt
     assert "write done into feature.txt" in write_prompt and "plan 1" not in write_prompt  # never sees proposals
     assert "BEGIN DIFF" in agents.calls[4][2].prompt and "+done" in agents.calls[4][2].prompt
@@ -178,12 +167,12 @@ def test_build_council_runs_every_step_and_stamps_at_the_end(space):
 
 def test_judge_is_anonymous_and_the_same_agent_twice_keeps_both_proposals(space):
     """M15: the same agent twice gives two invocations, two labels, two proposals."""
-    (space.root / "mush.toml").write_text(CONFIG.replace('propose = ["a", "b"]', 'propose = ["a", "a"]'),
+    (space.root / "mush.toml").write_text(config_text(MODELS, by_role({**ROLES, "propose": ["a", "a"]}), TEAM),
                                           encoding="utf-8")
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
     agents = build_agents()
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
-    replies = run.data["results"]["0"]["replies"]
+    replies = run.data["nodes"]["propose"]["result"]["replies"]
     assert len({r["id"] for r in replies}) == 2 and {r["agent"] for r in replies} == {"a"}
     judge_prompt = agents.calls[2][2].prompt
     data = judge_prompt.split("## Proposals", 1)[1]
@@ -196,7 +185,7 @@ def test_a_failed_gate_starts_a_new_attempt_with_the_attempts_log(space):
     assert run.data["status"] == "done"
     second = [r for role, _, r in agents.calls if role == "write"][1].prompt
     assert "## Earlier attempts" in second and "feature.txt is 'wrong'" in second
-    assert [a["n"] for a in run.data["attempts"]["3"]] == [1, 2]
+    assert [a["n"] for a in run.data["attempts"]["write"]] == [1, 2]
 
 
 def test_every_attempt_failing_fails_the_run_without_a_stamp(space):
@@ -226,13 +215,13 @@ def test_weakened_tests_are_flagged_to_the_security_reviewers(space):
         return "RESULT: DONE\n"
     agents = build_agents(write=weaken)
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
-    assert any("new skip" in f for f in run.data["results"]["3"]["flags"])
+    assert any("new skip" in f for f in run.data["nodes"]["write"]["result"]["flags"])
     assert "new skip" in agents.calls[4][2].prompt
 
 
 def test_solo_runs_one_agent_without_a_judge(space):
     agents = build_agents()
-    run = engine.start(runtime(space, agents), "build", "x", Options(council=False, agent="b", yes=True))
+    run = engine.start(runtime(space, agents), "build", "x", Options(council=False, model="b", yes=True))
     assert run.data["status"] == "done"
     assert agents.roles() == ["propose", "write", "security"]
     assert {agent for _, agent, _ in agents.calls} == {"b"}
@@ -240,9 +229,9 @@ def test_solo_runs_one_agent_without_a_judge(space):
 
 
 def test_council_setting_and_the_flags(space):
-    text = CONFIG + '\n[flows]\nbuild = { council = false, agent = "a" }\n'
+    text = CONFIG + '\n[flows.build]\ncouncil = false\nsolo_model = "a"\n'
     (space.root / "mush.toml").write_text(text, encoding="utf-8")
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
     assert engine.describe(space, "build", Options())[0] == "build: solo (a)"
     assert engine.describe(space, "build", Options(council=True))[:3] == ["build: council", "1. propose: a, b",
                                                                           "2. judge: c"]
@@ -264,7 +253,7 @@ def test_waiting_for_approval_resumes_without_asking_again_and_refuses_changed_i
     """M19: a run resumes from its last step only with the inputs it started with."""
     agents = build_agents()
     run = engine.start(runtime(space, agents), "build", "x", Options())  # nobody to answer: it waits
-    assert run.data["status"] == "waiting" and run.data["step"] == 2
+    assert run.data["status"] == "waiting" and run.data["nodes"]["approve"]["status"] == "waiting"
     assert agents.roles() == ["propose", "propose", "judge"]
 
     (space.root / "notes").mkdir(exist_ok=True)
@@ -291,10 +280,10 @@ def test_the_same_command_again_resumes_or_starts_new_when_inputs_changed(space)
     waiting = engine.start(runtime(space, agents), "build", "other task", Options())
     (space.root / "mush.toml").write_text(CONFIG + "\n# changed\n", encoding="utf-8")
     said = []
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
     fresh = engine.start(runtime(space, agents, answers=[True], said=said), "build", "other task", Options())
-    assert fresh.id != waiting.id and fresh.data["status"] == "done"
-    assert any("inputs changed since it started (config); starting a new run" in line for line in said)
+    assert fresh.id == waiting.id and fresh.data["status"] == "done"
+    assert any("settings changed since the run started" in line for line in said)
 
 
 def test_no_to_approval_stops(space):
@@ -308,7 +297,7 @@ def test_the_diff_leaving_the_named_area_needs_its_leads(space):
     said = []
     run = engine.start(runtime(space, agents, answers=[True, False], said=said), "build", "x",
                        Options(areas=["db"]))
-    assert run.data["results"]["3"]["outside"] == ["workspace (lead: roman)"]
+    assert run.data["nodes"]["write"]["result"]["outside"] == ["workspace (lead: roman)"]
     assert run.data["status"] == "stopped" and "leaves the named areas" in run.data["reason"]
     assert stamps.lookup(space, source.tree(Path(run.data["folder"]))) is None
 
@@ -318,7 +307,7 @@ def test_the_diff_leaving_the_named_area_needs_its_leads(space):
         (request.trail / "feature.txt").write_text("done", encoding="utf-8")
         return "RESULT: DONE\n"
     run = engine.start(runtime(space, build_agents(write=in_db)), "build", "y", Options(areas=["db"], yes=True))
-    assert run.data["results"]["3"]["outside"] == ["workspace (lead: roman)"]  # feature.txt is outside db
+    assert run.data["nodes"]["write"]["result"]["outside"] == ["workspace (lead: roman)"]  # feature.txt is outside db
     assert run.data["status"] == "done"  # --yes: the person answered for the leads
 
 
@@ -379,8 +368,8 @@ def test_fix_goes_red_then_green_and_stamps(space):
     assert run.data["status"] == "done", run.data["reason"]
     assert agents.roles() == ["investigate", "investigate", "judge", "test-first", "write"]
     assert "No gate fails" in agents.calls[0][2].prompt  # the evidence gate passed before the test
-    assert run.data["results"]["4"]["test"]["path"] == "tests/test_calc.py"
-    assert "FAILED tests/test_calc.py::test_add" in run.data["results"]["4"]["red"]
+    assert run.data["nodes"]["test-first"]["result"]["test"]["path"] == "tests/test_calc.py"
+    assert "FAILED tests/test_calc.py::test_add" in run.data["nodes"]["test-first"]["result"]["red"]
     assert stamps.lookup(space, source.tree(Path(run.data["folder"]))) is not None
 
 
@@ -435,7 +424,7 @@ def test_test_first_is_judged_on_its_own_changes_not_on_earlier_work(space):
     dirty_trail(space)
     run = engine.start(runtime(space, fix_agents(), gate_on(calc_gate)), "fix", "x", Options(yes=True, trail="t"))
     assert run.data["status"] == "done", run.data["reason"]
-    assert "FAILED tests/test_calc.py::test_add" in run.data["results"]["4"]["red"]
+    assert "FAILED tests/test_calc.py::test_add" in run.data["nodes"]["test-first"]["result"]["red"]
 
 
 def test_test_first_on_a_dirty_trail_still_may_change_only_tests(space):
@@ -457,7 +446,7 @@ def test_a_writer_that_changes_nothing_on_a_dirty_trail_is_told_so(space):
     agents = fix_agents(write="RESULT: DONE\n")
     run = engine.start(runtime(space, agents, gate_on(calc_gate)), "fix", "x", Options(yes=True, trail="t"))
     assert run.data["status"] == "failed"
-    assert [a["gate"] for a in run.data["attempts"]["5"]] == ["the writer changed nothing"] * 3
+    assert [a["gate"] for a in run.data["attempts"]["write"]] == ["the writer changed nothing"] * 3
 
 
 # ------------------------------------------------------------------ plan and review
@@ -478,8 +467,8 @@ def test_plan_writes_the_register_and_the_plan(space):
     assert run.data["status"] == "done", run.data["reason"]
     assert agents.roles() == ["assess", "assess", "assess-judge", "planner"]
     assert agents.calls[0][2].trail == space.root
-    assert Path(run.data["results"]["1"]["output"]).read_text(encoding="utf-8").startswith("VERDICT: GO")
-    plan = Path(run.data["results"]["2"]["output"]).read_text(encoding="utf-8")
+    assert Path(run.data["nodes"]["assess-judge"]["result"]["output"]).read_text(encoding="utf-8").startswith("VERDICT: GO")
+    plan = Path(run.data["nodes"]["interview"]["result"]["output"]).read_text(encoding="utf-8")
     assert plan.startswith("# Plan: move the db\n\n## Goal") and "PLAN: READY" not in plan
     prompt = agents.calls[3][2].prompt
     assert "## Risk register\n\nVERDICT: GO" in prompt and "Not available: ask nothing" in prompt  # --yes
@@ -523,10 +512,10 @@ def test_the_interview_waits_without_a_terminal_and_resumes_without_asking_again
     agents = plan_agents(asking())
     run = engine.start(runtime(space, agents, replies=["Postgres 16"]), "plan", "move the db", Options())
     assert run.data["status"] == "waiting" and "the planner has questions" in run.data["reason"]
-    assert run.data["interview"]["2"] == [{"q": "Which database version runs in production?", "a": "Postgres 16"}]
+    assert run.data["interview"]["interview"] == [{"q": "Which database version runs in production?", "a": "Postgres 16"}]
     run = engine.resume(runtime(space, agents, answers=[True], replies=["no"]), "plan", run.id, Options())
     assert run.data["status"] == "done", run.data["reason"]
-    assert [x["a"] for x in run.data["interview"]["2"]] == ["Postgres 16", "no"]
+    assert [x["a"] for x in run.data["interview"]["interview"]] == ["Postgres 16", "no"]
     assert agents.roles().count("planner") == 2  # once before the wait, once with both answers
 
 
@@ -602,7 +591,7 @@ def test_a_dependency_line_updates_the_lockfile_before_the_gate(space):
                        "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert install.calls == [(Path(run.data["folder"]), ".", "uv lock")]
-    result = run.data["results"]["3"]
+    result = run.data["nodes"]["write"]["result"]
     assert result["installed"] == ["pyproject.toml"] and "uv.lock" in scan.files(result["diff"])
     assert "dependency changed in pyproject.toml; mush updated its lockfile" in said
 
@@ -620,18 +609,18 @@ def test_unknown_manifests_are_left_to_the_person_and_a_bad_line_fails_the_attem
     said = []
     run = engine.start(runtime(space, build_agents(write=dependency_writer("Cargo.toml")), said=said,
                                install=fake_install([])), "build", "x", Options(yes=True))
-    assert run.data["status"] == "done" and run.data["results"]["3"]["manual"] == ["Cargo.toml"]
+    assert run.data["status"] == "done" and run.data["nodes"]["write"]["result"]["manual"] == ["Cargo.toml"]
     assert "dependency changed in Cargo.toml; update its lockfile yourself (no install command)" in said
     agents = build_agents(write=dependency_writer(line="../outside/pyproject.toml six 1"))
     run = engine.start(runtime(space, agents, install=fake_install([])), "build", "y", Options(yes=True))
     assert run.data["status"] == "failed"
-    assert "is not a manifest the writer changed" in run.data["attempts"]["3"][0]["gate"]
+    assert "is not a manifest the writer changed" in run.data["attempts"]["write"][0]["gate"]
 
 
 def test_sandbox_install_config_adds_a_command(space):
     (space.root / "mush.toml").write_text(CONFIG + '\n[sandbox]\ninstall = { "Cargo.toml" = "cargo generate-lockfile" }\n',
                                           encoding="utf-8")
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
     install = fake_install([True])
     engine.start(runtime(space, build_agents(write=dependency_writer("Cargo.toml")), install=install), "build", "x",
                  Options(yes=True))
@@ -657,7 +646,7 @@ def test_build_with_the_real_gate_stamps_only_at_the_end(space):
                                          " and pathlib.Path('feature.txt').read_text() == 'done' else 1)\n",
                                          encoding="utf-8")
     publish(space, "gate")
-    space = ws.load(space.root)
+    space = classic(ws.load(space.root))
     from mush.flows import real_gate
     seen = []
 
@@ -687,7 +676,7 @@ def test_hub_trail_diff_names_each_repo(tmp_path):
     ws.init(tmp_path / "hub", [str(r) for r in remotes])
     space = ws.load(tmp_path / "hub")
     (space.root / "mush.toml").write_text((space.root / "mush.toml").read_text(encoding="utf-8")
-                                          + CONFIG.split("[workspace]")[0], encoding="utf-8")
+                                          + config_text(MODELS, by_role(ROLES)), encoding="utf-8")
     space = classic(ws.load(space.root))
 
     def both(agent, request, n):
@@ -696,9 +685,9 @@ def test_hub_trail_diff_names_each_repo(tmp_path):
         return "RESULT: DONE\n"
     run = engine.start(runtime(space, build_agents(write=both)), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert scan.files(run.data["results"]["3"]["diff"]) == ["api/feature.txt", "web/feature.txt"]
-    assert {o["repo"] for o in run.data["results"]["3"]["gate"]} == {"api", "web"}
-    assert all(o["stamp"] for o in run.data["results"]["3"]["gate"])
+    assert scan.files(run.data["nodes"]["write"]["result"]["diff"]) == ["api/feature.txt", "web/feature.txt"]
+    assert {o["repo"] for o in run.data["nodes"]["write"]["result"]["gate"]} == {"api", "web"}
+    assert all(o["stamp"] for o in run.data["nodes"]["write"]["result"]["gate"])
 
 
 def test_status_lists_runs_and_shows_events(space, monkeypatch, capsys):
@@ -724,7 +713,7 @@ def test_least_used_writer(space):
     agents = build_agents(judge="VERDICT: HYBRID\n\n## Instructions for the writer\n\nwrite done\n")
     first = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     second = engine.start(runtime(space, agents), "build", "y", Options(yes=True))
-    assert [first.data["results"]["3"]["writer"], second.data["results"]["3"]["writer"]] == ["a", "b"]
+    assert [first.data["nodes"]["write"]["result"]["writer"], second.data["nodes"]["write"]["result"]["writer"]] == ["a", "b"]
 
 
 # ------------------------------------------------------------------ scan

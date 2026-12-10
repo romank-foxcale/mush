@@ -384,11 +384,17 @@ def sync_style(workspace: Workspace) -> tuple[str, str]:
     """The style for AGENTS.md, fetched again when it is a URL. When the fetch fails, the cached copy is used and a
     warning says so; with no copy either, the built-in default is used."""
     try:
-        return style.load(workspace.config, refresh=True), ""
+        text = style.load(workspace.config, refresh=True)
     except style.StyleError as error:
         cached = style.choice(workspace.config).startswith("https://") and (workspace.root / style.CACHE).is_file()
         used = "the cached copy" if cached else "the built-in style"
         return style.safe(workspace.config), f"{error}; using {used}"
+    if style.choice(workspace.config, "to_user").startswith("https://"):  # keep the copy that calls read
+        try:
+            style.load(workspace.config, refresh=True, slot="to_user")
+        except style.StyleError as error:
+            return text, f"{error}; to_user uses the cached copy or the built-in style"
+    return text, ""
 
 
 def demoted(text: str) -> str:

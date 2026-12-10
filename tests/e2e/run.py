@@ -33,17 +33,74 @@ IMAGE = "python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f7
 AGENTS = """[defaults]
 base_url = "http://localhost:8787"
 
-[agents]
-claude = { cli = "claude", model = "claude-sonnet-5-5" }
-gpt = { cli = "codex", model = "gpt-6.1-sol", base_url = "http://localhost:8787/v1" }
+[models.claude]
+cli = "claude"
+model = "claude-sonnet-5-5"
 
-[roles]
-propose = ["claude", "gpt"]
-review = ["claude", "gpt"]
-assess = ["claude", "gpt"]
-judge = "claude"
-triage = "claude"
-note = "claude"
+[models.gpt]
+cli = "codex"
+model = "gpt-6.1-sol"
+base_url = "http://localhost:8787/v1"
+
+[agents.propose]
+prompt = "builtin:propose"
+tools = "read"
+model = ["claude", "gpt"]
+
+[agents.investigate]
+prompt = "builtin:investigate"
+tools = "read"
+model = ["claude", "gpt"]
+
+[agents.review]
+prompt = "builtin:review"
+tools = "read"
+model = ["claude", "gpt"]
+
+[agents.check]
+prompt = "builtin:check"
+tools = "read"
+model = ["claude", "gpt"]
+
+[agents.assess]
+prompt = "builtin:assess"
+tools = "read"
+model = ["claude", "gpt"]
+
+[agents.judge]
+prompt = "builtin:judge"
+tools = "read"
+model = "claude"
+
+[agents.assess-judge]
+prompt = "builtin:assess-judge"
+tools = "read"
+model = "claude"
+
+[agents.plan-judge]
+prompt = "builtin:plan-judge"
+tools = "read"
+model = "claude"
+
+[agents.review-judge]
+prompt = "builtin:review-judge"
+tools = "read"
+model = "claude"
+
+[agents.check-judge]
+prompt = "builtin:check-judge"
+tools = "read"
+model = "claude"
+
+[agents.triage]
+prompt = "builtin:triage"
+tools = "read"
+model = "claude"
+
+[agents.note]
+prompt = "builtin:note"
+tools = "read"
+model = "claude"
 
 [plugins]
 use = ["stats"]
@@ -152,13 +209,14 @@ class E2E:
             self.failures.append(f"{label}: ESCAPE? new entries next to the workspaces: {set(outside) - self.expected_top}")
         if run.get("council"):  # lost proposal
             asked = {"propose", "investigate", "assess", "review", "security"}
-            for index, result in run["results"].items():
+            for node, state in run["nodes"].items():
+                result = state.get('result', {})
                 if result.get("role") in asked:
                     events = (Path(space / ".mush" / "runs" / run["id"]) / "events.jsonl").read_text(encoding="utf-8")
                     dropped = events.count(" dropped: ")
                     if len(result["replies"]) + dropped < 2:
-                        self.failures.append(f"{label}: LOST PROPOSAL in step {int(index) + 1}")
-        for outcome in [o for r in run["results"].values() for o in r.get("gate", [])]:
+                        self.failures.append(f"{label}: LOST PROPOSAL in node {node}")
+        for outcome in [o for state in run["nodes"].values() for o in state.get('result', {}).get("gate", [])]:
             if outcome.get("stamp"):  # false pass: the stamped tree passes outside mush too
                 folder = Path(run["repos"][outcome["repo"]])
                 check = subprocess.run(f"{sys.executable} -m unittest discover -s tests -t .", shell=True, cwd=folder,
@@ -213,13 +271,13 @@ class E2E:
         self.push(space)
         self.mush("w1 check cold", space, "check", "--no-cache")
         self.mush("w1 check warm", space, "check")
-        self.mush("w1 plan solo", space, "plan", "--solo", "--agent", "claude", "--yes", "Add a currency field to "
+        self.mush("w1 plan solo", space, "plan", "--solo", "--model", "claude", "--yes", "Add a currency field to "
                   "prices: total() returns an amount with a currency code.")
         self.after_flow("w1 plan solo", space, [space])
         self.mush("w1 fix council", space, "fix", "--yes", "total() gives the wrong result for any non-zero discount: "
                   "total([100], 10) returns 0.0 instead of 90.0.")
         self.after_flow("w1 fix council", space, [space])
-        self.mush("w1 build solo", space, "build", "--solo", "--agent", "gpt", "--yes", "Add average(prices) to "
+        self.mush("w1 build solo", space, "build", "--solo", "--model", "gpt", "--yes", "Add average(prices) to "
                   "prices.py: the mean rounded to cents; ValueError for an empty list. Add unit tests.")
         self.after_flow("w1 build solo", space, [space])
         paste = f"Meeting notes 2026-11-27: the team agreed that someone must add a CHANGELOG to the shop repo. {MARKER}"
@@ -253,7 +311,7 @@ class E2E:
         self.mush("w2 build council", space, "build", "--yes", "--area", "web", "label(amount) in web/web.py must "
                   "format the amount with two decimals: label(3) returns '3.00 EUR'. Update the tests.")
         self.after_flow("w2 build council", space, bases)
-        self.mush("w2 fix solo", space, "fix", "--solo", "--agent", "claude", "--yes", "label() in web/web.py "
+        self.mush("w2 fix solo", space, "fix", "--solo", "--model", "claude", "--yes", "label() in web/web.py "
                   "accepts negative amounts; it must raise ValueError for them. Add a test.", ok=(0, 1))
         self.after_flow("w2 fix solo", space, bases)
         trail = self.latest_run(space)["trail"]
@@ -270,7 +328,7 @@ class E2E:
         self.mush("review init", space, "init")
         self.mush("review council", space, "review", "4")
         self.after_flow("review council", space, [space])
-        self.mush("review solo", space, "review", "4", "--solo", "--agent", "gpt")
+        self.mush("review solo", space, "review", "4", "--solo", "--model", "gpt")
         self.after_flow("review solo", space, [space])
 
 

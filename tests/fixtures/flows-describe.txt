@@ -1,0 +1,48 @@
+build: council
+1. draft (the plan): c
+2. critique: a, b
+3. approve
+4. write write (retries = 2, gate = True)
+5. review loop: a, c, judge c, up to 3 round(s)
+build: council
+1. draft (the plan): c
+2. critique: a, b
+3. approve
+4. write write (retries = 2, gate = True)
+5. review loop: a, c, judge c, up to 3 round(s)
+build: solo (b)
+1. draft (the plan): b
+2. critique: skipped (solo)
+3. approve
+4. write write (retries = 2, gate = True)
+5. review loop: b, up to 3 round(s)
+fix: council
+1. gate (evidence = True)
+2. investigate: a, b
+3. judge: c
+4. approve
+5. write test-first (red = True)
+6. write write (retries = 2, gate = True, keep_test = True)
+fix: solo (b)
+1. gate (evidence = True)
+2. investigate: b
+3. judge: skipped (solo)
+4. approve
+5. write test-first (red = True)
+6. write write (retries = 2, gate = True, keep_test = True)
+plan: council
+1. assess: a, b
+2. assess-judge: c
+3. interview planner (rounds = 2)
+4. approve
+plan: solo (b)
+1. assess: b
+2. assess-judge: skipped (solo)
+3. interview planner (rounds = 2)
+4. approve
+review: council
+1. review: a, c
+2. review-judge: c
+review: solo (b)
+1. review: b
+2. review-judge: skipped (solo)

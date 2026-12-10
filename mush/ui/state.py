@@ -1,0 +1,251 @@
+"""Settings editor: state."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from mush.ui.common import write_result
+from mush.flows import conditions
+
+def project(path: Path) -> str:
+    """The project name: the hub folder without `_mush` (di_mush/mush.toml -> di), or the file name (mock_mush.toml -> mock)."""
+    name = path.parent.name if path.name == "mush.toml" else path.stem
+    return name.removesuffix("_mush") or name
+
+
+def state(path: Path) -> dict[str, Any]:
+    from mush.tomledit import EFFORTS, KEY_HINT, ONE, PROVIDERS, SECTIONS, STYLE_ORDER, TOOLS, TRIGGERS, digest, parse_text, read_file, sec_text
+    from mush.ui.adapt import ADAPT_WRITER, runnable
+    from mush.ui.catalog import model_list, models_for, read_catalog
+    from mush.ui.common import check, context, gate_warnings, skills_use
+    from mush.ui.forms import hook_users
+    from mush.ui.gates import gate_state, gates_text
+    from mush.ui.prompts import prompt_list, style_info
+    from mush.ui.repos import musher_state, mushers_text, repo_state, repos_text
+    from mush.ui.skills import skill_list, skill_users
+    raw, _, text = read_file(path)
+    parsed = parse_text(text)
+    catalog, catalog_problem = read_catalog()
+    ctx = context(path.parent)
+    out: dict[str, Any] = {"path": str(path), "project": project(path), "base": digest(raw), "problem": parsed.problem,
+                           "errors": [] if parsed.problem else check(parsed.data, path.parent),
+                           "warnings": [] if parsed.problem else [
+                               
+                               *gate_warnings(parsed.data)],
+                           "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
+                           "models": [], "agents": [], "flows": [], "hooks": [], "style": {"values": {}, "info": {}, "comment": ""},
+                           "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text),
+                                     "mushers": mushers_text(text)},
+                           "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
+                           "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
+                           "triggers": TRIGGERS}
+    out["skill_items"] = skill_list(path.parent)
+    use = skills_use(parsed.data)
+    out["use"], out["use_block"] = use, isinstance(parsed.data.get("skills"), dict)
+    for item in out["skill_items"]:
+        item["users"] = [] if item.get("hidden_by") else skill_users(parsed.data, item["ref"])
+        item["in_use"] = item["ref"] in use and not item.get("hidden_by")
+    out["prompt_items"] = prompt_list(parsed.data, path.parent)
+    if not parsed.problem:
+        for sec in ("models", "agents"):
+            for name, block in parsed.blocks[sec].items():
+                out[sec].append({"name": name, "spec": parsed.data[sec][name], "comment": block.comment,
+                                 "line": block.start + 1})
+        for name, block in parsed.blocks["hooks"].items():
+            out["hooks"].append({"name": name, "spec": parsed.data["hooks"][name], "comment": block.comment,
+                                 "line": block.start + 1, "users": hook_users(parsed.data, name)})
+        from mush.flows.engine import BUILTIN
+        for name, block in parsed.blocks["flows"].items():
+            flow = parsed.data["flows"][name]
+            if isinstance(flow, dict) and "nodes" in flow:   # `customized`: it overrides the built-in flow of this name
+                out["flows"].append({"name": name, "spec": flow, "comment": block.comment, "line": block.start + 1,
+                                     "customized": (BUILTIN / f"{name}.toml").is_file()})
+        import tomllib
+        from mush.flows.engine import BUILTIN
+        for source in sorted(BUILTIN.glob('*.toml')):
+            settings = parsed.data.get('flows', {}).get(source.stem, {})
+            if isinstance(settings, dict) and 'nodes' not in settings:
+                spec = tomllib.loads(source.read_text(encoding='utf-8')) | settings
+                out['flows'].append({'name': source.stem, 'spec': spec, 'builtin': True, 'comment': ''})
+        values = parsed.data.get("style", {})
+        out["style"] = {"values": values, "comment": "",
+                        "info": {k: style_info(values.get(k), path.parent) for k in STYLE_ORDER}}
+    models = parsed.data.get("models") if isinstance(parsed.data.get("models"), dict) else {}
+    out["adapt"] = {"writer": ADAPT_WRITER,
+                    "models": [{"name": n, "model": v.get("model", ""), "reason": runnable(v) or ""}
+                               for n, v in models.items() if isinstance(v, dict)]}
+    out["options"] = {"providers": {k: list(v) for k, v in PROVIDERS.items()},
+                      "efforts": {k: list(v) for k, v in EFFORTS.items()},
+                      "models": models_for(parsed.data, catalog),
+                      "model_list": model_list(models_for(parsed.data, catalog)),
+                      "key_hint": KEY_HINT, "tools": list(TOOLS)}
+    from mush.config import Config
+    from mush.flows import prompts
+    from mush.migrate import active_runs
+    from mush.ui.adapt import container_problem
+    out['active_runs'] = [{'id': d.get('id', f.name), 'status': d['status'], 'flow': d.get('flow', '')}
+                          for f, d in active_runs(path.parent)]
+    out['adapt']['problem'] = container_problem(Config(path, parsed.data))
+    out['default_agents'] = prompts.defaults(Config(path, parsed.data))
+    return out
+
+
+@write_result
+def apply(path: Path, sec: str, op: str, name: str | None, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    from mush.tomledit import LOCK, ONE, _err, atomic_write, block_text, changed_lines, digest, file_diff, read_file, save, sec_text
+    from mush.ui.forms import run_op
+    from mush.ui.prompts import snapshot_prompt
+    with LOCK:
+        raw, bom, text = read_file(path)
+        from mush.tomledit import require_base
+        require_base(path, payload)
+        base = payload.get("base")
+        if base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        result = run_op(text, sec, op, name, payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            if result.target is not None:
+                body["preview"] = block_text(result.text, sec, result.target)
+                body["changed"] = changed_lines(block_text(text, sec, name) if op == "edit" or sec in ONE else "",
+                                                body["preview"])
+            else:
+                body["preview"], body["changed"] = sec_text(result.text, sec), []
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            for file_path, content in result.writes:
+                snapshot_prompt(path.parent, file_path, content)
+                atomic_write(file_path, content.encode("utf-8"))
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+@write_result
+def apply_gate(path: Path, op: str, repo: str, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """Add, edit or delete the default gate (`repo` is "") or the gate of one repo."""
+    from mush.tomledit import LOCK, Result, _err, atomic_write, changed_lines, digest, file_diff, read_file, save
+    from mush.ui.gates import gate_file_plan, gate_run, gate_text
+    with LOCK:
+        raw, bom, text = read_file(path)
+        from mush.tomledit import require_base
+        require_base(path, payload)
+        base = payload.get("base")
+        if base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        plan: list[tuple[Path, str]] = []
+        file_errors: list[dict[str, Any]] = []
+        if op != "delete" and "files" in payload:
+            moved = payload.get("new_repo")
+            where = moved if op == "edit" and repo and isinstance(moved, str) and moved else repo
+            plan, file_errors = gate_file_plan(path.parent, where, payload["files"])
+        result = gate_run(text, op, repo, payload, path.parent)
+        if file_errors:   # nothing is written when a file is refused
+            result = Result(False, 422, [*file_errors, *result.errors], result.text, target=result.target)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.text is not None:
+            moved = payload.get("new_repo")
+            body["preview"] = gate_text(result.text, moved if op == "edit" and repo and isinstance(moved, str) and moved else repo)
+            body["changed"] = changed_lines(gate_text(text, repo), body["preview"])
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            for file, content in plan:   # the files first: a gate must not point at a file that is not there
+                atomic_write(file, content.encode("utf-8"))
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+            body["written"] = [str(f.relative_to(path.parent.resolve())).replace("\\", "/") for f, _ in plan]
+        return (200 if result.ok else result.status), body
+
+
+@write_result
+def apply_repo(path: Path, op: str, name: str | None, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """Add, edit (or rename) or delete one repo line of `[repos]`."""
+    from mush.tomledit import LOCK, _err, changed_lines, digest, file_diff, read_file, save
+    from mush.ui.repos import repo_run, repos_text
+    with LOCK:
+        raw, bom, text = read_file(path)
+        from mush.tomledit import require_base
+        require_base(path, payload)
+        base = payload.get("base")
+        if base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        result = repo_run(text, op, name, payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            body["preview"] = repos_text(result.text)
+            body["changed"] = changed_lines(repos_text(text), body["preview"])
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+@write_result
+def apply_musher(path: Path, payload: dict[str, Any], dry: bool, op: str = "add", name: str | None = None) -> tuple[int, dict[str, Any]]:
+    """Add, edit (or rename) or delete one musher line of `[mushers]`; op `workspace` sets `[workspace] lead`."""
+    from mush.tomledit import LOCK, _err, changed_lines, digest, file_diff, read_file, save
+    from mush.ui.repos import musher_change, musher_run, mushers_text, workspace_change
+    with LOCK:
+        raw, bom, text = read_file(path)
+        from mush.tomledit import require_base
+        require_base(path, payload)
+        base = payload.get("base")
+        if base != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        if op == "add":
+            result = musher_run(text, payload, path.parent)
+        elif op == "workspace":
+            result = workspace_change(text, payload, path.parent)
+        else:
+            result = musher_change(text, op, name or "", payload, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            body["preview"] = mushers_text(result.text)
+            body["changed"] = changed_lines(mushers_text(text), body["preview"])
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body
+
+
+@write_result
+def apply_flow_reset(path: Path, name: str, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """"Back to built-in": remove the `[flows.<name>]` block of a customized built-in flow."""
+    from mush.migrate import active_runs
+    from mush.tomledit import LOCK, NAME, _err, digest, file_diff, parse_text, read_file, require_base, save
+    from mush.ui.forms import run_op
+    with LOCK:
+        raw, bom, text = read_file(path)
+        require_base(path, payload)
+        if payload.get("base") != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        from mush.flows.engine import BUILTIN
+        if not NAME.fullmatch(name) or not (BUILTIN / f"{name}.toml").is_file():
+            return 404, {"ok": False, "errors": [_err("flow", f"'{name}' is not a built-in flow, so there is nothing to go back to")]}
+        parsed = parse_text(text)
+        flow = parsed.data.get("flows", {}).get(name) if not parsed.problem else None
+        if not isinstance(flow, dict) or "nodes" not in flow:
+            return 409, {"ok": False, "errors": [_err("flow", f"the flow '{name}' is not customized")]}
+        running = [d.get("id", f.name) for f, d in active_runs(path.parent) if d.get("flow") == name]
+        if running:
+            return 409, {"ok": False, "used_by": {"runs": running},
+                         "errors": [_err("flow", f"cannot go back to built-in: a run of '{name}' is waiting or running ({', '.join(running)}); "
+                                                  "finish or stop it first")]}
+        result = run_op(text, "flows", "delete", name, {}, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body

@@ -246,8 +246,7 @@ def parse(reply: str) -> list[tuple[str, str]] | None:
 
 
 def agent_for(workspace: Workspace) -> str | None:
-    roles = workspace.config.data.get("roles", {})
-    return roles.get("digest") or roles.get("note") or roles.get("judge") or next(iter(workspace.config.agents), None)
+    return workspace.config.default_model("digest", "note", "judge")
 
 
 def reminder(workspace: Workspace) -> str | None:
@@ -299,14 +298,15 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         return 3
     agent = agent_for(space)
     if agent is None:
-        print("no agent: add one to [agents]", file=sys.stderr)
+        print("no model: add one to [models]", file=sys.stderr)
         return 1
     runtime = ctx.runtime()
     run_ = runs.new(space, "sessions", f"digest {len(waiting)} session(s)", None, {})
     record = Recorder(run_)
 
     def call(role: str, prompt: str) -> str:
-        reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=600))
+        reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=600,
+                                            style=space.config.style_slot("digest")))
         record(role, reply)
         if not reply.ok:
             raise CallFailed(f"the {role} call failed: {reply.error[:300]}")

@@ -1,11 +1,13 @@
-"""Agent fallbacks ([agents] fallback): a failed call goes to the next agent of the chain, the person sees one
-switch line for it, an agent that failed is not asked again in the run, and a failed writer's edits are undone."""
+"""Model fallbacks (`fallback` in [models.<name>]): a failed call goes to the next model of the chain, the person
+sees one switch line for it, a model that failed is not asked again in the run, and a failed writer's edits are undone.
+A fallback entry is a model of its own, named `<model>/fallback<n>`."""
 
 from pathlib import Path
 
 import pytest
 
 from conftest import make_remote
+from helpers import by_role, config_text
 from mush import agents as agents_module
 from mush import workspace as ws
 from mush.agents import Access, Reply
@@ -16,20 +18,13 @@ from mush.workspace import git
 from test_flows import runtime
 from test_team_build import calls, job, team
 
-CONFIG = """
-[agents]
-a = { cli = "claude", model = "opus", effort = "high", fallback = ["d"] }
-b = { cli = "codex", model = "gpt", effort = "high", fallback = ["a"] }
-c = { cli = "cursor", model = "grok", fallback = ["a", "b"] }
-d = { cli = "claude", model = "sonnet", effort = "medium" }
-
-[roles]
-planner = "b"
-critique = ["a"]
-judge = "b"
-review = ["c", "c"]
-write = "a"
-"""
+A = {"cli": "claude", "model": "opus", "effort": "high"}
+B = {"cli": "codex", "model": "gpt", "effort": "high"}
+D = {"cli": "claude", "model": "sonnet", "effort": "medium"}
+MODELS = {"a": {**A, "fallback": [D]}, "b": {**B, "fallback": [A, D]},
+          "c": {"cli": "cursor", "model": "grok", "fallback": [A, B, D]}}
+ROLES = {"planner": "b", "critique": ["a"], "judge": "b", "review": ["c", "c"], "write": "a"}
+CONFIG = config_text(MODELS, by_role(ROLES))
 
 
 @pytest.fixture
@@ -61,15 +56,15 @@ def test_a_failed_reviewer_goes_to_its_fallback_never_the_writer_and_is_not_aske
     assert run.data["status"] == "done", run.data["reason"]
     checks = calls(agents, "check")
     used = [agent for agent, _ in checks]
-    assert set(used) - {"c"} == {"b"}  # a wrote the change: it never reviews it
-    assert {job(r) for agent, r in checks if agent == "b"} == {"BREAK CHECK", "TASK CHECK"}
+    assert set(used) - {"c"} == {"c/fallback2"}  # a wrote the change: its twin c/fallback1 never reviews it
+    assert {job(r) for agent, r in checks if agent == "c/fallback2"} == {"BREAK CHECK", "TASK CHECK"}
     assert used.count("c") in (1, 2)  # the two jobs run in parallel: both may ask c before it is marked down
     switches = run.data["switches"]
     assert switches and all(s.startswith("5. REVIEW (") for s in switches)
     assert any("Cursor: grok -> Codex: gpt high. REASON: usage limit reached (down until " in s for s in switches)
     assert any("agent switches in this run:" in line for line in said)
     instead = [c for c in run.data["calls"] if c.get("instead_of") == "c"]
-    assert instead and all(c["agent"] == "b" for c in instead)
+    assert instead and all(c["agent"] == "c/fallback2" for c in instead)
 
 
 def test_a_failed_writer_is_undone_and_its_fallback_writes(space):
@@ -80,8 +75,8 @@ def test_a_failed_writer_is_undone_and_its_fallback_writes(space):
     run = engine.start(runtime(space, failing(agents, {("write", "a"): "exit code 1: API Error 529"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert run.data["results"]["3"]["writer"] == "d"
-    assert "junk.txt" not in run.data["results"]["3"]["diff"]
+    assert run.data["nodes"]["write"]["result"]["writer"] == "a/fallback1"
+    assert "junk.txt" not in run.data["nodes"]["write"]["result"]["diff"]
     assert not (Path(run.data["folder"]) / "junk.txt").exists()
     assert run.data["switches"] == ["4. WRITE: Claude: opus high -> Claude: sonnet medium. "
                                     "REASON: exit code 1: API Error 529"]
@@ -92,8 +87,8 @@ def test_an_agent_that_failed_once_goes_straight_to_its_fallback(space):
     run = engine.start(runtime(space, failing(agents, {("critique", "a"): "timed out after 900 s"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert [agent for agent, _ in calls(agents, "critique")] == ["a", "d"]
-    assert [agent for agent, _ in calls(agents, "write")] == ["d"]  # a is down: no second try
+    assert [agent for agent, _ in calls(agents, "critique")] == ["a", "a/fallback1"]
+    assert [agent for agent, _ in calls(agents, "write")] == ["a/fallback1"]  # a is down: no second try
     assert run.data["switches"] == [
         "2. CRITIQUE (PLAN CHECK): Claude: opus high -> Claude: sonnet medium. REASON: timed out after 900 s",
         "4. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: failed earlier in this run "
@@ -105,30 +100,35 @@ def test_a_failed_planner_hands_the_plan_to_its_fallback_which_then_does_not_wri
     run = engine.start(runtime(space, failing(agents, {("draft", "b"): "429 Too Many Requests"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert run.data["results"]["0"]["planner"] == "a"
-    assert run.data["results"]["3"]["writer"] != "a"
+    assert run.data["nodes"]["draft"]["result"]["planner"] == "b/fallback1"  # the entry of a
+    # the entry of a planned, so a does not write; b is down in this run, so its next entry (sonnet) does
+    assert run.data["nodes"]["write"]["result"]["writer"] == "b/fallback2"
 
 
 def test_the_last_agent_of_the_chain_keeps_the_old_handling(space):
     """a and d both fail: d is the end of the chain, so its edits stay and the gate decides, as before fallbacks."""
     agents = team()
-    run = engine.start(runtime(space, failing(agents, {("write", "a"): "boom", ("write", "d"): "boom"})),
+    run = engine.start(runtime(space, failing(agents, {("write", "a"): "boom", ("write", "a/fallback1"): "boom"})),
                        "build", "add the feature", Options(yes=True))
-    assert [agent for agent, _ in calls(agents, "write")][:2] == ["a", "d"]
+    assert [agent for agent, _ in calls(agents, "write")][:2] == ["a", "a/fallback1"]
     assert run.data["switches"][0] == "4. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: boom"
-    assert run.data["attempts"]["3"][0]["result"] == "the writer failed: boom"
+    assert run.data["attempts"]["write"][0]["result"] == "the writer failed: boom"
 
 
-@pytest.mark.parametrize("agent, error", [
+@pytest.mark.parametrize("model, error", [
     ('{ cli = "claude", model = "m", effort = "turbo" }', "is not one of"),
-    ('{ cli = "cursor", model = "m", effort = "high" }', "only for claude and codex agents"),
-    ('{ cli = "claude", model = "m", fallback = "b" }', "a list of agent names"),
-    ('{ cli = "claude", model = "m", fallback = ["zz"] }', "unknown agent 'zz'"),
-    ('{ cli = "claude", model = "m", fallback = ["a"] }', "cannot be its own fallback"),
+    ('{ cli = "cursor", model = "m", effort = "high" }', "only for claude and codex models"),
+    ('{ cli = "claude", model = "m", fallback = "b" }', "a list of tables"),
+    ('{ cli = "claude", model = "m", fallback = ["b"] }', "a list of tables"),
+    ('{ cli = "claude", model = "m", fallback = [{ cli = "x", model = "m" }] }', "is not one of"),
+    ('{ cli = "claude", model = "m", fallback = [{ model = "m" }] }', "exactly one of 'cli' or 'api'"),
+    ('{ cli = "claude", model = "m", fallback = [{ cli = "claude", model = "m", fallback = [] }] }',
+     "unknown key 'fallback'"),
 ])
-def test_effort_and_fallback_are_checked(agent, error):
+def test_effort_and_fallback_are_checked(model, error):
     import tomllib
-    errors = validate(tomllib.loads(f'[agents]\na = {agent}\nb = {{ cli = "codex", model = "m", effort = "minimal" }}\n'))
+    text = f'[models]\na = {model}\nb = {{ cli = "codex", model = "m", effort = "minimal" }}\n'
+    errors = validate(tomllib.loads(text))
     assert any(error in e for e in errors), errors
 
 

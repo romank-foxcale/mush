@@ -30,6 +30,7 @@ from mush.sandbox import clean, logins
 from mush.sandbox.engine import AGENT_PLATFORM, AGENT_REPO, IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
 
 HOME = "/home/node"
+SKILLS_MOUNT = "/mush/skills"
 INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
                  "index.crates.io", "proxy.golang.org", "sum.golang.org"]
 CURSOR_HOSTS = [".cursor.sh", ".cursor.com"]  # D11: Cursor cannot use Headroom
@@ -71,6 +72,7 @@ class Call:
     login: str | None = None  # the agent's `login` key from mush.toml
     services_network: str | None = None  # gate only
     output: Path | None = None  # gate only: a writable folder mounted at /out
+    skills: Path | None = None  # the skills folder, mounted read-only at /mush/skills (not in a collect call or a gate)
     timeout: float = 600
     limits: Limits = field(default_factory=Limits)
     stdin: str | None = None  # sent to the command's standard input
@@ -146,6 +148,10 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
     else:
         mode = "" if call.kind in WRITES else ":ro"
         args += ["-v", f"{call.trail}:/trail{mode}", "-w", "/trail"]
+    if call.skills is not None:
+        if call.kind in (Kind.COLLECT, Kind.GATE):
+            raise SandboxError(f"a {call.kind.value} call mounts no skills")
+        args += ["-v", f"{call.skills}:{SKILLS_MOUNT}:ro"]
     if call.output is not None:
         if call.kind is not Kind.GATE:
             raise SandboxError("only a gate has an output folder")

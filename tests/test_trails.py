@@ -119,3 +119,35 @@ def test_bad_names_are_refused(tmp_path: Path, name: str):
 def test_missing_trail(tmp_path: Path):
     with pytest.raises(WorkspaceError, match="no trail"):
         trails.remove_trail(zero_repo(tmp_path), "nope")
+
+
+def test_hub_trail_gets_the_plan_that_the_task_names(tmp_path: Path):
+    workspace = hub(tmp_path)
+    plan = workspace.root / "plans" / "big.md"
+    plan.parent.mkdir()
+    plan.write_text("# Plan\n", encoding="utf-8")
+    trails.open_trail(workspace, "t")
+    folder = trails.root(workspace, "t")
+    copied, warnings = trails.copy_task_files(workspace, "Do `plans/big.md`, phase 3.", folder)
+    assert (copied, warnings) == (["plans/big.md"], [])
+    assert (folder / "plans" / "big.md").read_text(encoding="utf-8") == "# Plan\n"
+    trails.remove_trail(workspace, "t")
+    assert not folder.exists()  # the copy goes with the trail
+
+
+def test_hub_task_files_skip_missing_and_state_files(tmp_path: Path):
+    workspace = hub(tmp_path)
+    assert trails.task_files(workspace, "do plans/none.md and .mush/repos/api/README.md") == []
+
+
+@pytest.mark.parametrize("make", [zero_repo, one_repo])
+def test_repo_trail_warns_about_an_uncommitted_plan(tmp_path: Path, make):
+    workspace = make(tmp_path)
+    plan = workspace.root / "plans" / "big.md"
+    plan.parent.mkdir(exist_ok=True)
+    plan.write_text("# Plan\n", encoding="utf-8")
+    trails.open_trail(workspace, "t")
+    folder = next(iter(trails.open_trail(workspace, "t").values()))
+    copied, warnings = trails.copy_task_files(workspace, "do plans/big.md", folder)
+    assert copied == [] and len(warnings) == 1 and "plans/big.md is not committed" in warnings[0]
+    assert not (folder / "plans" / "big.md").exists()

@@ -87,7 +87,7 @@ def test_token_variable_is_passed_by_name_only(tmp_path):
 CONFIG = """
 [defaults]
 base_url = "http://localhost:8787"
-[agents]
+[models]
 claude = { cli = "claude", model = "m" }
 gpt    = { cli = "codex", model = "m", base_url = "http://127.0.0.1:8787/v1" }
 grok   = { cli = "cursor", model = "m", login = "wsl:~/.config/cursor/auth.json" }
@@ -116,14 +116,14 @@ def test_network_per_agent_and_kind():
     assert sandbox.network_for(conf(""), DOCKER, sc.Kind.INSTALL).hosts == sc.INSTALL_HOSTS
     assert sandbox.network_for(c, DOCKER, sc.Kind.GATE).hosts == []
     with pytest.raises(sandbox.SandboxError, match="only through Headroom"):
-        sandbox.network_for(conf('[agents]\nc = { cli = "claude", model = "m" }'), DOCKER, sc.Kind.READER, "c")
+        sandbox.network_for(conf('[models]\nc = { cli = "claude", model = "m" }'), DOCKER, sc.Kind.READER, "c")
     with pytest.raises(sandbox.SandboxError, match="not proved"):
         sandbox.network_for(c, DOCKER, sc.Kind.COLLECT, "gpt")
 
 
 @pytest.mark.parametrize("text, error", [
-    ('[agents]\na = { api = "openai", model = "m", login = "x" }',
-     'agents.a.login: a path to the CLI\'s login file ("wsl:~/..." inside WSL), only for cli agents'),
+    ('[models]\na = { api = "openai", model = "m", login = "x" }',
+     'models.a.login: a path to the CLI\'s login file ("wsl:~/..." inside WSL), only for CLI models'),
     ('[sandbox]\ninstall_hosts = "pypi.org"',
      'sandbox.install_hosts: a list of host names, e.g. ["pypi.org", ".npmjs.org"]'),
     ('[sandbox]\ninstall_hosts = ["https://pypi.org/simple"]',
@@ -236,3 +236,16 @@ def test_the_proxy_log_is_read_after_squid_stops(tmp_path):
 def test_no_proxy_log_is_no_lines(tmp_path):
     proxy, _ = proxy_with_log(tmp_path, None)
     assert proxy.log() == []
+
+
+@pytest.mark.parametrize("kind", [sc.Kind.READER, sc.Kind.WRITER])
+def test_the_skills_folder_is_mounted_read_only(tmp_path, kind):
+    skills = tmp_path / "skills"
+    args = args_for(kind, tmp_path, skills=skills)
+    assert f"{skills}:/mush/skills:ro" in mount(args)
+
+
+@pytest.mark.parametrize("kind", [sc.Kind.COLLECT, sc.Kind.GATE])
+def test_collect_and_gate_mount_no_skills(tmp_path, kind):
+    with pytest.raises(sandbox.SandboxError, match="mounts no skills"):
+        args_for(kind, tmp_path, skills=tmp_path)

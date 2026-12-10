@@ -1,0 +1,64 @@
+"""Settings and call assets frozen for the life of a graph run."""
+
+from copy import deepcopy
+import json
+import re
+import shutil
+
+from mush import style
+from mush.agents import skills
+from mush.config import Config
+from mush.flows import prompts, runs
+from mush.workspace import Workspace
+
+
+def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
+    folder = run.folder / 'snapshot'
+    folder.mkdir()
+    config = workspace.config
+    data = deepcopy(config.data)
+    data['agents'] = prompts.defaults(config)
+    used = {n[k] for n in graph['nodes'] for k in ('agent', 'judge') if k in n}
+    for node in graph['nodes']:
+        if node.get('agent') and 'loop' in node:
+            if prompts.agent_role(Config(config.path, data), node['agent']) == 'check':
+                used.add('check-judge')
+    refs = {}
+    for name in sorted(used):
+        agent = data['agents'][name]
+        path = prompts.agent_prompt(Config(config.path, data), name)
+        meta, _ = skills.split(path)
+        own = agent.get('skills', re.findall(r'[\w:./-]+', meta.get('skills', '')))
+        for ref in own:
+            if ref not in refs:
+                base = skills.slug(ref)
+                target, count = base, 1
+                while target in refs.values():
+                    count += 1
+                    target = f'{base}-{count}'
+                refs[ref] = target
+        agent['skills'] = [f'project:{refs[ref]}' for ref in own]
+        target = folder / 'prompts' / f'{name}.md'
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(path, target)
+        agent['prompt'] = f'prompts/{name}.md'
+    for ref, target in refs.items():
+        shutil.copytree(skills.folder_of(ref, workspace.root), folder / 'skills' / target)
+    data['style'] = {}
+    for slot in style.SLOTS:
+        text = style.safe(config, slot)
+        target = folder / f'style-{slot}.md'
+        target.write_text(text, encoding='utf-8', newline='\n')
+        data['style'][slot] = f'./{target.name}' if text else 'none'
+    frozen = {'config': data, 'graph': graph}
+    (folder / 'config.json').write_text(json.dumps(frozen, indent=2), encoding='utf-8', newline='\n')
+    original = config.path.read_text(encoding='utf-8-sig') if config.path else ''
+    run.data['settings_hash'] = runs.digest(original)
+    run.save()
+    return load(workspace, run)[0]
+
+
+def load(workspace: Workspace, run: runs.Run) -> tuple[Workspace, dict]:
+    path = run.folder / 'snapshot' / 'config.json'
+    frozen = json.loads(path.read_text(encoding='utf-8'))
+    return Workspace(workspace.root, Config(path, frozen['config'])), frozen['graph']

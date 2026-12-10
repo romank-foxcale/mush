@@ -252,12 +252,12 @@ def test_stats_counts_wins_gate_passes_and_tokens(tmp_path):
     from test_flows import classic
     space = classic(ws.load(space.root))
     first = engine.start(runtime(space, build_agents()), "build", "one", Options(yes=True))
-    second = engine.start(runtime(space, build_agents()), "build", "two", Options(council=False, agent="b", yes=True))
+    second = engine.start(runtime(space, build_agents()), "build", "two", Options(council=False, model="b", yes=True))
     table = stats.collect(space)
-    pick = first.data["results"]["1"]["pick"]
+    pick = first.data["nodes"]["judge"]["result"]["pick"]
     assert table[pick]["wins"] == 1 and sum(r["wins"] for r in table.values()) == 1
     assert table["a"]["judged"] == 1 and table["b"]["judged"] == 1  # the solo run had no judge
-    writer = first.data["results"]["3"]["writer"]
+    writer = first.data["nodes"]["write"]["result"]["writer"]
     assert table["b"]["green"] == 1 + (writer == "b") and table["b"]["writes"] == 1 + (writer == "b")
     assert table["c"]["calls"] == 3  # the judge, one security review and the security summary
     assert sum(r["calls"] for r in table.values()) == 7 + 3
@@ -306,8 +306,8 @@ def test_external_plugins_load_and_bad_ones_are_skipped(monkeypatch):
 def test_config_checks_plugins_use():
     assert cfg.validate({"plugins": {"use": "stats"}}) == [
         'plugins.use: a list of plugin names, e.g. ["stats", "learn", "threads"]']
-    assert cfg.validate({"plugins": {"use": ["stats"]}, "agents": {"g": {"api": "openai", "model": "m"}},
-                         "roles": {"learn": "g"}}) == []
+    assert cfg.validate({"plugins": {"use": ["stats"]}, "models": {"g": {"api": "openai", "model": "m"}},
+                         "agents": {"learn": {"prompt": "builtin:learn", "model": "g"}}}) == []
 
 
 def test_a_pr_longer_than_one_page_is_reported_not_dropped_silently(pr_space):

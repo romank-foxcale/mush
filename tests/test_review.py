@@ -124,7 +124,7 @@ def test_the_comment_language_comes_from_the_config_and_none_writes_no_file(tmp_
 def test_solo_review_has_no_judge(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
     team = agents()
-    run = review.review(runtime(space, team), "7", Options(council=False, agent="a"), run_gh=fake_gh)
+    run = review.review(runtime(space, team), "7", Options(council=False, model="a"), run_gh=fake_gh)
     assert run.data["status"] == "done" and team.roles() == ["review"]
     assert "FINDINGS: 1" in (run.folder / "review.md").read_text(encoding="utf-8")
 
@@ -145,7 +145,7 @@ def test_text_before_the_format_line_is_cut_not_the_review_dropped(tmp_path):
                   review_judge=JUDGE)
     run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
     assert run.data["status"] == "done" and judge_reviews(team) == 2 and "warnings" not in run.data
-    assert all(r["text"].startswith("FINDINGS: 1") for r in run.data["results"]["0"]["replies"])
+    assert all(r["text"].startswith("FINDINGS: 1") for r in run.data["nodes"]["review"]["result"]["replies"])
     assert team.roles().count("review") == 2  # no second call needed
 
 

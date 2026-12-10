@@ -1,0 +1,385 @@
+"""`mush migrate`: rewrite a mush.toml from the old shape to the new one (plan: ui-integration, U1 and U12).
+
+The old shape: `[agents]` held the models, `[roles]` named the agents of each role, `[flows] build = { ... }` held the
+flow settings and `[style] file` held one style. The new shape: `[models.<name>]` (a fallback chain and an escalate
+written inline), `[agents.<name>]` (a job: prompt, skills, output, tools, style, model), `[flows.<name>]` and
+`[style] to_agents, to_user` (SPEC: Config).
+
+The text is edited block by block with `mush.tomledit`: comments, blank lines and every block that does not change stay
+as they are. The old file is kept as `mush.toml.pre-migrate.bak`, and the result is checked with `config.problems`
+before anything is written.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from mush import config as cfg
+from mush import tomledit as te
+from mush.agents import skills as skill_files
+from mush.flows import prompts, runs
+
+BACKUP = "mush.toml.pre-migrate.bak"
+ACTIVE = ("waiting", "running", "blocked")  # runs that cannot resume after the switch (plan U12)
+# the old [roles] key -> the agents that now hold its model (plan: Format map)
+AGENTS_OF = {
+    "propose": ["propose", "investigate"], "review": ["review", "check"], "write": ["writer", "test-first"],
+    "judge": ["judge", "assess-judge", "plan-judge", "review-judge", "check-judge"],
+    "planner": ["draft", "planner"], "assess": ["assess"], "critique": ["critique"], "triage": ["triage"],
+    "learn": ["learn"], "note": ["note"], "digest": ["digest"]}
+PROMPT_OF = {"writer": "write"}  # the agent -> its `mush/roles/<file>.md`; the other agents have the same name
+USER_STYLE = {"note", "digest"}  # the replies the person reads
+MODEL_ORDER = ("cli", "api", "model", "base_url", "key_env", "login", "effort", "escalate", "fallback")
+ENTRY_ORDER = MODEL_ORDER[:7]
+FLOW_ORDER = ("council", "solo_model", "comments")
+
+
+class MigrateError(Exception):
+    pass
+
+
+@dataclass
+class Result:
+    text: str
+    notes: list[str] = field(default_factory=list)  # for the person: what mush could not do alone
+    changed: bool = False
+
+
+def _entry(spec: dict[str, Any]) -> dict[str, Any]:
+    return {k: spec[k] for k in ENTRY_ORDER if k in spec}
+
+
+def fallback_chain(agents: dict[str, Any], name: str) -> list[str]:
+    """The old order of `Flow.fallbacks`: the agent's list, then the lists of those, each name once."""
+    order: list[str] = []
+    queue = list(agents[name].get("fallback", []))
+    while queue:
+        other = queue.pop(0)
+        if other != name and other not in order and other in agents:
+            order.append(other)
+            queue += agents[other].get("fallback", [])
+    return order
+
+
+def escalate_entry(agents: dict[str, Any], name: str) -> dict[str, Any] | None:
+    """`{ effort = ".." }` when the stronger agent is the same model with more effort, else the agent's own entry."""
+    target = agents.get(agents[name].get("escalate"))
+    if target is None:
+        return None
+    own, other = _entry(agents[name]), _entry(target)
+    if {k: v for k, v in other.items() if k != "effort"} == {k: v for k, v in own.items() if k != "effort"} \
+            and "effort" in other:
+        return {"effort": other["effort"]}
+    return other
+
+
+def model_items(agents: dict[str, Any], name: str) -> list[tuple[str, Any]]:
+    spec = agents[name]
+    items: dict[str, Any] = _entry(spec)
+    escalate = escalate_entry(agents, name) if "escalate" in spec else None
+    if escalate is not None:
+        items["escalate"] = escalate
+    chain = [_entry(agents[other]) for other in fallback_chain(agents, name)]
+    if chain:
+        items["fallback"] = chain
+    extra = {k: v for k, v in spec.items() if k not in MODEL_ORDER}
+    return [*[(k, items[k]) for k in MODEL_ORDER if k in items], *extra.items()]
+
+
+def agent_items(agent: str, model: Any) -> tuple[list[tuple[str, Any]], list[str]]:
+    """The block of a built-in agent: its prompt, skills, output, tools and style from the role file, and the model."""
+    role = PROMPT_OF.get(agent, agent)
+    meta, _ = skill_files.split(prompts.ROLES / f"{role}.md")
+    names = re.findall(r"[\w-]+", meta.get("skills", ""))
+    items: list[tuple[str, Any]] = [("prompt", f"builtin:{role}")]
+    if names:
+        items.append(("skills", names))
+    pattern = prompts.HEADERS.get(role, "")
+    found = re.match(r"[A-Z]+:", pattern)
+    if found:  # the first word of the reply format; a built-in prompt keeps its exact pattern
+        items.append(("output", found.group(0)))
+    items.append(("tools", "write" if meta.get("access") == "write" else "read"))
+    if agent in USER_STYLE:
+        items.append(("style", "user"))
+    items.append(("model", model))
+    return items, names
+
+
+def _parts(line: te.Line) -> tuple[str, str, str, str]:
+    """(indent, `=` with its spaces, value text, comment with the spaces before it) of a `key = value` line. The
+    comment is the one `tomledit` found, so a `#` inside a string is not cut."""
+    text = line.text.rstrip("\r\n")
+    body = text[:len(text) - len(line.comment)] if line.comment else text
+    spaces = body[len(body.rstrip()):]
+    body = body.rstrip()
+    match = re.match(r"^(\s*)[^=]+?(\s*=\s*)(.*)$", body, re.S)
+    if match is None:
+        return "", " = ", body, ""
+    return match.group(1), match.group(2), match.group(3), (spaces + line.comment) if line.comment else ""
+
+
+def _rewrite(line: te.Line, key: str, newline: str) -> te.Line:
+    """The same line under another key; the spacing, the value and the comment stay."""
+    indent, eq, value, tail = _parts(line)
+    return te.Line("kv", f"{indent}{key}{eq}{value}{tail}{newline}", key=key, comment=line.comment)
+
+
+def migrate_text(text: str, root: Path | None = None) -> Result:
+    """The old text in the new shape. A file that is already new comes back as it is, with `changed` False."""
+    try:
+        data = tomllib.loads(text.removeprefix(te.BOM))
+    except tomllib.TOMLDecodeError as error:
+        raise MigrateError(f"not valid TOML: {error}") from None
+    parsed = te.parse(text)
+    nl = parsed.newline
+    flat_flows = any(b.path == ("flows",) and any(ln.kind == "kv" for ln in b.lines) for b in parsed.blocks)
+    if not cfg.old_format(data) and not flat_flows:
+        return Result(text)  # already the new shape: not one byte changes
+    notes: list[str] = []
+    old_agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
+    models = {n: s for n, s in old_agents.items() if isinstance(s, dict) and ({"cli", "api"} & set(s))}
+    roles = data.get("roles", {}) if isinstance(data.get("roles"), dict) else {}
+    out: list[te.Block] = []
+    used_skills: list[str] = []
+    agent_blocks: list[te.Block] = []
+    for role, value in roles.items():
+        if role not in AGENTS_OF:
+            notes.append(f"[roles] {role}: not a known role; it is dropped")
+            continue
+        for n, agent in enumerate(AGENTS_OF[role]):
+            items, names = agent_items(agent, value)
+            used_skills += [s for s in names if s not in used_skills]
+            comment = ""
+            if n == 0:
+                line = next((b.get(role) for b in parsed.blocks if b.path == ("roles",) and b.get(role)), None)
+                comment = line.comment if line else ""
+            agent_blocks.append(te.new_block(("agents", agent), items, nl, comment))
+    placed_agents = False
+    placed_models = False
+
+    for block in parsed.blocks:
+        path = block.path
+        if path == ("agents",) and models:
+            if placed_models:
+                continue
+            placed_models = True
+            out += _models_from_flat(block, models, nl)
+        elif path is not None and len(path) == 2 and path[0] == "agents" and path[1] in models:
+            placed_models = True
+            out.append(_model_from_table(block, models, nl))
+        elif path == ("roles",):
+            if not placed_agents:
+                placed_agents = True
+                out += agent_blocks
+                if used_skills and "skills" not in data:
+                    out.append(te.new_block(("skills",), [("use", used_skills)], nl))
+        elif path == ("flows",) and any(ln.kind == "kv" for ln in block.lines):
+            out += _flows_from_flat(block, data.get("flows", {}), nl)
+        elif path is not None and len(path) == 2 and path[0] == "flows" and path[1] != "pr":
+            out.append(_flow_table(block, nl))
+        elif path == ("style",):
+            out.append(_style(block, nl))
+        else:
+            out.append(block)
+    if agent_blocks and not placed_agents:  # roles in an unexpected place: put the agents after the last block
+        out += agent_blocks
+    parsed.blocks = te.spaced(_dedupe_blank(out), nl)
+    new_text = parsed.render()
+    for found in sorted((root / ".mush" / "flows").glob("*.toml")) if root is not None else []:
+        notes.append(f"{found}: a flow override with `steps`. Flows are graphs from the next phase; no migration of "
+                     "steps yet. Keep the file; it is read as before until then")
+    return Result(new_text, notes, new_text != text)
+
+
+def _dedupe_blank(blocks: list[te.Block]) -> list[te.Block]:
+    """Drop a trailing blank line of a block that already ends with one, so `spaced` adds no second blank line."""
+    for b in blocks:
+        while len(b.lines) > 1 and b.lines[-1].kind == "blank" and b.lines[-2].kind == "blank":
+            b.lines.pop()
+    return blocks
+
+
+def _models_from_flat(block: te.Block, models: dict[str, Any], nl: str) -> list[te.Block]:
+    """`[agents]` with one inline entry per line becomes one `[models.<name>]` block per entry."""
+    out: list[te.Block] = []
+    above: list[str] = []
+    lead: list[te.Line] = []  # comments of the old header and the section: they stay above the first block
+    for line in block.lines:
+        if line.kind == "header":
+            if line.comment:
+                lead.append(te.Line("comment", line.comment + nl))
+        elif line.kind == "comment":
+            above.append(line.text)
+        elif line.kind == "blank":
+            lead += [te.Line("comment", c) for c in above] + ([te.Line("blank", line.text)] if lead else [])
+            above = []
+        elif line.kind == "kv" and line.key in models:
+            blk = te.new_block(("models", line.key), model_items(models, line.key), nl, line.comment, above)
+            if lead:
+                blk.lines = lead + blk.lines
+                lead = []
+            out.append(blk)
+            above = []
+    if lead and out:
+        out[0].lines = lead + out[0].lines
+    return out
+
+
+def _model_from_table(block: te.Block, models: dict[str, Any], nl: str) -> te.Block:
+    """`[agents.<name>]` is `[models.<name>]`; a fallback list of names and an escalate name become entries."""
+    name = block.path[1]  # type: ignore[index]
+    items = dict(model_items(models, name))
+    lines: list[te.Line] = []
+    for line in block.lines:
+        if line.kind == "header":
+            text = f"[models.{te.key_text(name)}]" + (f"   {line.comment}" if line.comment else "") + nl
+            lines.append(te.Line("header", text, comment=line.comment))
+        elif line.kind == "kv" and line.key in ("fallback", "escalate"):
+            if line.key in items:
+                new = te.kv_lines([(line.key, items[line.key])], nl, {line.key: line.comment} if line.comment else None)
+                lines += new
+        else:
+            lines.append(line)
+    return te.Block(("models", name), lines)
+
+
+def _flows_from_flat(block: te.Block, flows: dict[str, Any], nl: str) -> list[te.Block]:
+    """`[flows]` with `build = { council = false, agent = "gpt" }` becomes `[flows.build]` with `solo_model`."""
+    out: list[te.Block] = []
+    above: list[str] = []
+    for line in block.lines:
+        if line.kind == "comment":
+            above.append(line.text)
+        elif line.kind == "blank":
+            above = []
+        elif line.kind == "kv" and line.key:
+            value = flows.get(line.key, {})
+            value = {("solo_model" if k == "agent" else k): v for k, v in value.items()} if isinstance(value, dict) else {}
+            items = [(k, value[k]) for k in FLOW_ORDER if k in value] + [(k, v) for k, v in value.items()
+                                                                          if k not in FLOW_ORDER]
+            out.append(te.new_block(("flows", line.key), items, nl, line.comment, above))
+            above = []
+    return out
+
+
+def _flow_table(block: te.Block, nl: str) -> te.Block:
+    return te.Block(block.path, [_rewrite(ln, "solo_model", nl) if ln.kind == "kv" and ln.key == "agent" else ln
+                                 for ln in block.lines])
+
+
+def _style(block: te.Block, nl: str) -> te.Block:
+    """`file = X` becomes `to_agents = X` and `to_user = X`: the two slots start equal, so no agent writes differently."""
+    lines: list[te.Line] = []
+    for line in block.lines:
+        if line.kind == "kv" and line.key == "file":
+            lines += [_rewrite(line, "to_agents", nl), te.Line("kv", f"to_user = {_parts(line)[2]}{nl}", key="to_user")]
+        else:
+            lines.append(line)
+    return te.Block(block.path, lines)
+
+
+# --- runs ---------------------------------------------------------------------------------------------------
+def active_runs(root: Path) -> list[tuple[Path, dict]]:
+    """The runs that are waiting, running or blocked: (folder, state)."""
+    found = []
+    for state in sorted((root / ".mush" / "runs").glob("*/state.json")):
+        try:
+            data = json.loads(state.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if data.get("status") in ACTIVE:
+            found.append((state.parent, data))
+    return found
+
+
+def stop_runs(root: Path, found: list[tuple[Path, dict]]) -> list[str]:
+    """Mark each run `stopped` and lift the push block of its trees (SPEC: a push needs a stamp)."""
+    from mush.gates import stamps
+    from mush.workspace import Workspace
+
+    space = Workspace(root, cfg.Config(root / cfg.FILE, {}))
+    lines = []
+    for folder, data in found:
+        for tree in data.get("blocked", []):
+            stamps.unblock(space, tree)
+        data["blocked"] = []
+        run = runs.Run(folder, data)
+        run.event("stopped", "stopped by mush migrate: a run of the old format cannot resume")
+        run.finish("stopped", "stopped by mush migrate")
+        lines.append(f"stopped run {data['id']} ({data.get('flow', '?')}, was {data.get('status')})")
+    return lines
+
+
+# --- the command --------------------------------------------------------------------------------------------
+def diff_lines(old: str, new: str, name: str = cfg.FILE) -> list[str]:
+    return list(difflib.unified_diff(old.splitlines(), new.splitlines(), f"{name}", f"{name} (migrated)", lineterm="", n=2))
+
+
+def run(path: Path, dry_run: bool = False, stop: bool = False, yes: bool = False,
+        confirm: Callable[[str], bool | None] | None = None, say: Callable[[str], None] = print) -> int:
+    """The exit code of `mush migrate`: 0 done or nothing to do, 1 refused or failed."""
+    raw = path.read_bytes()
+    text = raw.decode("utf-8")
+    try:
+        result = migrate_text(text, path.parent)
+    except MigrateError as error:
+        say(f"{path}: {error}")
+        return 1
+    if not result.changed:
+        say(f"{path} is already in the new format; nothing to do")
+        return 0
+    try:
+        data = tomllib.loads(result.text.removeprefix(te.BOM))
+    except tomllib.TOMLDecodeError as error:
+        say(f"the migrated text is not valid TOML ({error}); nothing is written. This is a bug in mush migrate")
+        return 1
+    found = cfg.problems(data, path.parent)
+    for line in diff_lines(text.removeprefix(te.BOM), result.text.removeprefix(te.BOM)):
+        say(line)
+    for note in result.notes:
+        say(f"note: {note}")
+    if found:
+        say("the migrated file has problems; nothing is written. Fix the old file by hand, or these keys:")
+        for problem in found:
+            say(f"- {problem}")
+        return 1
+    active = active_runs(path.parent)
+    backup = path.with_name(BACKUP)
+    if dry_run:
+        say(f"would write {path} and keep the old file as {backup.name}")
+        if active:
+            say(f"{len(active)} run(s) are waiting, running or blocked: migrate refuses until they end, or --stop-runs "
+                "stops them")
+        return 0
+    if backup.exists():
+        say(f"{backup} exists; mush migrate does not overwrite it. Move or delete it, then run again")
+        return 1
+    if active and not stop:
+        say("these runs are waiting, running or blocked, and cannot resume after the switch:")
+        for _, data in active:
+            say(f"- {data['id']} ({data.get('flow', '?')}, {data.get('status')})")
+        say("finish them, or run `mush migrate --stop-runs` to stop them and lift their push blocks")
+        return 1
+    if not yes:
+        answer = (confirm or (lambda q: None))(f"write {path}?" + (f" This stops {len(active)} run(s)." if active else ""))
+        if answer is None:
+            say("not written; run again with --yes to write it")
+            return 1
+        if not answer:
+            say("not written")
+            return 1
+    backup.write_bytes(raw)
+    for line in stop_runs(path.parent, active) if active else []:
+        say(line)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(result.text.encode("utf-8"))
+    os.replace(tmp, path)
+    say(f"wrote {path}; the old file is {backup.name}")
+    return 0

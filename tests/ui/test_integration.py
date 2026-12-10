@@ -1,0 +1,327 @@
+"""Phase 3 contracts: disk conflicts, built-in flows, packaged helpers and CLI."""
+
+import json
+import subprocess
+import time
+import tomllib
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from mush import agents, cli, config, tomledit as te
+from mush.ui import adapt, assist, catalog, server, state
+from tests.ui.test_agent_ui import live, toml_file
+
+
+@pytest.mark.parametrize('method,url,body', [
+    ('POST', '/api/models', {}), ('PUT', '/api/agents/writer', {}),
+    ('DELETE', '/api/models/claude', None), ('PUT', '/api/style', {}),
+    ('PUT', '/api/skills', {}), ('POST', '/api/hooks', {}),
+    ('POST', '/api/repos', {}), ('POST', '/api/mushers', {}),
+    ('PUT', '/api/gates/app', {}), ('POST', '/api/prompts', {}),
+    ('PUT', '/api/prompts/debugger', {}), ('DELETE', '/api/prompts/debugger', None),
+    ('POST', '/api/skill/new', {}), ('POST', '/api/skill/customize', {}),
+    ('PUT', '/api/skill?ref=project:debug', {}),
+    ('DELETE', '/api/skill?ref=project:debug', None),
+    ('POST', '/api/flows/fix/customize', {}), ('PUT', '/api/mushers/roman', {}),
+    ('DELETE', '/api/mushers/roman', None), ('PUT', '/api/workspace', {}), ('POST', '/api/flows/fix/builtin', {}),
+])
+def test_every_write_requires_base(live, method, url, body):
+    call, path = live
+    before = path.read_bytes()
+    status, reply = call(method, url, body)
+    assert status == 400 and 'base is required' in reply['errors'][0]['message']
+    assert path.read_bytes() == before
+
+
+def test_changed_file_refuses_api_write(live):
+    call, path = live
+    base = call('GET', '/api/state')[1]['base']
+    external = path.read_bytes() + b'\n# an external edit\n'
+    path.write_bytes(external)
+    status, reply = call('POST', '/api/models', {'base': base, 'name': 'new', 'spec': {'cli': 'claude', 'model': 'm'}})
+    assert status == 409 and 'reload the page' in reply['errors'][0]['message']
+    assert path.read_bytes() == external
+
+
+def test_save_rechecks_after_temp_file_is_written(tmp_path, monkeypatch):
+    path = tmp_path / 'mush.toml'
+    old = b'# original\n'
+    path.write_bytes(old)
+    external = b'# another editor\n'
+    real_fsync = te.os.fsync
+    def changed(fd):
+        real_fsync(fd)
+        path.write_bytes(external)
+    monkeypatch.setattr(te.os, 'fsync', changed)
+    with pytest.raises(te.WriteConflict) as error:
+        te.save(path, old, False, '# UI edit\n')
+    assert error.value.status == 409 and path.read_bytes() == external
+    assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_sidecar_replace_rechecks_the_config(tmp_path, monkeypatch):
+    path, prompt = tmp_path / 'mush.toml', tmp_path / 'prompt.md'
+    path.write_bytes(b'# config\n')
+    prompt.write_bytes(b'old')
+    real_fsync = te.os.fsync
+    def changed(fd):
+        real_fsync(fd)
+        path.write_bytes(b'# changed\n')
+    monkeypatch.setattr(te.os, 'fsync', changed)
+    with pytest.raises(te.WriteConflict), te.write_guard(path, {'base': te.digest(path.read_bytes())}):
+        te.atomic_write(prompt, b'new')
+    assert prompt.read_bytes() == b'old'
+
+
+@pytest.mark.parametrize('old', [
+    '[agents]\na = {cli="claude", model="m"}\n',
+    '[roles]\nwrite="a"\n', '[style]\nfile="plain"\n',
+    '[flows.build]\nagent="a"\n',
+])
+def test_old_format_refused_with_migrate(live, old):
+    call, path = live
+    path.write_text(old, encoding='utf-8')
+    reply = call('GET', '/api/state')[1]
+    assert 'mush migrate' in reply['problem']
+    status, body = call('POST', '/api/models', {'base': reply['base'], 'name': 'x', 'spec': {'cli': 'claude', 'model': 'm'}})
+    assert status == 422 and 'mush migrate' in body['errors'][0]['message']
+    assert path.read_text(encoding='utf-8') == old
+
+
+def test_builtin_customize_preserves_settings_and_other_blocks(live):
+    call, path = live
+    before = path.read_bytes() + b'\n[flows.fix]\ncouncil = false\nsolo_model = "claude"\n'
+    path.write_bytes(before)
+    view = call('GET', '/api/state')[1]
+    built = next(f for f in view['flows'] if f['name'] == 'fix')
+    assert built['builtin'] and built['spec']['council'] is False
+    assert built['spec']['solo_model'] == 'claude' and path.read_bytes() == before
+    status, reply = call('POST', '/api/flows/fix/customize', {'base': view['base']})
+    assert status == 200, reply
+    after = tomllib.loads(path.read_text(encoding='utf-8'))
+    assert after['flows']['fix']['council'] is False
+    assert config.problems(after, path.parent) == []
+    assert path.read_bytes().startswith(before.split(b'[flows.fix]')[0])
+    assert not next(f for f in reply['state']['flows'] if f['name'] == 'fix').get('builtin')
+
+
+def test_active_runs_are_listed_without_changing_them(toml_file):
+    folder = toml_file.parent / '.mush' / 'runs' / 'run1'
+    folder.mkdir(parents=True)
+    raw = json.dumps({'id': 'run1', 'flow': 'build', 'status': 'waiting'})
+    (folder / 'state.json').write_text(raw, encoding='utf-8')
+    view = state.state(toml_file)
+    assert view['active_runs'] == [{'id': 'run1', 'flow': 'build', 'status': 'waiting'}]
+    assert (folder / 'state.json').read_text(encoding='utf-8') == raw
+
+
+@pytest.mark.parametrize('name', ['build', 'fix', 'plan', 'review'])
+def test_every_builtin_can_be_customized_and_edited(live, name):
+    call, path = live
+    path.write_text('[models.a]\ncli="claude"\nmodel="m"\n', encoding='utf-8')
+    view = call('GET', '/api/state')[1]
+    status, reply = call('POST', f'/api/flows/{name}/customize', {'base': view['base']})
+    assert status == 200, reply
+    selected = next(f for f in reply['state']['flows'] if f['name'] == name)
+    selected['spec'].update(council=False, solo_model='a', comments='Japanese')
+    status, reply = call('PUT', f'/api/flows/{name}', {'base': reply['state']['base'], 'spec': selected['spec']})
+    assert status == 200, reply
+    assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+
+
+def test_model_rename_updates_agent_defaults_and_flow_settings(toml_file):
+    from mush.ui.forms import run_op, used_by
+    original = ('[models.a]\ncli="claude"\nmodel="m"\n\n'
+                '[agents.critique]\nprompt="builtin:critique"\nmodel=["a", "a"]\n\n'
+                '[flows.review]\ncouncil=false\nsolo_model="a"\ncomments="Japanese"\n')
+    data = tomllib.loads(original)
+    assert used_by(data, 'models', 'a') == {'agents': ['critique'], 'flows': ['review']}
+    result = run_op(original, 'models', 'edit', 'a', {'new_name': 'b', 'spec': data['models']['a']}, toml_file.parent)
+    assert result.ok, result.errors
+    after = tomllib.loads(result.text)
+    assert after['agents']['critique']['model'] == ['b', 'b']
+    assert after['flows']['review']['solo_model'] == 'b'
+    assert after['flows']['review']['comments'] == 'Japanese'
+
+
+def test_gate_assistant_checks_its_draft_with_config(tmp_path):
+    reply = json.dumps({'targets': [{'target': 'linux', 'env': 'none', 'check': ['pytest -q']}], 'notes': 'Run tests'})
+    draft = assist.assist_draft(reply, '', tmp_path)
+    assert draft['targets'][0]['check'] == ['pytest -q']
+    bad = reply.replace('"none"', '"unknown"')
+    with pytest.raises(adapt.AdaptError, match='gate rules'):
+        assist.assist_draft(bad, '', tmp_path)
+
+
+@pytest.mark.parametrize('helper', ['adapt', 'gate'])
+def test_helpers_use_agents_call_with_text_access(toml_file, monkeypatch, helper):
+    seen = []
+    monkeypatch.setattr(adapt, 'run_job', lambda job, work: work('unused'))
+    monkeypatch.setattr(adapt, 'fetch_content', lambda url: 'Source text')
+    monkeypatch.setattr(adapt, 'container_problem', lambda cfg: None)
+    monkeypatch.setattr('mush.sandbox.find_engine', lambda name: 'engine')
+    monkeypatch.setattr('mush.sandbox.ensure_image', lambda eng: 'image')
+    def no_host(*args, **kwargs):
+        pytest.fail('the UI helper started a host process')
+    monkeypatch.setattr(subprocess, 'run', no_host)
+    monkeypatch.setattr(subprocess, 'Popen', no_host)
+    def call(cfg, eng, image, model, request):
+        seen.append((cfg.root, eng, image, model, request))
+        return SimpleNamespace(ok=True, text='---\nname: adapted\n---\nBody', error='')
+    monkeypatch.setattr(agents, 'call', call)
+    monkeypatch.setattr(assist, 'assist_draft', lambda answer, repo, root: {'answer': answer})
+    job = {'state': 'running'}
+    if helper == 'adapt':
+        adapt.adapt_job(job, toml_file, 'https://example.com', {}, 'claude', 'Write skills', 'adapted')
+    else:
+        assist.assist_job(job, toml_file, '', {}, 'claude', 'Draft a gate')
+    assert job['state'] == 'done' and len(seen) == 1
+    root, eng, image, model, request = seen[0]
+    assert (root, eng, image, model) == (toml_file.parent, 'engine', 'image', 'claude')
+    assert request.access is agents.Access.TEXT and request.trail is None
+
+
+def test_cancelled_call_cannot_publish_a_draft(toml_file, monkeypatch):
+    job = {'state': 'running'}
+    monkeypatch.setattr('mush.sandbox.find_engine', lambda name: 'engine')
+    monkeypatch.setattr('mush.sandbox.ensure_image', lambda eng: 'image')
+    def call(*args):
+        job['state'] = 'cancelled'
+        return SimpleNamespace(ok=True, text='late result')
+    monkeypatch.setattr(agents, 'call', call)
+    assert adapt.model_run(job, toml_file, 'claude', 'Prompt') is None
+    assert job['state'] == 'cancelled'
+
+
+def test_catalog_combines_defaults_and_user_models(tmp_path, monkeypatch):
+    local = tmp_path / '.mush'
+    local.mkdir()
+    (local / 'models.toml').write_text('[cli]\nclaude=["my-model"]\n', encoding='utf-8')
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    data, error = catalog.read_catalog()
+    assert not error and 'my-model' in data['cli']['claude']
+    assert 'claude-opus-5-5' in data['cli']['claude']
+
+
+def test_ui_cli_uses_workspace_and_has_no_default_supervisor(toml_file, monkeypatch):
+    nested = toml_file.parent / 'nested'
+    nested.mkdir()
+    monkeypatch.chdir(nested)
+    seen = []
+    monkeypatch.setattr(server, 'run', lambda *args, **kwargs: seen.append((args, kwargs)) or 0)
+    assert cli.main(['ui', '--port', '18892']) == 0
+    assert seen == [((toml_file, 18892, False), {'dry_run': False})]
+
+
+def test_package_resources_are_readable():
+    from importlib.resources import files
+    root = files('mush.ui')
+    assert root.joinpath('static/index.html').read_bytes().startswith(b'<!doctype html>')
+    for name in server.ICONS:
+        assert root.joinpath('static/icons', name).read_bytes().startswith(b'\x89PNG')
+    assert tomllib.loads(root.joinpath('models.toml').read_text(encoding='utf-8'))['cli']
+
+
+# --- mushers section and "back to built-in" -------------------------------------------------------------------
+HUB = (
+    '# hub\n[models.a]\ncli = "claude"\nmodel = "m"\n\n'
+    '[repos]\napi = { url = "github.com/acme/api" }   # the api\n\n'
+    '[mushers]\nroman = { github = "roman-x" }   # me\n\n'
+    '[workspace]\nlead = "roman"\n\n'
+    '[areas]\napi = { repo = "api", lead = "roman" }\n'
+)
+
+
+def hub(call, path):
+    path.write_bytes(HUB.encode('utf-8'))
+    return call('GET', '/api/state')[1]
+
+
+def test_musher_add_edit_delete_and_refusals(live):
+    call, path = live
+    view = hub(call, path)
+    row = view['mushers']['items'][0]
+    assert row['id'] == 'roman' and row['workspace_lead'] and row['leads'][0]['area'] == 'api'
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana', 'github': 'ana-x'})
+    assert status == 200, reply
+    assert [m['id'] for m in reply['state']['mushers']['items']] == ['roman', 'ana']
+    assert 'ana = { github = "ana-x" }' in path.read_text(encoding='utf-8')
+    status, reply = call('PUT', '/api/mushers/ana', {'base': reply['state']['base'], 'github': 'ana-y', 'new_id': 'anna'})
+    assert status == 200, reply
+    assert 'anna = { github = "ana-y" }' in path.read_text(encoding='utf-8')
+    base = reply['state']['base']
+    status, reply = call('DELETE', '/api/mushers/roman', {'base': base})
+    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == ['lead']
+    status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'roman-x', 'new_id': 'rom'})
+    assert status == 409 and 'cannot rename' in reply['errors'][0]['message']
+    status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'rx'})   # a login change is fine
+    assert status == 200 and '# me' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/mushers/anna', {'base': reply['state']['base']})
+    assert status == 200, reply
+    assert 'anna' not in path.read_text(encoding='utf-8')
+    assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+
+
+def test_workspace_lead_change(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana'})
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'ana'})
+    assert status == 200, reply
+    assert reply['state']['mushers']['workspace_lead'] == 'ana'
+    assert 'lead = "ana"' in path.read_text(encoding='utf-8')
+    status, bad = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'nobody'})
+    assert status == 422 and 'unknown musher' in bad['errors'][0]['message']
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': ''})
+    assert status == 200 and '[workspace]' not in path.read_text(encoding='utf-8')
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'roman'})
+    assert status == 200 and 'lead = "roman"' in path.read_text(encoding='utf-8')
+    assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+
+
+def test_back_to_builtin_removes_only_that_block(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/flows/fix/customize', {'base': view['base']})
+    assert status == 200, reply
+    customized = path.read_bytes()
+    assert b'[flows.fix]' in customized
+    status, reply = call('POST', '/api/flows/fix/builtin', {'base': reply['state']['base']})
+    assert status == 200, reply
+    assert path.read_bytes() == HUB.encode('utf-8')   # the rest is byte for byte
+    fix = next(f for f in reply['state']['flows'] if f['name'] == 'fix')
+    assert fix['builtin']
+
+
+def test_back_to_builtin_refusals(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/flows/nope/builtin', {'base': view['base']})
+    assert status == 404 and 'not a built-in' in reply['errors'][0]['message']
+    status, reply = call('POST', '/api/flows/fix/builtin', {'base': view['base']})   # built-in, not customized
+    assert status == 409
+    custom = HUB + '\n[flows.mine]\nnodes = []\n'
+    path.write_bytes(custom.encode('utf-8'))
+    base = call('GET', '/api/state')[1]['base']
+    status, reply = call('POST', '/api/flows/mine/builtin', {'base': base})
+    assert status == 404 and path.read_bytes() == custom.encode('utf-8')
+    status, reply = call('POST', '/api/flows/build/customize', {'base': base})
+    assert status == 200
+    run = path.parent / '.mush' / 'runs' / 'r1'
+    run.mkdir(parents=True)
+    (run / 'state.json').write_text(json.dumps({'id': 'r1', 'flow': 'build', 'status': 'waiting'}), encoding='utf-8')
+    before = path.read_bytes()
+    status, reply = call('POST', '/api/flows/build/builtin', {'base': reply['state']['base']})
+    assert status == 409 and reply['used_by']['runs'] == ['r1'] and 'waiting or running' in reply['errors'][0]['message']
+    assert path.read_bytes() == before
+
+
+def test_page_has_one_repos_and_gates_tab_with_three_sections(live):
+    call, _ = live
+    page = call('GET', '/')[1].decode('utf-8')
+    assert 'data-tab="gates"' not in page and 'Repos &amp; Gates' in page
+    for section in ('sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
+        assert section in page
+    assert page.count('id="m-add"') == 1   # one id: the Models button only

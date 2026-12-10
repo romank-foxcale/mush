@@ -95,7 +95,7 @@ def _key(name: str) -> str:
 
 
 def _write_config(root: Path, repos: dict[str, str], actions: list[str], dry_run: bool) -> None:
-    text = "# mush workspace. Agents, roles and flows: see SPEC.md.\n"
+    text = "# mush workspace. Models, agents and flows: see SPEC.md.\n"
     if repos:
         text += "\n[repos]\n" + "".join(f"{_key(name)} = {{ url = {json.dumps(url, ensure_ascii=False)} }}\n" for name, url in repos.items())
     actions.append(f"write {root / cfg.FILE}")
