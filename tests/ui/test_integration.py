@@ -14,6 +14,26 @@ from mush.ui import adapt, assist, catalog, server, state
 from tests.ui.test_agent_ui import live, toml_file
 
 
+def test_flow_panel_does_not_offer_global_model_or_language_settings():
+    page = (Path(__file__).parents[2] / 'mush' / 'ui' / 'static' / 'index.html').read_text(encoding='utf-8')
+    assert 'function drawFlowSettings()' not in page
+    assert 'Click a node to see its settings here.' not in page
+    assert 'id="npanel"' in page and 'npanel hidden' in page
+
+
+def test_adapted_flow_can_be_saved_without_overriding_builtin(live):
+    call, path = live
+    view = call('GET', '/api/state')[1]
+    original = next(f for f in view['flows'] if f['name'] == 'fix' and f.get('builtin'))
+    status, result = call('POST', '/api/flows', {
+        'base': view['base'], 'name': 'fix-test-adapted', 'spec': original['spec']})
+    assert status == 200, result
+    flows = result['state']['flows']
+    assert next(f for f in flows if f['name'] == 'fix')['builtin']
+    assert next(f for f in flows if f['name'] == 'fix-test-adapted')['spec'] == original['spec']
+    assert 'fix' not in tomllib.loads(path.read_text(encoding='utf-8')).get('flows', {})
+
+
 @pytest.mark.parametrize('method,url,body', [
     ('POST', '/api/models', {}), ('PUT', '/api/agents/writer', {}),
     ('DELETE', '/api/models/claude', None), ('PUT', '/api/style', {}),
@@ -318,10 +338,51 @@ def test_back_to_builtin_refusals(live):
     assert path.read_bytes() == before
 
 
-def test_page_has_one_repos_and_gates_tab_with_three_sections(live):
+def test_page_has_sources_tab_with_github_sections(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
-    assert 'data-tab="gates"' not in page and 'Repos &amp; Gates' in page
-    for section in ('sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
+    assert 'data-tab="gates"' not in page and '>Sources</a>' in page
+    for section in ('sec-github', 'sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
         assert section in page
     assert page.count('id="m-add"') == 1   # one id: the Models button only
+
+
+def test_prompts_and_style_share_a_tab(live):
+    call, _ = live
+    page = call('GET', '/')[1].decode('utf-8')
+    assert 'data-tab="prompts">Prompts</a>' in page
+    assert 'id="sec-prompts"' in page and 'id="sec-style"' in page
+    assert 'data-tab="style"' not in page
+    assert '#p-list { overflow-y:auto;' in page
+
+
+def test_source_editor_saves_locations_and_preserves_other_fields(live):
+    call, path = live
+    path.write_text(path.read_text(encoding='utf-8') +
+                    '\n[sources.chat]\nkind = "slack"\nvia = "claude"\nchannels = { "#old" = "api" }\nsince = "7d"\n',
+                    encoding='utf-8')
+    base = call('GET', '/api/state')[1]['base']
+    status, result = call('POST', '/api/sources', {'base': base, 'name': 'chat', 'kind': 'slack',
+                                                    'via': 'claude', 'location': '#old\n#new'})
+    assert status == 200, result
+    saved = tomllib.loads(path.read_text(encoding='utf-8'))['sources']['chat']
+    assert saved['channels'] == {'#old': 'api', '#new': ''}
+    assert saved['since'] == '7d'
+    base = result['state']['base']
+    status, result = call('POST', '/api/sources', {'base': base, 'name': 'board', 'kind': 'trello',
+                                                    'label': 'Project board', 'via': 'claude', 'location': 'https://trello.com/b/example'})
+    assert status == 200, result
+    assert tomllib.loads(path.read_text(encoding='utf-8'))['sources']['board']['board'] == 'https://trello.com/b/example'
+    assert next(s for s in result['state']['sources'] if s['name'] == 'board')['label'] == 'Project board'
+    status, result = call('POST', '/api/sources', {'base': result['state']['base'], 'name': 'notes',
+                              'kind': 'notion', 'label': 'Team notes', 'via': 'claude', 'location': 'https://notion.so/example'})
+    assert status == 200, result
+    assert next(s for s in result['state']['sources'] if s['name'] == 'notes')['label'] == 'Team notes'
+    status, duplicate = call('POST', '/api/sources', {'base': result['state']['base'], 'name': 'board',
+                            'kind': 'trello', 'create': True, 'via': 'claude', 'location': 'https://trello.com/b/other'})
+    assert status == 422 and not duplicate['ok']
+    status, result = call('POST', '/api/sources', {'base': result['state']['base'], 'name': 'board',
+                                                    'kind': 'trello', 'delete': True})
+    assert status == 200, result
+    assert 'board' not in tomllib.loads(path.read_text(encoding='utf-8'))['sources']
+    assert 'chat' in tomllib.loads(path.read_text(encoding='utf-8'))['sources']

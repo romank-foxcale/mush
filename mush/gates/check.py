@@ -99,7 +99,7 @@ def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict
                     say(f"FAIL {label}: {error}")
                     continue
             result = runner.run(workspace, target, folder, dependencies(workspace, repo, checked), lock_text, eng,
-                                use_cache=use_cache)
+                                timeout=target.timeout, use_cache=use_cache)
             outcome.results[target.name] = result.status
             for item in result.checks:
                 state = "ok  " if item.passed else "FAIL"

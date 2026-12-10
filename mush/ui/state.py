@@ -39,6 +39,12 @@ def state(path: Path) -> dict[str, Any]:
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
                            "triggers": TRIGGERS}
+    out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", ""),
+                       "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), dict) else "")
+                       if spec.get("kind", name) == "slack" else spec.get("board", "") if spec.get("kind", name) == "trello"
+                       else spec.get("meetings", "")}
+                      for name, spec in parsed.data.get("sources", {}).items()
+                      if isinstance(spec, dict) and spec.get("kind", name) in ("trello", "slack", "notion")]
     out["skill_items"] = skill_list(path.parent)
     use = skills_use(parsed.data)
     out["use"], out["use_block"] = use, isinstance(parsed.data.get("skills"), dict)

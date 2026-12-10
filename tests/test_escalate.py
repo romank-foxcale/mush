@@ -46,6 +46,15 @@ def test_a_timeout_goes_to_the_stronger_agent_before_the_fallback(space):
                                        "REASON: stuck: timed out after 900 s")
 
 
+def test_timeout_skips_same_model_at_higher_effort(space):
+    space.config.data["models"]["a"]["escalate"] = {"effort": "max"}
+    agents = team()
+    run = engine.start(runtime(space, failing(agents, {("write", "a"): "timed out after 900 s"})),
+                       "build", "add the feature", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert [agent for agent, _ in calls(agents, "write")] == ["a", "a/fallback1"]
+
+
 def test_the_last_write_attempt_goes_to_the_stronger_writer_which_keeps_the_change(space):
     def write(agent, request, n):
         (request.trail / "feature.txt").write_text("done" if agent == "a/escalate" else "wrong", encoding="utf-8")

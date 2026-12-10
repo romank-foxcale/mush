@@ -111,6 +111,14 @@ def conf() -> cfg.Config:
     return cfg.Config(None, data)
 
 
+def test_model_timeout_reaches_api_call(monkeypatch):
+    config = cfg.Config(None, {"models": {"m": {"api": "openai", "model": "m", "timeout": 1800}}})
+    monkeypatch.setattr(agents, "with_skills", lambda config, agent, request: (request, []))
+    monkeypatch.setattr(agents, "styled", lambda config, request: request)
+    monkeypatch.setattr(api, "call", lambda config, eng, image, agent, request: request.timeout)
+    assert agents.call(config, object(), "image", "m", agents.Request("task", access=Access.TEXT)) == 1800
+
+
 @pytest.mark.parametrize("agent, access, error", [
     ("glm", Access.READ, "api model"), ("glm", Access.WRITE, "api model"), ("glm", Access.COLLECT, "api model"),
     ("grok", Access.WRITE, "cannot write"), ("gpt", Access.COLLECT, "only through a claude model"),

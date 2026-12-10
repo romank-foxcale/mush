@@ -173,6 +173,7 @@ env = "mise"                # tools on the host for daily coding
 [gate]                      # the default gate of every repo; this table is the target "linux"
 env      = "docker"         # none | mise | pixi | nix | docker
 image    = "Dockerfile.test"
+timeout  = 1200             # seconds per check; default 3600
 check    = ["ruff check .", "pytest -q"]   # one command, or a list that must all pass
 services = "compose.test.yml"
 
@@ -383,6 +384,8 @@ Each adapter maps the same fields to its CLI or API:
 
 Every call is a new container with an empty context, has a tool-call cap and a timeout, and is killed with its container. The provider sandboxes are off: the container is the limit (plan D1). An api model's request runs from the container with `curl`; its key is passed by variable name.
 
+Set `timeout` on a model or fallback entry to its time limit in seconds. The default is 900 seconds.
+
 A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
 
 ### Agents (jobs)
@@ -423,6 +426,7 @@ Keys of an agent:
 A failed call must not stop a run when another model can do the job. `fallback` is a list of model entries to try after this model, in order. An entry has the same keys as a model, except `fallback` and `escalate`. mush names the entry `<model>/fallback<n>`; stats and run logs show that name.
 
 - Any failed call goes to the next entry: an error, a usage limit, a timeout or the tool-call cap. A reply in the wrong format does not: it gets the format reminder, as before.
+- After a timeout, mush skips escalation to the same model at a different effort and tries the fallback instead.
 - A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api model only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other model in the chain can. An entry that is the same entry as the writer's model counts as the writer.
 - A failed writer's edits are undone before its fallback writes (files that git ignores stay). The fallback writer keeps the change: it also gets the review's fixes.
 - A model that failed once is not asked again in that run while it has a fallback.
@@ -540,7 +544,7 @@ The agents, jobs and models that the example names (`check`, `check-judge`, the 
 | If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
 | Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
 | Approve | `approve = true` | The person approves the plan: the plan, the checks that are missing, the group and the areas are shown. `--yes` approves, except a "not checked" job or a high finding. |
-| Check | `check = true` | A gate run with no writer. With `evidence = true`, its output is the evidence of the investigators (the `fix` flow). |
+| Check | `check = true` | A gate run with no writer. `expect = "failed"` requires a check failure. With `evidence = true`, its output is evidence for the investigators. |
 | Connect | `connect = "<service>"` | A service: `trello`, `slack`, `notion`, `github`, `docker`. Keys: `access` (`"read"` or `"write"`), `read` and `write` (the items the node uses), `target`. At run, only the Trello card and GitHub work, each after a yes; mush never posts to Slack or Notion on its own. |
 | End | `end = true` | Ends the run. `outcome` is `"done"` (default), `"failed"` or `"person"` (needs a person: the run waits). |
 

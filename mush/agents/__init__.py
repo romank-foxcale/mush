@@ -235,6 +235,8 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
     request = styled(config, request)
     assert not skills.pending(request.prompt), "a skills marker reached a model"
     spec = config.models[agent]
+    if "timeout" in spec:
+        request = replace(request, timeout=spec["timeout"])
     if "api" in spec:
         return api.call(config, eng, image, agent, request)
     cli, kind = spec["cli"], KINDS[request.access]

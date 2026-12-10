@@ -69,6 +69,7 @@
   details.sec > summary { cursor:pointer; font-size:15px; font-weight:600; padding:10px 0; }
   details.sec[open] > summary { border-bottom:1px solid var(--line); margin-bottom:12px; }
   .modebar { display:flex; align-items:center; gap:10px; padding:8px 12px; margin-bottom:10px; border-radius:6px; border:1px solid #b2ccff; background:#eff4ff; color:#1d2433; font-size:13px; }
+  .modebar.hidden { display:none; }
   .modebar.custom { border-color:#fedf89; background:#fffaeb; }
   .modebar span { flex:1; }
   .canvasbox.ro { background:#f5f6f8; }
@@ -93,6 +94,7 @@
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
   .flowright { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
   .npanel { flex:0 0 45%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; display:flex; flex-direction:column; min-height:0; }
+  .npanel.hidden { display:none; }
   .npanel #n-form { display:flex; flex-direction:column; min-height:0; height:100%; }
   .npanel #n-body { flex:1 1 auto; min-height:0; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:0 16px; align-content:start; }
   .npanel .fgroup { min-width:0; }
@@ -186,6 +188,8 @@
   #k-list .skrow .nm { min-width:150px; }
   /* prompts */
   .pgrid { display:grid; grid-template-columns:300px minmax(0,1fr); gap:12px; align-items:start; }
+  .plist { display:flex; flex-direction:column; max-height:max(240px, calc(100vh - 235px)); min-height:0; }
+  #p-list { overflow-y:auto; min-height:0; }
   .plist .item { padding:6px 10px; border-bottom:1px solid var(--line); cursor:pointer; }
   .plist .item:hover { background:#f6f8ff; }
   .plist .item.sel { background:#eef2ff; }
@@ -249,8 +253,7 @@
   <a href="#agents" data-tab="agents">Agents</a>
   <a href="#prompts" data-tab="prompts">Prompts</a>
   <a href="#skills" data-tab="skills">Skills</a>
-  <a href="#style" data-tab="style">Reply Style</a>
-  <a href="#repos" data-tab="repos">Repos &amp; Gates</a>
+  <a href="#repos" data-tab="repos">Sources</a>
   <a href="#hooks" data-tab="hooks">Hooks</a>
   <a href="#flow" data-tab="flow">Flow</a>
 </nav>
@@ -293,6 +296,20 @@
   </section>
 
   <section class="tab hidden" id="tab-prompts">
+    <details class="sec" id="sec-style" data-key="sec-style">
+      <summary>Reply Style</summary>
+      <div class="bar">
+        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
+        <button class="primary" id="s-save">Save style</button>
+      </div>
+      <div class="cards2" id="s-cards"></div>
+      <details class="pv" data-key="s-saved">
+        <summary>[style] as saved</summary>
+        <pre id="s-saved"></pre>
+      </details>
+    </details>
+    <details class="sec" id="sec-prompts" data-key="sec-prompts" open>
+      <summary>Prompts</summary>
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
     </div>
@@ -304,6 +321,7 @@
       </div>
       <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
     </div>
+    </details>
   </section>
 
   <section class="tab hidden" id="tab-skills">
@@ -316,19 +334,18 @@
     <div id="k-list"></div>
   </section>
 
-  <section class="tab hidden" id="tab-style">
-    <div class="bar">
-      <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
-      <button class="primary" id="s-save">Save style</button>
-    </div>
-    <div class="cards2" id="s-cards"></div>
-    <details class="pv" data-key="s-saved">
-      <summary>[style] as saved</summary>
-      <pre id="s-saved"></pre>
-    </details>
-  </section>
-
   <section class="tab hidden" id="tab-repos">
+    <details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
+      <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
+    </details>
+    <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
+      <div id="sources-slack"></div>
+    </details>
+    <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
+      <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
+    </details>
+    <details class="sec" id="sec-github" data-key="sec-github" open>
+      <summary>GitHub</summary>
     <details class="sec" id="sec-repos" data-key="sec-repos" open>
       <summary>Repos</summary>
         <details class="panel gatehelp" style="margin-bottom:12px">
@@ -389,7 +406,7 @@
             <li>mush runs the gate in the environment you choose: on the host, or in mise, pixi, nix or Docker.</li>
             <li>No agent says the code works. A passing gate run does. A pass puts a stamp on the tree, and a push needs the stamp.</li>
             <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
-            <li>In a flow, "Run the gate after this step" runs the gate after a writer step. Review starts only after a pass. A fail sends the work back.</li>
+            <li>In a flow, connect a Gate node after the writer. A failure stops the flow.</li>
             <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
           </ul>
         </details>
@@ -412,6 +429,7 @@
           <pre id="g-saved"></pre>
         </details>
   
+    </details>
     </details>
     <details class="sec" id="sec-mushers" data-key="sec-mushers">
       <summary>Mushers</summary>
@@ -459,8 +477,6 @@
       <ul class="help">
         <li>A hook is a command that mush runs at a point you choose in a flow.</li>
         <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
-        <li>When the run waits for you: for example, a notification. Set it in the Flow settings.</li>
-        <li>When the run ends: for example, clean up and stop a dev stack. Set it in the Flow settings.</li>
         <li>mush runs a hook the same way for every agent, because mush runs it, not the agent.</li>
         <li>A hook that fails after a step fails that step. A hook on wait or end only logs its failure.</li>
         <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
@@ -490,6 +506,7 @@
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
         <button class="danger" id="f-delete">Delete flow</button>
+        <button id="f-customize" class="primary hidden">Edit</button>
         <span class="zoom">
           <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
           <button id="z-reset" title="Back to 100%">100%</button>
@@ -499,12 +516,12 @@
       </span>
       <span>
         <span class="hint" id="f-status"></span>
+        <button id="f-cancel-edit" class="hidden">Cancel</button>
         <button class="primary" id="f-save">Save</button>
       </span>
     </div>
     <div id="f-mode" class="modebar hidden">
       <span id="f-mode-text"></span>
-      <button id="f-customize" class="primary hidden">Customize</button>
       <button id="f-back" class="danger hidden">Back to built-in</button>
     </div>
     <div id="flow-errors"></div>
@@ -512,9 +529,7 @@
       <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
       <div class="flowright">
         <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
-        <div class="npanel" id="npanel">
-          <div id="n-empty" class="hint">Click a node to see its settings here.<br>Drag a box to move it. Drag from the OUT port (right) to the IN port (left) of another box to draw an edge. Point at a box to see its × button, which removes it. Pull an arrow away from its node to remove it, or drop it on another node to move it. A node may have several arrows out (parallel branches) and several in (it waits for all).</div>
-          <div id="n-flow"></div>
+        <div class="npanel hidden" id="npanel">
           <div id="n-form" class="hidden">
             <h3 id="n-title" style="margin:0 0 4px"></h3>
             <div id="n-errs" class="err"></div>
@@ -974,7 +989,7 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
-  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderHooks(); renderFlow();
+  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderHooks(); renderFlow(); renderSources();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -1093,15 +1108,16 @@ function entryView(init, onchange) {
   const model = el("select"), tag = el("span", {class: "tag"});
   const other = el("input", {type: "text", placeholder: "model name"}), otherProv = el("select");
   const base = el("input", {type: "text"}), key = el("input", {type: "text", placeholder: "ANTHROPIC_API_KEY"});
-  const login = el("input", {type: "text"}), effort = el("select");
+  const login = el("input", {type: "text"}), effort = el("select"), timeout = el("input", {type: "number", min: "1", step: "1", placeholder: "900"});
   const wOther = el("div", {class: "two"}, other, otherProv);
   const wKey = field("API key", key, "key_env", "(" + S.options.key_hint + ")");
   const wLogin = field("login", login, "login", "(optional: path to the CLI's login file)");
   const wEffort = field("Effort", effort, "effort");
   const root = el("div", {},
     field("Model", el("div", {class: "modelrow"}, model, tag), "model"), wOther,
-    field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort);
-  const ctl = {model, cli: model, api: model, base_url: base, key_env: key, login, effort};
+    field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
+    field("Timeout", timeout, "timeout", "(seconds; default 900)"));
+  const ctl = {model, cli: model, api: model, base_url: base, key_env: key, login, effort, timeout};
 
   for (const [kind, list] of Object.entries(S.options.providers))
     for (const p of list) otherProv.append(el("option", {value: kind + "/" + p, text: provName(kind, p)}));
@@ -1136,11 +1152,12 @@ function entryView(init, onchange) {
 
   syncModel(init);
   base.value = init.base_url || ""; key.value = init.key_env || ""; login.value = init.login || "";
+  timeout.value = init.timeout || "";
   syncFields(init.effort);
 
   model.addEventListener("change", () => { syncFields(effort.value); onchange(); });
   otherProv.addEventListener("change", () => { syncFields(effort.value); onchange(); });
-  for (const input of [other, base, key, login]) input.addEventListener("input", onchange);
+  for (const input of [other, base, key, login, timeout]) input.addEventListener("input", onchange);
   effort.addEventListener("change", onchange);
 
   return {
@@ -1155,6 +1172,7 @@ function entryView(init, onchange) {
       if (c.kind === "api" && key.value.trim()) s.key_env = key.value.trim();
       if (c.kind === "cli" && login.value.trim()) s.login = login.value.trim();
       if (levels() && effort.value) s.effort = effort.value;
+      if (timeout.value !== "") s.timeout = Number(timeout.value);
       return s;
     },
     show(e) {
@@ -2554,6 +2572,9 @@ function addGateTarget(init) {
   const images = gatePicker("image", init.image, "Dockerfile.test or python:3.12-slim@sha256:...", "Choose a file\u2026");
   const services = gatePicker("services", init.services, "compose.test.yml", "No services");
   const checks = el("div", {});
+  const timeout = el("input", {type: "number", min: "1", step: "1", placeholder: "3600"});
+  timeout.value = init.timeout || "";
+  timeout.addEventListener("input", gchanged);
   const envs = el("div", {class: "envs"});
   const radios = {};
   for (const [name, why] of G_ENVS) {
@@ -2591,6 +2612,7 @@ function addGateTarget(init) {
   const view = {
     root: card,
     spec: () => ({target: target.value, was: init.was, env: env(), image: images.value(), services: services.value(),
+      timeout: timeout.value === "" ? null : Number(timeout.value),
       check: [...checks.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean)}),
     renumber(n, many) { title.textContent = "Target " + n + (many ? "" : " (the only one)"); del.classList.toggle("hidden", !many); },
     show(e) {
@@ -2635,6 +2657,9 @@ function addGateTarget(init) {
     el("label", {text: "Target"}), target, el("div", {class: "err", "data-err": "target"}),
     el("label", {text: "Environment"}), envs, el("div", {class: "err", "data-err": "env"}),
     dockerBox,
+    el("label", {text: "Timeout per check (seconds)"}), timeout,
+    el("div", {class: "hint", text: "Default: 3600 seconds. A check that exceeds this limit fails."}),
+    el("div", {class: "err", "data-err": "timeout"}),
     el("label", {}, "Checks ", el("span", {class: "hint", text: "(run in order; all must pass)"})),
     checks, el("div", {class: "row"}, add, suggest), note, chips, el("div", {class: "err", "data-err": "check"}),
     el("div", {class: "err", "data-err": "general"}));
@@ -3034,24 +3059,29 @@ const connName = (n) => (conns()[n.connect] || {}).label || n.connect;
 const connInfo = (n) => n.access === "write" ? "write: " + ((n.write || []).join(", ") || "(none)") : "read: " + ((n.read || []).join(", ") || "(none)");
 
 // The mark in the flow list: a built-in flow is "(built-in)", a built-in with a block in mush.toml is "(customized)", a flow of your own has none.
+const projectSlug = () => (S.project || "project").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+const adaptedSuffix = () => "-" + projectSlug() + "-adapted";
+const flowLabel = (name, f) => f && f.builtin ? name + " (built-in)" :
+  name.endsWith(adaptedSuffix()) ? name.slice(0, -adaptedSuffix().length) + " (" + projectSlug() + "-adapted)" :
+  name + (f && f.customized ? " (customized)" : "");
 const flowTag = (f) => (f && f.builtin ? " (built-in)" : f && f.customized ? " (customized)" : "");
 
 function renderFlow() {
   const sel = $("#f-select"), names = S.flows.map((f) => f.name);
   if (F && F.isNew && !names.includes(F.name)) names.push(F.name);
-  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: n + flowTag(S.flows.find((f) => f.name === n))})));
+  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: flowLabel(n, S.flows.find((f) => f.name === n))})));
   if (!names.length) sel.append(el("option", {value: "", text: "(no flow)"}));
   if (!F || (!fdirty && !F.isNew) || !names.includes(F.name)) {
     const first = F && names.includes(F.name) ? F.name : names[0];
     openFlow(first);
   } else sel.value = F.name;
-  renderPalette(); drawFlowSettings();
+  renderPalette();
 }
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
   F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
-  fdirty = false; fsel = null; clearSettings(); drawFlowSettings();
+  fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
   paintMode();
   drawFlow(); flowChanged(false);
@@ -3060,11 +3090,12 @@ function openFlow(name) {
 // The mode bar above the canvas: read-only built-in, customized built-in, or nothing (a flow of your own).
 function paintMode() {
   const ro = !!(F && F.builtin), custom = !!(F && F.customized && !F.isNew);
-  $("#f-mode").classList.toggle("hidden", !ro && !custom);
+  $("#f-mode").classList.toggle("hidden", !custom);
   $("#f-mode").classList.toggle("custom", custom);
-  $("#f-mode-text").textContent = ro ? "Built-in flow: read-only. Customize to change it."
-    : custom ? "Customized: this flow overrides the built-in " + F.name + "." : "";
+  $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "." : "";
   $("#f-customize").classList.toggle("hidden", !ro);
+  $("#f-cancel-edit").classList.toggle("hidden", !(F && F.adaptedFrom));
+  $("#f-save").classList.toggle("hidden", ro);
   $("#f-back").classList.toggle("hidden", !custom);
   const running = custom ? (S.active_runs || []).filter((r) => r.flow === F.name) : [];
   $("#f-back").disabled = running.length > 0;
@@ -3093,8 +3124,9 @@ function renderPalette() {
     pal.append(d);
   };
   group("Agents", Object.keys(S.default_agents || {}).map((name) => item(name, {kind: "agent", name})));
-  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("Approve", {kind: "approve"}), item("Check gate", {kind: "check"}), item("End", {kind: "end"})]);
-  group("Connections", Object.entries(conns()).map(([id, c]) => item(c.label, {kind: "conn", service: id})));
+  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("End", {kind: "end"})]);
+  group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
+    .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
 }
 
 function uniqueId(base) {
@@ -3191,7 +3223,7 @@ canvas.addEventListener("drop", (e) => {
     : p.kind === "conn" ? newConn(p.service, x, y)
     : p.kind === "start" ? {id: uniqueId("start"), start: true, x, y}
     : p.kind === "approve" ? {id: uniqueId("approve"), approve: true, x, y}
-    : p.kind === "check" ? {id: uniqueId("check"), check: true, evidence: true, x, y}
+    : p.kind === "check" ? {id: uniqueId("gate"), check: true, x, y}
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
     : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
@@ -3508,12 +3540,8 @@ let NS = null;   // {id: the node id, collect: () => the new values, or null whe
 const KIND_NAME = {start: "Start", agent: "Agent", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
 const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
 const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
-// What many arrows mean, shown in the settings panel.
-const HINT_OUT = "Several arrows out: the next nodes run in parallel.";
-const HINT_IN = "Several arrows in: this node waits until every branch that runs has reached it, and gets all their replies (a judge or a writer can take several). A branch that an If skipped does not count.";
 const FLOW_HINT = {
-  start: HINT_OUT, end: HINT_IN, agent: HINT_OUT + " " + HINT_IN, conn: HINT_OUT + " " + HINT_IN,
-  if: "Draw exactly one yes arrow and exactly one no arrow. " + HINT_IN,
+  if: "Draw exactly one yes arrow and exactly one no arrow.",
   ask: "The flow stops here and asks you. Pick one: each option is a branch. Check list and Free answer: one way out; the answer is passed to the next node.",
 };
 
@@ -3631,12 +3659,6 @@ function openSettings(id) {
     };
     sel.addEventListener("change", draw);
     draw();
-    const gate = el("input", {type: "checkbox"}); gate.checked = !!n.gate;
-    const gateLink = el("a", {href: "#gates", class: "hint", text: "See Gates (Repos & Gates tab)"});
-    const gateWarn = el("div", {class: "warn"});
-    const noGate = () => !(S.gates && (S.gates.default || S.gates.repos.length));
-    const syncGate = () => { gateWarn.textContent = gate.checked && noGate() ? "No gate is set up yet, so this step has nothing to run. Set one up in the Gates section of the Repos & Gates tab." : ""; };
-    gate.addEventListener("change", syncGate); syncGate();
     // The hooks that run after this step: the ticked hooks, in the order of the list; the arrows move one up or down.
     const hookNames = (S.hooks || []).map((h) => h.name);
     let order = [...(n.after || [])];
@@ -3666,9 +3688,7 @@ function openSettings(id) {
     loop.checked = !!n.loop; rounds.value = n.loop || 3; rounds.disabled = !loop.checked;
     loop.addEventListener("change", () => { rounds.disabled = !loop.checked; });
     body.append(el("label", {text: "Agent"}), sel, el("div", {class: "hint", text: "✎ writes code · 👁 reads only"}), area,
-      el("div", {style: "margin-top:8px"}, el("label", {class: "inline"}, gate, "Run the gate after this step"),
-        el("div", {class: "hint", text: "Runs the gate after this agent edits the code. A fail sends the work back; review starts only after a pass."}),
-        gateLink, gateWarn),
+      ...(n.gate ? [el("div", {class: "hint", text: "This older flow runs a gate inside this step. Its retry behavior is preserved."})] : []),
       el("div", {style: "margin-top:8px"}, el("label", {text: "Run these hooks after this step"}), hookBox,
         el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
         el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
@@ -3676,7 +3696,7 @@ function openSettings(id) {
     fields.collect = () => {
       const r = Number(rounds.value);
       if (loop.checked && !(Number.isInteger(r) && r >= 1 && r <= 100)) return "Rounds: a whole number from 1 to 100.";
-      const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
+      const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: n.gate || undefined, loop: loop.checked ? r : undefined};
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return {...out, model: undefined};
@@ -3693,7 +3713,7 @@ function openSettings(id) {
         judge: cur.merge === "judge" ? cur.judge : undefined, judge_model: cur.merge === "judge" ? cur.jm : undefined};
     };
     const extras = {};
-    for (const [key, label, numeric] of [["interview", "Interview rounds (empty: none)", true], ["solo", "Solo: skip this node", false], ["red", "Gate must fail after this step", false], ["keep_test", "Keep the reproduction test", false]]) {
+    for (const [key, label, numeric] of [["interview", "Interview rounds (empty: none)", true]]) {
       const input = el("input", {type: numeric ? "number" : "checkbox", min: "1", max: "5"});
       if (numeric) input.value = n[key] || ""; else input.checked = key === "solo" ? n.solo === "skip" : !!n[key];
       extras[key] = [input, numeric];
@@ -3710,8 +3730,15 @@ function openSettings(id) {
   } else if (k === "check" || k === "approve") {
     if (k === "check") {
       const evidence = el("input", {type: "checkbox"}); evidence.checked = !!n.evidence;
-      body.append(el("label", {class: "inline"}, evidence, "Keep gate output as evidence"));
-      fields.collect = () => ({check: true, evidence: evidence.checked || undefined});
+      const expect = el("select", {}, el("option", {value: "passed", text: "Pass"}), el("option", {value: "failed", text: "Fail"}));
+      expect.value = n.expect || "passed";
+      const sync = () => { expect.disabled = evidence.checked; };
+      evidence.addEventListener("change", sync); sync();
+      body.append(el("label", {text: "Expected gate result"}), expect,
+        el("div", {class: "hint", text: "The flow stops if the result differs. An error does not count as an expected failure."}),
+        el("label", {class: "inline"}, evidence, "Keep gate output as evidence"));
+      fields.collect = () => ({check: true, evidence: evidence.checked || undefined,
+        expect: !evidence.checked && expect.value === "failed" ? "failed" : undefined});
     } else {
       body.append(el("div", {class: "hint", text: "Show the plan and wait for a person's approval."}));
       fields.collect = () => ({approve: true});
@@ -3877,9 +3904,21 @@ function openSettings(id) {
     };
   } else if (k === "conn") {
     const c = conns()[n.connect] || {label: n.connect, target: "", read: [], write: []};
-    const target = el("input", {type: "text"}); target.value = n.target || "";
+    const named = ["trello", "notion"].includes(n.connect);
+    const boards = (S.sources || []).filter((s) => s.kind === n.connect);
+    const target = named ? el("select", {}, el("option", {value: "", text: n.connect === "trello" ? "Select a board" : "Select a page"}),
+      ...boards.map((b) => el("option", {value: b.name, text: b.label}))) : el("input", {type: "text"});
+    if (named && n.target && !boards.some((b) => b.name === n.target))
+      target.append(el("option", {value: n.target, text: n.target + " (not found)"}));
+    target.value = n.target || "";
+    const channels = channelEditor(n.channels || (n.target ? [n.target] : []));
     body.append(el("label", {text: "Service"}), el("div", {class: "mono", text: c.label}));
-    if (c.target) body.append(el("label", {text: c.target.charAt(0).toUpperCase() + c.target.slice(1) + " (optional: a name or a URL)"}), target);
+    if (n.connect === "slack") body.append(el("label", {text: "Channels"}), channels.root,
+      el("div", {class: "warn", text: "Slack connection nodes cannot run yet."}));
+    else if (n.connect === "trello") body.append(el("label", {text: "Board"}), target);
+    else if (n.connect === "notion") body.append(el("label", {text: "Parent page"}), target,
+      el("div", {class: "warn", text: "Notion connection nodes cannot run yet."}));
+    else if (c.target) body.append(el("label", {text: c.target.charAt(0).toUpperCase() + c.target.slice(1) + " (optional: a name or a URL)"}), target);
     const radios = {};
     const access = el("div", {});
     for (const [v, t] of [["read", "Read only"], ["write", "Read and write"]]) {
@@ -3894,7 +3933,10 @@ function openSettings(id) {
     fields.collect = () => {
       const w = radios.write.checked, rd = reads.ticked(), wr = w ? writes.ticked() : [];
       if (!rd.length && !wr.length) return "Tick at least one item.";
-      return {access: w ? "write" : "read", read: rd.length ? rd : undefined, write: wr.length ? wr : undefined, target: target.value.trim() || undefined};
+      const names = channels.values();
+      return {access: w ? "write" : "read", read: rd.length ? rd : undefined, write: wr.length ? wr : undefined,
+        target: n.connect === "slack" ? undefined : target.value.trim() || undefined,
+        channels: n.connect === "slack" && names.length ? names : undefined};
     };
   } else if (k === "start") {
     const trig = triggers(), cur = {on: trig[n.on] ? n.on : "manual"}, vals = {};
@@ -3908,7 +3950,15 @@ function openSettings(id) {
       for (const key of t.keys) {
         if (key === "label" && vals.event !== "label added") continue;
         let input;
-        if (key === "event") {
+        if (key === "board" && cur.on === "trello") {
+          const boards = (S.sources || []).filter((s) => s.kind === "trello");
+          input = el("select", {}, el("option", {value: "", text: "Select a board"}),
+            ...boards.map((b) => el("option", {value: b.name, text: b.label})));
+          if (vals.board && !boards.some((b) => b.name === vals.board))
+            input.append(el("option", {value: vals.board, text: vals.board + " (not found)"}));
+          input.value = vals.board;
+          input.addEventListener("change", () => { vals.board = input.value; });
+        } else if (key === "event") {
           if (!t.events.includes(vals.event)) vals.event = t.events[0] || "";
           input = el("select", {}, ...t.events.map((v) => el("option", {value: v, text: v}))); input.value = vals.event;
           input.addEventListener("change", () => { vals.event = input.value; show(); });
@@ -3964,7 +4014,7 @@ function openSettings(id) {
     grp.append(c);
     if (c.classList && c.classList.contains("chk")) grp.classList.add("wide");
   }
-  $("#n-empty").classList.add("hidden"); $("#n-flow").classList.add("hidden"); $("#n-form").classList.remove("hidden");
+  $("#npanel").classList.remove("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
   if (F.builtin) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
   $("#n-apply").disabled = !!F.builtin;
@@ -3979,58 +4029,8 @@ function showNodeErrors(own) {
   $("#n-errs").replaceChildren(...mine.map((m) => el("div", {text: m})));
 }
 
-function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#n-empty").classList.remove("hidden"); $("#n-flow").classList.remove("hidden"); }
+function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#npanel").classList.add("hidden"); }
 
-// Flow settings: the hooks of the whole flow. Shown when no node is selected. A change goes straight to the flow (then Save).
-function drawFlowSettings() {
-  const box = $("#n-flow");
-  box.replaceChildren();
-  if (!F) return;
-  if (F.builtin) box.append(el("div", {class: "hint", text: "Built-in flow (read-only). Customize to edit its graph and settings."}));
-  const council = el("select", {}, el("option", {value: "", text: "Workspace default"}), el("option", {value: "true", text: "Council"}), el("option", {value: "false", text: "Solo"}));
-  council.value = F.council === undefined ? "" : String(F.council);
-  const solo = el("select", {}, el("option", {value: "", text: "Workspace default"}), ...S.models.map((m) => el("option", {value: m.name, text: m.name})));
-  solo.value = F.solo_model || "";
-  const comments = el("input", {type: "text", placeholder: "English"}); comments.value = F.comments || "";
-  for (const [label, input] of [["Council", council], ["Solo model", solo], ["Review comment language", comments]]) {
-    box.append(el("label", {text: label}), input); input.disabled = !!F.builtin;
-    input.addEventListener("change", () => { F.council = council.value === "" ? undefined : council.value === "true"; F.solo_model = solo.value || undefined; F.comments = comments.value.trim() || undefined; flowChanged(true); });
-  }
-  const hooks = (S.hooks || []).map((h) => h.name);
-  const wait = typeof F.on_wait === "string" ? {hook: F.on_wait} : (F.on_wait || {});
-  const hookSel = (value, onchange) => {
-    const s = el("select", {}, el("option", {value: "", text: "(none)"}), ...hooks.map((h) => el("option", {value: h, text: h})));
-    if (value && !hooks.includes(value)) s.append(el("option", {value, text: value + " (not found)"}));
-    s.value = value || "";
-    s.addEventListener("change", () => onchange(s.value));
-    return s;
-  };
-  const every = el("input", {type: "number", min: "1", max: "1440", step: "1", style: "width:100px", placeholder: "once"});
-  every.value = wait.remind_every === undefined ? "" : wait.remind_every;
-  const note = el("div", {class: "warn"});
-  const setWait = () => {
-    const hook = waitSel.value, v = every.value.trim();
-    every.disabled = !hook;
-    const n = Number(v);
-    note.textContent = v !== "" && !(Number.isInteger(n) && n >= 1 && n <= 1440) ? "Remind every: a whole number from 1 to 1440, or empty." : "";
-    F.on_wait = hook ? (v === "" ? hook : {hook, remind_every: Number.isInteger(n) ? n : v}) : undefined;
-    flowChanged(true);
-  };
-  const waitSel = hookSel(wait.hook, setWait);
-  every.disabled = !wait.hook;
-  every.addEventListener("input", setWait);
-  const endSel = hookSel(F.on_end, (v) => { F.on_end = v || undefined; flowChanged(true); });
-  box.append(el("h3", {style: "margin:0 0 4px", text: "Flow settings"}),
-    el("div", {class: "hint", text: "Hooks for the whole flow. Click a node to see its settings."}),
-    el("label", {text: "When the run waits for you"}), waitSel,
-    el("div", {class: "hint", text: "Runs this hook when the run stops and waits for you, for example to send a notification."}),
-    el("label", {text: "Remind every N minutes (empty: once)"}), every, note,
-    el("label", {text: "When the run ends"}), endSel,
-    el("div", {class: "hint", text: "Runs always: done, failed or stopped."}),
-    el("div", {}, el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
-    hooks.length ? "" : el("div", {class: "hint", text: "No hooks yet. Add one in the Hooks tab."}));
-  box.querySelectorAll("input, select").forEach((input) => { input.disabled ||= !!F.builtin; });
-}
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
   if (!NS || F.builtin) return;
@@ -4094,11 +4094,21 @@ $("#f-new").addEventListener("click", () => {
   renderFlow(); $("#f-select").value = name;
   drawFlow(); flowChanged(true);
 });
-$("#f-customize").addEventListener("click", async () => {
+$("#f-customize").addEventListener("click", () => {
   if (!F || !F.builtin) return;
-  const name = F.name, res = await api("POST", "/api/flows/" + encodeURIComponent(name) + "/customize", {});
-  if (res.ok) { S = res.state; F = null; render(); openFlow(name); }
-  else banner("bad", "Flow was not customized", (res.errors || []).map(message));
+  const source = F.name, name = source + adaptedSuffix();
+  if (S.flows.some((f) => f.name === name)) {
+    banner("bad", "The adapted flow already exists.", ["Select " + flowLabel(name) + " to edit it."]);
+    return;
+  }
+  F = {...F, name, adaptedFrom: source, isNew: true, builtin: false, customized: false};
+  fsel = null; clearSettings(); fdirty = true;
+  renderFlow(); paintMode(); drawFlow(); flowChanged(true);
+});
+$("#f-cancel-edit").addEventListener("click", () => {
+  if (!F || !F.adaptedFrom) return;
+  const source = F.adaptedFrom;
+  fdirty = false; F = null; renderFlow(); openFlow(source);
 });
 $("#f-back").addEventListener("click", async () => {
   if (!F || !F.customized || F.isNew) return;
@@ -4130,6 +4140,74 @@ $("#f-save").addEventListener("click", async () => {
   }
 });
 
+function channelEditor(initial) {
+  const rows = el("div", {}), root = el("div", {});
+  const add = (value = "") => {
+    const input = el("input", {type: "text", placeholder: "#channel"});
+    input.value = value;
+    const remove = el("button", {type: "button", class: "small", text: "×", "aria-label": "Remove channel"});
+    const row = el("div", {class: "optrow", style: "margin:4px 0"}, input, remove);
+    remove.addEventListener("click", () => row.remove());
+    rows.append(row);
+  };
+  for (const channel of initial) add(channel);
+  root.append(rows, el("button", {type: "button", class: "small", text: "+ Add channel", onclick: () => add()}));
+  return {root, values: () => [...rows.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean)};
+}
+
+function sourceCard(kind, item) {
+  const name = el("input", {type: "text", placeholder: kind + "-name"});
+  name.value = kind !== "slack" ? (item?.label || "") : (item?.name || "");
+  if (kind === "slack" && !item) name.value = "slack";
+  name.disabled = !!item && kind === "slack";
+  const via = el("select", {}, ...S.models.filter((m) => m.spec.cli === "claude")
+    .map((m) => el("option", {value: m.name, text: m.name})));
+  if (item && ![...via.options].some((o) => o.value === item.via)) via.append(el("option", {value: item.via, text: item.via}));
+  via.value = item?.via || via.value;
+  const channels = kind === "slack" ? channelEditor((item?.location || "").split("\n").filter(Boolean)) : null;
+  const location = kind === "slack" ? channels.root :
+    el("input", {type: "text", placeholder: kind === "trello" ? "Board URL" : "Parent page URL"});
+  if (!channels) location.value = item?.location || "";
+  const err = el("div", {class: "err"});
+  const save = el("button", {type: "button", class: "primary", text: "Save"});
+  const remove = el("button", {type: "button", class: "danger", text: "Remove"});
+  const card = el("div", {class: "panel", style: "margin:8px 0"});
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    const label = name.value.trim();
+    const id = kind !== "slack" ? (item?.name || label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")) : label;
+    const result = await api("POST", "/api/sources", {base: S.base, name: id, label, create: !item, kind, via: via.value,
+      location: channels ? channels.values().join("\n") : location.value.trim()});
+    save.disabled = false;
+    if (!result.ok) { err.textContent = (result.errors || []).map(message).join(" "); return; }
+    S = result.state; render();
+  });
+  remove.addEventListener("click", async () => {
+    if (!item) { card.remove(); return; }
+    remove.disabled = true;
+    const result = await api("POST", "/api/sources", {base: S.base, name: item.name, kind, delete: true});
+    remove.disabled = false;
+    if (!result.ok) { err.textContent = (result.errors || []).map(message).join(" "); return; }
+    S = result.state; render();
+  });
+  card.append(
+    ...(kind === "slack" ? [] : [el("label", {text: kind === "trello" ? "Board name" : "Page name"}), name]),
+    el("label", {text: kind === "trello" ? "Board URL" : kind === "notion" ? "Parent page URL" : "Channels"}),
+    location, err,
+    el("div", {class: "row"}, save, remove));
+  return card;
+}
+function renderSources() {
+  for (const kind of ["trello", "slack", "notion"]) {
+    const box = $("#sources-" + kind);
+    const items = (S.sources || []).filter((s) => s.kind === kind);
+    box.replaceChildren(...items.map((s) => sourceCard(kind, s)));
+    if (kind === "slack" && !items.length) box.append(sourceCard(kind, null));
+  }
+}
+for (const kind of ["trello", "notion"])
+  $("#source-add-" + kind).addEventListener("click", () => $("#sources-" + kind).append(sourceCard(kind, null)));
+
 load();
 for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
   const saved = localStorage.getItem("sec-" + d.dataset.key);
@@ -4142,7 +4220,7 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {gates: "repos", mushers: "repos"};   // Repos, Gates and Mushers are sections of one tab
+const TAB_OF = {gates: "repos", mushers: "repos", style: "prompts"};
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);

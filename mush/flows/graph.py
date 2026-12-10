@@ -18,8 +18,8 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
 NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok",
-              "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence",
-              "connect", "access", "read", "write", "target", "if", "ask", "answer", "options", "default", "end",
+              "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
+              "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
 EDGE_ORDER = ("from", "to", "when")
 FLOW_KEYS = ("council", "solo_model", "comments", "on_wait", "on_end", "nodes", "edges")
@@ -305,6 +305,10 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
                 bad(f"{label}: '{key}' is only for an agent node")
     if kind != "check" and "evidence" in n:
         bad(f"{label}: 'evidence' is only for a check node")
+    if "expect" in n and (kind != "check" or n["expect"] not in ("passed", "failed")):
+        bad(f"{label}: expect is 'passed' or 'failed' on a check node")
+    if n.get("evidence") and "expect" in n:
+        bad(f"{label}: evidence cannot be combined with expect")
     if "evidence" in n and not isinstance(n["evidence"], bool):
         bad(f"{label}: evidence must be true or false")
     for key in ("gate", "red", "keep_test"):
@@ -512,6 +516,12 @@ def _connect(n: dict[str, Any], bad: Any, label: str) -> None:
         bad(f"{label}: access is \"read\" or \"write\"")
     if "target" in n and (not isinstance(n["target"], str) or not n["target"].strip()):
         bad(f"{label}: target is text")
+    if "channels" in n:
+        channels = n["channels"]
+        if n["connect"] != "slack":
+            bad(f"{label}: channels are only for Slack")
+        if not isinstance(channels, list) or not channels or not all(isinstance(c, str) and c.strip() for c in channels):
+            bad(f"{label}: channels must be a non-empty list of names")
     ticked = 0
     for key in ("read", "write"):
         items = n.get(key, [])

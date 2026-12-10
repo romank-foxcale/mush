@@ -19,10 +19,10 @@ GATE_ENVS = ("none", "mise", "pixi", "nix", "docker")
 GATE_TARGETS = ("linux", "windows", "macos")
 
 
-GATE_KEYS = {"env", "image", "check", "services", "target"}
+GATE_KEYS = {"env", "image", "check", "services", "target", "timeout"}
 
 
-GATE_ORDER = ("env", "target", "image", "services", "check")
+GATE_ORDER = ("env", "target", "image", "services", "timeout", "check")
 
 
 CLEAN = {"models": lambda raw: clean_entry(raw, True), "agents": clean_agent, "flows": clean_flow, "style": clean_style,
@@ -123,7 +123,7 @@ def gate_view_targets(group: Any) -> list[dict[str, Any]]:
     return [{"target": str(name), "env": raw.get("env", "none") if isinstance(raw.get("env", "none"), str) else "none",
              "image": raw["image"] if isinstance(raw.get("image"), str) else "",
              "services": raw["services"] if isinstance(raw.get("services"), str) else "",
-             "check": view_checks(raw.get("check")), "main": main} for name, raw, main in pairs]
+             "timeout": raw.get("timeout"), "check": view_checks(raw.get("check")), "main": main} for name, raw, main in pairs]
 
 
 def gate_body(t: dict[str, Any], main: bool) -> dict[str, Any]:
@@ -134,6 +134,8 @@ def gate_body(t: dict[str, Any], main: bool) -> dict[str, Any]:
     for key in ("image", "services"):
         if t.get(key):
             spec[key] = t[key]
+    if t.get("timeout") is not None:
+        spec["timeout"] = t["timeout"]
     if t["check"]:
         spec["check"] = t["check"][0] if len(t["check"]) == 1 else list(t["check"])
     return spec
@@ -147,6 +149,8 @@ def gate_same(old: dict[str, Any], new: dict[str, Any], main: bool) -> bool:
         if main and raw.get("target", "linux") != "linux":
             out["target"] = raw["target"]
         out.update({k: raw[k] for k in ("image", "services") if raw.get(k)})
+        if "timeout" in raw:
+            out["timeout"] = raw["timeout"]
         out["check"] = view_checks(raw.get("check")) if isinstance(raw.get("check"), (str, list)) else raw.get("check")
         return out
     return norm(old) == norm(new)
@@ -167,7 +171,7 @@ def clean_gate(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             errors.append(_err(f"spec.targets[{i}]", "must be an object", None, None, i))
             continue
         t: dict[str, Any] = {"was": item.get("was") if isinstance(item.get("was"), str) else None}
-        for key in sorted(set(item) - {"target", "was", "main", "env", "image", "services", "check"}):
+        for key in sorted(set(item) - {"target", "was", "main", "env", "image", "services", "timeout", "check"}):
             errors.append(_err(f"spec.targets[{i}].{key}", f"unknown key '{key}'", None, key, i))
         for key, default in (("target", "linux"), ("env", "none"), ("image", ""), ("services", "")):
             value = item.get(key)
@@ -177,6 +181,12 @@ def clean_gate(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 errors.append(_err(f"spec.targets[{i}].{key}", "must be text", None, key, i))
                 value = default
             t[key] = value.strip()
+        timeout = item.get("timeout")
+        if timeout is not None:
+            if type(timeout) is not int or timeout < 1:
+                errors.append(_err(f"spec.targets[{i}].timeout", "a positive whole number of seconds", None, "timeout", i))
+            else:
+                t["timeout"] = timeout
         check = item.get("check")
         if isinstance(check, str):
             check = [check]

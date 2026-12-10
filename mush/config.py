@@ -23,7 +23,7 @@ APIS = {"openai", "anthropic"}
 FLOWS = {"plan", "build", "fix", "review"}
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
 TARGETS = {"linux", "windows", "macos"}
-GATE_KEYS = {"env", "image", "check", "services", "target"}
+GATE_KEYS = {"env", "image", "check", "services", "target", "timeout"}
 ENGINES = {"docker", "podman"}
 VIA_BUILTIN = {"mcp", "api", "paste"}
 WINNER = graph.WINNER
@@ -66,7 +66,7 @@ SECTIONS = {
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days"},
 }
-ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort"}
+ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
@@ -269,6 +269,8 @@ def entry_problems(entry: dict[str, Any], top: bool) -> list[tuple[str | None, s
         out.append(("api", f"'{entry['api']}' is not one of {sorted(APIS)}"))
     if not isinstance(entry.get("model"), str) or not entry.get("model"):
         out.append(("model", "'model' is required"))
+    if "timeout" in entry and (type(entry["timeout"]) is not int or entry["timeout"] < 1):
+        out.append(("timeout", "a positive whole number of seconds"))
     if "base_url" in entry and (not isinstance(entry["base_url"], str) or not entry["base_url"]):
         out.append(("base_url", "a URL, as text"))
     if "key_env" in entry:
@@ -843,6 +845,8 @@ def _gate(where: str, gate: Any) -> list[str]:
 def _target(where: str, gate: dict[str, Any]) -> list[str]:
     errors = []
     env = gate.get("env", "none")
+    if "timeout" in gate and (type(gate["timeout"]) is not int or gate["timeout"] < 1):
+        errors.append(f"{where}.timeout: a positive whole number of seconds")
     if env not in ENVS:
         errors.append(f"{where}.env: '{env}' is not one of {sorted(ENVS)}")
     if gate.get("target", "linux") not in TARGETS:
