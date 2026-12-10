@@ -55,7 +55,7 @@ def test_the_last_write_attempt_goes_to_the_stronger_writer_which_keeps_the_chan
     run = engine.start(runtime(space, agents, gate=gate), "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "write")] == ["a", "a", "a/escalate"]
-    assert run.data["results"]["3"]["writer"] == "a/escalate"
+    assert run.data["nodes"]["write"]["result"]["writer"] == "a/escalate"
     assert run.data["switches"] == ["4. WRITE: Claude: sonnet medium -> Claude: opus max. "
                                     "REASON: stuck: the gate failed after 2 attempt(s)"]
 
@@ -66,7 +66,7 @@ def test_no_format_after_a_reminder_goes_to_the_stronger_agent(space):
     run = engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "draft")] == ["b", "b", "b/escalate"]
-    assert run.data["results"]["0"]["planner"] == "b/escalate"
+    assert run.data["nodes"]["draft"]["result"]["planner"] == "b/escalate"
     assert run.data["switches"][0] == ("1. PLAN: Codex: gpt -> Codex: gpt xhigh. "
                                        "REASON: stuck: no reply in the draft format after a reminder")
 

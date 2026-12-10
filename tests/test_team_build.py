@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import make_remote
-from helpers import MODELS, by_role, config_text
+from helpers import MODELS, by_role, config_text, set_flow
 from mush import cli, napkin, notes
 from mush import workspace as ws
 from mush.config import validate
@@ -62,7 +62,7 @@ def test_m_one_planner_one_critic_another_writer_two_jobs_and_lgtm_without_a_jud
     assert "BEGIN PLAN" in critics[0][1].prompt and "the draft plan" in critics[0][1].prompt
     assert "plan-judge" not in agents.roles()
     assert "Another agent checked this plan" not in calls(agents, "write")[0][1].prompt  # the critic agrees
-    assert run.data["results"]["3"]["writer"] == "a"  # the planner b never writes; c cannot write
+    assert run.data["nodes"]["write"]["result"]["writer"] == "a"  # the planner b never writes; c cannot write
     assert "the draft plan" in calls(agents, "write")[0][1].prompt
     checks = {job(r): (agent, r.prompt) for agent, r in calls(agents, "check")}
     assert set(checks) == {"BREAK CHECK", "TASK CHECK"} and len(calls(agents, "check")) == 2
@@ -74,7 +74,7 @@ def test_m_one_planner_one_critic_another_writer_two_jobs_and_lgtm_without_a_jud
     prefixes = {p.split("## Changed files")[0] for _, p in checks.values()}
     assert len(prefixes) == 1  # the same start for every reviewer, so the provider can cache it
     assert "check-judge" not in agents.roles()  # every reviewer says LGTM
-    assert run.data["results"]["4"]["review"] == "LGTM" and "security" not in agents.roles()
+    assert run.data["nodes"]["review"]["result"]["review"] == "LGTM" and "security" not in agents.roles()
     assert any("LGTM after 1 round(s); nits" in s and "a nit" in s for s in said)
     assert {c.get("job") for c in run.data["calls"] if c["role"] == "check"} == set(checks)
 
@@ -135,24 +135,18 @@ def test_c_has_one_critic_and_the_writer_gets_its_problems_with_no_judge(space):
     assert any("THE PROBLEM" in s for s in said)  # the person sees the problems at approval
 
 
-PLAN_JUDGE_FLOW = """steps = [
-  { draft = "draft" },
-  { ask = "critique" },
-  { judge = "plan-judge" },
-  { approve = true },
-  { write = "write", retries = 2, gate = true },
-]
-"""
-
-
 def test_a_workspace_plan_judge_can_reject_the_plan(space):
-    (space.state / "flows").mkdir(parents=True, exist_ok=True)
-    (space.state / "flows" / "build.toml").write_text(PLAN_JUDGE_FLOW, encoding="utf-8")
-    agents = team(draft=plan("C"), critique="CRITIQUE: CHANGES 1\n\n## Problems\n\n### x\n",
-                  plan_judge="PLAN: REJECTED\n\n## Reasoning\n\nthe plan misses the task\n")
-    run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
-    assert run.data["status"] == "rejected" and "misses the task" in run.data["reason"]
-    assert "write" not in agents.roles()
+    definition = engine.load_graph(space, 'build')
+    definition['nodes'].insert(4, {'id': 'plan-judge', 'agent': 'plan-judge'})
+    edge = next(e for e in definition['edges'] if e['from'] == 'critique')
+    edge['to'] = 'plan-judge'
+    definition['edges'].append({'from': 'plan-judge', 'to': 'approve'})
+    set_flow(space, 'build', definition)
+    agents = team(draft=plan('C'), critique='CRITIQUE: CHANGES 1\n\n## Problems\n\n### x\n',
+                  plan_judge='PLAN: REJECTED\n\n## Reasoning\n\nthe plan misses the task\n')
+    run = engine.start(runtime(space, agents), 'build', 'x', Options(yes=True))
+    assert run.data['status'] == 'rejected' and 'misses the task' in run.data['reason']
+    assert 'write' not in agents.roles()
 
 
 def finder_judge(lessons="- Check every caller after a change."):
@@ -179,15 +173,15 @@ def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
     fix_prompt = calls(agents, "write")[1][1].prompt
     assert "## Review fixes" in fix_prompt and "### F1 [BREAK] feature.txt:1 · the bug" in fix_prompt
     assert "Fix: fix it." in fix_prompt
-    assert calls(agents, "write")[1][0] == run.data["results"]["3"]["writer"]  # the same writer fixes
+    assert calls(agents, "write")[1][0] == run.data["nodes"]["write"]["result"]["writer"]  # the same writer fixes
     rechecks = [(agent, r) for agent, r in calls(agents, "check") if job(r) == "RECHECK"]
     assert [agent for agent, _ in rechecks] == [finder]  # one recheck: the finder
     assert "## Fix diff" in rechecks[0][1].prompt and "+done!" in rechecks[0][1].prompt
-    result = run.data["results"]["4"]
+    result = run.data["nodes"]["review"]["result"]
     assert result["review"] == "LGTM" and result["rounds"] == 2 and "+done!" in result["diff"]
     lessons = napkin.load(space)
     assert [x.text for x in lessons] == ["Check every caller after a change."]
-    first = run.data["loops"]["4"]["rounds"][0]
+    first = next(iter(run.data['loops'].values()))['rounds'][0]
     assert sum(first["confirmed"].values()) == 1
     assert "Check every caller" in calls(agents, "write")[1][1].prompt  # every later prompt has the napkin
 
@@ -215,7 +209,7 @@ def test_a_judge_that_says_changes_without_readable_findings_is_not_lgtm(space):
                   write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x",
                        Options(yes=True, group="NC"))
-    first = run.data["loops"]["4"]["rounds"][0]
+    first = next(iter(run.data['loops'].values()))['rounds'][0]
     assert not first["lgtm"] and "something is wrong" in first["findings"][0]["text"]
 
 
@@ -249,7 +243,7 @@ def test_planner_is_never_the_writer(space):
                                           encoding="utf-8")
     space = ws.load(space.root)
     run = engine.start(runtime(space, team()), "build", "x", Options(yes=True))
-    assert run.data["results"]["3"]["writer"] == "b"
+    assert run.data["nodes"]["write"]["result"]["writer"] == "b"
     assert validate({"models": {"a": {"cli": "claude", "model": "m"}},
                      "agents": {"draft": {"prompt": "builtin:draft", "model": "a"},
                                 "writer": {"prompt": "builtin:write", "tools": "write", "model": "a"}}}) == [

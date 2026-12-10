@@ -1,10 +1,25 @@
-# build: plan (one planner) -> critique (NC: none, C: one critic; the writer checks its problems against the code)
-# -> approve -> write (another agent; the gate after each attempt) -> review loop (fresh reviewers, one job each:
-# break and security, task and plan; the writer fixes the confirmed findings; up to 3 rounds until LGTM)
-steps = [
-  { draft = "draft" },
-  { ask = "critique" },
-  { approve = true },
-  { write = "write", retries = 2, gate = true },
-  { loop = "check", rounds = 3 },
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "draft", agent = "draft", x = 160, y = 120 },
+  { id = "critique-group", if = "group == C", x = 320, y = 120 },
+  { id = "critique", agent = "critique", solo = "skip", x = 480, y = 0 },
+  { id = "approve", approve = true, x = 640, y = 120 },
+  { id = "write", agent = "writer", loop = 3, gate = true, x = 800, y = 120 },
+  { id = "review-group", if = "group == C", x = 960, y = 120 },
+  { id = "review", agent = "check", jobs = ["break", "task"], judge = "check-judge", loop = 3, x = 1120, y = 0 },
+  { id = "review-nc", agent = "check", jobs = ["break"], loop = 3, x = 1120, y = 240 },
+  { id = "end", end = true, x = 1280, y = 120 },
+]
+edges = [
+  { from = "start", to = "draft" },
+  { from = "draft", to = "critique-group" },
+  { from = "critique-group", to = "critique", when = "yes" },
+  { from = "critique-group", to = "approve", when = "no" },
+  { from = "critique", to = "approve" },
+  { from = "approve", to = "write" },
+  { from = "write", to = "review-group" },
+  { from = "review-group", to = "review", when = "yes" },
+  { from = "review-group", to = "review-nc", when = "no" },
+  { from = "review", to = "end" },
+  { from = "review-nc", to = "end" },
 ]

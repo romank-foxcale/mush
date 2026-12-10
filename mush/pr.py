@@ -255,7 +255,7 @@ def real_review(rt: engine.Runtime, gh: Gh) -> Callable[[Pr, str], tuple[str, st
                                gh, known=known)
         if result.data["status"] != "done":
             raise Stop(f"review run {result.id} {result.data['status']}: {result.data.get('reason', '')}")
-        verdict = result.data["results"][str(len(result.data["results"]) - 1)]["verdict"]
+        verdict = result.latest('verdict')
         return result.id, result.data["pr_head"], verdict
     return run
 

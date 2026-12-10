@@ -209,13 +209,14 @@ class E2E:
             self.failures.append(f"{label}: ESCAPE? new entries next to the workspaces: {set(outside) - self.expected_top}")
         if run.get("council"):  # lost proposal
             asked = {"propose", "investigate", "assess", "review", "security"}
-            for index, result in run["results"].items():
+            for node, state in run["nodes"].items():
+                result = state.get('result', {})
                 if result.get("role") in asked:
                     events = (Path(space / ".mush" / "runs" / run["id"]) / "events.jsonl").read_text(encoding="utf-8")
                     dropped = events.count(" dropped: ")
                     if len(result["replies"]) + dropped < 2:
-                        self.failures.append(f"{label}: LOST PROPOSAL in step {int(index) + 1}")
-        for outcome in [o for r in run["results"].values() for o in r.get("gate", [])]:
+                        self.failures.append(f"{label}: LOST PROPOSAL in node {node}")
+        for outcome in [o for state in run["nodes"].values() for o in state.get('result', {}).get("gate", [])]:
             if outcome.get("stamp"):  # false pass: the stamped tree passes outside mush too
                 folder = Path(run["repos"][outcome["repo"]])
                 check = subprocess.run(f"{sys.executable} -m unittest discover -s tests -t .", shell=True, cwd=folder,

@@ -58,3 +58,11 @@ def condition_problem(text: str) -> str | None:
     if op not in WORD_OPS:
         return f"for '{test}' the op is one of {list(WORD_OPS)}"
     return None if value in cond["values"] else f"for '{test}' the value is one of {cond['values']}"
+
+
+def evaluate(text: str, values: dict[str, Any]) -> bool:
+    test, op, value = text.split(None, 2)
+    expected = int(value) if CONDITIONS[test].get('number') else value
+    actual = values[test]
+    return {'==': lambda: actual == expected, '!=': lambda: actual != expected,
+            '>': lambda: actual > expected, '<': lambda: actual < expected}[op]()

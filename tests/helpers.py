@@ -47,3 +47,20 @@ def write_config(folder: Path, models: dict[str, dict[str, Any]] | None = None, 
     assert not problems, problems
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
+
+
+def set_flow(space, name: str, definition: dict):
+    """Put a test graph into the only runtime override location: mush.toml."""
+    parsed = te.parse(space.config.path.read_text(encoding='utf-8'))
+    blocks = [b for b in parsed.blocks if b.path != ('flows', name)]
+    settings = space.config.data.get('flows', {}).get(name, {}) | definition
+    defaults = prompts.defaults(space.config)
+    for node in definition['nodes']:
+        agent = node.get('agent')
+        if agent and agent not in space.config.agents:
+            blocks.append(te.new_block(('agents', agent), list(defaults[agent].items())))
+    blocks.append(te.new_block(('flows', name), list(settings.items())))
+    parsed.blocks = te.spaced(blocks)
+    space.config.path.write_text(parsed.render(), encoding='utf-8', newline='\n')
+    space.config = cfg.load(space.config.path)
+    return space

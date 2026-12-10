@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 from mush import config as cfg
@@ -36,7 +37,7 @@ VERBS = {
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="mush", description="Run coding agents as one team.")
     root.add_argument("--dry-run", action="store_true", help="do everything except model calls and writes")
     verbs = root.add_subparsers(dest="verb", metavar="<verb>", required=True)
@@ -44,7 +45,10 @@ def parser() -> argparse.ArgumentParser:
     sub = verbs.add_parser("health", help="the subscriptions that are down (usage limit, login), in every hub; "
                                           "`clear [subscription]` ends a mark")
     sub.add_argument("args", nargs="*")
-    for verb, (text, _) in VERBS.items():
+    plugins = plugin_table()[0]
+    custom = {name: ('run this configured graph flow', 'graph') for name in flow_names
+              if name not in {*VERBS, *plugins, 'doctor', 'health'}}
+    for verb, (text, _) in (VERBS | custom).items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
         if verb == "check":
@@ -77,27 +81,30 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--owner", help="with --add: the musher who does it (default: the area's lead)")
             sub.add_argument("--paste", action="store_true", help="also triage text from stdin (notes, messages)")
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
-        if verb in FLOW_VERBS:
+        if verb in FLOW_VERBS or verb in custom:
+            sub.add_argument('--from', dest='from_node', metavar='NODE', help='rerun this node and its descendants')
+            sub.add_argument('--answer', action='append', default=[], metavar='[NODE=]VALUE', help='answer a waiting Ask')
+            sub.add_argument('--new', action='store_true', help='start a new run with the current settings')
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--council", action="store_true", help="run as a council for this run")
             mode.add_argument("--solo", action="store_true", help="run with one agent for this run")
             sub.add_argument("--model", help="the model for a solo run")
             sub.add_argument("--agent", dest="old_agent", help=argparse.SUPPRESS)  # renamed: says so
+            sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
+            sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
+            sub.add_argument("--yes", action="store_true", help="approve the plan without asking")
             if verb == "review":
                 sub.add_argument("--repo", help="in a hub: the repo of a PR given by number")
                 sub.add_argument("--threads", action="store_true",
                                  help="judge each conversation of the PR instead (the threads plugin)")
             else:
-                sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
-                sub.add_argument("--yes", action="store_true", help="approve the judge's plan without asking")
-                sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
                 if verb == "build":
                     sub.add_argument("--group", choices=["NC", "C"],
                                      help="the group of the change instead of the planner's: NC (no critic, one "
                                           "reviewer) or C (one critic, two reviewers)")
-    for name, plugin in plugin_table()[0].items():
+    for name, plugin in plugins.items():
         plugin.arguments(verbs.add_parser(name, help=f"{plugin.help} (plugin)"))
     return root
 
@@ -215,7 +222,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 2
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
-                         group=getattr(args, "group", None))
+                         group=getattr(args, "group", None), from_node=args.from_node,
+                         answer=args.answer, new=args.new)
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -237,6 +245,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
 def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
     from mush import review
 
+    if args.resume:
+        return flow_command(config, args)
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
         return 1
@@ -247,7 +257,8 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
     if args.old_agent is not None:
         print("--agent is now --model (a model is a provider and a model name; an agent is a job)", file=sys.stderr)
         return 2
-    opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model)
+    opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
+                         yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new)
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)
@@ -546,7 +557,14 @@ def health_command(words: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
-    args = parser().parse_args(argv)
+    # Read names before parsing; normal validation below still owns config errors and old-format guidance.
+    try:
+        path = cfg.find(Path.cwd())
+        configured = tomllib.loads(path.read_text(encoding='utf-8-sig')).get('flows', {}) if path else {}
+        names = tuple(name for name, value in configured.items() if isinstance(value, dict) and 'nodes' in value)
+    except (OSError, ValueError, AttributeError):
+        names = ()
+    args = parser(names).parse_args(argv)
     if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
         return health_command(args.args)
     if args.verb == "migrate":  # an old file does not load: migrate reads the text itself
@@ -633,6 +651,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return plugin_command(config, "threads", args)
     if args.verb == "review":
         return review_command(config, args)
+    if args.verb not in VERBS and args.verb in config.data.get('flows', {}) and hasattr(args, 'resume'):
+        return flow_command(config, args)
     if args.verb not in VERBS:
         return plugin_command(config, args.verb, args)
     if args.verb in ("plan", "build", "fix"):

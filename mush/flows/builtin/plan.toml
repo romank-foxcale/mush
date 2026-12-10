@@ -1,7 +1,15 @@
-# plan: assess xN -> judge -> risk register -> interview (the planner asks only what the code cannot answer) -> the leads agree
-steps = [
-  { ask = "assess" },
-  { judge = "assess-judge" },
-  { interview = "planner", rounds = 2 },
-  { approve = true },
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "assess", agent = "assess", merge = "all", x = 160, y = 120 },
+  { id = "assess-judge", agent = "assess-judge", x = 320, y = 120 },
+  { id = "interview", agent = "planner", interview = 2, x = 480, y = 120 },
+  { id = "approve", approve = true, x = 640, y = 120 },
+  { id = "end", end = true, x = 800, y = 120 },
+]
+edges = [
+  { from = "start", to = "assess" },
+  { from = "assess", to = "assess-judge" },
+  { from = "assess-judge", to = "interview" },
+  { from = "interview", to = "approve" },
+  { from = "approve", to = "end" },
 ]

@@ -9,6 +9,8 @@ branches that run.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGGERS, condition_problem)
@@ -34,8 +36,79 @@ ON_WAIT_KEYS = ("hook", "remind_every")
 REMIND_RANGE = (1, 1440)
 INTERVIEW_RANGE = (1, 5)
 WINNER = "winner"  # the model of a write agent: the council winner, else the least-used writer
+BUILTIN_JOBS = {'builtin:check': {'break': 'BREAK CHECK', 'task': 'TASK CHECK'},
+                'builtin:critique': {'plan': 'PLAN CHECK'}}
 
 Problems = list[tuple[str, str | None]]
+
+
+def kind(node: dict) -> str:
+    return next(k for k in NODE_KINDS if k in node)
+
+
+@dataclass
+class Upstream:
+    results: dict[str, dict]
+    latest: Callable
+
+
+class Graph:
+    """An already validated DAG. An edge is live, dead, or unresolved (None)."""
+
+    def __init__(self, flow: dict):
+        self.flow = flow
+        self.nodes = {n['id']: n for n in flow['nodes']}
+        self.edges = flow.get('edges', [])
+        self.incoming = {nid: [e for e in self.edges if e['to'] == nid] for nid in self.nodes}
+        self.outgoing = {nid: [e for e in self.edges if e['from'] == nid] for nid in self.nodes}
+
+    def edge(self, edge: dict, states: dict) -> bool | None:
+        state = states.get(edge['from'], {})
+        if state.get('status') == 'skipped':
+            return False
+        if state.get('status') != 'done':
+            return None
+        return 'when' not in edge or edge['when'] == state['result'].get('branch')
+
+    def ready(self, states: dict, running: set[str]) -> tuple[list[str], list[str]]:
+        ready, dead = [], []
+        for nid in self.nodes:
+            if nid in running or states.get(nid, {}).get('status') in ('done', 'skipped'):
+                continue
+            edges = [self.edge(e, states) for e in self.incoming[nid]]
+            if any(e is None for e in edges):
+                continue
+            (ready if not edges or any(edges) else dead).append(nid)
+        return ready, dead
+
+    def descendants(self, nid: str) -> set[str]:
+        found, todo = {nid}, [nid]
+        while todo:
+            for e in self.outgoing[todo.pop()]:
+                if e['to'] not in found:
+                    found.add(e['to'])
+                    todo.append(e['to'])
+        return found
+
+    def ancestors(self, nid: str) -> set[str]:
+        found, todo = set(), [nid]
+        while todo:
+            for e in self.incoming[todo.pop()]:
+                if e['from'] not in found:
+                    found.add(e['from'])
+                    todo.append(e['from'])
+        return found
+
+    def upstream_distances(self, nid: str) -> dict[str, int]:
+        """Shortest edge distance to each upstream node, for review fixes."""
+        distances, todo = {}, [(nid, 0)]
+        for current, distance in todo:
+            for edge in self.incoming[current]:
+                source = edge['from']
+                if source not in distances:
+                    distances[source] = distance + 1
+                    todo.append((source, distance + 1))
+        return distances
 
 
 def _whole(value: Any) -> bool:
@@ -379,7 +452,8 @@ def _council_rest(n: dict[str, Any], label: str, agent: Any, agents: dict[str, A
             bad(f"{label}: 'jobs' is a list of text" + (f", one per member ({members})" if members else "")
                 + "; \"\" means no job")
         else:
-            own = agent.get("jobs") if isinstance(agent, dict) and isinstance(agent.get("jobs"), dict) else {}
+            own = agent.get('jobs', BUILTIN_JOBS.get(agent.get('prompt'), {})) if isinstance(agent, dict) else {}
+            own = own if isinstance(own, dict) else {}
             for j in given:
                 if j and j not in own:
                     bad(f"{label}: unknown job '{j}' (jobs of agent '{n.get('agent')}': {sorted(own)})")

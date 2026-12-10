@@ -31,12 +31,14 @@ def collect(workspace: Workspace, flow: str | None = None) -> dict[str, dict[str
             r["writes"] += call.get("role") in ("write", "test-first")
             for key in ("input", "cached", "output"):
                 r[key] += (call.get("tokens") or {}).get(key, 0)
-        results = run.data.get("results", {})
-        for index in sorted(results, key=int):
-            result = results[index]
+        results = ([s.get('result', {}) for s in sorted(run.data['nodes'].values(), key=lambda s: s.get('seq', 0))
+                    if s.get('status') == 'done'] if 'nodes' in run.data else
+                   [v for _, v in sorted(run.data.get('results', {}).items(), key=lambda kv: int(kv[0]))])
+        replies = {r['id']: r for result in results for r in result.get('replies', [])}
+        for result in results:
             if "labels" in result and re.match(r"VERDICT: (PICK|HYBRID|REJECT)", str(result.get("head", ""))):
                 # a judge that picks among proposals: every reply it judged was an entry (a review judge picks none)
-                asked = results.get(str(int(index) - 1), {}).get("replies", [])
+                asked = [replies[i] for i in result.get('labels', {}).values() if i in replies]
                 for reply in asked:
                     row(reply["agent"])["judged"] += 1
                 if str(result.get("head", "")).startswith("VERDICT: PICK") and result.get("pick"):

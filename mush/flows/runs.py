@@ -1,7 +1,6 @@
-"""Run state in `.mush/runs/<id>/`: `state.json` (steps done, calls, status) and `events.jsonl` (progress).
+"""Run state in `.mush/runs/<id>/`: `state.json` (nodes, calls, status) and `events.jsonl` (progress).
 
-A run can resume only with the inputs it started with (M19): the config, the flow, the notes, the roles, the task
-and each repo's commit. Each input is hashed; resume names the inputs that changed and refuses.
+Notes, task and repo commits are hashed. Settings and call assets are kept in the run snapshot.
 """
 
 from __future__ import annotations
@@ -10,8 +9,9 @@ import hashlib
 import json
 import secrets
 import time
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from mush.workspace import Workspace
@@ -27,30 +27,29 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:16]
 
 
-def inputs(workspace: Workspace, steps: list[dict], task: str, heads: dict[str, str]) -> dict[str, str]:
-    from mush.flows.prompts import ROLES
-
-    config = workspace.config.path.read_text(encoding="utf-8-sig") if workspace.config.path else ""
+def inputs(workspace: Workspace, task: str, heads: dict[str, str]) -> dict[str, str]:
     notes = workspace.root / "notes"
     # the napkin grows during a run (mush.napkin): it is not an input, so it does not stop a resume
     note_text = "".join(f"{p.relative_to(notes).as_posix()}\0{p.read_text(encoding='utf-8-sig')}\0"
                         for p in sorted(notes.rglob("*.md")) if p != notes / "napkin.md") if notes.is_dir() else ""
-    role_text = "".join(f"{p.relative_to(ROLES).as_posix()}\0{p.read_text(encoding='utf-8')}\0"
-                        for p in sorted(ROLES.rglob("*.md")))
-    return {"config": digest(config), "flow": digest(json.dumps(steps, sort_keys=True)), "notes": digest(note_text),
-            "roles": digest(role_text), "task": digest(task), "commits": digest(json.dumps(heads, sort_keys=True))}
+    return {"notes": digest(note_text), "task": digest(task), "commits": digest(json.dumps(heads, sort_keys=True))}
 
 
 @dataclass
 class Run:
     folder: Path
     data: dict
+    lock: object = field(default_factory=threading.RLock, repr=False)
 
     @property
     def id(self) -> str:
         return self.data["id"]
 
     def save(self) -> None:
+        with self.lock:
+            self._save()
+
+    def _save(self) -> None:
         self.data["updated"] = now()
         tmp = self.folder / "state.json.tmp"
         tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
@@ -80,6 +79,28 @@ class Run:
         self.data["status"], self.data["reason"] = status, reason
         self.save()
 
+    def complete(self, node: str, result: dict, status: str = 'done') -> None:
+        with self.lock:
+            self.data['seq'] = self.data.get('seq', 0) + 1
+            self.data['nodes'][node] = {'status': status, 'seq': self.data['seq'], 'result': result}
+            self.save()
+
+    def latest(self, key: str, default=None):
+        with self.lock:
+            for state in sorted(self.data['nodes'].values(), key=lambda s: s.get('seq', 0), reverse=True):
+                if state['status'] == 'done' and key in state.get('result', {}):
+                    return state['result'][key]
+        return default
+
+    def clear(self, nodes: set[str]) -> None:
+        """Invalidate nodes and their retry and question state; keep the call history."""
+        for table in ('nodes', 'loops', 'attempts', 'interview', 'interview_pending', 'pending', 'answers'):
+            values = self.data.get(table, {})
+            for key in list(values):
+                if key in nodes or any(key.startswith((n + '-fix', n + '-q')) for n in nodes):
+                    del values[key]
+        self.save()
+
 
 def folder(workspace: Workspace) -> Path:
     return workspace.state / "runs"
@@ -90,7 +111,7 @@ def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: di
     path = folder(workspace) / run_id
     path.mkdir(parents=True)
     run = Run(path, {"id": run_id, "flow": flow, "task": task, "trail": trail, "status": "running", "reason": "",
-                     "started": now(), "step": 0, "results": {}, "calls": [], **extra})
+                     "started": now(), "nodes": {}, "seq": 0, "calls": [], **extra})
     run.save()
     return run
 

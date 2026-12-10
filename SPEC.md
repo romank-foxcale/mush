@@ -491,18 +491,8 @@ The style says how agents write, for the person and for other agents. It is at t
 
 A flow is a graph of nodes and edges. A built-in flow is a short file; a workspace may define a flow in `mush.toml` as `[flows.<name>]` with `nodes` and `edges`. A flow in `mush.toml` wins over the built-in flow of the same name.
 
-**State of the code.** The engine runs the four built-in flows from a linear `steps` list (`mush/flows/builtin/*.toml`, or `.mush/flows/<flow>.toml` to override). A flow with `nodes` in `mush.toml` is read and checked, but `mush <flow>` refuses to run it: "graph flows run from phase 2". The graph engine replaces `steps` in the next phase (plan: `plans/ui-integration.md`). The built-in `steps` today:
-
-```toml
-# build
-steps = [
-  { draft = "draft" },
-  { ask = "critique" },
-  { approve = true },
-  { write = "write", retries = 2, gate = true },
-  { loop = "check", rounds = 3 },
-]
-```
+The engine runs every flow from a graph. Built-in graphs are in `mush/flows/builtin/*.toml` and include canvas coordinates.
+The runtime no longer reads `.mush/flows/` overrides or the `steps` key.
 
 | Flow | Steps |
 |---|---|
@@ -574,6 +564,24 @@ Rules of the graph:
 - Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). Hooks run from a later phase.
 
 **Council on or off.** `[flows.<flow>] council` sets the default per flow; `--council` / `--solo` override it for one run. Solo runs one model (`--model`, else `solo_model`, else the first model of the first role): no judge, the same approve → write → gate steps.
+
+**Scheduling and state.** `state.json` stores `nodes[id] = {status, seq, result}`. Node status is `done`, `waiting` or `skipped`.
+Completion increments `seq`; `latest(key)` reads the result with the highest completion sequence.
+Retry, review and interview state use node ids.
+An incoming edge is resolved when its source completes or the edge becomes dead.
+A join waits for every incoming edge to resolve and runs when at least one is live.
+A node with only dead incoming edges is skipped; its outgoing edges become dead.
+Ready nodes run in a thread pool. A Stop prevents new nodes from starting; running nodes finish before the run stops.
+Successful End nodes defer final checks and stamps until all live branches finish.
+
+**Snapshot and resume.** A run copies settings, prompts, skills and styles into `.mush/runs/<id>/snapshot/`.
+Gate files remain live because their text is part of the gate cache key.
+Resume uses the snapshot and skips completed nodes. Notes, the task and repo commits must still match.
+A changed `mush.toml` prints: "settings changed since the run started; this run keeps the old ones; add --new to start a new run".
+`--new` starts a fresh run. `--from <node>` clears that node, its descendants and their retry and question state.
+`--answer [node=]<value>` answers a waiting Ask; repeat it for a checklist or several waiting questions.
+When several Asks wait, each answer must name its node. With `--yes`, an Ask takes its default or waits.
+Each call record keeps `agent` as the model name and adds `node` and `as` for the graph node and agent job.
 
 **Every reply counts or says why.** Each role's reply starts with a fixed format line. Text before that line is cut. A reply with no such line is asked once more with a format reminder; if it still has none, it is dropped and kept in the run folder (`dropped-<call>.md`). When a council judges fewer replies than it asked for, the report starts with a "council degraded" warning, so a half council never reads like a full one.
 

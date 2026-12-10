@@ -285,7 +285,7 @@ def test_nodes_and_edges_must_be_lists_of_tables():
         'to = "w" }', 'to = "w", colour = "red" }'))))
 
 
-def test_a_graph_flow_is_checked_but_start_refuses_to_run_it(tmp_path):
+def test_a_graph_flow_is_loaded_from_the_config(tmp_path):
     from helpers import write_config
     from mush import workspace as ws
     from mush.flows import engine
@@ -295,5 +295,4 @@ def test_a_graph_flow_is_checked_but_start_refuses_to_run_it(tmp_path):
     (tmp_path / ".gitignore").write_text(".mush/\n", encoding="utf-8")
     ws.git(tmp_path, "init", "--quiet")
     space = ws.load(tmp_path)
-    with pytest.raises(engine.FlowError, match="graph flows run from phase 2"):
-        engine.load_steps(space, "build")
+    assert engine.load_graph(space, "build")["nodes"][1]["id"] == "w"

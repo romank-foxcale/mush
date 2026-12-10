@@ -10,11 +10,41 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from copy import deepcopy
 
 from mush.agents import skills, strip_fence
 from mush.config import ROLE_AGENT, Config
+from mush.flows.graph import BUILTIN_JOBS
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
+
+
+def defaults(config: Config) -> dict:
+    """Built-in jobs remain available when the file only specifies models."""
+    out = deepcopy(config.agents)
+    for role in HEADERS:
+        name = ROLE_AGENT.get(role, role)
+        if role == 'security':
+            name = role
+        meta, _ = skills.split(ROLES / f'{role}.md')
+        base = {'prompt': f'builtin:{role}', 'tools': 'write' if meta.get('access') == 'write' else 'read'}
+        base.update(out.get(name, {}))
+        if role == 'security' and 'model' not in base and config.model_of('review') is not None:
+            base['model'] = config.model_of('review')
+        out[name] = base
+    for spec in out.values():
+        if spec.get('prompt') in BUILTIN_JOBS:
+            spec.setdefault('jobs', deepcopy(BUILTIN_JOBS[spec['prompt']]))
+    return out
+
+
+def agent_prompt(config: Config, name: str) -> Path:
+    ref = config.agents[name]['prompt']
+    return ROLES / f'{ref[8:]}.md' if ref.startswith('builtin:') else config.root / ref
+
+
+def agent_role(config: Config, name: str) -> str | None:
+    return skills.split(agent_prompt(config, name))[0].get('role')
 
 # role -> the pattern its reply's first line must match
 HEADERS = {
@@ -42,9 +72,10 @@ def role_text(role: str, config: Config | None = None) -> str:
     """The role's instructions, then one marker line for the skills it names (`agents.skills` fills it in just
     before the call). The skills are the `skills` of the role's agent in mush.toml, else those in the front matter
     of the role file. The style comes last, from agents.call."""
-    meta, body = skills.split(ROLES / f"{role}.md")
+    agent = config.agents.get(ROLE_AGENT.get(role, role)) if config is not None else None
+    path = agent_prompt(config, ROLE_AGENT.get(role, role)) if agent else ROLES / f'{role}.md'
+    meta, body = skills.split(path)
     names = re.findall(r"[\w:./-]+", meta.get("skills", ""))
-    agent = config.agents.get(ROLE_AGENT.get(role, "")) if config is not None else None
     if agent is not None and "skills" in agent:
         names = list(agent["skills"])
     return "\n\n".join(part for part in (body, skills.marker(names)) if part)

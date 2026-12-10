@@ -1,9 +1,19 @@
-# fix: gate output as evidence -> investigate xN -> judge -> approve -> failing test (must fail) -> fix (test unchanged) -> gate
-steps = [
-  { gate = true, evidence = true },
-  { ask = "investigate" },
-  { judge = "judge" },
-  { approve = true },
-  { write = "test-first", red = true },
-  { write = "write", retries = 2, gate = true, keep_test = true },
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "evidence", check = true, evidence = true, x = 160, y = 120 },
+  { id = "investigate", agent = "investigate", merge = "all", x = 320, y = 120 },
+  { id = "judge", agent = "judge", x = 480, y = 120 },
+  { id = "approve", approve = true, x = 640, y = 120 },
+  { id = "test-first", agent = "test-first", red = true, x = 800, y = 120 },
+  { id = "write", agent = "writer", loop = 3, gate = true, keep_test = true, x = 960, y = 120 },
+  { id = "end", end = true, x = 1120, y = 120 },
+]
+edges = [
+  { from = "start", to = "evidence" },
+  { from = "evidence", to = "investigate" },
+  { from = "investigate", to = "judge" },
+  { from = "judge", to = "approve" },
+  { from = "approve", to = "test-first" },
+  { from = "test-first", to = "write" },
+  { from = "write", to = "end" },
 ]

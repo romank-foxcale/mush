@@ -1,0 +1,287 @@
+"""Graph node handlers. Agent contracts come from prompt front matter, never from the agent's name."""
+
+from collections import Counter
+from copy import copy, deepcopy
+import re
+
+from mush.config import ROLE_AGENT
+from mush.flows import conditions, graph, prompts, scan
+from mush.flows.engine import FlowError, GROUPS, Stop, diff_group, risky
+
+
+def bind(flow, node, name=None, model=None):
+    name = name or node['agent']
+    flow.config = deepcopy(flow.config)
+    spec = deepcopy(flow.config.agents[name])
+    role = prompts.agent_role(flow.config, name)
+    if model is not None or 'model' in node:
+        spec['model'] = model if model is not None else node['model']
+    flow.config.agents[ROLE_AGENT.get(role, role or name)] = spec
+    flow.agent_name, flow.role = name, role
+    if node.get('judge'):
+        judge_name = node['judge']
+        judge_spec = deepcopy(flow.config.agents[judge_name])
+        if node.get('judge_model'):
+            judge_spec['model'] = node['judge_model']
+        judge_role = prompts.agent_role(flow.config, judge_name)
+        flow.config.agents[ROLE_AGENT.get(judge_role, judge_role or judge_name)] = judge_spec
+        flow.judge_name = judge_name
+    return role
+
+
+def start(flow, node, upstream):
+    # Non-manual triggers are stored, but only a later `mush poll` will listen for them.
+    return {'trigger': node.get('on', 'manual')}
+
+
+def branch(flow, node, upstream):
+    diff = flow.latest('diff') or flow.data.get('diff', '')
+    group = flow.opts.group or max(flow.group(), diff_group(diff), key=GROUPS.index)
+    values = {'group': group, 'gate': flow.latest('gate_status', 'failed'),
+              'review': flow.latest('review', 'findings'),
+              'risky': 'yes' if any(risky(p) for p in scan.files(diff)) else 'no',
+              'diff_files': len(scan.files(diff)),
+              'diff_lines': sum(line[:1] in '+-' and not line.startswith(('+++', '---'))
+                                for line in diff.splitlines() if line)}
+    return {'branch': 'yes' if conditions.evaluate(node['if'], values) else 'no'}
+
+
+def validate_answer(node, value):
+    kind = node['answer']
+    if kind == 'radio':
+        if value not in node['options']:
+            raise FlowError(f"node {node['id']}: answer must be one of {node['options']}")
+    elif kind == 'check':
+        if not isinstance(value, list):
+            value = [part.strip() for part in value.split(',') if part.strip()]
+        if any(v not in node['options'] for v in value) or len(set(value)) != len(value):
+            raise FlowError(f"node {node['id']}: answer must list its options once each")
+    elif not isinstance(value, str) or not value.strip():
+        raise FlowError(f"node {node['id']}: answer must be non-empty text")
+    return value
+
+
+def apply_answers(flow):
+    pending = flow.data.get('pending', {})
+    supplied = {}
+    for answer in flow.opts.answer:
+        nid, sep, value = answer.partition('=')
+        if not sep:
+            if len(pending) != 1:
+                raise FlowError('name the node in --answer node=value when several Asks are waiting')
+            nid, value = next(iter(pending)), answer
+        if nid not in pending:
+            raise FlowError(f"node '{nid}' is not a waiting Ask")
+        supplied.setdefault(nid, []).append(value)
+    checked = {}
+    for nid, values in supplied.items():
+        node = flow.graph.nodes.get(nid, {'id': nid, **pending[nid]})
+        if node['answer'] != 'check' and len(values) != 1:
+            raise FlowError(f"node '{nid}' takes one answer")
+        checked[nid] = validate_answer(node, values if node['answer'] == 'check' else values[0])
+    flow.data.setdefault('answers', {}).update(checked)
+    if checked:
+        flow.run.save()
+
+
+def ask(flow, node, upstream):
+    nid = node['id']
+    with flow.lock:
+        flow.data.setdefault('pending', {})[nid] = {'question': node['ask'], 'answer': node['answer'],
+                                                  'options': node.get('options', [])}
+        value = flow.data.get('answers', {}).get(nid)
+        flow.run.save()
+    if value is None and flow.opts.yes:
+        value = node.get('default')
+    elif value is None and flow.rt.ask:
+        with flow.question_lock:
+            value = flow.rt.ask(node['ask'] + (f"\nOptions: {', '.join(node['options'])}" if 'options' in node else ''))
+    if value is None:
+        raise Stop('waiting', f"node {nid}: {node['ask']}; resume with --answer {nid}=<value>")
+    try:
+        value = validate_answer(node, value)
+    except FlowError as error:
+        raise Stop('waiting', str(error)) from None
+    with flow.lock:
+        flow.data['pending'].pop(nid, None)
+        flow.run.save()
+    return {'answer': value, **({'branch': value} if node['answer'] == 'radio' else {})}
+
+
+def approve(flow, node, upstream):
+    with flow.question_lock:
+        return flow.approve(node['id'], node)
+
+
+def check(flow, node, upstream):
+    return flow.gate(node['id'], node)
+
+
+def end(flow, node, upstream):
+    outcome = node.get('outcome', 'done')
+    if outcome != 'done':
+        raise Stop('failed' if outcome == 'failed' else 'waiting', f"node {node['id']}: outcome {outcome}")
+    # finish runs once, after every live branch has completed, so stamps cannot precede a running writer.
+    return {'outcome': outcome}
+
+
+def requests(flow, role, prompt):
+    names = flow.agents_for(role)
+    jobs = flow.node.get('jobs')
+    if jobs is None:
+        return [(m, prompt, None) for m in names]
+    if not flow.council:
+        jobs = jobs[:1]
+    offset = 0 if isinstance(flow.node.get('model'), list) else flow.offset()
+    spec = flow.config.agents[flow.agent_name]
+    return [(names[(offset + k) % len(names)], prompt + f"\n\n## Your job\n\n{spec.get('jobs', {}).get(j, '')}\n",
+             spec.get('jobs', {}).get(j) if j else None) for k, j in enumerate(jobs)]
+
+
+def minimum(flow, node, replies):
+    count = node.get('min_ok', 1) if flow.council else 1
+    if len(replies) < count:
+        raise Stop('failed', f"node {node['id']}: {len(replies)} valid replies; min_ok = {count}")
+
+
+def generic(flow, node, role):
+    name = flow.agent_name
+    spec = flow.config.agents[name]
+    prompt = prompts.build(role or name, flow.base_sections(), config=flow.config)
+    asks = requests(flow, role or name, prompt)
+    if node.get('jobs'):
+        replies, _ = flow.gather_jobs(node['id'], role or name, asks)
+    else:
+        replies = flow.gather(node['id'], role or name, asks)
+    minimum(flow, node, replies)
+    return {'role': role or name, 'replies': replies}
+
+
+def merge(flow, node, result):
+    replies = result.get('replies', [])
+    minimum(flow, node, replies)
+    mode = node.get('merge', 'judge' if node.get('judge') else 'all')
+    if mode == 'judge' and flow.council:
+        name = node.get('judge')
+        if name:
+            judge = copy(flow)
+            judge._local_result = result
+            role = bind(judge, {}, name, node.get('judge_model'))
+            if role in ('judge', 'plan-judge', 'assess-judge', 'review-judge', 'check-judge'):
+                return result | judge.judge(node['id'], {'judge': role})
+            labelled = judge.labelled(replies)
+            text = '\n\n'.join(prompts.block('REPLY', letter, r['text']) for letter, r in labelled)
+            model = judge.agents_for(role or name)[0]
+            reply = judge.one_reply(node['id'], role or name, model, prompts.build(
+                role or name, [*judge.base_sections(), ('Replies', text)], config=judge.config))
+            if not reply:
+                raise Stop('failed', f"node {node['id']}: the judge gave no valid reply")
+            return result | {'text': reply['text'], 'verdict': reply['text'],
+                             'labels': {letter: r['id'] for letter, r in labelled}}
+    texts = [r['text'] for r in replies]
+    if mode == 'vote':
+        counts = Counter(t.splitlines()[0] for t in texts)
+        tied = [h for h, n in counts.items() if n == max(counts.values())]
+        negative = lambda h: bool(re.search(r'\b(NO|REJECT|NO-GO|CHANGES|STOPPED|high)\b', h, re.I))
+        selected = next((h for h in tied if negative(h)), tied[0])
+        if len(tied) > 1 and not any(negative(h) for h in tied):
+            selected = flow.config.agents[flow.agent_name].get('output', '') + ' NO'
+        return result | {'text': selected, 'vote': len(tied) == 1 and not negative(selected)}
+    return result | {'text': '\n\n'.join(texts)}
+
+
+def agent(flow, node, upstream):
+    role = bind(flow, node)
+    if node.get('solo') == 'skip' and not flow.council:
+        return {'skipped': True}
+    nid = node['id']
+    if role == 'draft':
+        return flow.draft(nid, node)
+    if role == 'planner' and 'interview' in node:
+        return flow.interview(nid, {'interview': role, 'rounds': node['interview']})
+    if role in ('write', 'test-first') or flow.config.agents[flow.agent_name].get('tools') == 'write':
+        return flow.write(nid, {'write': role or flow.agent_name, 'retries': node.get('loop', 1) - 1,
+                                **{k: node[k] for k in ('gate', 'red', 'keep_test') if k in node}})
+    if role == 'check' and 'loop' in node:
+        return flow.loop(nid, {'rounds': node['loop']})
+    if role in ('judge', 'plan-judge', 'assess-judge', 'review-judge', 'check-judge'):
+        return flow.judge(nid, {'judge': role})
+    if (role == 'critique' and 'jobs' not in node and not isinstance(node.get('model'), list)
+            and not any(k in node for k in ('merge', 'judge', 'min_ok'))):
+        return flow.critique(f'{flow.label(nid)} critique')
+    if role in ('propose', 'investigate', 'assess', 'review', 'security', 'critique', 'check'):
+        result = flow.ask(nid, {'ask': role, **({'judge': node['judge']} if node.get('judge') and role == 'security' else {})})
+        if role == 'security':
+            return result
+    else:
+        result = generic(flow, node, role)
+    return merge(flow, node, result)
+
+
+def writer_fix(flow, write_id, instructions, key, model):
+    worker = copy(flow)
+    node = flow.graph.nodes[write_id]
+    worker.node = node
+    role = bind(worker, node)
+    return worker.write(write_id, {'write': role, 'retries': node.get('loop', 1) - 1, 'gate': node.get('gate', False),
+                                    'keep_test': node.get('keep_test', False)}, instructions, key, model)
+
+
+def connect(flow, node, upstream):
+    # No connector may turn --yes into consent to publish.
+    service = node['connect']
+    if service not in ('trello', 'github'):
+        raise Stop('failed', f"node {node['id']}: {service} has no runtime in phase 2")
+    from mush.flows.connections import run
+
+    return run(flow, node)
+
+
+NODES = {'start': start, 'agent': agent, 'if': branch, 'ask': ask, 'approve': approve,
+         'check': check, 'connect': connect, 'end': end}
+
+
+def exclusive_reviews(g, first, second):
+    if first.get('agent') != 'check' or second.get('agent') != 'check' or first.get('loop') != second.get('loop'):
+        return False
+    return any(a['from'] == b['from'] and graph.kind(g.nodes[a['from']]) == 'if'
+               and {a.get('when'), b.get('when')} == {'yes', 'no'}
+               for a in g.incoming[first['id']] for b in g.incoming[second['id']])
+
+
+def visible(definition):
+    """Control nodes do not add calls. Two exclusive review variants have one description."""
+    out = []
+    g = graph.Graph(definition)
+    for node in definition['nodes']:
+        if graph.kind(node) in ('start', 'if', 'end'):
+            continue
+        if 'loop' in node and any(exclusive_reviews(g, n, node) for n in out):
+            continue
+        out.append(node)
+    return out
+
+
+def describe_agent(flow, node):
+    role = bind(flow, node)
+    if role == 'draft':
+        return f'draft (the plan): {flow.planner()}'
+    if node.get('solo') == 'skip' and not flow.council or role and role.endswith('judge') and not flow.council:
+        return f'{role}: skipped (solo)'
+    if role == 'check' and 'loop' in node:
+        judge = f", judge {flow.agents_for('check-judge')[0]}" if flow.council else ''
+        return f"review loop: {', '.join(flow.agents_for(role))}{judge}, up to {node['loop']} round(s)"
+    if role in ('write', 'test-first'):
+        extra = []
+        if 'loop' in node:
+            extra.append(f"retries = {node['loop'] - 1}")
+        extra += [f'{k} = {node[k]}' for k in ('gate', 'red', 'keep_test') if k in node]
+        return f'write {role}' + (f" ({', '.join(extra)})" if extra else '')
+    if role == 'planner' and 'interview' in node:
+        return f"interview planner (rounds = {node['interview']})"
+    return f"{role or node['agent']}: {', '.join(flow.agents_for(role or node['agent']))}"
+
+
+DESCRIBE = {'agent': describe_agent, 'approve': lambda f, n: 'approve',
+            'check': lambda f, n: 'gate' + (' (evidence = True)' if n.get('evidence') else ''),
+            'ask': lambda f, n: f"ask {n['ask']}", 'connect': lambda f, n: f"connect {n['connect']}"}

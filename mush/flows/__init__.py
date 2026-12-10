@@ -84,4 +84,5 @@ def real_runtime(workspace: Workspace, say=print) -> Runtime:
                                           tag, trail=folder, hosts=net.hosts, ports=net.ports, timeout=900), eng)
         return result.returncode == 0, (result.stdout + result.stderr)[-6000:]
 
-    return Runtime(workspace, call, real_gate, terminal_confirm, say, install, terminal_ask)
+    return Runtime(workspace, call, real_gate, terminal_confirm, say, install, terminal_ask,
+                   rebind=lambda frozen: real_runtime(frozen, say))

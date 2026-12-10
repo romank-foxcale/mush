@@ -75,8 +75,8 @@ def test_a_failed_writer_is_undone_and_its_fallback_writes(space):
     run = engine.start(runtime(space, failing(agents, {("write", "a"): "exit code 1: API Error 529"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert run.data["results"]["3"]["writer"] == "a/fallback1"
-    assert "junk.txt" not in run.data["results"]["3"]["diff"]
+    assert run.data["nodes"]["write"]["result"]["writer"] == "a/fallback1"
+    assert "junk.txt" not in run.data["nodes"]["write"]["result"]["diff"]
     assert not (Path(run.data["folder"]) / "junk.txt").exists()
     assert run.data["switches"] == ["4. WRITE: Claude: opus high -> Claude: sonnet medium. "
                                     "REASON: exit code 1: API Error 529"]
@@ -100,9 +100,9 @@ def test_a_failed_planner_hands_the_plan_to_its_fallback_which_then_does_not_wri
     run = engine.start(runtime(space, failing(agents, {("draft", "b"): "429 Too Many Requests"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert run.data["results"]["0"]["planner"] == "b/fallback1"  # the entry of a
+    assert run.data["nodes"]["draft"]["result"]["planner"] == "b/fallback1"  # the entry of a
     # the entry of a planned, so a does not write; b is down in this run, so its next entry (sonnet) does
-    assert run.data["results"]["3"]["writer"] == "b/fallback2"
+    assert run.data["nodes"]["write"]["result"]["writer"] == "b/fallback2"
 
 
 def test_the_last_agent_of_the_chain_keeps_the_old_handling(space):
@@ -112,7 +112,7 @@ def test_the_last_agent_of_the_chain_keeps_the_old_handling(space):
                        "build", "add the feature", Options(yes=True))
     assert [agent for agent, _ in calls(agents, "write")][:2] == ["a", "a/fallback1"]
     assert run.data["switches"][0] == "4. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: boom"
-    assert run.data["attempts"]["3"][0]["result"] == "the writer failed: boom"
+    assert run.data["attempts"]["write"][0]["result"] == "the writer failed: boom"
 
 
 @pytest.mark.parametrize("model, error", [

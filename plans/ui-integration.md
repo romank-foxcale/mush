@@ -1,6 +1,6 @@
 # Plan: one `mush.toml` shape, a graph engine and `mush ui`
 
-Status: approved 2026-12-09, with the recommendation of each open question. Phase 1 next. Design to move into `SPEC.md` in phase 1.
+Status: approved 2026-12-09, with the recommendation of each open question. Phase 1 and phase 2 are committed. Phase 3 next.
 
 ## Why
 
@@ -113,6 +113,13 @@ Tests: the 71 engine tests (`test_flows.py` 41, `test_team_build.py` about 30) k
 Done means: the four built-in graphs produce the same `describe` lines and the same call sequence (roles, agents, jobs) as the old steps in the existing tests, not only the same final state. `mush build --dry-run` golden file equal. A real build and a real fix with real agents on one hub: not in CI; run by hand and record it in the plan.
 
 Risks: scheduler bugs in joins and dead paths (see Risks). `latest(key)` semantics change from "highest step index" to "highest completion `seq`" (see Engine).
+
+### Phase 2 result: 2026-12-10
+
+1. Built: graph scheduling, one handler per node kind (`mush/flows/nodes.py`), the four built-in graphs, run snapshots (`snapshots.py`), Ask answers (`--answer`), `--from <node>`, council merges (judge, all, vote) and limited Connect operations (`connections.py`). `load_steps`, `kind_of`, the step `KINDS` and `.mush/flows/` support are gone. Hooks, protect, on_wait and on_end stay validation only (phase 4).
+2. Tests: 785 passed, 31 deselected (Docker tests not run); 753 before. New `tests/test_graph_engine.py` (25 tests). It compares the `describe` lines of the four flows and the build CLI output with `tests/fixtures/flows-describe.txt`, taken from the old code.
+3. Added beyond the plan: custom flows from `[flows.<name>]` are found by the CLI, and `review` takes the resume flags.
+4. Not done: a real build and a real fix with real agents on one hub.
 
 ## Phase 3: `mush ui`
 

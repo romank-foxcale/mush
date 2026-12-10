@@ -254,10 +254,10 @@ def test_stats_counts_wins_gate_passes_and_tokens(tmp_path):
     first = engine.start(runtime(space, build_agents()), "build", "one", Options(yes=True))
     second = engine.start(runtime(space, build_agents()), "build", "two", Options(council=False, model="b", yes=True))
     table = stats.collect(space)
-    pick = first.data["results"]["1"]["pick"]
+    pick = first.data["nodes"]["judge"]["result"]["pick"]
     assert table[pick]["wins"] == 1 and sum(r["wins"] for r in table.values()) == 1
     assert table["a"]["judged"] == 1 and table["b"]["judged"] == 1  # the solo run had no judge
-    writer = first.data["results"]["3"]["writer"]
+    writer = first.data["nodes"]["write"]["result"]["writer"]
     assert table["b"]["green"] == 1 + (writer == "b") and table["b"]["writes"] == 1 + (writer == "b")
     assert table["c"]["calls"] == 3  # the judge, one security review and the security summary
     assert sum(r["calls"] for r in table.values()) == 7 + 3

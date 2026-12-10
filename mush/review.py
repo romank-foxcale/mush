@@ -174,7 +174,7 @@ def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | No
                         "comments": comments_language(workspace),
                         **({"known": known} if known else {})})
     if run.data["status"] == "done":
-        verdict = run.data["results"][str(len(run.data["results"]) - 1)]["verdict"]
+        verdict = run.latest('verdict')
         path = run.folder / "review.md"
         path.write_text(report(workspace, pr, verdict, engine.warning_lines(run.data)), encoding="utf-8", newline="\n")
         _, drafts = split_comments(verdict)
