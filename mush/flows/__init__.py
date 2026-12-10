@@ -85,4 +85,5 @@ def real_runtime(workspace: Workspace, say=print) -> Runtime:
         return result.returncode == 0, (result.stdout + result.stderr)[-6000:]
 
     return Runtime(workspace, call, real_gate, terminal_confirm, say, install, terminal_ask,
+                   terminal=sys.stdin is not None and sys.stdin.isatty(),
                    rebind=lambda frozen: real_runtime(frozen, say))

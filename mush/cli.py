@@ -34,6 +34,7 @@ VERBS = {
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
+    "poll": ("poll a flow trigger once; no daemon", "graph"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -655,6 +656,19 @@ def clean_after(config: cfg.Config) -> None:
 
 
 def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
+    if args.verb == 'poll':
+        from mush.flows.poll import poll
+
+        if config.root is None or len(args.args) != 1:
+            print('mush poll needs a workspace and one flow name', file=sys.stderr)
+            return 1
+        try:
+            results = poll(flows.real_runtime(workspace.Workspace(config.root, config)), args.args[0],
+                           dry_run=args.dry_run)
+            return 0 if all(r.data['status'] == 'done' for r in results) else 1
+        except (flows.FlowError, workspace.WorkspaceError) as error:
+            print(error, file=sys.stderr)
+            return 1
     if args.verb == "team":
         return team_command(config, args)
     if args.verb in ("check", "lock"):

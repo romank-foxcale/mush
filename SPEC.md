@@ -58,6 +58,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
 | `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
+| `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
 | `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
@@ -131,7 +132,7 @@ model  = "glm"                         # cheap model: turns meeting notes and me
 [skills]
 use = ["lean-code", "tdd"]             # the skills the agents of this workspace may name
 
-[hooks.format]                         # a command mush runs at a point of a flow (runs from a later phase)
+[hooks.format]                         # a command mush runs at a point of a flow (runs on the host; see Hooks)
 run     = "ruff format ."
 timeout = 120                          # seconds; default 300
 
@@ -534,7 +535,7 @@ The agents, jobs and models that the example names (`check`, `check-judge`, the 
 
 | Kind | Key | What it does |
 |---|---|---|
-| Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll` (a later plan). |
+| Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll <flow>`. |
 | Agent | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
 | If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
 | Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
@@ -552,7 +553,7 @@ Keys of an Agent node:
 - `solo = "skip"`: the node is skipped in a solo run (the critique).
 - `gate = true`: the gate runs after the write step. A write agent is never a council.
 - `loop = N`: on a write node, N attempts. On a review node, N rounds: review, fix by the nearest write node upstream, gate, recheck of the fix diff only.
-- `after = ["<hook>", ...]`: hooks that run after the step and before the gate (runs from a later phase).
+- `after = ["<hook>", ...]`: hooks that run after the step and before the gate (see Hooks). A failing hook fails the attempt, and the writer retries.
 - `interview = N`: the agent asks the person up to N rounds of questions; answers survive a resume (the `plan` flow).
 - `red = true`: the write agent adds only a reproduction test; the gate must fail and name it. `keep_test = true`: a later write step must not change that test (the `fix` flow).
 
@@ -562,7 +563,13 @@ Rules of the graph:
 - Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or Agent node run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
 - An If node has exactly one yes arrow and one no arrow. A radio Ask has one arrow per option, each with `when = "<option>"`. A check or text Ask has exactly one arrow, with no `when`.
 - The If tests are `group` (`NC`, `C`), `gate` (`passed`, `failed`), `review` (`LGTM`, `findings`), `risky` (`yes`, `no`) with `==` or `!=`, and `diff_lines`, `diff_files` with `>`, `<` or `==` and a whole number. The tests, the services and the triggers are tables in `mush/flows/conditions.py`; the engine and the UI read the same tables.
-- Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). Hooks run from a later phase.
+- Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). See Hooks.
+
+**Hooks.** A `[hooks.<name>]` command runs on the host in the trail folder of its `repo` (else of each repo the step changed), with its `timeout` (default 300 s). `after` runs after an agent step and before the gate: the gate sees the files the hook formatted, and a failing hook fails the attempt like a failing gate (its output goes to the attempts log). `on_wait` runs once when a run stops as `waiting`. `on_end` runs once when a run ends as `done`, `failed`, `stopped`, `rejected` or `blocked`, also after a crash in a node; a failing `on_wait` or `on_end` hook is only logged. **Trust:** a hook is code from `mush.toml`, so the first run of each hook asks once on a terminal. The yes is stored in `.mush/hooks-ok` (local, git-ignored), keyed by a hash of the hook's `run`, `repo` and `timeout`; a change asks again. With no terminal a hook does not run and the run says so. `remind_every` repeats `on_wait` only while mush waits at a terminal prompt; a stopped run has no process, so it gets no reminder.
+
+**Protect.** After each writer step mush compares the writer's own diff with the repo's `protect` paths. A hit fails the attempt, mush restores only the protected paths, and the rest of the diff stays. In a one-repo workspace `mush.toml` is protected by default.
+
+**Connect at run time.** `trello` (create a card) and `github` (`gh`: open PR, comment, review) run only after a person's yes in a terminal; `--yes` never answers them. Slack and Notion writes stay refused.
 
 **Council on or off.** `[flows.<flow>] council` sets the default per flow; `--council` / `--solo` override it for one run. Solo runs one model (`--model`, else `solo_model`, else the first model of the first role): no judge, the same approve → write → gate steps.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import fnmatch
 import hashlib
 import random
 import re
@@ -15,7 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from mush import agents, health, napkin, notes, trails
+from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.config import ROLE_AGENT, WINNER, WRITING_CLIS
 from mush.flows import graph, prompts, runs, scan, snapshots
@@ -82,6 +83,7 @@ class Runtime:
     install: Callable[[Path, str, str], tuple[bool, str]] | None = None
     rebind: Callable | None = field(default=None, kw_only=True)
     ask: Callable[[str], str | None] | None = None  # a free-text answer from the person; None: nobody to ask
+    terminal: bool = field(default=True, kw_only=True)
 
 
 @dataclass
@@ -189,6 +191,47 @@ class Flow:
     def event(self, step: str, text: str) -> None:
         with self.lock:
             self.run.event(step, text, self.rt.say)
+
+    def lifecycle(self, name, reminder=False):
+        value = self.graph.flow.get(name)
+        hook = value.get('hook') if isinstance(value, dict) else value
+        if hook:
+            try:
+                hooks.run(self, [hook], allow_prompt=not reminder)
+            except Exception as error:
+                self.event('hook', f'{name} hook failed: {type(error).__name__}: {error}')
+
+    def prompt(self, callback, question):
+        """Reminders exist only for the lifetime of a terminal prompt."""
+        setting = self.graph.flow.get('on_wait', {})
+        minutes = setting.get('remind_every') if isinstance(setting, dict) else None
+        stop = threading.Event()
+
+        def remind():
+            while not stop.wait(minutes * 60):
+                self.lifecycle('on_wait', reminder=True)
+
+        thread = None
+        if minutes and self.rt.terminal:
+            thread = threading.Thread(target=remind, daemon=True)
+            thread.start()
+        try:
+            return callback(question)
+        finally:
+            stop.set()
+            if thread:
+                thread.join()
+
+    def protected(self, paths):
+        hits = []
+        for path in paths:
+            repo, relative = self.split(path)
+            patterns = self.config.data.get('repos', {}).get(repo, {}).get('protect', [])
+            if not self.ws.hub:
+                patterns = [*patterns, 'mush.toml']
+            if any(fnmatch.fnmatchcase(relative, p) or relative.startswith(p.rstrip('/') + '/') for p in patterns):
+                hits.append(path)
+        return hits
 
     def latest(self, key: str, default=None):
         if key in getattr(self, '_local_result', {}):
@@ -750,7 +793,7 @@ class Flow:
         if yes:
             self.event(label, f"{question} yes (--yes)")
             return
-        answer = self.rt.confirm(question)
+        answer = self.prompt(self.rt.confirm, question)
         if answer is None:
             raise Stop("waiting", f"{question} Resume with `mush {self.data['flow']} --resume {self.run.id}` "
                                   "in a terminal, or add --yes")
@@ -804,6 +847,14 @@ class Flow:
             writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
             diff = agents.diff(self.folder)
             own = agents.diff(self.folder, since=before)
+            protected = self.protected(agents.changed_paths(self.folder, before))
+            if protected:
+                agents.restore(self.folder, before, paths=protected)
+                message = 'protected paths changed: ' + ', '.join(protected)
+                attempts.append({'n': len(attempts) + 1, 'result': message, 'gate': message})
+                self.run.save()
+                self.event(label, message)
+                continue
             head = self.reply_header(role, reply.text) if reply.ok else None
             if head and head.endswith("STOPPED"):
                 why = prompts.section(reply.text, "Why") or prompts.section(reply.text, "Not done")
@@ -818,10 +869,16 @@ class Flow:
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
             if test and file_hash(self.folder / test["path"]) != test["sha"]:
                 raise Stop("stopped", f"the writer changed the reproduction test {test['path']}")
-            if role == "test-first" or step.get('red'):
+            hook_ok, hook_output = hooks.run(self, self.node.get('after', []), own)
+            if self.node.get('after'):
+                diff = agents.diff(self.folder)
+                own = agents.diff(self.folder, since=before)
+            if hook_ok and (role == "test-first" or step.get('red')):
                 return self.red(label, reply, own)
             note = head or (f"the writer failed: {reply.error[:300]}" if not reply.ok else "no RESULT line")
-            if install_error:
+            if not hook_ok:
+                gate = GateRun(False, hook_output)
+            elif install_error:
                 gate = GateRun(False, install_error)
             elif not own.strip():
                 gate = GateRun(False, "the writer changed nothing")
@@ -1183,9 +1240,26 @@ class Flow:
         self.event("done", "the run finished")
 
     def execute(self) -> runs.Run:
-        from mush.flows.nodes import NODES, apply_answers
+        from mush.flows.nodes import apply_answers
 
         apply_answers(self)
+        try:
+            return self._execute()
+        except KeyboardInterrupt:
+            self.run.finish('stopped', 'the run was interrupted')
+            raise
+        except Exception as error:
+            self.run.finish('failed', f'{type(error).__name__}: {error}')
+            self.event('failed', self.data['reason'])
+            return self.run
+        finally:
+            if self.data['status'] == 'waiting':
+                self.lifecycle('on_wait')
+            elif self.data['status'] in ('done', 'failed', 'stopped', 'rejected', 'blocked'):
+                self.lifecycle('on_end')
+
+    def _execute(self) -> runs.Run:
+        from mush.flows.nodes import NODES
         stopped = []
         active = {}
         attempted = set()
@@ -1196,7 +1270,14 @@ class Flow:
             upstream = graph.Upstream({e['from']: self.data['nodes'][e['from']]['result']
                                       for e in self.graph.incoming[nid]
                                       if self.graph.edge(e, self.data['nodes'])}, worker.latest)
-            return NODES[graph.kind(worker.node)](worker, worker.node, upstream)
+            kind = graph.kind(worker.node)
+            result = NODES[kind](worker, worker.node, upstream)
+            spec = worker.config.agents.get(worker.node.get('agent'), {})
+            if kind == 'agent' and spec.get('tools') != 'write' and worker.node.get('after'):
+                ok, output = hooks.run(worker, worker.node['after'])
+                if not ok:
+                    raise Stop('failed', output)
+            return result
 
         with ThreadPoolExecutor(max_workers=max(1, min(32, len(self.graph.nodes)))) as pool:
             while True:
@@ -1281,6 +1362,9 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
         except FlowError as error:
             rt.say(str(error).removesuffix("; start a new run") + "; starting a new run")
     definition = load_graph(ws, flow)
+    trigger = next(n for n in definition['nodes'] if 'start' in n).get('on', 'manual')
+    if trigger != 'manual' and not (extra or {}).get('trigger'):
+        raise FlowError(f'use mush poll {flow} for the {trigger} trigger')
     team = Team(ws.config.data)
     unknown = [a for a in opts.areas if a not in team.areas]
     if unknown:

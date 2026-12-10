@@ -138,7 +138,14 @@ def snapshot(trail: Path) -> dict[str, str]:
     return {prefix: _index(repo, "write-tree").strip() for repo, prefix in _repos(trail)}
 
 
-def restore(trail: Path, since: dict[str, str]) -> None:
+def changed_paths(trail: Path, since: dict[str, str]) -> list[str]:
+    """Literal changed paths, including both sides of renames and unusual file names."""
+    return [prefix + path for repo, prefix in _repos(trail)
+            for path in _index(repo, 'diff', '--cached', '--no-renames', '--name-only', '-z',
+                               since.get(prefix, 'HEAD')).split('\0') if path]
+
+
+def restore(trail: Path, since: dict[str, str], paths: list[str] | None = None) -> None:
     """Put the trail back to a `snapshot`: the edits a failed writer call made are undone, so its fallback starts
     from the same files. Files that git ignores stay."""
     for repo, prefix in _repos(trail):
@@ -155,6 +162,22 @@ def restore(trail: Path, since: dict[str, str]) -> None:
                 return result.stdout
 
             git("read-tree", since[prefix])
+            if paths is not None:
+                selected = [p[len(prefix):] for p in paths if p.startswith(prefix)]
+                if not selected:
+                    continue
+                tracked = set(git('ls-files', '-z').split('\0'))
+                for name in selected:
+                    path = repo / name
+                    if Path(name).is_absolute() or '..' in Path(name).parts or not path.parent.resolve().is_relative_to(repo.resolve()):
+                        raise AgentError(f'cannot restore path outside the repo: {name}')
+                    if path.is_symlink():
+                        path.unlink()
+                    if name in tracked:
+                        git('checkout-index', '--force', '--', name)
+                    else:
+                        path.unlink(missing_ok=True)
+                continue
             git("checkout-index", "--all", "--force")
             for name in git("ls-files", "--others", "--exclude-standard", "-z").split("\0"):
                 if name:

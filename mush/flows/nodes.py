@@ -30,7 +30,8 @@ def bind(flow, node, name=None, model=None):
 
 
 def start(flow, node, upstream):
-    # Non-manual triggers are stored, but only a later `mush poll` will listen for them.
+    if node.get('on', 'manual') != 'manual' and not flow.data.get('trigger'):
+        raise Stop('failed', f"use mush poll {flow.data['flow']} for this trigger")
     return {'trigger': node.get('on', 'manual')}
 
 
@@ -78,7 +79,8 @@ def apply_answers(flow):
         node = flow.graph.nodes.get(nid, {'id': nid, **pending[nid]})
         if node['answer'] != 'check' and len(values) != 1:
             raise FlowError(f"node '{nid}' takes one answer")
-        checked[nid] = validate_answer(node, values if node['answer'] == 'check' else values[0])
+        value = [part.strip() for v in values for part in v.split(',') if part.strip()] if node['answer'] == 'check' else values[0]
+        checked[nid] = validate_answer(node, value)
     flow.data.setdefault('answers', {}).update(checked)
     if checked:
         flow.run.save()
@@ -95,7 +97,7 @@ def ask(flow, node, upstream):
         value = node.get('default')
     elif value is None and flow.rt.ask:
         with flow.question_lock:
-            value = flow.rt.ask(node['ask'] + (f"\nOptions: {', '.join(node['options'])}" if 'options' in node else ''))
+            value = flow.prompt(flow.rt.ask, node['ask'] + (f"\nOptions: {', '.join(node['options'])}" if 'options' in node else ''))
     if value is None:
         raise Stop('waiting', f"node {nid}: {node['ask']}; resume with --answer {nid}=<value>")
     try:

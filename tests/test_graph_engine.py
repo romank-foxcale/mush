@@ -14,11 +14,14 @@ from mush.flows import engine, nodes, runs
 from mush.flows.engine import GateRun, Options, Runtime, Stop
 
 
-def space(tmp_path, graph, agents=None):
+def space(tmp_path, graph, agents=None, hooks=None):
     (tmp_path / 'reader.md').write_text('# Reader\n\nRead the inputs.', encoding='utf-8')
     text = config_text(MODELS)
     text += '\n[agents.reader]\nprompt = "reader.md"\noutput = "ANSWER:"\nmodel = ["a", "b"]\n'
     text += '\n[style]\nto_agents = "none"\nto_user = "none"\n'
+    for name, spec in (hooks or {}).items():
+        text += f'\n[hooks.{name}]\nrun = "{spec.get("run", name)}"\n'
+        text += ''.join(f'{k} = {v!r}\n' for k, v in spec.items() if k != 'run')
     (tmp_path / 'mush.toml').write_text(text, encoding='utf-8')
     if agents:
         parsed = te.parse(text)

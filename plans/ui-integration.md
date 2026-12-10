@@ -170,6 +170,15 @@ Tests: a hook runs in order, a failing hook fails the attempt and the writer ret
 
 Done means: each feature has a test that fails without it (remove the call, see the test fail). `remind_every` works only while mush waits at a terminal prompt: a stopped run has no process. SPEC says so.
 
+### Phase 4 result: 2026-12-10
+
+1. Done: `mush/hooks.py` (trust in `.mush/hooks-ok`, no terminal means no run, timeout, per-repo cwd). `after` runs before the gate on writer nodes (a failure fails the attempt and the writer retries) and after other agent nodes (a failure stops the node). `on_wait` and `on_end` run in `Flow.execute` in a `finally`, also after a crash; their failures are logged only. `remind_every` runs only during a terminal prompt (`Flow.prompt`).
+2. Done: `protect` (`agents.changed_paths`, `agents.restore(paths=)`); the one-repo default protects `mush.toml`.
+3. Done: `--answer` for radio, check (comma list) and text, with several waiting Asks.
+4. Done: `mush poll <flow>` (Trello through the configured source, GitHub through `gh`; one pass, a lock file, a seen-id file in `.mush/poll/`). A non-manual `start` trigger refuses a direct run. Connect `trello` and `github` writes ask a person; `--yes` does not answer.
+5. Tests: `tests/test_phase4.py`, 26 tests. Removing the protect call, the `on_end` call, the `on_wait` call or the `after` call each fails tests. Deviation: `tests/test_graph_engine.py::space` got a `hooks` argument so tests write valid `[hooks.*]` blocks.
+6. Not done: a real hook, a real Trello card and a real `gh` call (no real services in tests).
+
 ## Engine (phase 2 detail)
 
 **Run state** (`runs.py`). `data["nodes"][id] = {status, seq, result}` with status `done`, `waiting`, `skipped`. `seq` is a counter that grows with each completed node. `latest(key)` (`engine.py:233`) returns the value from the highest `seq`, as it returned the highest step index. Loop and retry state (`loops`, `attempts`, `interview`, `interview_pending`) is keyed by node id instead of step index (`engine.py:781`, `912`, `592`).
