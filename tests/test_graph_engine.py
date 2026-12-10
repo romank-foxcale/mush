@@ -38,6 +38,21 @@ def line(*middle):
     return {'nodes': values, 'edges': [{'from': a['id'], 'to': b['id']} for a, b in zip(values, values[1:])]}
 
 
+def test_gate_expected_failure_rejects_infrastructure_errors():
+    from types import SimpleNamespace
+    from mush.gates.check import RepoOutcome
+    node = {'expect': 'failed'}
+    outcome = RepoOutcome('app', 'tree', results={'linux': 'failed'}, reasons=['linux: failed'])
+    flow = SimpleNamespace(label=lambda _: '1', gate_run=lambda *a, **kw: GateRun(False, 'test failed', [outcome]))
+    assert engine.Flow.gate(flow, 'gate', node)['gate_status'] == 'failed'
+    outcome.results['linux'] = 'error'
+    with pytest.raises(Stop, match='could not verify'):
+        engine.Flow.gate(flow, 'gate', node)
+    flow.gate_run = lambda *a, **kw: GateRun(True, '')
+    with pytest.raises(Stop, match='failure was expected'):
+        engine.Flow.gate(flow, 'gate', node)
+
+
 def runtime(workspace, call=None, ask=None, confirm=None, said=None):
     return Runtime(workspace, call or (lambda model, request: Reply(model, 'ANSWER: ok', '', None, 0, 0, [])),
                    lambda *a: GateRun(True, ''), confirm or (lambda q: None),

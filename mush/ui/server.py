@@ -84,6 +84,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"version": version()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
+            if method == "POST" and parts == ["api", "sources"]:
+                from mush.ui.sources import save_source
+                payload = self.body(method)
+                return None if payload is None else self.reply(*save_source(path, payload))
             if method == "GET" and parts == ["api", "prompt"]:
                 return self.reply(200, prompt_info(query.get("path", [""])[0], path.parent))
             if method == "GET" and parts == ["api", "style"]:

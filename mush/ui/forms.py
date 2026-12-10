@@ -84,6 +84,8 @@ def clean_entry(raw: Any, top: bool, where: str = "spec", fb: int | None = None)
             esc = {k: v.strip() for k, v in value.items() if isinstance(v, str) and v.strip()}
             if esc:
                 spec[key] = esc
+        elif key == "timeout" and type(value) is int:
+            spec[key] = value
         elif value is None or (isinstance(value, str) and not value.strip()):
             continue
         elif not isinstance(value, str):

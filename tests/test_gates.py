@@ -43,6 +43,14 @@ def run_check(w: ws.Workspace, **kwargs) -> tuple[bool, list[str]]:
     return ok, lines
 
 
+def test_configured_timeout_stops_a_hung_check(tmp_path):
+    gate = f'[gate]\ntarget = "{gates.HOST_TARGET}"\ntimeout = 1\ncheck = "python slow.py"\n'
+    w = repo(tmp_path, gate, {"slow.py": "import time; time.sleep(5)\n"})
+    ok, lines = run_check(w)
+    assert not ok
+    assert any("timed out after 1 s" in line for line in lines)
+
+
 def test_all_checks_pass_and_the_tree_is_stamped(tmp_path):
     w = repo(tmp_path)
     ok, lines = run_check(w)

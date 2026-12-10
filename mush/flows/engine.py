@@ -327,6 +327,12 @@ class Flow:
                 reason = health.describe(health.mark(key, kind, reply.error))
                 self.event("health", f"{key} is down: {reason}")
             stronger = self.stronger(role, candidate, access) if kind == "stuck" else None
+            # More reasoning effort cannot give the same model more time. Try the
+            # next model instead of repeating a timed-out call at higher effort.
+            if stronger and reason.startswith("timed out after "):
+                old, new = self.config.models[candidate], self.config.models[stronger]
+                if (old.get("cli"), old.get("api"), old.get("model")) == (new.get("cli"), new.get("api"), new.get("model")):
+                    stronger = None
             if stronger and stronger not in chain[:n + 1]:
                 chain.insert(n + 1, stronger)  # a stuck agent needs a stronger one, not only another one
                 last = False
@@ -1157,9 +1163,23 @@ class Flow:
 
     def gate(self, i: str, step: dict) -> dict:
         label = f"{self.label(i)} gate"
-        gate = self.gate_run(label, block=not step.get("evidence"))
+        expected_failure = step.get("expect") == "failed"
+        gate = self.gate_run(label, block=not (step.get("evidence") or expected_failure))
         if step.get("evidence"):
             return {"evidence": "" if gate.ok else tail(gate.output), "gate_status": "passed" if gate.ok else "failed"}
+        if expected_failure:
+            outcomes = gate.outcomes
+            results = [value for outcome in outcomes for value in outcome.results.values()]
+            if gate.ok:
+                raise Stop("failed", "the gate passed; a failure was expected")
+            if (not outcomes or "failed" not in results or
+                    any(value not in ("passed", "cached", "failed") for value in results) or
+                    any(reason != f"{target}: failed" for outcome in outcomes
+                        for reason in outcome.reasons for target in [reason.split(": ", 1)[0]]) or
+                    any(line.startswith("FAIL notes:") or "timed out after " in line
+                        for line in gate.output.splitlines())):
+                raise Stop("failed", "the gate could not verify the expected check failure")
+            return {"gate_status": "failed", "evidence": tail(gate.output)}
         if not gate.ok:
             raise Stop("failed", "the gate failed")
         return {"gate_status": "passed", "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}

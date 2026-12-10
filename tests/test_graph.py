@@ -55,6 +55,13 @@ def test_a_minimal_flow_is_valid():
     assert errors(text) == []
 
 
+def test_slack_connection_accepts_multiple_channels():
+    edges = '  { from = "start", to = "s" },\n  { from = "s", to = "end" },\n'
+    node = '  { id = "s", connect = "slack", access = "read", read = ["channel"], channels = ["#one", "#two"] },\n'
+    assert errors(flow(START + node + END, edges)) == []
+    assert any("channels" in e for e in errors(flow(START + node.replace('["#one", "#two"]', '[""]') + END, edges)))
+
+
 def test_the_whole_build_graph_is_valid():
     nodes = START + (
         '  { id = "plan", agent = "draft", model = "b" },\n'

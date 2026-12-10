@@ -28,9 +28,10 @@ class Target:
     checks: tuple[str, ...]
     image: str | None = None
     services: str | None = None
+    timeout: int = 3600
 
     def config(self) -> dict[str, Any]:
-        return {"env": self.env, "checks": list(self.checks), "image": self.image, "services": self.services}
+        return {"env": self.env, "checks": list(self.checks), "image": self.image, "services": self.services, "timeout": self.timeout}
 
     def can_run_here(self) -> tuple[bool, str]:
         """Docker runs Linux containers on any host; a host gate runs only on its own platform."""
@@ -45,7 +46,7 @@ def _targets(repo: str, gate: dict[str, Any]) -> list[Target]:
     def one(name: str, table: dict[str, Any]) -> Target:
         check = table["check"]
         return Target(repo, name, table.get("env", "none"), tuple([check] if isinstance(check, str) else check),
-                      table.get("image"), table.get("services"))
+                      table.get("image"), table.get("services"), table.get("timeout", 3600))
 
     top = {k: v for k, v in gate.items() if not isinstance(v, dict)}
     found = [one(top.get("target", "linux"), top)] if "check" in top else []

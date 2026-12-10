@@ -7,6 +7,7 @@ import http.client
 import json
 import shutil
 import threading
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,21 @@ def test_model_checks_still_apply():
     assert not add("models", "x", {"cli": "claude"}).ok
     assert not add("models", "x", {"cli": "claude", "model": "m", "effort": "minimal"}).ok
     assert add("models", "x", {"cli": "claude", "model": "m", "fallback": [{"cli": "codex", "model": "g"}]}).ok
+
+
+def test_model_timeout_is_saved_and_checked():
+    result = add("models", "x", {"cli": "claude", "model": "m", "timeout": 1800})
+    assert result.ok and tomllib.loads(result.text)["models"]["x"]["timeout"] == 1800
+    assert not add("models", "x", {"cli": "claude", "model": "m", "timeout": 0}).ok
+
+
+def test_gate_timeout_survives_ui_edit():
+    from mush.ui.gates import clean_gate, gate_body, gate_view_targets
+    targets, errors = clean_gate({"targets": [{"target": "linux", "env": "none", "timeout": 120, "check": ["pytest"]}]})
+    assert not errors
+    saved = gate_body(targets[0], True)
+    assert saved["timeout"] == 120
+    assert gate_view_targets(saved)[0]["timeout"] == 120
 
 
 def test_a_new_model_goes_after_the_last_model_block():
@@ -325,7 +341,8 @@ def test_api_state_and_writes(live):
     assert [t for t in ("models", "agents", "flows") if state[t]] == ["models", "agents", "flows"]
     assert "builtin:planner" in state["prompts"] and "lean-code" in state["skills"] and state["style"]["info"]["to_agents"]["kind"] == "plain"
     status, page = call("GET", "/")
-    assert status == 200 and b'id="tabs"' in page and all(f'data-tab="{t}"'.encode() in page for t in ("models", "agents", "style", "flow"))
+    assert status == 200 and b'id="tabs"' in page and all(f'data-tab="{t}"'.encode() in page for t in ("models", "agents", "prompts", "flow"))
+    assert b'id="sec-style"' in page
     assert call("GET", "/api/version")[1]["version"]
     assert call("GET", "/api/prompt?path=builtin:planner")[1]["kind"] == "builtin"
     new = {"name": "neo", "spec": {"model": ["gpt-headroom", "cursor"], "prompt": "builtin:review", "tools": "read"}, "base": state["base"]}
