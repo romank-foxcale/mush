@@ -17,7 +17,7 @@ from mush.ui.forms import run_op
 from mush.ui.gates import gate_files, gate_suggest
 from mush.ui.prompts import prompt_api, prompt_info, style_info
 from mush.ui.skills import skill_customize, skill_dir, skill_info, skill_list, skill_new, skill_reply, skill_text_error, skill_users
-from mush.ui.state import apply, apply_gate, apply_musher, apply_repo, state
+from mush.ui.state import apply, apply_flow_reset, apply_gate, apply_musher, apply_repo, state
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "agent-ui"
@@ -108,13 +108,26 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
                 fn = gate_suggest if parts[1] == "gate-suggest" else gate_files
                 return self.reply(*fn(path, query.get("repo", [""])[0]))
-            if parts == ["api", "mushers"] and method == "POST":
+            if parts[:2] == ["api", "mushers"] and len(parts) <= 3 or parts == ["api", "workspace"]:
                 payload = self.body(method)
                 if payload is None:
                     return
                 if query.get("base"):
                     payload["base"] = query["base"][0]
-                return self.reply(*apply_musher(path, payload, dry))
+                if parts == ["api", "workspace"] and method == "PUT":
+                    return self.reply(*apply_musher(path, payload, dry, "workspace"))
+                if parts == ["api", "mushers"] and method == "POST":
+                    return self.reply(*apply_musher(path, payload, dry))
+                if len(parts) == 3 and method in ("PUT", "DELETE"):
+                    return self.reply(*apply_musher(path, payload, dry, "edit" if method == "PUT" else "delete", parts[2]))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if len(parts) == 4 and parts[:2] == ['api', 'flows'] and parts[3] == 'builtin' and method == 'POST':
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                return self.reply(*apply_flow_reset(path, parts[2], payload, dry))
             if len(parts) == 4 and parts[:2] == ['api', 'flows'] and parts[3] == 'customize' and method == 'POST':
                 import tomllib
                 from mush.flows.engine import BUILTIN

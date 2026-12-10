@@ -355,19 +355,43 @@ def lead_of(data: dict[str, Any], repo: str) -> dict[str, Any]:
     return {"area": found[0], "lead": lead if isinstance(lead, str) else "", "many": found[1:]}
 
 
+def musher_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
+    """What names a musher: the areas they lead, `[workspace] lead` and the reviewers of `[flows.pr]`."""
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    ws = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
+    flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+    pr = flows.get("pr") if isinstance(flows.get("pr"), dict) else {}
+    reviewers = pr.get("reviewers") if isinstance(pr.get("reviewers"), list) else []
+    return {"areas": [a for a, v in areas.items() if isinstance(v, dict) and v.get("lead") == name],
+            "workspace": ["lead"] if ws.get("lead") == name else [],
+            "flows": ["pr (reviewers)"] if name in reviewers else []}
+
+
 def musher_state(parsed: EditParsed) -> dict[str, Any]:
-    """The mushers for the lead select, the workspace lead and a reason the page cannot edit `[mushers]`."""
-    from mush.tomledit import EditParsed
-    out: dict[str, Any] = {"items": [], "workspace_lead": "", "problem": None, "areas_problem": None}
+    """The mushers for the page (each with what they lead), the workspace lead and a reason the page cannot edit `[mushers]`."""
+    from mush.tomledit import EditParsed, comment_text, split_comment
+    out: dict[str, Any] = {"items": [], "workspace_lead": "", "workspace_set": False, "problem": None, "areas_problem": None}
     if parsed.problem:
         return out
     data = parsed.data
     mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    span, found, problem = inline_table(parsed, "mushers", "musher")
     for name, raw in mushers.items():
         github = raw.get("github") if isinstance(raw, dict) else None
-        out["items"].append({"id": name, "github": github if isinstance(github, str) else ""})
+        comment = comment_text(split_comment(parsed.lines[found[name]].rstrip("\r\n"))[1].lstrip("#")) if name in found else ""
+        leads = []
+        for a, v in areas.items():
+            if isinstance(v, dict) and v.get("lead") == name:
+                where = v.get("repo") or ("in " + str(v["in"]) if v.get("in") else "paths")
+                leads.append({"area": a, "repo": v.get("repo") if isinstance(v.get("repo"), str) else "", "where": where})
+        out["items"].append({"id": name, "github": github if isinstance(github, str) else "", "comment": comment,
+                             "leads": leads, "workspace_lead": workspace_lead(data) == name,
+                             "users": musher_users(data, name)})
     out["workspace_lead"] = workspace_lead(data)
-    out["problem"] = inline_table(parsed, "mushers", "musher")[2]
+    ws = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
+    out["workspace_set"] = isinstance(ws.get("lead"), str)
+    out["problem"] = problem
     out["areas_problem"] = inline_table(parsed, "areas", "area")[2]
     return out
 
@@ -527,6 +551,170 @@ def musher_run(text: str, payload: dict[str, Any], base: Path = HERE) -> Result:
                     lines[-1] += eol
                 lines += ([eol] if lines and lines[-1].strip() else []) + block
     return repo_finish(text, "".join(lines), data, expected, ident, base)
+
+
+def musher_change(text: str, op: str, name: str, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """Edit (also a rename: `new_id`) or delete one musher line of `[mushers]`. Nothing is written here."""
+    from mush.tomledit import HERE, Result, _err, eol_of, parse_text, refuse, render_inline, split_comment, with_comment
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    span, found, problem = inline_table(parsed, "mushers", "musher")
+    if problem:
+        return refuse(422, _err("file", problem))
+    lines, data = list(parsed.lines), parsed.data
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    if name not in mushers:
+        return refuse(404, _err(f"mushers.{name}", f"no musher '{name}'", name))
+    users = musher_users(data, name)
+    expected = copy.deepcopy(data)
+    i = found[name]
+    if op == "delete":
+        if any(users.values()):
+            return refuse(409, _err(f"mushers.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+        del lines[i]
+        del expected["mushers"][name]
+        start, end = span
+        end -= 1
+        if len(found) == 1 and all(not l.strip() for l in lines[start + 1:end]):  # no musher, no comment: the table goes
+            if end == len(lines) and start > 0 and not lines[start - 1].strip():
+                start -= 1
+            del lines[start:end]
+            del expected["mushers"]
+        return repo_finish(text, "".join(lines), data, expected, name, base)
+    old = mushers[name]
+    extra = sorted(set(old) - MUSHER_KEYS) if isinstance(old, dict) else []
+    if extra:
+        return refuse(422, _err(f"mushers.{name}", f"has keys this page does not edit ({', '.join(extra)}); nothing written", name), target=name)
+    new_id = payload.get("new_id")
+    target = new_id.strip() if isinstance(new_id, str) and new_id.strip() else name
+    github = payload.get("github")
+    github = github.strip() if isinstance(github, str) else ""
+    errors = []
+    if target != name:
+        if not MUSHER_ID.fullmatch(target):
+            errors.append(_err("id", "use lowercase letters, digits, '-' and '_'", target, "id"))
+        elif target in mushers:
+            errors.append(_err("id", f"musher '{target}' exists already", target, "id"))
+    if github and not GH_LOGIN.fullmatch(github):
+        errors.append(_err("github", "a GitHub login: letters, digits and '-'", target, "github"))
+    if errors:
+        return refuse(422, *errors, target=target)
+    if target != name and any(users.values()):
+        return refuse(409, _err(f"mushers.{name}", f"cannot rename: '{name}' is named by " + describe_users(users), name, "id"),
+                      users=users, target=target)
+    spec = {"github": github} if github else {}
+    code, comment = split_comment(lines[i].rstrip("\r\n"))
+    m = REPO_LINE.match(code)
+    gap = m["gap"]
+    if target != name:  # keep the `=` in its column when the ids are aligned
+        col = len(m["indent"]) + len(name) + len(gap)
+        gap = gap if gap == " " else " " * max(1, col - len(m["indent"]) - len(target))
+    body = m["body"] if old == spec else render_inline(spec, ("github",))
+    new_code = f"{m['indent']}{target}{gap}={m['gap2']}{body}"
+    trail = code[len(code.rstrip()):]
+    lines[i] = (with_comment(new_code, (len(code), comment)) if comment else new_code + trail) + eol_of(lines[i])
+    del expected["mushers"][name]
+    expected["mushers"][target] = spec
+    return repo_finish(text, "".join(lines), data, expected, target, base)
+
+
+LEAD_LINE = re.compile(r'^(?P<pre>[ \t]*lead[ \t]*=[ \t]*)(?P<val>"(?:[^"\\]|\\.)*")(?P<tail>[ \t]*)$')
+
+
+def workspace_change(text: str, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """Set or clear `lead` in `[workspace]` (one line). Nothing is written here."""
+    from mush.tomledit import HERE, Result, _err, eol_of, headers, parse_text, refuse, section, split_comment, value_text, with_comment
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    lead = payload.get("lead")
+    if not isinstance(lead, str):
+        return refuse(422, _err("lead", "must be text", None, "lead"))
+    lead = lead.strip()
+    lines, data = list(parsed.lines), parsed.data
+    mushers = data.get("mushers") if isinstance(data.get("mushers"), dict) else {}
+    if lead and lead not in mushers:
+        return refuse(422, _err("lead", f"unknown musher '{lead}'", None, "lead"))
+    ws = data.get("workspace")
+    if ws is not None and not isinstance(ws, dict):
+        return refuse(422, _err("file", "[workspace] must be a table"))
+    span = section(lines, "workspace")
+    if (ws is not None) != (span is not None) or any(t.startswith("workspace.") for t, _ in headers(lines)):
+        return refuse(422, _err("file", "[workspace] is not one `[workspace]` table; this editor supports only that layout"))
+    expected = copy.deepcopy(data)
+    eol = (eol_of(lines[span[0]]) if span else eol_of(lines[0]) if lines else "") or "\n"
+    now = ws.get("lead") if isinstance(ws, dict) else None
+    if span is not None:
+        at = None
+        for i in range(span[0] + 1, span[1]):
+            code = split_comment(lines[i].rstrip("\r\n"))[0]
+            if re.match(r"^[ \t]*lead[ \t]*=", code):
+                at = i
+        if at is not None:
+            code, comment = split_comment(lines[at].rstrip("\r\n"))
+            m = LEAD_LINE.match(code)
+            if not m or now is None:
+                return refuse(422, _err("file", f"line {at + 1}: `lead` must be one line `lead = \"<musher>\"`; this editor supports only that layout"))
+            if lead == now:
+                return Result(True, 200, [], text, target="")
+            if lead:
+                new_code = m["pre"] + value_text(lead) + m["tail"]
+                lines[at] = (with_comment(new_code, (len(code), comment)) if comment else new_code) + eol_of(lines[at])
+                expected["workspace"]["lead"] = lead
+            else:
+                del lines[at]
+                del expected["workspace"]["lead"]
+                rest = [l for l in lines[span[0] + 1:span[1] - 1] if l.strip()]
+                if not rest:  # an empty table goes
+                    start, end = span[0], span[1] - 1
+                    if end < len(lines) and not lines[end].strip():
+                        end += 1
+                    elif end == len(lines) and start > 0 and not lines[start - 1].strip():
+                        start -= 1
+                    del lines[start:end]
+                    del expected["workspace"]
+        elif lead:
+            expected["workspace"]["lead"] = lead
+            at = span[0] + 1
+            if at >= len(lines):
+                lines[-1] += "" if lines[-1].endswith("\n") else eol
+                lines.append(f"lead = {value_text(lead)}{eol}")
+            else:
+                lines.insert(at, f"lead = {value_text(lead)}{eol}")
+        else:
+            return Result(True, 200, [], text, target="")
+    else:
+        if not lead:
+            return Result(True, 200, [], text, target="")
+        block = ["[workspace]" + eol, f"lead = {value_text(lead)}" + eol]
+        ms = section(lines, "mushers")
+        if ms is not None:
+            put_after(lines, ms, block, eol)
+        else:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += eol
+            lines += ([eol] if lines and lines[-1].strip() else []) + block
+        expected["workspace"] = {"lead": lead}
+    return repo_finish(text, "".join(lines), data, expected, "", base)
+
+
+def mushers_text(text: str) -> str:
+    """`[workspace]` and `[mushers]` as saved ("" when there is none)."""
+    from mush.tomledit import parse_text, section, unix
+    parsed = parse_text(text)
+    if parsed.problem:
+        return ""
+    out = []
+    for name in ("workspace", "mushers"):
+        span = section(parsed.lines, name)
+        if span is None:
+            continue
+        start, end = span
+        while end - 1 > start and (not parsed.lines[end - 1].strip() or parsed.lines[end - 1].lstrip().startswith("#")):
+            end -= 1
+        out.append(unix("".join(parsed.lines[start:end])).rstrip("\n") + "\n")
+    return "\n".join(out)
 
 
 def describe_users(users: dict[str, list[str]]) -> str:

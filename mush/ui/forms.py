@@ -363,6 +363,8 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             start -= 1  # the last block of the file: the blank line before it goes with it
         del lines[start:end]
         del expected[sec][name]
+        if not expected[sec]:  # the last block of a section: the section is gone too
+            del expected[sec]
     else:
         spec, errors = CLEAN[sec](payload.get("spec"))
         comment = comment_text(payload.get("comment"))

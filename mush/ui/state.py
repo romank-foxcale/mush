@@ -21,7 +21,7 @@ def state(path: Path) -> dict[str, Any]:
     from mush.ui.forms import hook_users
     from mush.ui.gates import gate_state, gates_text
     from mush.ui.prompts import prompt_list, style_info
-    from mush.ui.repos import musher_state, repo_state, repos_text
+    from mush.ui.repos import musher_state, mushers_text, repo_state, repos_text
     from mush.ui.skills import skill_list, skill_users
     raw, _, text = read_file(path)
     parsed = parse_text(text)
@@ -34,7 +34,8 @@ def state(path: Path) -> dict[str, Any]:
                                *gate_warnings(parsed.data)],
                            "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
                            "models": [], "agents": [], "flows": [], "hooks": [], "style": {"values": {}, "info": {}, "comment": ""},
-                           "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text)},
+                           "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text),
+                                     "mushers": mushers_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
                            "triggers": TRIGGERS}
@@ -53,10 +54,12 @@ def state(path: Path) -> dict[str, Any]:
         for name, block in parsed.blocks["hooks"].items():
             out["hooks"].append({"name": name, "spec": parsed.data["hooks"][name], "comment": block.comment,
                                  "line": block.start + 1, "users": hook_users(parsed.data, name)})
+        from mush.flows.engine import BUILTIN
         for name, block in parsed.blocks["flows"].items():
             flow = parsed.data["flows"][name]
-            if isinstance(flow, dict) and "nodes" in flow:
-                out["flows"].append({"name": name, "spec": flow, "comment": block.comment, "line": block.start + 1})
+            if isinstance(flow, dict) and "nodes" in flow:   # `customized`: it overrides the built-in flow of this name
+                out["flows"].append({"name": name, "spec": flow, "comment": block.comment, "line": block.start + 1,
+                                     "customized": (BUILTIN / f"{name}.toml").is_file()})
         import tomllib
         from mush.flows.engine import BUILTIN
         for source in sorted(BUILTIN.glob('*.toml')):
@@ -183,10 +186,10 @@ def apply_repo(path: Path, op: str, name: str | None, payload: dict[str, Any], d
 
 
 @write_result
-def apply_musher(path: Path, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
-    """Add one musher line to `[mushers]`."""
-    from mush.tomledit import LOCK, _err, digest, file_diff, read_file, save
-    from mush.ui.repos import musher_run
+def apply_musher(path: Path, payload: dict[str, Any], dry: bool, op: str = "add", name: str | None = None) -> tuple[int, dict[str, Any]]:
+    """Add, edit (or rename) or delete one musher line of `[mushers]`; op `workspace` sets `[workspace] lead`."""
+    from mush.tomledit import LOCK, _err, changed_lines, digest, file_diff, read_file, save
+    from mush.ui.repos import musher_change, musher_run, mushers_text, workspace_change
     with LOCK:
         raw, bom, text = read_file(path)
         from mush.tomledit import require_base
@@ -194,12 +197,55 @@ def apply_musher(path: Path, payload: dict[str, Any], dry: bool) -> tuple[int, d
         base = payload.get("base")
         if base != digest(raw):
             return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
-        result = musher_run(text, payload, path.parent)
+        if op == "add":
+            result = musher_run(text, payload, path.parent)
+        elif op == "workspace":
+            result = workspace_change(text, payload, path.parent)
+        else:
+            result = musher_change(text, op, name or "", payload, path.parent)
         body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
         if result.text is not None:
+            body["preview"] = mushers_text(result.text)
+            body["changed"] = changed_lines(mushers_text(text), body["preview"])
             body["diff"] = file_diff(text, result.text)
         if result.ok and not dry:
             save(path, raw, bom, result.text or text)
             body["state"] = state(path)
         return (200 if result.ok else result.status), body
 
+
+@write_result
+def apply_flow_reset(path: Path, name: str, payload: dict[str, Any], dry: bool) -> tuple[int, dict[str, Any]]:
+    """"Back to built-in": remove the `[flows.<name>]` block of a customized built-in flow."""
+    from mush.migrate import active_runs
+    from mush.tomledit import LOCK, NAME, _err, digest, file_diff, parse_text, read_file, require_base, save
+    from mush.ui.forms import run_op
+    with LOCK:
+        raw, bom, text = read_file(path)
+        require_base(path, payload)
+        if payload.get("base") != digest(raw):
+            return 409, {"ok": False, "errors": [_err("file", "the file changed on disk; reload the page")]}
+        from mush.flows.engine import BUILTIN
+        if not NAME.fullmatch(name) or not (BUILTIN / f"{name}.toml").is_file():
+            return 404, {"ok": False, "errors": [_err("flow", f"'{name}' is not a built-in flow, so there is nothing to go back to")]}
+        parsed = parse_text(text)
+        flow = parsed.data.get("flows", {}).get(name) if not parsed.problem else None
+        if not isinstance(flow, dict) or "nodes" not in flow:
+            return 409, {"ok": False, "errors": [_err("flow", f"the flow '{name}' is not customized")]}
+        running = [d.get("id", f.name) for f, d in active_runs(path.parent) if d.get("flow") == name]
+        if running:
+            return 409, {"ok": False, "used_by": {"runs": running},
+                         "errors": [_err("flow", f"cannot go back to built-in: a run of '{name}' is waiting or running ({', '.join(running)}); "
+                                                  "finish or stop it first")]}
+        result = run_op(text, "flows", "delete", name, {}, path.parent)
+        body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
+        if result.used_by is not None:
+            body["used_by"] = result.used_by
+        if result.text is not None:
+            body["diff"] = file_diff(text, result.text)
+        if result.ok and not dry:
+            save(path, raw, bom, result.text or text)
+            body["state"] = state(path)
+        return (200 if result.ok else result.status), body

@@ -65,6 +65,13 @@
   .dhead h3 { flex:1; min-width:0; }
   .dhead .hact { display:flex; flex-direction:column; align-items:flex-end; max-width:45%; text-align:right; }
   .dhead .hact .vreason { margin:4px 0 0; }
+  details.sec { margin-bottom:14px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:0 14px 6px; }
+  details.sec > summary { cursor:pointer; font-size:15px; font-weight:600; padding:10px 0; }
+  details.sec[open] > summary { border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .modebar { display:flex; align-items:center; gap:10px; padding:8px 12px; margin-bottom:10px; border-radius:6px; border:1px solid #b2ccff; background:#eff4ff; color:#1d2433; font-size:13px; }
+  .modebar.custom { border-color:#fedf89; background:#fffaeb; }
+  .modebar span { flex:1; }
+  .canvasbox.ro { background:#f5f6f8; }
   details.gatehelp > summary { cursor:pointer; font-size:13px; font-weight:600; margin:6px 0; }
   details.gatehelp[open] > summary { margin-bottom:8px; }
   .card { border:1px solid var(--line); border-radius:8px; padding:6px 12px 10px; margin:8px 0; background:#fbfcfd; }
@@ -243,8 +250,7 @@
   <a href="#prompts" data-tab="prompts">Prompts</a>
   <a href="#skills" data-tab="skills">Skills</a>
   <a href="#style" data-tab="style">Reply Style</a>
-  <a href="#repos" data-tab="repos">Repos</a>
-  <a href="#gates" data-tab="gates">Gates</a>
+  <a href="#repos" data-tab="repos">Repos &amp; Gates</a>
   <a href="#hooks" data-tab="hooks">Hooks</a>
   <a href="#flow" data-tab="flow">Flow</a>
 </nav>
@@ -323,84 +329,127 @@
   </section>
 
   <section class="tab hidden" id="tab-repos">
+    <details class="sec" id="sec-repos" data-key="sec-repos" open>
+      <summary>Repos</summary>
+        <details class="panel gatehelp" style="margin-bottom:12px">
+          <summary>What is a repo here?</summary>
+          <ul class="help">
+            <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
+            <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
+            <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
+            <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
+            <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
+          </ul>
+        </details>
+        <div class="bar">
+          <span class="hint" id="r-count"></span>
+          <span class="row" style="margin:0">
+            <button class="primary" id="r-add">+ Repo</button>
+          </span>
+        </div>
+        <div id="r-hint" class="hint hidden" style="margin-bottom:6px"></div>
+        <table>
+          <thead><tr><th>Repo</th><th>Url</th><th>Branch</th><th>After</th><th>Extra checks</th><th>Protected paths</th><th>Lead</th><th>Gate and use</th><th></th></tr></thead>
+          <tbody id="r-rows"></tbody>
+        </table>
+        <details class="pv" data-key="r-saved">
+          <summary>[repos] as saved</summary>
+          <pre id="r-saved"></pre>
+        </details>
+  
+    </details>
+    <details class="sec" id="sec-gates" data-key="sec-gates" open>
+      <summary>Gates</summary>
+        <details class="panel gatehelp" style="margin-bottom:12px">
+          <summary>What is a gate?</summary>
+          <svg class="gdiagram" viewBox="0 0 610 150" role="img" aria-label="Agent writes code, the gate runs the checks. A pass gets a stamp and then a push. A fail goes back to the writer.">
+            <defs>
+              <marker id="gar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
+              <marker id="garf" class="mf" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
+            </defs>
+            <rect class="box" x="4" y="45" width="116" height="36" rx="6"/><text x="62" y="63">Agent writes code</text>
+            <rect class="box gatebox" x="150" y="38" width="170" height="50" rx="6"/>
+            <text x="235" y="55">Gate runs the checks</text><text x="235" y="72">(in the chosen env)</text>
+            <path class="ln" d="M120,63 H148" marker-end="url(#gar)"/>
+            <path class="ln" d="M320,55 C340,55 340,26 356,26" marker-end="url(#gar)"/>
+            <path class="ln lnfail" d="M320,71 C340,71 340,106 356,106" marker-end="url(#garf)"/>
+            <rect class="box pass" x="358" y="14" width="50" height="24" rx="12"/><text class="tp" x="383" y="26">Pass</text>
+            <path class="ln" d="M408,26 H436" marker-end="url(#gar)"/>
+            <rect class="box" x="438" y="10" width="64" height="32" rx="6"/><text x="470" y="26">Stamp</text>
+            <path class="ln" d="M502,26 H530" marker-end="url(#gar)"/>
+            <rect class="box" x="532" y="10" width="64" height="32" rx="6"/><text x="564" y="26">Push</text>
+            <rect class="box fail" x="358" y="94" width="50" height="24" rx="12"/><text class="tf" x="383" y="106">Fail</text>
+            <path class="ln lnfail" d="M408,106 H436" marker-end="url(#garf)"/>
+            <rect class="box" x="438" y="90" width="130" height="32" rx="6"/><text x="503" y="106">Writer tries again</text>
+            <path class="ln lnfail" d="M503,122 V140 H62 V83" marker-end="url(#garf)"/>
+          </svg>
+          <div class="hint">Review starts only after a pass.</div>
+          <ul class="help">
+            <li>A gate is a command, or a list of commands, that proves the code works. All of them must pass.</li>
+            <li>mush runs the gate in the environment you choose: on the host, or in mise, pixi, nix or Docker.</li>
+            <li>No agent says the code works. A passing gate run does. A pass puts a stamp on the tree, and a push needs the stamp.</li>
+            <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
+            <li>In a flow, "Run the gate after this step" runs the gate after a writer step. Review starts only after a pass. A fail sends the work back.</li>
+            <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
+          </ul>
+        </details>
+        <div class="bar">
+          <span class="hint" id="g-count"></span>
+          <span class="row" style="margin:0">
+            <button class="primary" id="g-adddef">+ Default gate</button>
+            <button class="primary" id="g-addrepo">+ Repo gate</button>
+            <span class="hint hidden" id="g-norepos">Add repos in the Repos section first. <a href="#repos">Go to Repos</a></span>
+          </span>
+        </div>
+        <div id="g-warn"></div>
+        <div id="g-hint" class="hint hidden" style="margin-bottom:6px"></div>
+        <table>
+          <thead><tr><th>Gate</th><th>Targets</th><th>Comment</th><th></th></tr></thead>
+          <tbody id="g-rows"></tbody>
+        </table>
+        <details class="pv" data-key="g-saved">
+          <summary>[gate] and [gates] as saved</summary>
+          <pre id="g-saved"></pre>
+        </details>
+  
+    </details>
+    <details class="sec" id="sec-mushers" data-key="sec-mushers">
+      <summary>Mushers</summary>
     <details class="panel gatehelp" style="margin-bottom:12px">
-      <summary>What is a repo here?</summary>
+      <summary>What is a musher?</summary>
       <ul class="help">
-        <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
-        <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
-        <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
-        <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
-        <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
+        <li>A musher is a person on the team. The id is the name other blocks use: <code>[areas]</code> leads and <code>[workspace] lead</code>.</li>
+        <li>The GitHub login matches PR authors and reviewers to the musher. It is optional.</li>
+        <li>The lead of an area approves plans and reviews for it. A repo takes its lead from its whole-repo area (set it in the Repos section).</li>
+        <li>The workspace lead decides for any area that has no lead of its own. With one musher and no setting, that musher is the workspace lead.</li>
+        <li>A musher cannot be deleted or renamed while an area, <code>[workspace]</code> or the PR reviewers name them.</li>
       </ul>
     </details>
     <div class="bar">
-      <span class="hint" id="r-count"></span>
+      <span class="hint" id="mu-count"></span>
       <span class="row" style="margin:0">
-        <button class="primary" id="r-add">+ Repo</button>
+        <button class="primary" id="mu-add">+ Musher</button>
       </span>
     </div>
-    <div id="r-hint" class="hint hidden" style="margin-bottom:6px"></div>
-    <table>
-      <thead><tr><th>Repo</th><th>Url</th><th>Branch</th><th>After</th><th>Extra checks</th><th>Protected paths</th><th>Lead</th><th>Gate and use</th><th></th></tr></thead>
-      <tbody id="r-rows"></tbody>
-    </table>
-    <details class="pv" data-key="r-saved">
-      <summary>[repos] as saved</summary>
-      <pre id="r-saved"></pre>
-    </details>
-  </section>
-
-  <section class="tab hidden" id="tab-gates">
-    <details class="panel gatehelp" style="margin-bottom:12px">
-      <summary>What is a gate?</summary>
-      <svg class="gdiagram" viewBox="0 0 610 150" role="img" aria-label="Agent writes code, the gate runs the checks. A pass gets a stamp and then a push. A fail goes back to the writer.">
-        <defs>
-          <marker id="gar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
-          <marker id="garf" class="mf" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
-        </defs>
-        <rect class="box" x="4" y="45" width="116" height="36" rx="6"/><text x="62" y="63">Agent writes code</text>
-        <rect class="box gatebox" x="150" y="38" width="170" height="50" rx="6"/>
-        <text x="235" y="55">Gate runs the checks</text><text x="235" y="72">(in the chosen env)</text>
-        <path class="ln" d="M120,63 H148" marker-end="url(#gar)"/>
-        <path class="ln" d="M320,55 C340,55 340,26 356,26" marker-end="url(#gar)"/>
-        <path class="ln lnfail" d="M320,71 C340,71 340,106 356,106" marker-end="url(#garf)"/>
-        <rect class="box pass" x="358" y="14" width="50" height="24" rx="12"/><text class="tp" x="383" y="26">Pass</text>
-        <path class="ln" d="M408,26 H436" marker-end="url(#gar)"/>
-        <rect class="box" x="438" y="10" width="64" height="32" rx="6"/><text x="470" y="26">Stamp</text>
-        <path class="ln" d="M502,26 H530" marker-end="url(#gar)"/>
-        <rect class="box" x="532" y="10" width="64" height="32" rx="6"/><text x="564" y="26">Push</text>
-        <rect class="box fail" x="358" y="94" width="50" height="24" rx="12"/><text class="tf" x="383" y="106">Fail</text>
-        <path class="ln lnfail" d="M408,106 H436" marker-end="url(#garf)"/>
-        <rect class="box" x="438" y="90" width="130" height="32" rx="6"/><text x="503" y="106">Writer tries again</text>
-        <path class="ln lnfail" d="M503,122 V140 H62 V83" marker-end="url(#garf)"/>
-      </svg>
-      <div class="hint">Review starts only after a pass.</div>
-      <ul class="help">
-        <li>A gate is a command, or a list of commands, that proves the code works. All of them must pass.</li>
-        <li>mush runs the gate in the environment you choose: on the host, or in mise, pixi, nix or Docker.</li>
-        <li>No agent says the code works. A passing gate run does. A pass puts a stamp on the tree, and a push needs the stamp.</li>
-        <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
-        <li>In a flow, "Run the gate after this step" runs the gate after a writer step. Review starts only after a pass. A fail sends the work back.</li>
-        <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
-      </ul>
-    </details>
-    <div class="bar">
-      <span class="hint" id="g-count"></span>
-      <span class="row" style="margin:0">
-        <button class="primary" id="g-adddef">+ Default gate</button>
-        <button class="primary" id="g-addrepo">+ Repo gate</button>
-        <span class="hint hidden" id="g-norepos">Add repos in the Repos tab first. <a href="#repos">Go to the Repos tab</a></span>
-      </span>
+    <div id="mu-hint" class="hint hidden" style="margin-bottom:6px"></div>
+    <div class="panel" style="margin-bottom:10px">
+      <label for="mu-ws" style="margin-top:0">Workspace lead</label>
+      <div class="row" style="margin:0">
+        <select id="mu-ws" style="width:auto;min-width:200px"></select>
+        <button class="primary" id="mu-ws-save">Save</button>
+        <span class="hint" id="mu-ws-note"></span>
+      </div>
+      <div class="hint">Decides for every area and repo that has no lead of its own. <code>[workspace] lead</code>.</div>
+      <div class="err" id="mu-ws-err"></div>
     </div>
-    <div id="g-warn"></div>
-    <div id="g-hint" class="hint hidden" style="margin-bottom:6px"></div>
     <table>
-      <thead><tr><th>Gate</th><th>Targets</th><th>Comment</th><th></th></tr></thead>
-      <tbody id="g-rows"></tbody>
+      <thead><tr><th>Musher</th><th>GitHub login</th><th>Leads</th><th>Workspace lead</th><th></th></tr></thead>
+      <tbody id="mu-rows"></tbody>
     </table>
-    <details class="pv" data-key="g-saved">
-      <summary>[gate] and [gates] as saved</summary>
-      <pre id="g-saved"></pre>
+    <details class="pv" data-key="mu-saved">
+      <summary>[workspace] and [mushers] as saved</summary>
+      <pre id="mu-saved"></pre>
+    </details>
     </details>
   </section>
 
@@ -441,7 +490,6 @@
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
         <button class="danger" id="f-delete">Delete flow</button>
-        <button id="f-customize" class="hidden">Customize</button>
         <span class="zoom">
           <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
           <button id="z-reset" title="Back to 100%">100%</button>
@@ -454,11 +502,16 @@
         <button class="primary" id="f-save">Save</button>
       </span>
     </div>
+    <div id="f-mode" class="modebar hidden">
+      <span id="f-mode-text"></span>
+      <button id="f-customize" class="primary hidden">Customize</button>
+      <button id="f-back" class="danger hidden">Back to built-in</button>
+    </div>
     <div id="flow-errors"></div>
     <div class="flowbox">
       <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
       <div class="flowright">
-        <div class="canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+        <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
         <div class="npanel" id="npanel">
           <div id="n-empty" class="hint">Click a node to see its settings here.<br>Drag a box to move it. Drag from the OUT port (right) to the IN port (left) of another box to draw an edge. Point at a box to see its × button, which removes it. Pull an arrow away from its node to remove it, or drop it on another node to move it. A node may have several arrows out (parallel branches) and several in (it waits for all).</div>
           <div id="n-flow"></div>
@@ -669,23 +722,11 @@
         <label for="r-lead">Lead <span class="hint">(optional)</span></label>
         <div class="row" style="margin:0">
           <select id="r-lead"></select>
-          <button type="button" id="r-newm">+ New musher</button>
+          <a href="#mushers" id="r-newm">Add or change mushers</a>
         </div>
-        <div class="hint">The lead is the person who approves plans and reviews for this repo.</div>
+        <div class="hint">The lead is the person who approves plans and reviews for this repo. Mushers are set in the Mushers section.</div>
         <div class="hint" id="r-lead-note"></div>
         <div class="err" data-rerr="lead"></div>
-        <div class="panel hidden" id="r-mform" style="margin-top:6px">
-          <label for="m-id">Musher id</label>
-          <input type="text" id="m-id" placeholder="alex">
-          <div class="hint">Lowercase letters, digits, - and _.</div>
-          <div class="err" data-merr="id"></div>
-          <label for="m-gh">GitHub login <span class="hint">(optional)</span></label>
-          <input type="text" id="m-gh" placeholder="alex-example">
-          <div class="hint">Used to match PR authors and reviewers.</div>
-          <div class="err" data-merr="github"></div>
-          <div class="err" id="m-general"></div>
-          <div class="row"><button type="button" class="primary" id="m-add">Add musher</button> <button type="button" id="m-cancel">Cancel</button></div>
-        </div>
         <details class="pv" data-key="r-preview">
           <summary>Show the TOML as it will be saved</summary>
           <h3 class="small">[repos] as it will be saved</h3>
@@ -698,6 +739,43 @@
           <button type="button" class="vonly" id="r-close">Close</button>
           <button type="button" class="eonly" id="r-cancel">Cancel</button>
           <button type="button" class="eonly primary" id="r-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="mudlg" style="width:min(560px, 96vw)">
+  <form id="muform" method="dialog" autocomplete="off">
+    <div class="dlg">
+      <div style="overflow:auto; max-height:92vh">
+        <div class="dhead">
+          <h3 id="mu-title">Musher</h3>
+          <div class="hact"><button type="button" class="vonly primary vedit" id="mu-edit">Edit</button><div class="warn vreason hidden" id="mu-reason"></div></div>
+        </div>
+        <div id="mu-general" class="err"></div>
+        <fieldset class="vf">
+        <label for="mu-id">Id</label>
+        <input type="text" id="mu-id" placeholder="alex">
+        <div class="hint" id="mu-id-hint">Lowercase letters, digits, - and _. Other blocks use this id. A rename works only when nothing names the musher.</div>
+        <div class="err" data-uerr="id"></div>
+        <label for="mu-gh">GitHub login <span class="hint">(optional)</span></label>
+        <input type="text" id="mu-gh" placeholder="alex-example">
+        <div class="hint">Used to match PR authors and reviewers.</div>
+        <div class="err" data-uerr="github"></div>
+        <div class="hint" id="mu-use"></div>
+        <details class="pv" data-key="mu-preview">
+          <summary>Show the TOML as it will be saved</summary>
+          <h3 class="small">[workspace] and [mushers] as they will be saved</h3>
+          <pre id="mu-preview"></pre>
+          <h3 class="small" style="margin-top:10px">Lines that change</h3>
+          <pre id="mu-diff"></pre>
+        </details>
+        </fieldset>
+        <div class="foot">
+          <button type="button" class="vonly" id="mu-close">Close</button>
+          <button type="button" class="eonly" id="mu-cancel">Cancel</button>
+          <button type="button" class="eonly primary" id="mu-save">Save</button>
         </div>
       </div>
     </div>
@@ -882,6 +960,7 @@ function banner(kind, title, lines = []) {
   const div = el("div", {class: "banner " + kind}, el("strong", {text: title}));
   if (lines.length) div.append(el("ul", {}, ...lines.map((l) => el("li", {text: l}))));
   box.append(div);
+  if (kind === "bad") box.scrollIntoView({block: "nearest"});   // an error of a section far down the page must be seen
 }
 
 const message = (e) => (e.where ? e.where + ": " : "") + e.message;
@@ -895,7 +974,7 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
-  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderHooks(); renderFlow();
+  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderHooks(); renderFlow();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -1964,7 +2043,7 @@ $("#s-save").addEventListener("click", async () => {
 });
 
 // =====================================================================================================
-// Tab: Repos ([repos]: one inline table per repo)
+// Section: Repos ([repos]: one inline table per repo)
 // =====================================================================================================
 const R_EXTRA = [
   ["", "not set", "The repo has no setting. The workspace setting ([flows.pr] extra_checks) is used, else ask."],
@@ -2069,7 +2148,6 @@ async function openRepo(mode, name, view = false) {
   fillLead(item ? item.lead.lead : "");
   $("#r-lead-note").textContent = item && item.lead.many.length
     ? "Several areas cover the whole repo (" + [item.lead.area, ...item.lead.many].join(", ") + "). This page shows and changes the first: " + item.lead.area + "." : "";
-  $("#r-mform").classList.add("hidden");
   const why = S.problem ? "This file cannot be edited here: " + S.problem : S.repos.problem ? "The repos cannot be edited here: " + S.repos.problem : "";
   setViewMode($("#rdlg"), view, why);
   rsnap = JSON.stringify(rcollect());
@@ -2092,27 +2170,6 @@ function fillLead(value) {
   const stuck = S.mushers && S.mushers.areas_problem;
   sel.disabled = !!stuck;
   sel.title = stuck ? "The lead cannot be edited here: " + stuck : "";
-  $("#r-newm").disabled = !!(S.mushers && S.mushers.problem);
-  $("#r-newm").title = S.mushers && S.mushers.problem ? "[mushers] cannot be edited here: " + S.mushers.problem : "";
-}
-
-async function addMusher() {
-  const res = await api("POST", "/api/mushers", {id: $("#m-id").value.trim(), github: $("#m-gh").value.trim(), base: S.base});
-  const slots = [...document.querySelectorAll("#r-mform [data-merr]")];
-  slots.forEach((n) => { n.textContent = ""; });
-  const general = [];
-  for (const e of res.errors || []) {
-    const slot = slots.find((n) => n.dataset.merr === e.field);
-    if (slot) slot.textContent = e.message; else general.push(message(e));
-  }
-  $("#m-general").replaceChildren(...general.map((t) => el("div", {text: t})));
-  if (!res.ok) { if (res.status === 409) await load(); return; }
-  const id = $("#m-id").value.trim();
-  S = res.state; render();
-  fillLead(id);
-  $("#m-id").value = ""; $("#m-gh").value = "";
-  $("#r-mform").classList.add("hidden");
-  rchanged();
 }
 
 function addPathRow(value) {   // one row of the protected paths: a text box and a remove button
@@ -2178,14 +2235,155 @@ $("#r-save").addEventListener("click", rsave);
 for (const id of ["#r-name", "#r-url", "#r-branch"]) $(id).addEventListener("input", rchanged);
 $("#r-extra").addEventListener("change", rchanged);
 $("#r-lead").addEventListener("change", rchanged);
-$("#r-newm").addEventListener("click", () => { $("#r-mform").classList.toggle("hidden"); $("#m-id").focus(); });
-$("#m-cancel").addEventListener("click", () => $("#r-mform").classList.add("hidden"));
-$("#m-add").addEventListener("click", addMusher);
-$("#m-id").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addMusher(); } });
-$("#m-gh").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addMusher(); } });
+$("#r-newm").addEventListener("click", (ev) => {   // the Mushers section is on the page below the dialog
+  if (isEditing($("#rdlg")) && JSON.stringify(rcollect()) !== rsnap && !confirm("Close without saving? The changes are lost.")) { ev.preventDefault(); return; }
+  $("#rdlg").close();
+  if (location.hash === "#mushers") { ev.preventDefault(); showTab(); }
+});
 
 // =====================================================================================================
-// Tab: Gates ([gate] and [gates.<repo>]: the command that proves the code works)
+// Section: Mushers ([mushers]: one inline table per person; [workspace] lead)
+// =====================================================================================================
+let muedit = null;       // {mode: "add" | "edit", orig: the musher id}
+let museq = 0, mutimer = null, muOk = false, musnap = "";
+
+function muUse(users) {
+  const parts = [];
+  if (users.areas.length) parts.push("leads the areas " + users.areas.join(", "));
+  if (users.workspace.length) parts.push("is the workspace lead");
+  if (users.flows.length) parts.push("is a reviewer in " + users.flows.join(", "));
+  return parts.length ? "This musher " + parts.join("; ") + "." : "";
+}
+
+function renderMushers() {
+  const m = S.mushers || {items: [], workspace_lead: "", workspace_set: false, problem: null};
+  $("#mu-saved").textContent = S.saved.mushers || "";
+  $("#mu-count").textContent = m.items.length ? m.items.length + " musher(s)" : "No mushers yet.";
+  $("#mu-add").disabled = !!S.problem || !!m.problem;
+  const hint = $("#mu-hint");
+  hint.textContent = m.problem ? "The mushers cannot be edited here: " + m.problem : "";
+  hint.classList.toggle("hidden", !m.problem);
+  // The workspace lead select: a musher, or "(not set)".
+  const sel = $("#mu-ws");
+  const cur = m.workspace_set ? m.workspace_lead : "";
+  sel.replaceChildren(el("option", {value: "", text: "(not set)" + (!m.workspace_set && m.workspace_lead ? ": " + m.workspace_lead + " is the only musher" : "")}),
+    ...m.items.map((u) => el("option", {value: u.id, text: u.id + (u.github ? " (" + u.github + ")" : "")})));
+  if (cur && !m.items.some((u) => u.id === cur)) sel.append(el("option", {value: cur, text: cur + " (not in [mushers])"}));
+  sel.value = cur; sel.dataset.saved = cur;
+  sel.disabled = !!S.problem || !!m.problem || !m.items.length;
+  $("#mu-ws-save").disabled = true;
+  $("#mu-ws-err").textContent = "";
+  const rows = $("#mu-rows");
+  rows.replaceChildren();
+  const errs = (id) => (S.errors || []).filter((e) => e.item === "mushers." + id).map((e) => el("div", {class: "err", text: message(e)}));
+  if (!m.items.length) rows.append(el("tr", {}, el("td", {colspan: "5", class: "muted", text: "No mushers yet."})));
+  for (const u of m.items) {
+    rows.append(el("tr", {},
+      el("td", {class: "mono"}, u.id, u.comment ? el("div", {class: "hint", text: u.comment}) : "", ...errs(u.id)),
+      el("td", {class: "mono", text: u.github}),
+      el("td", {}, u.leads.length ? u.leads.map((l) => el("div", {class: "mono", text: l.area + " (" + (l.repo ? "repo " + l.repo : l.where) + ")"}))
+        : el("span", {class: "muted", text: "nothing"})),
+      el("td", {text: u.workspace_lead ? "yes" : ""}),
+      el("td", {class: "actions"},
+        el("button", {text: "View", onclick: () => openMusher("edit", u.id, true)}), " ",
+        el("button", {class: "danger", text: "Delete", disabled: !!m.problem, onclick: () => deleteMusher(u.id)}))));
+  }
+}
+
+$("#mu-ws").addEventListener("change", () => { $("#mu-ws-save").disabled = $("#mu-ws").value === $("#mu-ws").dataset.saved; });
+$("#mu-ws-save").addEventListener("click", async () => {
+  const res = await api("PUT", "/api/workspace", {lead: $("#mu-ws").value, base: S.base});
+  if (res.ok) { S = res.state; render(); banner("ok", "Saved the workspace lead. " + OLD_FILE); return; }
+  $("#mu-ws-err").textContent = (res.errors || []).map(message).join(" ");
+  if (res.status === 409) await load();
+});
+
+async function deleteMusher(id) {
+  if (!confirm("Delete the musher '" + id + "'? Its line in [mushers] is removed.")) return;
+  const res = await api("DELETE", "/api/mushers/" + encodeURIComponent(id) + "?base=" + S.base);
+  if (res.ok) { S = res.state; render(); banner("ok", "Deleted the musher '" + id + "'. " + OLD_FILE); return; }
+  const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));
+  banner("bad", "Not deleted: '" + id + "'" + (users.length ? " is named by:" : ""), users.length ? users : (res.errors || []).map(message));
+}
+
+function mucollect() {
+  const id = $("#mu-id").value.trim();
+  const out = {github: $("#mu-gh").value.trim(), base: S.base};
+  if (muedit.mode === "add") out.id = id; else if (id !== muedit.orig) out.new_id = id;
+  return out;
+}
+const mupath = () => (muedit.mode === "add" ? "/api/mushers" : "/api/mushers/" + encodeURIComponent(muedit.orig));
+const mumethod = () => (muedit.mode === "add" ? "POST" : "PUT");
+
+async function openMusher(mode, id, view = false) {
+  await load();
+  const item = mode === "edit" ? (S.mushers.items.find((u) => u.id === id) || null) : null;
+  if (mode === "edit" && !item) return;
+  muedit = {mode, orig: id || ""};
+  $("#mu-title").textContent = mode === "add" ? "Add a musher" : (view ? "The musher " : "Edit the musher ") + id;
+  $("#mu-id").value = id || ""; $("#mu-gh").value = item ? item.github : "";
+  const used = item ? muUse(item.users) : "";
+  $("#mu-use").textContent = used ? used + " The id cannot change while that is so." : "";
+  $("#mu-id").disabled = !!used;
+  const why = S.problem ? "This file cannot be edited here: " + S.problem : S.mushers.problem ? "The mushers cannot be edited here: " + S.mushers.problem : "";
+  setViewMode($("#mudlg"), view, why);
+  musnap = JSON.stringify(mucollect());
+  mushowErrors([]);
+  if (!$("#mudlg").open) $("#mudlg").showModal();
+  muchanged();
+}
+
+function mushowErrors(errors) {
+  const slots = [...document.querySelectorAll("#mudlg [data-uerr]")];
+  slots.forEach((n) => { n.textContent = ""; });
+  const general = [];
+  for (const e of errors) {
+    const slot = slots.find((n) => n.dataset.uerr === e.field);
+    if (slot) slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
+    else general.push(message(e));
+  }
+  $("#mu-general").replaceChildren(...general.map((t) => el("div", {text: t})));
+}
+
+function muchanged() {
+  if (!$("#mudlg").open) return;
+  clearTimeout(mutimer);
+  muOk = false; $("#mu-save").disabled = true;
+  mutimer = setTimeout(mudry, 200);
+}
+
+async function mudry() {
+  const mine = ++museq;
+  const res = await api(mumethod(), mupath() + "?dry=1", mucollect());
+  if (mine !== museq) return;
+  mushowErrors(res.errors || []);
+  muOk = !!res.ok; $("#mu-save").disabled = !res.ok;
+  paintPreview($("#mu-preview"), $("#mu-diff"), res);
+}
+
+async function musave() {
+  if (!muOk) return;
+  const res = await api(mumethod(), mupath(), mucollect());
+  if (res.ok) {
+    const id = $("#mu-id").value.trim();
+    S = res.state; $("#mudlg").close(); render();
+    banner("ok", (muedit.mode === "add" ? "Added the musher '" : "Saved the musher '") + id + "'. " + OLD_FILE);
+  } else {
+    mushowErrors(res.errors || []); $("#mu-save").disabled = true;
+    if (res.status === 409) await load();
+  }
+}
+
+$("#mu-add").addEventListener("click", () => openMusher("add", ""));
+$("#mu-cancel").addEventListener("click", () => (muedit.mode === "add" ? $("#mudlg").close() : openMusher("edit", muedit.orig, true)));
+$("#mu-close").addEventListener("click", () => $("#mudlg").close());
+$("#mu-edit").addEventListener("click", () => { $("#mu-title").textContent = "Edit the musher " + muedit.orig; setViewMode($("#mudlg"), false); muchanged(); });
+guardClose($("#mudlg"), () => JSON.stringify(mucollect()) !== musnap);
+$("#mu-save").addEventListener("click", musave);
+for (const id of ["#mu-id", "#mu-gh"]) $(id).addEventListener("input", muchanged);
+
+// =====================================================================================================
+// Section: Gates ([gate] and [gates.<repo>]: the command that proves the code works)
 // =====================================================================================================
 const G_ENVS = [
   ["none", "Runs the command as is, on the host. Never cached."],
@@ -2538,7 +2736,7 @@ function gaShowDraft(d) {
   const box = $("#ga-draft");
   box.replaceChildren(el("h3", {class: "small", text: "Draft from the assistant"}),
     el("div", {class: "hint", text: "The targets above are filled in. Read the notes, edit anything, then Save."}));
-  if (d.notes.length) box.append(el("ul", {class: "help"}, ...d.notes.map((n) => el("li", {text: n + ((S.flows.find((f) => f.name === n) || {}).builtin ? " (built-in)" : "")}))));
+  if (d.notes.length) box.append(el("ul", {class: "help"}, ...d.notes.map((n) => el("li", {text: n + flowTag(S.flows.find((f) => f.name === n))}))));
   gaFiles = [];
   for (const f of d.files) {
     const name = f.path.split("/").pop();
@@ -2835,10 +3033,13 @@ function triggerText(n) {
 const connName = (n) => (conns()[n.connect] || {}).label || n.connect;
 const connInfo = (n) => n.access === "write" ? "write: " + ((n.write || []).join(", ") || "(none)") : "read: " + ((n.read || []).join(", ") || "(none)");
 
+// The mark in the flow list: a built-in flow is "(built-in)", a built-in with a block in mush.toml is "(customized)", a flow of your own has none.
+const flowTag = (f) => (f && f.builtin ? " (built-in)" : f && f.customized ? " (customized)" : "");
+
 function renderFlow() {
   const sel = $("#f-select"), names = S.flows.map((f) => f.name);
   if (F && F.isNew && !names.includes(F.name)) names.push(F.name);
-  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: n + ((S.flows.find((f) => f.name === n) || {}).builtin ? " (built-in)" : "")})));
+  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: n + flowTag(S.flows.find((f) => f.name === n))})));
   if (!names.length) sel.append(el("option", {value: "", text: "(no flow)"}));
   if (!F || (!fdirty && !F.isNew) || !names.includes(F.name)) {
     const first = F && names.includes(F.name) ? F.name : names[0];
@@ -2849,13 +3050,30 @@ function renderFlow() {
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, builtin: !!flow.builtin, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
   fdirty = false; fsel = null; clearSettings(); drawFlowSettings();
   $("#f-select").value = name || "";
-  $("#f-customize").classList.toggle("hidden", !(F && F.builtin));
-  $("#f-delete").disabled = !F || !!F.builtin;
-  $("#f-palette").style.pointerEvents = F && F.builtin ? "none" : "";
+  paintMode();
   drawFlow(); flowChanged(false);
+}
+
+// The mode bar above the canvas: read-only built-in, customized built-in, or nothing (a flow of your own).
+function paintMode() {
+  const ro = !!(F && F.builtin), custom = !!(F && F.customized && !F.isNew);
+  $("#f-mode").classList.toggle("hidden", !ro && !custom);
+  $("#f-mode").classList.toggle("custom", custom);
+  $("#f-mode-text").textContent = ro ? "Built-in flow: read-only. Customize to change it."
+    : custom ? "Customized: this flow overrides the built-in " + F.name + "." : "";
+  $("#f-customize").classList.toggle("hidden", !ro);
+  $("#f-back").classList.toggle("hidden", !custom);
+  const running = custom ? (S.active_runs || []).filter((r) => r.flow === F.name) : [];
+  $("#f-back").disabled = running.length > 0;
+  $("#f-back").title = running.length ? "A run of this flow is " + running[0].status + ". Finish or stop it first." : "Remove the changes and use the built-in flow again.";
+  $("#f-delete").disabled = !F || ro || custom;
+  $("#f-delete").title = custom ? "Use Back to built-in" : "";
+  $("#f-palette").style.pointerEvents = ro ? "none" : "";
+  $("#f-palette").style.opacity = ro ? ".5" : "";
+  $("#f-canvasbox").classList.toggle("ro", ro);
 }
 
 function renderPalette() {
@@ -2863,7 +3081,7 @@ function renderPalette() {
   pal.replaceChildren();
   const item = (label, payload) => {
     const d = el("div", {class: "pal", draggable: "true", text: label});
-    d.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", JSON.stringify(payload)));
+    d.addEventListener("dragstart", (e) => { if (F && F.builtin) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
     return d;
   };
   // A collapsible section; its open/closed state is kept across reloads.
@@ -3267,6 +3485,7 @@ function edgeDown(ev, e, i) {
   drawFlow();
 }
 function removeEdge(i) {
+  if (!F || F.builtin) return;
   F.edges.splice(i, 1);
   fsel = null;
   flowChanged(true); drawFlow();
@@ -3413,10 +3632,10 @@ function openSettings(id) {
     sel.addEventListener("change", draw);
     draw();
     const gate = el("input", {type: "checkbox"}); gate.checked = !!n.gate;
-    const gateLink = el("a", {href: "#gates", class: "hint", text: "See Gates tab"});
+    const gateLink = el("a", {href: "#gates", class: "hint", text: "See Gates (Repos & Gates tab)"});
     const gateWarn = el("div", {class: "warn"});
     const noGate = () => !(S.gates && (S.gates.default || S.gates.repos.length));
-    const syncGate = () => { gateWarn.textContent = gate.checked && noGate() ? "No gate is set up yet, so this step has nothing to run. Set one up on the Gates tab." : ""; };
+    const syncGate = () => { gateWarn.textContent = gate.checked && noGate() ? "No gate is set up yet, so this step has nothing to run. Set one up in the Gates section of the Repos & Gates tab." : ""; };
     gate.addEventListener("change", syncGate); syncGate();
     // The hooks that run after this step: the ticked hooks, in the order of the list; the arrows move one up or down.
     const hookNames = (S.hooks || []).map((h) => h.name);
@@ -3881,6 +4100,18 @@ $("#f-customize").addEventListener("click", async () => {
   if (res.ok) { S = res.state; F = null; render(); openFlow(name); }
   else banner("bad", "Flow was not customized", (res.errors || []).map(message));
 });
+$("#f-back").addEventListener("click", async () => {
+  if (!F || !F.customized || F.isNew) return;
+  const name = F.name;
+  const running = (S.active_runs || []).filter((r) => r.flow === name);
+  if (running.length) { banner("bad", "Cannot go back to built-in: a run of '" + name + "' is " + running[0].status + ".", ["Finish or stop it first."]); return; }
+  if (!confirm("Go back to the built-in flow '" + name + "'?\nThe [flows." + name + "] block is removed from mush.toml. Your changes to this flow are lost." + (fdirty ? "\nThe changes that are not saved are lost too." : ""))) return;
+  const res = await api("POST", "/api/flows/" + encodeURIComponent(name) + "/builtin", {base: S.base});
+  if (res.ok) { S = res.state; fdirty = false; F = null; render(); openFlow(name); banner("ok", "The flow '" + name + "' is the built-in flow again. " + OLD_FILE); return; }
+  const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));
+  banner("bad", "Not changed: " + (res.errors || []).map(message).join(" "), users);
+  if (res.status === 409 && !users.length) await load();
+});
 $("#f-delete").addEventListener("click", async () => {
   if (!F) return;
   if (F.isNew) { F = null; fdirty = false; renderFlow(); return; }
@@ -3900,18 +4131,27 @@ $("#f-save").addEventListener("click", async () => {
 });
 
 load();
+for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
+  const saved = localStorage.getItem("sec-" + d.dataset.key);
+  if (saved !== null) d.open = saved === "1";
+  d.addEventListener("toggle", () => localStorage.setItem("sec-" + d.dataset.key, d.open ? "1" : "0"));
+}
 for (const d of document.querySelectorAll("details.pv")) {  // open or closed, kept across reloads
   d.open = localStorage.getItem("pv-" + d.dataset.key) === "1";
   d.addEventListener("toggle", () => localStorage.setItem("pv-" + d.dataset.key, d.open ? "1" : "0"));
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
+const TAB_OF = {gates: "repos", mushers: "repos"};   // Repos, Gates and Mushers are sections of one tab
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
-  const name = location.hash.slice(1);
+  const hash = location.hash.slice(1);
+  const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : links[0].dataset.tab;
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
+  const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
+  if (target && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
 }
 window.addEventListener("hashchange", showTab);
 showTab();

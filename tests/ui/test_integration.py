@@ -24,7 +24,8 @@ from tests.ui.test_agent_ui import live, toml_file
     ('POST', '/api/skill/new', {}), ('POST', '/api/skill/customize', {}),
     ('PUT', '/api/skill?ref=project:debug', {}),
     ('DELETE', '/api/skill?ref=project:debug', None),
-    ('POST', '/api/flows/fix/customize', {}),
+    ('POST', '/api/flows/fix/customize', {}), ('PUT', '/api/mushers/roman', {}),
+    ('DELETE', '/api/mushers/roman', None), ('PUT', '/api/workspace', {}), ('POST', '/api/flows/fix/builtin', {}),
 ])
 def test_every_write_requires_base(live, method, url, body):
     call, path = live
@@ -221,3 +222,106 @@ def test_package_resources_are_readable():
     for name in server.ICONS:
         assert root.joinpath('static/icons', name).read_bytes().startswith(b'\x89PNG')
     assert tomllib.loads(root.joinpath('models.toml').read_text(encoding='utf-8'))['cli']
+
+
+# --- mushers section and "back to built-in" -------------------------------------------------------------------
+HUB = (
+    '# hub\n[models.a]\ncli = "claude"\nmodel = "m"\n\n'
+    '[repos]\napi = { url = "github.com/acme/api" }   # the api\n\n'
+    '[mushers]\nroman = { github = "roman-x" }   # me\n\n'
+    '[workspace]\nlead = "roman"\n\n'
+    '[areas]\napi = { repo = "api", lead = "roman" }\n'
+)
+
+
+def hub(call, path):
+    path.write_bytes(HUB.encode('utf-8'))
+    return call('GET', '/api/state')[1]
+
+
+def test_musher_add_edit_delete_and_refusals(live):
+    call, path = live
+    view = hub(call, path)
+    row = view['mushers']['items'][0]
+    assert row['id'] == 'roman' and row['workspace_lead'] and row['leads'][0]['area'] == 'api'
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana', 'github': 'ana-x'})
+    assert status == 200, reply
+    assert [m['id'] for m in reply['state']['mushers']['items']] == ['roman', 'ana']
+    assert 'ana = { github = "ana-x" }' in path.read_text(encoding='utf-8')
+    status, reply = call('PUT', '/api/mushers/ana', {'base': reply['state']['base'], 'github': 'ana-y', 'new_id': 'anna'})
+    assert status == 200, reply
+    assert 'anna = { github = "ana-y" }' in path.read_text(encoding='utf-8')
+    base = reply['state']['base']
+    status, reply = call('DELETE', '/api/mushers/roman', {'base': base})
+    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == ['lead']
+    status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'roman-x', 'new_id': 'rom'})
+    assert status == 409 and 'cannot rename' in reply['errors'][0]['message']
+    status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'rx'})   # a login change is fine
+    assert status == 200 and '# me' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/mushers/anna', {'base': reply['state']['base']})
+    assert status == 200, reply
+    assert 'anna' not in path.read_text(encoding='utf-8')
+    assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+
+
+def test_workspace_lead_change(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana'})
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'ana'})
+    assert status == 200, reply
+    assert reply['state']['mushers']['workspace_lead'] == 'ana'
+    assert 'lead = "ana"' in path.read_text(encoding='utf-8')
+    status, bad = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'nobody'})
+    assert status == 422 and 'unknown musher' in bad['errors'][0]['message']
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': ''})
+    assert status == 200 and '[workspace]' not in path.read_text(encoding='utf-8')
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'roman'})
+    assert status == 200 and 'lead = "roman"' in path.read_text(encoding='utf-8')
+    assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+
+
+def test_back_to_builtin_removes_only_that_block(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/flows/fix/customize', {'base': view['base']})
+    assert status == 200, reply
+    customized = path.read_bytes()
+    assert b'[flows.fix]' in customized
+    status, reply = call('POST', '/api/flows/fix/builtin', {'base': reply['state']['base']})
+    assert status == 200, reply
+    assert path.read_bytes() == HUB.encode('utf-8')   # the rest is byte for byte
+    fix = next(f for f in reply['state']['flows'] if f['name'] == 'fix')
+    assert fix['builtin']
+
+
+def test_back_to_builtin_refusals(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/flows/nope/builtin', {'base': view['base']})
+    assert status == 404 and 'not a built-in' in reply['errors'][0]['message']
+    status, reply = call('POST', '/api/flows/fix/builtin', {'base': view['base']})   # built-in, not customized
+    assert status == 409
+    custom = HUB + '\n[flows.mine]\nnodes = []\n'
+    path.write_bytes(custom.encode('utf-8'))
+    base = call('GET', '/api/state')[1]['base']
+    status, reply = call('POST', '/api/flows/mine/builtin', {'base': base})
+    assert status == 404 and path.read_bytes() == custom.encode('utf-8')
+    status, reply = call('POST', '/api/flows/build/customize', {'base': base})
+    assert status == 200
+    run = path.parent / '.mush' / 'runs' / 'r1'
+    run.mkdir(parents=True)
+    (run / 'state.json').write_text(json.dumps({'id': 'r1', 'flow': 'build', 'status': 'waiting'}), encoding='utf-8')
+    before = path.read_bytes()
+    status, reply = call('POST', '/api/flows/build/builtin', {'base': reply['state']['base']})
+    assert status == 409 and reply['used_by']['runs'] == ['r1'] and 'waiting or running' in reply['errors'][0]['message']
+    assert path.read_bytes() == before
+
+
+def test_page_has_one_repos_and_gates_tab_with_three_sections(live):
+    call, _ = live
+    page = call('GET', '/')[1].decode('utf-8')
+    assert 'data-tab="gates"' not in page and 'Repos &amp; Gates' in page
+    for section in ('sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
+        assert section in page
+    assert page.count('id="m-add"') == 1   # one id: the Models button only
