@@ -84,6 +84,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"version": version()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
+            if method == "POST" and parts == ["api", "cursor-models"]:
+                from mush.ui.discovery import discover_cursor
+                payload = self.body(method)
+                if payload is None:
+                    return
+                login = payload.get("login", "")
+                if not isinstance(login, str):
+                    return self.reply(422, {"ok": False, "errors": [_err("login", "invalid login")]})
+                return self.reply(*discover_cursor(path, login))
+            if method == "POST" and parts == ["api", "codex-models"]:
+                from mush.ui.discovery import discover_codex
+                return self.reply(*discover_codex(path))
+            if method == "POST" and parts == ["api", "claude-models"]:
+                from mush.ui.discovery import discover_claude
+                return self.reply(*discover_claude(path))
             if method == "POST" and parts == ["api", "sources"]:
                 from mush.ui.sources import save_source
                 payload = self.body(method)

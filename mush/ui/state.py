@@ -16,7 +16,8 @@ def project(path: Path) -> str:
 def state(path: Path) -> dict[str, Any]:
     from mush.tomledit import EFFORTS, KEY_HINT, ONE, PROVIDERS, SECTIONS, STYLE_ORDER, TOOLS, TRIGGERS, digest, parse_text, read_file, sec_text
     from mush.ui.adapt import ADAPT_WRITER, runnable
-    from mush.ui.catalog import model_list, models_for, read_catalog
+    from mush.ui.catalog import model_list, models_for, read_catalog, with_cursor_list, with_codex_list, with_claude_list
+    from mush.ui.discovery import cached_claude_models, cached_codex_models, cached_cursor_models, login_status
     from mush.ui.common import check, context, gate_warnings, skills_use
     from mush.ui.forms import hook_users
     from mush.ui.gates import gate_state, gates_text
@@ -80,10 +81,14 @@ def state(path: Path) -> dict[str, Any]:
     out["adapt"] = {"writer": ADAPT_WRITER,
                     "models": [{"name": n, "model": v.get("model", ""), "reason": runnable(v) or ""}
                                for n, v in models.items() if isinstance(v, dict)]}
+    out["provider_logins"] = login_status()
+    cached = cached_cursor_models(path)
+    model_options = with_codex_list(with_cursor_list(model_list(models_for(parsed.data, catalog)), cached), cached_codex_models(path))
+    model_options = with_claude_list(model_options, cached_claude_models(path))
     out["options"] = {"providers": {k: list(v) for k, v in PROVIDERS.items()},
                       "efforts": {k: list(v) for k, v in EFFORTS.items()},
                       "models": models_for(parsed.data, catalog),
-                      "model_list": model_list(models_for(parsed.data, catalog)),
+                      "model_list": model_options,
                       "key_hint": KEY_HINT, "tools": list(TOOLS)}
     from mush.config import Config
     from mush.flows import prompts

@@ -92,3 +92,28 @@ def model_list(models: dict[str, dict[str, list[str]]]) -> list[dict[str, str]]:
                 out.append({"kind": kind, "provider": provider, "model": model, "label": label})
     return out
 
+
+def with_cursor_list(items: list[dict[str, str]], cached: list[str]) -> list[dict[str, str]]:
+    """Use the saved Cursor list in place of unverified Cursor catalog entries."""
+    if not cached:
+        return items
+    saved = [{"kind": "cli", "provider": "cursor", "model": name, "label": name + " (Cursor, saved list)"}
+             for name in cached]
+    return saved + [item for item in items if not (item["kind"] == "cli" and item["provider"] == "cursor")]
+
+
+def with_codex_list(items: list[dict[str, str]], cached: list[str]) -> list[dict[str, str]]:
+    if not cached:
+        return items
+    saved = [{"kind": "cli", "provider": "codex", "model": name, "label": name + " (Codex, saved list)"}
+             for name in cached]
+    return saved + [item for item in items if not (item["kind"] == "cli" and item["provider"] == "codex")]
+
+
+def with_claude_list(items: list[dict[str, str]], cached: list[str]) -> list[dict[str, str]]:
+    if not cached:
+        return items
+    saved = [{"kind": "cli", "provider": "claude", "model": name, "label": name + " (Claude CLI)"}
+             for name in cached]
+    return saved + [item for item in items if not (item["kind"] == "cli" and item["provider"] == "claude")]
+

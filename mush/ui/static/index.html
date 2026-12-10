@@ -81,6 +81,9 @@
   #diff, #a-diff { max-height:160px; }
   .modelrow { display:flex; gap:8px; align-items:center; }
   .modelrow select { flex:1; min-width:0; }
+  .model-picker { position:relative; flex:1; min-width:0; }
+  .model-picker select { display:none; position:absolute; z-index:20; top:100%; left:0; width:100%; background:white; }
+  .model-picker.open select { display:block; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#eef2ff; color:var(--accent); white-space:nowrap; }
   nav.tabs { display:flex; gap:2px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); }
   nav.tabs a { padding:9px 16px; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; margin-bottom:-1px; }
@@ -113,12 +116,15 @@
   .canvasbox { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; flex:1 1 0; min-height:0; }
   svg.canvas { display:block; background-color:#fff; background-image:radial-gradient(#d9dde3 1px, transparent 1px); background-size:20px 20px; }
   svg .node { cursor:move; }
-  svg .node .shape { fill:#eef2ff; stroke:#98a2b3; stroke-width:1.5; }
+  svg .node .shape { fill:#f8fafc; stroke:#667085; stroke-width:1.5; }
+  svg .node.agent .shape { fill:#eef2ff; stroke:#4f6bed; }
+  svg .node.check .shape, svg .node.approve .shape { fill:#fff8e8; stroke:#b7791f; }
+  svg .node.check .shield { fill:#fff; stroke:#8c5b12; stroke-width:1.6; stroke-linejoin:round; }
+  svg .node.check .shield-check { fill:none; stroke:#17865f; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  svg .node.approve .checkmark { fill:none; stroke:#17865f; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
   svg .node.if .shape { fill:#fff7e6; }
-  svg .node.ask .shape { fill:#f1ecff; stroke:#7a5af8; }
-  svg .node.ask .tail { fill:#f1ecff; stroke:#7a5af8; stroke-width:1.5; }
-  svg .node.ask .qbadge circle { fill:#7a5af8; stroke:#fff; stroke-width:1.5; }
-  svg .node.ask .qbadge text { font:bold 13px system-ui, sans-serif; fill:#fff; }
+  svg .node.ask .shape, svg .node.ask .tail { fill:#fff8e8; stroke:#b7791f; stroke-width:1.5; }
+  svg .node.ask .question, svg .node.if .question { font:30px system-ui, sans-serif; }
   svg .etoggle.fixed rect, svg .etoggle.fixed text { cursor:default; }
   .optrow { display:flex; gap:6px; align-items:center; }
   .optrow input[type=text] { flex:1; min-width:0; }
@@ -139,7 +145,7 @@
   svg .node.end .shape { fill:#d1f5d8; stroke:#2e9e4f; }
   svg .node.end.out-failed .shape { fill:#fde2e0; stroke:#d92d20; }
   svg .node.end.out-person .shape { fill:#fff1cc; stroke:#dc9a00; }
-  svg .node.conn .shape { fill:#e6f6e6; }
+  svg .node.conn .shape { fill:#e9f8f5; stroke:#16836f; stroke-dasharray:5 3; }
   svg .node.start .shape { fill:#d1f5d8; stroke:#2e9e4f; }
   svg .node.start text { font-size:10.5px; font-weight:600; }
   svg .handle.used { opacity:0; }
@@ -160,9 +166,6 @@
   svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
   svg .hookbadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .hookbadge path.hk { fill:none; stroke:#667085; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-  svg .gatebadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
-  svg .gatebadge path.sh { fill:#eef7f0; stroke:#667085; stroke-width:1.3; stroke-linejoin:round; }
-  svg .gatebadge path.ck { fill:none; stroke:#2e9e4f; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   svg .toolicon path, svg .toolicon circle { fill:none; stroke:#667085; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
   svg .toolicon circle.pupil { fill:#667085; stroke:none; }
   svg .node.sel .shape { stroke:var(--accent); stroke-width:2.5; }
@@ -261,6 +264,12 @@
   <div id="banner"></div>
 
   <section class="tab" id="tab-models">
+    <div class="card">
+      <strong>Provider logins</strong>
+      <div id="provider-logins" aria-label="Provider credentials found"></div>
+      <button type="button" id="update-model-list" class="small">Update list</button>
+      <span id="update-model-status" class="hint">Updates the model lists for available CLI logins.</span>
+    </div>
     <div class="bar">
       <span class="hint" id="m-count"></span>
       <button class="primary" id="m-add">+ Add model</button>
@@ -572,6 +581,7 @@
         <div id="esc-model-wrap" class="hidden">
           <label for="esc-model">Model <span class="hint">(any model except the model's own)</span></label>
           <select id="esc-model"></select>
+          <div id="esc-other-wrap" class="two hidden"><input id="esc-other" placeholder="model name"><select id="esc-provider"></select></div>
         </div>
         <div class="err" id="err-escalate"></div>
         <label for="f-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
@@ -1054,6 +1064,8 @@ const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t
 const escText = (e) => (!e ? "" : e.effort ? "effort " + e.effort : short(e));
 
 function renderModels() {
+  const providerIcons = {claude: "claude", codex: "openai", cursor: "cursor"};
+  $("#provider-logins").replaceChildren(...Object.entries(S.provider_logins || {}).filter(([name, found]) => found === true && providerIcons[name]).map(([name]) => el("img", {src: "/icons/" + providerIcons[name] + ".png", alt: name + " credentials found", title: name + ": credentials found; subscription not checked", width: "24", height: "24", style: "margin:4px 8px 4px 0"})));
   $("#m-saved").textContent = S.saved.models;
   $("#m-count").textContent = S.models.length + " model(s)";
   const rows = $("#m-rows");
@@ -1073,6 +1085,25 @@ function renderModels() {
         el("button", {class: "danger", text: "Delete", onclick: () => remove("models", a.name, "model")}))));
   }
 }
+
+$("#update-model-list").addEventListener("click", async () => {
+  const button = $("#update-model-list"), status = $("#update-model-status");
+  button.disabled = true;
+  status.textContent = "Updating model lists…";
+  try {
+    const messages = [];
+    for (const provider of ["claude", "codex", "cursor"]) {
+      if (!S.provider_logins?.[provider]) continue;
+      const result = await api("POST", "/api/" + provider + "-models", {login: ""});
+      messages.push(result.ok ? provider + ": updated" : provider + ": update failed");
+    }
+    await load();
+    renderModels();
+    status.textContent = (messages.join("; ") || "No default CLI login found") + ". Claude reports supported aliases; access may vary.";
+  } catch (error) {
+    status.textContent = error.message || "Could not update the list.";
+  } finally { button.disabled = false; }
+});
 
 function field(label, control, err, hint) {
   const lab = el("label", {text: label});
@@ -1102,6 +1133,42 @@ function fillModels(select, items, currentKey, extra) {
   if (extra) select.append(extra);
   const keys = [...select.options].map((o) => o.value);
   select.value = keys.includes(currentKey) ? currentKey : (keys[0] ?? "");
+  syncModelPicker(select);
+}
+
+function filterModelOptions(select, query) {
+  const term = query.trim().toLocaleLowerCase();
+  for (const option of select.options) option.hidden = option.value !== OTHER && !option.textContent.toLocaleLowerCase().includes(term);
+}
+
+function syncModelPicker(select) {
+  if (select._pickerInput) select._pickerInput.value = select.selectedOptions[0]?.textContent || "";
+}
+
+function makeModelPicker(select) {
+  const wrapper = el("div", {class: "model-picker"});
+  const input = el("input", {type: "text", placeholder: "Search models", autocomplete: "off", "aria-label": "Model", "aria-expanded": "false"});
+  select.before(wrapper);
+  wrapper.append(input, select);
+  select.size = 8;
+  select._pickerInput = input;
+  const close = () => { wrapper.classList.remove("open"); input.setAttribute("aria-expanded", "false"); syncModelPicker(select); };
+  const open = () => { wrapper.classList.add("open"); input.setAttribute("aria-expanded", "true"); };
+  input.addEventListener("focus", () => { filterModelOptions(select, ""); input.select(); open(); });
+  input.addEventListener("input", () => { filterModelOptions(select, input.value); open(); });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { close(); input.blur(); }
+    if (event.key === "ArrowDown") { event.preventDefault(); open(); select.focus(); }
+    if (event.key === "Enter" && wrapper.classList.contains("open")) {
+      event.preventDefault();
+      const match = [...select.options].find((option) => !option.hidden && !option.disabled);
+      if (match) { select.value = match.value; select.dispatchEvent(new Event("change")); close(); }
+    }
+  });
+  select.addEventListener("change", () => { syncModelPicker(select); close(); });
+  select.addEventListener("keydown", (event) => { if (event.key === "Escape") { close(); input.focus(); } });
+  wrapper.addEventListener("focusout", (event) => { if (!wrapper.contains(event.relatedTarget)) close(); });
+  syncModelPicker(select);
 }
 
 function entryView(init, onchange) {
@@ -1115,9 +1182,11 @@ function entryView(init, onchange) {
   const wEffort = field("Effort", effort, "effort");
   const root = el("div", {},
     field("Model", el("div", {class: "modelrow"}, model, tag), "model"), wOther,
+    el("div", {class: "hint", text: "Catalog names may not be available to your account."}),
     field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
     field("Timeout", timeout, "timeout", "(seconds; default 900)"));
   const ctl = {model, cli: model, api: model, base_url: base, key_env: key, login, effort, timeout};
+  makeModelPicker(model);
 
   for (const [kind, list] of Object.entries(S.options.providers))
     for (const p of list) otherProv.append(el("option", {value: kind + "/" + p, text: provName(kind, p)}));
@@ -1138,6 +1207,7 @@ function entryView(init, onchange) {
       otherProv.value = t.kind + "/" + t.provider;
       if (otherProv.value !== t.kind + "/" + t.provider) otherProv.selectedIndex = 0;
     }
+    syncModelPicker(model);
   }
   function syncFields(effortNow) {
     const c = current();
@@ -1229,6 +1299,11 @@ function syncEscalate(want) {
     ? el("option", {value: keyOf(t.kind, t.provider, t.model), text: labelOf(t.kind, t.provider, t.model)}) : null;
   fill($("#esc-effort"), o.above, cur.effort);
   fillModels($("#esc-model"), o.models, t ? keyOf(t.kind, t.provider, t.model) : "", extra);
+  $("#esc-model").append(el("option", {value: OTHER, text: "Other…"}));
+  syncModelPicker($("#esc-model"));
+  if (!$("#esc-provider").options.length) for (const [kind, providers] of Object.entries(S.options.providers))
+    for (const provider of providers) $("#esc-provider").append(el("option", {value: kind + "/" + provider, text: provName(kind, provider)}));
+  $("#esc-other-wrap").classList.toggle("hidden", kindSel.value !== "model" || $("#esc-model").value !== OTHER);
   $("#esc-effort-wrap").classList.toggle("hidden", kindSel.value !== "effort");
   $("#esc-model-wrap").classList.toggle("hidden", kindSel.value !== "model");
 }
@@ -1236,6 +1311,10 @@ function escalateValue() {
   const k = $("#esc-kind").value;
   if (k === "effort" && $("#esc-effort").value) return {effort: $("#esc-effort").value};
   if (k === "model" && $("#esc-model").value) {
+    if ($("#esc-model").value === OTHER) {
+      const [kind, provider] = $("#esc-provider").value.split("/");
+      return {[kind]: provider, model: $("#esc-other").value.trim()};
+    }
     const m = parseKey($("#esc-model").value);
     return {[m.kind]: m.provider, model: m.model};
   }
@@ -1330,7 +1409,10 @@ $("#add-fb").addEventListener("click", () => { addFallback(); mchanged(); });
 $("#f-name").addEventListener("input", mchanged);
 $("#f-comment").addEventListener("input", mchanged);
 $("#esc-kind").addEventListener("change", () => { syncEscalate(); mchanged(); });
+makeModelPicker($("#esc-model"));
 for (const id of ["#esc-effort", "#esc-model"]) $(id).addEventListener("change", mchanged);
+$("#esc-model").addEventListener("change", () => $("#esc-other-wrap").classList.toggle("hidden", $("#esc-model").value !== OTHER));
+for (const id of ["#esc-other", "#esc-provider"]) $(id).addEventListener("input", mchanged);
 
 // =====================================================================================================
 // Tab 2: Agents
@@ -1339,10 +1421,14 @@ let aedit = null, aseq = 0, atimer = null, alastOk = false;
 
 function renderAgents() {
   $("#a-saved").textContent = S.saved.agents;
-  $("#a-count").textContent = S.agents.length + " agent(s)";
+  const configured = new Set(S.agents.map((a) => a.name));
+  const builtins = Object.entries(S.default_agents || {}).filter(([name]) => !configured.has(name))
+    .map(([name, spec]) => ({name, spec, comment: "Built-in", builtin: true}));
+  const agents = [...S.agents, ...builtins];
+  $("#a-count").textContent = agents.length + " agent(s)";
   const rows = $("#a-rows");
   rows.replaceChildren();
-  for (const a of S.agents) {
+  for (const a of agents) {
     const s = a.spec;
     rows.append(el("tr", {},
       el("td", {class: "mono", text: a.name},
@@ -1356,7 +1442,7 @@ function renderAgents() {
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
         el("button", {text: "View", onclick: () => openAgent("edit", a.name, true)}), " ",
-        el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
+        a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
   }
 }
 
@@ -1505,8 +1591,8 @@ $("#a-editprompt").addEventListener("click", () => {
 let asnap = "";
 async function openAgent(mode, name, view = false) {
   await load();
-  const item = name ? S.agents.find((a) => a.name === name) : null;
-  aedit = {mode, orig: item ? item.name : null};
+  const item = name ? S.agents.find((a) => a.name === name) || (S.default_agents[name] ? {name, spec: S.default_agents[name], comment: "", builtin: true} : null) : null;
+  aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null};
   const s = item ? item.spec : {};
   $("#a-model").value = Array.isArray(s.model) ? s.model.join(", ") : s.model || "";
   $("#a-models").replaceChildren(...[...S.models.map((m) => m.name), "winner"].map((name) => el("option", {value: name})));
@@ -1881,7 +1967,7 @@ $("#nk-file").addEventListener("change", async () => {
 });
 // Adapt: the server fetches the URL and calls a model in a container; the draft goes into the editor, not to disk.
 let adJob = null, adTimer = null;
-function fillModels(model) {   // the models of [models] that can run; the first one that can is the default
+function fillRunnableModels(model) {   // the models of [models] that can run; the first one that can is the default
   model.replaceChildren(...S.adapt.models.map((m) => {
     const o = el("option", {value: m.name, text: m.name + (m.reason ? " (" + m.reason + ")" : "")});
     o.disabled = !!m.reason;
@@ -1896,7 +1982,7 @@ function adFill() {
   const refs = [S.adapt.writer, ...(S.use || []).filter((r) => r !== S.adapt.writer)];
   const label = (r) => (S.skill_items.find((k) => k.ref === r) || {}).name || r;
   writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default)" : "")})));
-  const first = fillModels(model);
+  const first = fillRunnableModels(model);
   $("#nk-adapt").disabled = !first || !!S.adapt.problem;
   if (!first) $("#nk-status").textContent = "No model of [models] can run this yet.";
   else $("#nk-status").textContent = S.adapt.problem || "";
@@ -2793,7 +2879,7 @@ function gaApply(d) {
 $("#ga-open").addEventListener("click", () => {
   const panel = $("#ga-panel");
   if (!panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
-  const first = fillModels($("#ga-model"));
+  const first = fillRunnableModels($("#ga-model"));
   $("#ga-err").textContent = first ? (S.adapt.problem || "") : "No model of [models] can run this yet.";
   gaBusy(false);
   panel.classList.remove("hidden");
@@ -2975,7 +3061,7 @@ const nodeById = (id) => F.nodes.find((n) => n.id === id);
 // of the other nodes from top to bottom. A circle or a diamond keeps one port and the curves fan out from it.
 function spread(n, e, dir) {
   const k = nkind(n);
-  if (!e || (k !== "agent" && k !== "conn" && k !== "ask")) return 0;
+  if (!e || (k !== "agent" && k !== "conn")) return 0;
   const other = (x) => nodeById(dir === "out" ? x.to : x.from);
   const list = F.edges.filter((x) => (dir === "out" ? x.from === n.id : x.to === n.id) && other(x));
   if (list.length < 2 || !list.includes(e)) return 0;
@@ -2990,9 +3076,9 @@ const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w:
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
 const outPt = (n, e) => {
   if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
-  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (nkind(n) === "end" ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
+  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
 };
-const inPt = (n, e) => ({x: n.x + (nkind(n) === "end" ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
+const inPt = (n, e) => ({x: n.x + (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
@@ -3189,9 +3275,23 @@ canvas.addEventListener("dragover", (e) => e.preventDefault());
 function boxOf(n, x = n.x, y = n.y) {
   const k = nkind(n);
   if (k === "start") return {x0: x, y0: y + NH / 2 - SR, x1: x + 2 * SR, y1: y + NH / 2 + SR};
-  if (k === "end") return {x0: x + NW / 2 - 26, y0: y + NH / 2 - 26, x1: x + NW / 2 + 26, y1: y + NH / 2 + 26};
+  if (["end", "check", "approve", "ask", "if"].includes(k))
+    return {x0: x + NW / 2 - SR, y0: y + NH / 2 - SR, x1: x + NW / 2 + SR, y1: y + NH / 2 + (k === "ask" ? 30 : SR)};
   const stack = k === "agent" && isCouncil(n) ? STACK : 0;   // the two copies behind a council box
   return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n)};   // with the judge box under it, if any
+}
+function containsNode(n, p) {
+  const k = nkind(n), cx = n.x + NW / 2, cy = n.y + NH / 2;
+  if (k === "start") return Math.hypot(p.x - (n.x + SR), p.y - cy) <= SR;
+  if (["end", "check", "approve", "ask", "if"].includes(k)) {
+    if (Math.hypot(p.x - cx, p.y - cy) <= SR) return true;
+    if (k !== "ask") return false;
+    const a = {x: cx - 18, y: cy + 17}, b = {x: cx - 22, y: cy + 30}, c = {x: cx - 4, y: cy + 23};
+    const cross = (u, v) => (p.x - v.x) * (u.y - v.y) - (u.x - v.x) * (p.y - v.y);
+    const s = [cross(a, b), cross(b, c), cross(c, a)];
+    return s.every((v) => v >= 0) || s.every((v) => v <= 0);
+  }
+  return p.x >= n.x && p.x <= n.x + NW && p.y >= n.y && p.y <= n.y + NH;
 }
 function blocked(n, x, y) {
   const a = boxOf(n, x, y);
@@ -3317,13 +3417,12 @@ function drawFlow() {
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
       for (const d of [STACK, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
-    if (["agent", "conn", "approve", "check"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
-    else if (k === "ask") {   // a speech bubble: a round box with a tail at the bottom-left and a "?" badge
-      g.append(sv("polygon", {class: "tail", points: `${n.x + 18},${n.y + NH - 2} ${n.x + 14},${n.y + NH + 9} ${n.x + 32},${n.y + NH - 2}`}));
-      g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 20}));
-      g.append(sv("line", {x1: n.x + 19, y1: n.y + NH, x2: n.x + 31, y2: n.y + NH, stroke: "#f1ecff", "stroke-width": 2.5}));
+    if (["agent", "conn"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
+    else if (k === "ask") {
+      g.append(sv("polygon", {class: "tail", points: `${cx - 18},${cy + 17} ${cx - 22},${cy + 30} ${cx - 4},${cy + 23}`}));
+      g.append(sv("circle", {class: "shape", cx, cy, r: SR}));
+      gx = cx - SR * 0.72; gy = cy - SR * 0.72;
     }
-    else if (k === "if") { g.append(sv("polygon", {class: "shape", points: `${cx},${n.y} ${n.x + NW},${cy} ${cx},${n.y + NH} ${n.x},${cy}`})); gx = (n.x + cx) / 2; gy = (n.y + cy) / 2; }
     else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR - SR * 0.72; gy = cy - SR * 0.72; }
     else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
     const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
@@ -3358,11 +3457,6 @@ function drawFlow() {
         }
       }
       const hasHooks = Array.isArray(n.after) && n.after.length > 0;
-      if (n.gate) {   // the badges sit at the top right, side by side: gate, hooks, loop (the loop is the rightmost)
-        const gt = sv("title", {}); gt.textContent = "Runs the gate after this step";
-        g.append(sv("g", {class: "gatebadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0) - (hasHooks ? 30 : 0)},${n.y + 4})`}, gt, sv("circle", {r: 14}),
-          sv("path", {class: "sh", d: "M0,-8.5 L7,-5.5 L7,1 Q7,7 0,9.5 Q-7,7 -7,1 L-7,-5.5 Z"}), sv("path", {class: "ck", d: "M-3.2,0.5 L-0.6,3.2 L3.6,-2.6"})));
-      }
       if (hasHooks) {   // a hook: a fishing hook
         const ht = sv("title", {}); ht.textContent = "Runs hooks after this step: " + n.after.join(", ");
         g.append(sv("g", {class: "hookbadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, ht, sv("circle", {r: 14}),
@@ -3377,16 +3471,19 @@ function drawFlow() {
     } else if (k === "conn") {
       line(trim(connName(n), 20), -2);
       line(trim(connInfo(n), 26), 13, "sub");
-    } else if (k === "approve") { line("Approve plan", -2); line("Wait for a person", 13, "sub"); }
-    else if (k === "check") { line("Check gate", -2); line(n.evidence ? "Keep evidence" : "", 13, "sub"); }
-    else if (k === "if") line(trim(n.if, 16), 4);
-    else if (k === "ask") {
-      line(trim(n.ask, 16), -2);
-      line(ASK_NAME[n.answer] ? ASK_NAME[n.answer] + (n.answer === "text" ? "" : " · " + (n.options || []).length) : "(no answer type)", 13, "sub");
-      const qt = sv("text", {x: 0, y: 4.5, "text-anchor": "middle"}), qtip = sv("title", {});
-      qt.textContent = "?"; qtip.textContent = "Asks you a question and waits";
-      g.append(sv("g", {class: "qbadge", transform: `translate(${n.x + NW - 6},${n.y + 6})`}, qtip, sv("circle", {r: 10}), qt));
+    } else if (k === "approve") {
+      g.append(sv("path", {class: "checkmark", d: `M${cx - 10},${cy} l7,7 l14,-15`}));
+      line("Approve", SR + 14, "sub");
     }
+    else if (k === "check") {
+      const tip = sv("title", {}); tip.textContent = "Gate";
+      g.append(sv("g", {transform: `translate(${cx},${cy})`}, tip,
+        sv("path", {class: "shield", d: "M0,-13 L11,-9 L11,1 Q11,10 0,14 Q-11,10 -11,1 L-11,-9 Z"}),
+        sv("path", {class: "shield-check", d: "M-5,0 L-1,4 L6,-4"})));
+      line("Gate", SR + 14, "sub");
+    }
+    else if (k === "if") { line("if", 10, "question"); line(trim(n.if, 20), SR + 14, "sub"); }
+    else if (k === "ask") { line("?", 10, "question"); line("Ask", SR + 14, "sub"); }
     else if (k === "start") { line("Start", 4, "", n.x + SR); line(trim(triggerText(n), 24), SR + 14, "sub", n.x + SR); }
     else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
     if (hasJudge(n)) g.append(judgeNode(n));
@@ -3420,7 +3517,7 @@ function nodeDown(ev, n) {
     const move = (e) => { const p = pt(e); ftmp.x = p.x; ftmp.y = p.y; drawFlow(); };
     const up = (e) => {
       document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
-      const p = pt(e), to = F.nodes.find((m) => m.id !== n.id && nkind(m) !== "start" && p.x >= m.x && p.x <= m.x + NW && p.y >= m.y && p.y <= m.y + NH);
+      const p = pt(e), to = F.nodes.find((m) => m.id !== n.id && nkind(m) !== "start" && containsNode(m, p));
       ftmp = null;
       if (to) addEdge(n.id, to.id);
       drawFlow();
@@ -3507,7 +3604,7 @@ function edgeDown(ev, e, i) {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
     ftmp = null;
     if (!moved) { drawFlow(); return; }
-    const p = pt(m), to = F.nodes.find((n) => n.id !== e.from && nkind(n) !== "start" && p.x >= n.x && p.x <= n.x + NW && p.y >= n.y && p.y <= n.y + NH);
+    const p = pt(m), to = F.nodes.find((n) => n.id !== e.from && nkind(n) !== "start" && containsNode(n, p));
     if (to && F.edges.some((x) => x.from === e.from && x.to === to.id)) flowMessage("Arrow removed: there is one to " + to.id + " already.");
     else if (to) { F.edges.push({...e, to: to.id}); flowMessage("Arrow moved to " + to.id + "."); }
     else flowMessage("Arrow removed.");
