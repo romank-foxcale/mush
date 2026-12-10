@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -224,6 +225,26 @@ def validate(data: dict[str, Any]) -> list[str]:
     return [str(p) for p in _check(data)]
 
 
+def agent_defaults(agents: dict[str, Any]) -> dict[str, Any]:
+    """The built-in agent contracts, with workspace overrides. This reads no files."""
+    out = deepcopy(agents)
+    for role, named in ROLE_AGENT.items():
+        name = role if role == 'security' else named
+        base = {'prompt': f'builtin:{role}', 'tools': 'write' if name in WRITERS else 'read'}
+        configured = out.get(name, {})
+        if not isinstance(configured, dict):
+            continue
+        base.update(configured)
+        if role == 'security' and 'model' not in base and isinstance(out.get('review'), dict):
+            if 'model' in out['review']:
+                base['model'] = out['review']['model']
+        out[name] = base
+    for spec in out.values():
+        if isinstance(spec, dict) and spec.get('prompt') in graph.BUILTIN_JOBS:
+            spec.setdefault('jobs', deepcopy(graph.BUILTIN_JOBS[spec['prompt']]))
+    return out
+
+
 def problems(data: dict[str, Any], root: Path | None = None) -> list[Problem]:
     """All problems: the checks of `validate`, then the ones that read the disk. `root` is the folder of mush.toml:
     a project prompt (`roles/x.md`) and a project skill (`skills/<name>/`) are looked up there."""
@@ -396,7 +417,7 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         if "solo_model" in value and value["solo_model"] not in models:
             bad(f"flows.{flow}.solo_model", f"unknown model '{value['solo_model']}'", flow, "solo_model")
         if "nodes" in value:
-            for message, field_ in graph.flow_problems(value, agents, models, hooks, WRITING_CLIS):
+            for message, field_ in graph.flow_problems(value, agent_defaults(agents), models, hooks, WRITING_CLIS):
                 bad(f"flows.{flow}", message, flow, field_)
 
     for name, repo in repos.items():

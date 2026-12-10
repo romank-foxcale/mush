@@ -13,7 +13,7 @@ from pathlib import Path
 from copy import deepcopy
 
 from mush.agents import skills, strip_fence
-from mush.config import ROLE_AGENT, Config
+from mush.config import ROLE_AGENT, Config, agent_defaults
 from mush.flows.graph import BUILTIN_JOBS
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
@@ -21,21 +21,7 @@ ROLES = Path(__file__).resolve().parents[1] / "roles"
 
 def defaults(config: Config) -> dict:
     """Built-in jobs remain available when the file only specifies models."""
-    out = deepcopy(config.agents)
-    for role in HEADERS:
-        name = ROLE_AGENT.get(role, role)
-        if role == 'security':
-            name = role
-        meta, _ = skills.split(ROLES / f'{role}.md')
-        base = {'prompt': f'builtin:{role}', 'tools': 'write' if meta.get('access') == 'write' else 'read'}
-        base.update(out.get(name, {}))
-        if role == 'security' and 'model' not in base and config.model_of('review') is not None:
-            base['model'] = config.model_of('review')
-        out[name] = base
-    for spec in out.values():
-        if spec.get('prompt') in BUILTIN_JOBS:
-            spec.setdefault('jobs', deepcopy(BUILTIN_JOBS[spec['prompt']]))
-    return out
+    return agent_defaults(config.agents)
 
 
 def agent_prompt(config: Config, name: str) -> Path:

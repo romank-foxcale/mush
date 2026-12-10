@@ -1,0 +1,310 @@
+"""Settings editor: server."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
+from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, parse_text, read_file, require_base, save, verify_write, write_guard
+from mush.ui.adapt import adapt_api
+from mush.ui.assist import assist_start
+from mush.ui.common import skills_use
+from mush.ui.forms import run_op
+from mush.ui.gates import gate_files, gate_suggest
+from mush.ui.prompts import prompt_api, prompt_info, style_info
+from mush.ui.skills import skill_customize, skill_dir, skill_info, skill_list, skill_new, skill_reply, skill_text_error, skill_users
+from mush.ui.state import apply, apply_gate, apply_musher, apply_repo, state
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "agent-ui"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        sys.stderr.write(f"{self.command} {self.path} -> {fmt % args}\n")
+
+    def reply(self, status: int, body: Any, kind: str = "application/json") -> None:
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def allowed(self) -> bool:
+        """Only this machine's own page may call the API (no other site, no DNS rebinding)."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (origin is None or urlparse(origin).netloc in hosts)
+
+    def route(self, method: str) -> None:
+        self.__dict__.pop('_payload', None)
+        with LOCK:
+            try:
+                if not self.allowed():
+                    return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
+                if method != "GET":
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    query = parse_qs(urlparse(self.path).query)
+                    if query.get("base"):
+                        payload["base"] = query["base"][0]
+                    path = self.server.config_path
+                    require_base(path, payload)
+                    parsed = parse_text(read_file(path)[2])
+                    if parsed.problem:
+                        return self.reply(422, {"ok": False, "errors": [_err("file", parsed.problem)]})
+                    with write_guard(path, payload):
+                        return self.dispatch(method)
+                return self.dispatch(method)
+            except WriteConflict as error:
+                return self.reply(error.status, {"ok": False, "errors": [_err("file", error.message)]})
+            except (OSError, UnicodeDecodeError) as error:
+                return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
+
+    def dispatch(self, method: str) -> None:
+        if not self.allowed():
+            return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
+        url = urlparse(self.path)
+        parts = [unquote(p) for p in url.path.strip("/").split("/")]
+        query = parse_qs(url.query)
+        dry = query.get("dry", ["0"])[0] not in ("0", "", "false")
+        path: Path = self.server.config_path  # type: ignore[attr-defined]
+        try:
+            if method == "GET" and parts == [""]:
+                return self.reply(200, (HERE / "index.html").read_bytes(), "text/html")
+            if method == "GET" and len(parts) == 2 and parts[0] == "icons" and parts[1] in ICONS:
+                return self.reply(200, (HERE / "icons" / parts[1]).read_bytes(), "image/png")
+            if method == "GET" and parts == ["api", "version"]:
+                return self.reply(200, {"version": version()})
+            if method == "GET" and parts == ["api", "state"]:
+                return self.reply(200, state(path))
+            if method == "GET" and parts == ["api", "prompt"]:
+                return self.reply(200, prompt_info(query.get("path", [""])[0], path.parent))
+            if method == "GET" and parts == ["api", "style"]:
+                return self.reply(200, style_info(query.get("value", [""])[0], path.parent))
+            if method == "GET" and parts == ["api", "skills"]:
+                return self.reply(200, {"skills": skill_list(path.parent)})
+            if parts[:2] == ["api", "adapt"] and len(parts) <= 3:
+                payload = self.body(method)
+                if payload is None:
+                    return
+                return self.reply(*adapt_api(method, parts[2:], payload, path))
+            if parts == ["api", "gate-assist"] and method == "POST":
+                payload = self.body(method)
+                return None if payload is None else self.reply(*assist_start(path, payload))
+            if parts[:2] == ["api", "prompts"]:
+                payload = self.body(method)
+                if payload is None:
+                    return
+                return self.reply(*prompt_api(method, parts[2:], payload, path))
+            if parts[:2] == ["api", "skill"] and len(parts) <= 3:
+                return self.skill_route(method, parts, query, path)
+            if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
+                fn = gate_suggest if parts[1] == "gate-suggest" else gate_files
+                return self.reply(*fn(path, query.get("repo", [""])[0]))
+            if parts == ["api", "mushers"] and method == "POST":
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                return self.reply(*apply_musher(path, payload, dry))
+            if len(parts) == 4 and parts[:2] == ['api', 'flows'] and parts[3] == 'customize' and method == 'POST':
+                import tomllib
+                from mush.flows.engine import BUILTIN
+                from mush.tomledit import NAME
+                name = parts[2]
+                source = BUILTIN / f'{name}.toml' if NAME.fullmatch(name) else None
+                if source is None or not source.is_file():
+                    return self.reply(404, {'ok': False, 'errors': [_err('flow', 'no such built-in flow')]})
+                parsed = parse_text(read_file(path)[2])
+                settings = parsed.data.get('flows', {}).get(name, {})
+                if 'nodes' in settings:
+                    return self.reply(409, {'ok': False, 'errors': [_err('flow', 'this flow is customized already')]})
+                payload = self.body(method)
+                payload['spec'] = tomllib.loads(source.read_text(encoding='utf-8')) | settings
+                op = 'edit' if name in parsed.blocks['flows'] else 'add'
+                return self.reply(*apply(path, 'flows', op, name, payload, dry))
+            if parts[:2] == ["api", "repos"] and len(parts) <= 3:
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                name = parts[2] if len(parts) == 3 else None
+                if method == "POST" and name is None:
+                    return self.reply(*apply_repo(path, "add", None, payload, dry))
+                if method in ("PUT", "DELETE") and name:
+                    return self.reply(*apply_repo(path, "edit" if method == "PUT" else "delete", name, payload, dry))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] in (["api", "gate"], ["api", "gates"]) and len(parts) == (2 if parts[1] == "gate" else 3):
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                repo = "" if parts[1] == "gate" else parts[2]
+                if method == "DELETE" and query.get("drop"):
+                    payload["drop"] = query["drop"][0]
+                ops = {"POST": "add", "PUT": "edit", "DELETE": "delete"}
+                if method not in ops:
+                    return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+                return self.reply(*apply_gate(path, ops[method], repo, payload, dry))
+            if len(parts) >= 2 and parts[0] == "api" and parts[1] in (*SECTIONS, *ONE) and len(parts) <= 3:
+                sec, name = parts[1], parts[2] if len(parts) == 3 else None
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if query.get("base"):
+                    payload["base"] = query["base"][0]
+                if sec in ONE and method == "PUT" and name is None:
+                    status, body = apply(path, sec, "edit", "", payload, dry)
+                elif sec not in ONE and method == "POST" and name is None:
+                    status, body = apply(path, sec, "add", payload.get("name"), payload, dry)
+                elif sec not in ONE and method == "PUT" and name:
+                    status, body = apply(path, sec, "edit", name, payload, dry)
+                elif sec not in ONE and method == "DELETE" and name:
+                    status, body = apply(path, sec, "delete", name, payload, dry)
+                else:
+                    return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+                return self.reply(status, body)
+            self.reply(404, {"ok": False, "errors": [_err("request", "not found")]})
+        except (OSError, UnicodeDecodeError) as error:
+            self.reply(500, {"ok": False, "errors": [_err("file", f"cannot read or write the file: {error}")]})
+
+    def skill_route(self, method: str, parts: list[str], query: dict[str, list[str]], path: Path) -> None:
+        base, ref = path.parent, query.get("ref", [""])[0]
+        if parts == ["api", "skill", "customize"] and method == "POST":
+            payload = self.body(method)
+            return None if payload is None else self.reply(*skill_customize(path, payload))
+        if parts == ["api", "skill", "new"] and method == "POST":
+            payload = self.body(method)
+            return None if payload is None else self.reply(*skill_new(path, payload))
+        if parts != ["api", "skill"] or method not in ("GET", "PUT", "DELETE"):
+            return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+        if method == "GET":
+            info = skill_info(ref, base)
+            return self.reply(*((200, info) if info else skill_reply(404, f"no skill '{ref}'")))
+        if not ref.startswith("project:"):
+            return self.reply(*skill_reply(403, "only a skill of this project can be changed"))
+        folder, _ = skill_dir(ref, base)
+        if folder is None:
+            return self.reply(*skill_reply(404, f"no skill '{ref}'"))
+        if method == "PUT":
+            payload = self.body(method)
+            if payload is None:
+                return None
+            text = payload.get("text")
+            text = text.replace("\r\n", "\n") if isinstance(text, str) else text
+            problem = skill_text_error(text, check_name=True)
+            if problem:
+                return self.reply(*skill_reply(422, problem))
+            atomic_write(folder / "SKILL.md", text.encode("utf-8"))
+            return self.reply(200, {"ok": True, "errors": []})
+        with LOCK:
+            users = skill_users(parse_text(read_file(path)[2]).data, ref)
+            if users:
+                return self.reply(*skill_reply(409, "cannot delete: used by agents: " + ", ".join(users), used_by=users))
+            raw, bom, text = read_file(path)
+            use = skills_use(parse_text(text).data)
+            if ref in use:  # a deleted skill leaves `[skills].use` too
+                result = run_op(text, "skills", "edit", "", {"spec": {"use": [u for u in use if u != ref]}}, base)
+                if not result.ok:
+                    return self.reply(result.status, {"ok": False, "errors": result.errors})
+                save(path, raw, bom, result.text or text)
+            verify_write()
+            shutil.rmtree(folder)
+        return self.reply(200, {"ok": True, "errors": []})
+
+    def body(self, method: str) -> dict[str, Any] | None:
+        if hasattr(self, "_payload"):
+            return self._payload
+        if method not in ("POST", "PUT") and not self.headers.get("Content-Length"):
+            self._payload = {}
+            return self._payload
+        if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+            self.reply(415, {"ok": False, "errors": [_err("request", "send Content-Type: application/json")]})
+            return None
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= length <= 1_000_000:
+                raise ValueError("body too large")
+            payload = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError("the body must be a JSON object")
+            self._payload = payload
+            return self._payload
+        except ValueError as error:
+            self.reply(400, {"ok": False, "errors": [_err("request", f"bad JSON: {error}")]})
+            return None
+
+    def do_GET(self) -> None: self.route("GET")
+    def do_POST(self) -> None: self.route("POST")
+    def do_PUT(self) -> None: self.route("PUT")
+    def do_DELETE(self) -> None: self.route("DELETE")
+
+
+
+
+ICONS = ("claude.png", "cursor.png", "openai.png")  # the provider icons of the flow nodes; only these files are served
+
+
+
+
+def version() -> str:
+    """Changes when packaged code or the page changes."""
+    files = [*Path(__file__).parent.glob("*.py"), HERE / "index.html"]
+    return ":".join(str(p.stat().st_mtime_ns) for p in sorted(files))
+
+
+def make_server(path: Path, port: int) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.config_path = path  # type: ignore[attr-defined]
+    return server
+
+
+def offer_backup_ignore(root: Path) -> None:
+    """Offer the backup ignore rule only when a person can answer."""
+    from mush.flows import terminal_confirm
+
+    target = root / ".gitignore"
+    old = target.read_text(encoding="utf-8") if target.exists() else ""
+    if "*.bak" not in old.splitlines() and terminal_confirm("add *.bak to .gitignore for UI backups?"):
+        atomic_write(target, (old + ("\n" if old and not old.endswith("\n") else "") + "*.bak\n").encode("utf-8"))
+
+
+def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = False) -> int:
+    if not 1 <= port <= 65535:
+        print('port must be between 1 and 65535', file=sys.stderr)
+        return 2
+    parsed = parse_text(read_file(path)[2])
+    if parsed.problem:
+        print(parsed.problem, file=sys.stderr)
+        return 1
+    if dry_run:
+        print(f"would edit {path} at http://127.0.0.1:{port}/")
+        return 0
+    if dev:
+        from mush.ui.dev import supervise
+        return supervise(path, port)
+    offer_backup_ignore(path.parent)
+    try:
+        server = make_server(path.resolve(), port)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"Editing {path}\nOpen http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+

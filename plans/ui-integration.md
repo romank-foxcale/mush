@@ -1,6 +1,6 @@
 # Plan: one `mush.toml` shape, a graph engine and `mush ui`
 
-Status: approved 2026-12-09, with the recommendation of each open question. Phase 1 and phase 2 are committed. Phase 3 next.
+Status: approved 2026-12-09. Phases 1 and 2 are committed. Phase 3 is implemented in the working tree; final verification and commit are blocked.
 
 ## Why
 
@@ -148,6 +148,14 @@ Tests: move `spikes/agent-ui/test_agent_ui.py` (25 tests) to `tests/ui/` and run
 Done means: `uv build` wheel contains `static/index.html` and the icons (checked by listing the wheel). `mush ui` started on a copy of a migrated hub: open each tab, save one change per tab, and see that `mush doctor` accepts the file and the diff touches only that block. Light UI checks only, as agreed for the UI work; no PR until the person asks.
 
 Risks: a 3,853-line single `index.html` stays hard to review; split it only after the move.
+
+### Phase 3 result: 2026-12-10 (implementation done; verification and commit blocked)
+
+1. Implemented `mush ui --port 8790`, with a reload supervisor only under `--dev`. Split the server into `mush/ui/` modules. Extended the shared editor without a dependency on UI forms. Config checks use `mush.config.problems`. Writes require `base`, with a digest recheck before replacement and a 409 on conflict. Old files name `mush migrate`. The page includes agent default models, built-in flow customization, U10 controls, flow settings and active-run notices. Added the default catalog and `~/.mush/models.toml` overlay. Both assistants use `agents.call` with `Access.TEXT`.
+2. UI tests improved from 16 failed and 9 passed to 63 passed. The focused UI, config, migration and graph checks passed: 210 tests. The full unit suite ran once: 844 passed, 31 deselected, 8 setup errors. All eight errors are in `tests/test_local_state.py`: `[WinError 206]` while creating session fixture paths. The required external base path is repeated in the encoded project directory, exceeding the Windows path limit. This is not the default-temp permission error covered by the resume exception. Stopped without a workaround or another full run. The shared tree includes four unrelated trail tests; those changes were not edited. No Docker tests or real model calls ran.
+3. `uv build` succeeded once. The wheel contains `mush/ui/static/index.html`, all three provider icons and `mush/ui/models.toml`. Removed `dist/` after inspection. Started and stopped a test server on port 18891, using a fixture copy outside the repo. HTTP checks saved one change through each of nine tabs. Config validation and `doctor.files_check` passed after every save. Each config diff changed only the expected block. Prompt edits changed only their file. JavaScript syntax passed `node --check`. Visual browser checks remain: the Browser tool failed with a trusted-code-path error. Full `mush doctor` environment checks were not run.
+4. Verified that the mock fixture equals `git show HEAD:spikes/agent-ui/mock_mush.toml` byte for byte. Kept the mock, icons and prompt fixture in `tests/ui/`. Removed spike code, catalogs and the backup from the working tree. The private working mock, skills and gates remain unchanged; four protected files were checked by digest. Git index changes failed: `Unable to create 'C:/Users/KozyrevRoman/orca/mush/.git/index.lock': Permission denied`. The tracked mock still needs `git rm --cached`; never delete or stage its private working copy. No commit, push, PR or merge was made. Unrelated trail changes and `.claude/` were left untouched.
+5. Added beyond the module move: shared pure built-in agent defaults for validation and runtime. Customizing a built-in graph otherwise failed when its agents had no explicit workspace blocks. Helpers show phase progress because `agents.call` has no partial-text callback. Cancellation discards late results; it cannot terminate an active call through that interface. Verification differs from the plan: HTTP checks replaced visual interaction because the Browser tool could not connect. Remaining: resolve the path-length setup errors, complete visual checks, finish Git index removal and commit after a green suite. No report file was written into the repo.
 
 ## Phase 4: new features on top
 

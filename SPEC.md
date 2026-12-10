@@ -58,6 +58,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
 | `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
+| `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
 Common flags: `--solo` (one model, no council), `--dry-run` (no model call), `--model <name>` (the model of a solo run; the old `--agent` is refused and names `--model`). Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.

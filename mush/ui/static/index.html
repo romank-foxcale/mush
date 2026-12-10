@@ -441,6 +441,7 @@
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
         <button class="danger" id="f-delete">Delete flow</button>
+        <button id="f-customize" class="hidden">Customize</button>
         <span class="zoom">
           <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
           <button id="z-reset" title="Back to 100%">100%</button>
@@ -538,6 +539,10 @@
         <fieldset class="vf">
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
+        <label for="a-model">Default model</label>
+        <input type="text" id="a-model" list="a-models" placeholder="Workspace default">
+        <datalist id="a-models"></datalist>
+        <div class="hint">Use one model name, comma-separated names for a council pool, or winner for a write agent. A node can override it.</div>
         <label for="a-prompt">Prompt</label>
         <select id="a-prompt"></select>
         <textarea id="a-text" readonly style="margin-top:6px"></textarea>
@@ -840,6 +845,9 @@ let S = null;            // the state from the server
 const OTHER = "__other__";
 
 async function api(method, url, body) {
+  if (method !== "GET" && S) {
+    body = {base: S.base, ...(body || {})};
+  }
   const res = await fetch(url, {
     method,
     headers: body === undefined ? {} : {"Content-Type": "application/json"},
@@ -892,6 +900,11 @@ function render() {
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
   else banner("");
+  const active = S.active_runs || [];
+  let notice = $("#active-runs");
+  if (!notice) { notice = el("div", {id: "active-runs", class: "banner"}); $("#banner").after(notice); }
+  notice.textContent = active.length ? active.length + " runs are active. They keep their settings. Your save applies to the next run." : "";
+  notice.classList.toggle("hidden", !active.length);
   for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
 }
 
@@ -1236,7 +1249,7 @@ function renderAgents() {
     const s = a.spec;
     rows.append(el("tr", {},
       el("td", {class: "mono", text: a.name},
-        "model" in s ? el("div", {class: "warn", text: "Warning: model is set on the flow node now; remove this key."}) : "",
+        "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
       el("td", {class: "mono", text: s.prompt || ""}),
       el("td", {class: "mono", text: (s.skills || []).join(", ")}),
@@ -1396,8 +1409,10 @@ let asnap = "";
 async function openAgent(mode, name, view = false) {
   await load();
   const item = name ? S.agents.find((a) => a.name === name) : null;
-  aedit = {mode, orig: item ? item.name : null, legacy: item ? item.spec.model : undefined};  // an old `model` key is kept
+  aedit = {mode, orig: item ? item.name : null};
   const s = item ? item.spec : {};
+  $("#a-model").value = Array.isArray(s.model) ? s.model.join(", ") : s.model || "";
+  $("#a-models").replaceChildren(...[...S.models.map((m) => m.name), "winner"].map((name) => el("option", {value: name})));
   $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
   $("#a-name").value = item ? item.name : "";
   fillPrompts(s.prompt || "");
@@ -1424,11 +1439,13 @@ async function openAgent(mode, name, view = false) {
 function acollect() {
   const spec = {prompt: promptValue(), skills: [...askills],
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
-  if (aedit.legacy !== undefined) spec.model = aedit.legacy;  // not edited here; never cut
+  const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
+  if (models.length) spec.model = models.length === 1 ? models[0] : models;
   if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
   return body;
 }
+$("#a-model").addEventListener("input", achanged);
 const atarget = () => (aedit.mode === "add" ? "/api/agents" : "/api/agents/" + encodeURIComponent(aedit.orig));
 
 function achanged() {
@@ -1765,7 +1782,7 @@ $("#nk-file").addEventListener("change", async () => {
   $("#nk-err").textContent = "";
   if (!$("#nk-name").value.trim()) $("#nk-name").value = f.name.replace(/\.(md|txt)$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 });
-// Adapt: the server fetches the URL and runs a claude call with no tools; the draft goes into the editor, not to disk.
+// Adapt: the server fetches the URL and calls a model in a container; the draft goes into the editor, not to disk.
 let adJob = null, adTimer = null;
 function fillModels(model) {   // the models of [models] that can run; the first one that can is the default
   model.replaceChildren(...S.adapt.models.map((m) => {
@@ -1781,11 +1798,11 @@ function adFill() {
   const writer = $("#nk-writer"), model = $("#nk-model");
   const refs = [S.adapt.writer, ...(S.use || []).filter((r) => r !== S.adapt.writer)];
   const label = (r) => (S.skill_items.find((k) => k.ref === r) || {}).name || r;
-  writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default, mock)" : "")})));
+  writer.replaceChildren(...refs.map((r) => el("option", {value: r, text: label(r) + (r === S.adapt.writer ? " (default)" : "")})));
   const first = fillModels(model);
-  $("#nk-adapt").disabled = !first;
-  if (!first) $("#nk-status").textContent = "No model of [models] can run this yet (only cli = \"claude\").";
-  else $("#nk-status").textContent = "";
+  $("#nk-adapt").disabled = !first || !!S.adapt.problem;
+  if (!first) $("#nk-status").textContent = "No model of [models] can run this yet.";
+  else $("#nk-status").textContent = S.adapt.problem || "";
 }
 let adBefore = null;     // the editor text before the job; it comes back when the job fails or is cancelled
 function adBusy(on) {
@@ -1794,6 +1811,7 @@ function adBusy(on) {
   $("#nk-progress").classList.toggle("hidden", !on);
   $("#nk-text").readOnly = on;
   $("#nk-text").classList.toggle("streaming", on);
+  $("#nk-adapt").disabled = on || !!S.adapt.problem || !S.adapt.models.some((m) => !m.reason);
 }
 function adRestore() { if (adBefore !== null) $("#nk-text").value = adBefore; adBefore = null; }
 function adStop(cancel) {
@@ -2482,7 +2500,7 @@ async function gsave() {
 }
 
 
-// Gate assistant: the server sends the answers and the repo files to a claude call with no tools. The reply is a draft:
+// Gate assistant: the server sends the answers and the repo files to a model in a container. The reply is a draft:
 // targets for the cards, notes, and maybe a Dockerfile and a compose file that are written when the gate is saved.
 let gaJob = null, gaTimer = null, gaFiles = [];   // gaFiles: [{name, exists, text, write, over}]
 const GA_STACKS = ["Python", "Node/JavaScript/TypeScript", "Rust", "Go", ".NET", "Java/Kotlin", "Other"];
@@ -2501,7 +2519,7 @@ function gaInit() {
 }
 function gaBusy(on) {
   $("#ga-form").querySelectorAll("input, select").forEach((n) => { n.disabled = on; });
-  $("#ga-ask").disabled = on || !S.adapt.models.some((m) => !m.reason);
+  $("#ga-ask").disabled = on || !!S.adapt.problem || !S.adapt.models.some((m) => !m.reason);
   $("#ga-progress").classList.toggle("hidden", !on);
 }
 function gaStop(cancel) {
@@ -2520,7 +2538,7 @@ function gaShowDraft(d) {
   const box = $("#ga-draft");
   box.replaceChildren(el("h3", {class: "small", text: "Draft from the assistant"}),
     el("div", {class: "hint", text: "The targets above are filled in. Read the notes, edit anything, then Save."}));
-  if (d.notes.length) box.append(el("ul", {class: "help"}, ...d.notes.map((n) => el("li", {text: n}))));
+  if (d.notes.length) box.append(el("ul", {class: "help"}, ...d.notes.map((n) => el("li", {text: n + ((S.flows.find((f) => f.name === n) || {}).builtin ? " (built-in)" : "")}))));
   gaFiles = [];
   for (const f of d.files) {
     const name = f.path.split("/").pop();
@@ -2553,7 +2571,7 @@ $("#ga-open").addEventListener("click", () => {
   const panel = $("#ga-panel");
   if (!panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
   const first = fillModels($("#ga-model"));
-  $("#ga-err").textContent = first ? "" : "No model of [models] can run this yet (only cli = \"claude\").";
+  $("#ga-err").textContent = first ? (S.adapt.problem || "") : "No model of [models] can run this yet.";
   gaBusy(false);
   panel.classList.remove("hidden");
 });
@@ -2728,7 +2746,7 @@ let F = null;                 // {name, isNew, nodes, edges}: the flow on the ca
 let fdirty = false, fsel = null, fdrag = null, ftmp = null, fok = false, fseq = 0, ftimer = null;
 let ferrs = [];
 const snap = (v) => Math.max(0, Math.round(v / GRID) * GRID);
-const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "ask" in n ? "ask" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
+const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "ask" in n ? "ask" : "approve" in n ? "approve" : "check" in n ? "check" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
 const nodeById = (id) => F.nodes.find((n) => n.id === id);
 // Ports. A box (agent, connection) with several arrows on one side spreads their ends along that side, in the order
 // of the other nodes from top to bottom. A circle or a diamond keeps one port and the curves fan out from it.
@@ -2744,7 +2762,7 @@ function spread(n, e, dir) {
 }
 // A council with merge "judge" has an attached Judge box under it (derived, no x/y of its own); the out port is on that box.
 const JW = 110, JH = 44, JGAP = 24, STACK = 8;
-const hasJudge = (n) => Array.isArray(n.model) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
+const hasJudge = (n) => Array.isArray(modelOf(n)) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
 const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
 const outPt = (n, e) => {
@@ -2754,10 +2772,12 @@ const outPt = (n, e) => {
 const inPt = (n, e) => ({x: n.x + (nkind(n) === "end" ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
-const agentJobs = (name) => ((S.agents.find((a) => a.name === name) || {spec: {}}).spec || {}).jobs || {};
-const isCouncil = (n) => Array.isArray(n.model);
+const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
+const agentJobs = (name) => (agentSpec(name) || {}).jobs || {};
+const modelOf = (n) => n.model === undefined ? (agentSpec(n.agent) || {}).model : n.model;
+const isCouncil = (n) => Array.isArray(modelOf(n));
 // The tools of an agent: "write" (pencil), "read" (eye) or "" (text only: no icon).
-const toolsOf = (name) => { const t = ((S.agents.find((a) => a.name === name) || {spec: {}}).spec || {}).tools; return t === "write" || t === "read" ? t : ""; };
+const toolsOf = (name) => { const t = (agentSpec(name) || {}).tools; return t === "write" || t === "read" ? t : ""; };
 const TOOL_TIP = {write: "Reads and writes files", read: "Reads files only"};
 const TOOL_GLYPH = {write: "✎", read: "👁"};
 // A small monochrome icon (11 px) for the node, drawn at (x, y).
@@ -2793,7 +2813,7 @@ function provIcon(name, x, y, s = 20) {
 // "gpt-headroom ×2, cursor": the members of a council, the same model counted once
 function membersText(n) {
   const count = new Map();
-  for (const m of n.model) count.set(m, (count.get(m) || 0) + 1);
+  for (const m of modelOf(n)) count.set(m, (count.get(m) || 0) + 1);
   return [...count].map(([m, c]) => m + (c > 1 ? " ×" + c : "")).join(", ");
 }
 const MERGE_TIP = {all: "Every member's result goes on", vote: "The majority result goes on"};
@@ -2818,7 +2838,7 @@ const connInfo = (n) => n.access === "write" ? "write: " + ((n.write || []).join
 function renderFlow() {
   const sel = $("#f-select"), names = S.flows.map((f) => f.name);
   if (F && F.isNew && !names.includes(F.name)) names.push(F.name);
-  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: n})));
+  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: n + ((S.flows.find((f) => f.name === n) || {}).builtin ? " (built-in)" : "")})));
   if (!names.length) sel.append(el("option", {value: "", text: "(no flow)"}));
   if (!F || (!fdirty && !F.isNew) || !names.includes(F.name)) {
     const first = F && names.includes(F.name) ? F.name : names[0];
@@ -2829,9 +2849,12 @@ function renderFlow() {
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  F = flow ? {name, isNew: false, builtin: !!flow.builtin, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
   fdirty = false; fsel = null; clearSettings(); drawFlowSettings();
   $("#f-select").value = name || "";
+  $("#f-customize").classList.toggle("hidden", !(F && F.builtin));
+  $("#f-delete").disabled = !F || !!F.builtin;
+  $("#f-palette").style.pointerEvents = F && F.builtin ? "none" : "";
   drawFlow(); flowChanged(false);
 }
 
@@ -2851,8 +2874,8 @@ function renderPalette() {
     d.append(el("summary", {class: "palh", text: t + " (" + items.length + ")"}), ...items);
     pal.append(d);
   };
-  group("Agents", S.agents.map((a) => item(a.name, {kind: "agent", name: a.name})));
-  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
+  group("Agents", Object.keys(S.default_agents || {}).map((name) => item(name, {kind: "agent", name})));
+  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("Approve", {kind: "approve"}), item("Check gate", {kind: "check"}), item("End", {kind: "end"})]);
   group("Connections", Object.entries(conns()).map(([id, c]) => item(c.label, {kind: "conn", service: id})));
 }
 
@@ -2941,14 +2964,16 @@ function freeSpot(n, x, y) {
 
 canvas.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (!F) return;
+  if (!F || F.builtin) return;
   let p; try { p = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
   if (p.kind === "start" && F.nodes.some((n) => "start" in n)) { flowMessage("The flow has a Start node already."); return; }
   const at = pt(e), x = clampX(snap(at.x - NW / 2)), y = clampY(snap(at.y - NH / 2));
   const first = (S.models[0] || {}).name;   // a new agent node gets the first model
-  const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...(first ? {model: first} : {}), x, y}
+  const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...((agentSpec(p.name) || {}).model === undefined && first ? {model: first} : {}), x, y}
     : p.kind === "conn" ? newConn(p.service, x, y)
     : p.kind === "start" ? {id: uniqueId("start"), start: true, x, y}
+    : p.kind === "approve" ? {id: uniqueId("approve"), approve: true, x, y}
+    : p.kind === "check" ? {id: uniqueId("check"), check: true, evidence: true, x, y}
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
     : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
@@ -2968,6 +2993,7 @@ function edgePath(a, b, e) {
 
 // The yes/no of an edge from an If node flips on a click. With two arrows out, the other one takes the old value.
 function flipWhen(e) {
+  if (F && F.builtin) return;
   const old = e.when, now = old === "yes" ? "no" : "yes";
   if (F.edges.filter((x) => x.from === e.from).length === 2)
     for (const x of F.edges) if (x !== e && x.from === e.from && x.when === now) x.when = old;
@@ -3041,7 +3067,7 @@ function drawFlow() {
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
       for (const d of [STACK, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
-    if (k === "agent" || k === "conn") g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
+    if (["agent", "conn", "approve", "check"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
     else if (k === "ask") {   // a speech bubble: a round box with a tail at the bottom-left and a "?" badge
       g.append(sv("polygon", {class: "tail", points: `${n.x + 18},${n.y + NH - 2} ${n.x + 14},${n.y + NH + 9} ${n.x + 32},${n.y + NH - 2}`}));
       g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 20}));
@@ -3058,7 +3084,7 @@ function drawFlow() {
         line(nm, -8, "", tx);
         g.append(toolIcon(tk, tx - w / 2 - 14, cy - 18));
       } else line(nm, -8);
-      const ms = isCouncil(n) ? n.model : [n.model].filter(Boolean);   // one icon per model, the provider's badge
+      const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);   // one icon per model, the provider's badge
       if (!ms.length) line("(no model)", 12, "sub");
       else {
         const IS = 20, ST = IS + 4, room = 120, slots = Math.floor((room + 4) / ST), more = ms.length > slots ? ms.length - (slots - 1) : 0;
@@ -3070,8 +3096,8 @@ function drawFlow() {
       if (isCouncil(n)) {
         // the "×N" pill straddles the bottom-left edge; "all" / "vote" put a badge on the bottom-right, near the out port
         const pill = sv("g", {class: "pill", transform: `translate(${n.x + 6},${n.y + NH - 7})`}), tip = sv("title", {});
-        tip.textContent = n.model.length + " members";
-        const pt_ = sv("text", {x: 13, y: 10, "text-anchor": "middle"}); pt_.textContent = "×" + n.model.length;
+        tip.textContent = modelOf(n).length + " members";
+        const pt_ = sv("text", {x: 13, y: 10, "text-anchor": "middle"}); pt_.textContent = "×" + modelOf(n).length;
         pill.append(tip, sv("rect", {width: 26, height: 14, rx: 7}), pt_);
         g.append(pill);
         if (!hasJudge(n)) {
@@ -3101,7 +3127,9 @@ function drawFlow() {
     } else if (k === "conn") {
       line(trim(connName(n), 20), -2);
       line(trim(connInfo(n), 26), 13, "sub");
-    } else if (k === "if") line(trim(n.if, 16), 4);
+    } else if (k === "approve") { line("Approve plan", -2); line("Wait for a person", 13, "sub"); }
+    else if (k === "check") { line("Check gate", -2); line(n.evidence ? "Keep evidence" : "", 13, "sub"); }
+    else if (k === "if") line(trim(n.if, 16), 4);
     else if (k === "ask") {
       line(trim(n.ask, 16), -2);
       line(ASK_NAME[n.answer] ? ASK_NAME[n.answer] + (n.answer === "text" ? "" : " · " + (n.options || []).length) : "(no answer type)", 13, "sub");
@@ -3133,6 +3161,7 @@ function drawFlow() {
 canvas.addEventListener("pointerdown", () => { if (fsel) { fsel = null; drawFlow(); } clearSettings(); });
 
 function nodeDown(ev, n) {
+  if (F && F.builtin) { ev.stopPropagation(); openSettings(n.id); return; }
   ev.stopPropagation();
   ev.preventDefault();
   const start = pt(ev);
@@ -3197,6 +3226,7 @@ function keepReason(id) {
   return "";
 }
 function removeNode(id) {
+  if (F && F.builtin) return;
   if (!F) return;
   const why = keepReason(id);
   if (why) { flowMessage(why); return; }
@@ -3211,6 +3241,7 @@ function removeNode(id) {
 // Pull an arrow: its end leaves the node and follows the mouse. Let go on another node: the arrow
 // now ends there. Let go anywhere else: the arrow is ripped off and removed. A click only selects it.
 function edgeDown(ev, e, i) {
+  if (F && F.builtin) return;
   ev.stopPropagation(); ev.preventDefault();
   const start = pt(ev);
   let moved = false;
@@ -3241,6 +3272,7 @@ function removeEdge(i) {
   flowChanged(true); drawFlow();
 }
 function removeSelected() {
+  if (F && F.builtin) return;
   if (!F || !fsel) return;
   if (fsel.type === "node") { removeNode(fsel.id); return; }
   F.edges.splice(fsel.index, 1);
@@ -3254,7 +3286,7 @@ document.addEventListener("keydown", (e) => {
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
-const KIND_NAME = {start: "Start", agent: "Agent", if: "If", ask: "Ask", conn: "Connection", end: "End"};
+const KIND_NAME = {start: "Start", agent: "Agent", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
 const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
 const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
 // What many arrows mean, shown in the settings panel.
@@ -3289,16 +3321,16 @@ function openSettings(id) {
   const fields = {};   // what each kind adds to collect()
   if (k === "agent") {
     const sel = el("select");
-    for (const a of S.agents) sel.append(el("option", {value: a.name, text: (toolsOf(a.name) ? TOOL_GLYPH[toolsOf(a.name)] + " " : "") + a.name}));
+    for (const a of Object.keys(S.default_agents || {}).map((name) => ({name}))) sel.append(el("option", {value: a.name, text: (toolsOf(a.name) ? TOOL_GLYPH[toolsOf(a.name)] + " " : "") + a.name}));
     if (!S.agents.some((a) => a.name === n.agent)) sel.append(el("option", {value: n.agent, text: n.agent}));
     sel.value = n.agent;
     // The model part: one Model select, or (Council on) a table of members and the council settings.
-    const cur = {council: isCouncil(n), merge: n.merge || "judge", judge: n.judge || "", jm: n.judge_model || "",
+    const cur = {council: Array.isArray(n.model), merge: n.merge || "judge", judge: n.judge || "", jm: n.judge_model || "",
       min: n.min_ok === undefined ? "" : String(n.min_ok),
-      members: isCouncil(n) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
+      members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
-      if (!value) s.append(el("option", {value: "", text: "(choose a model)"}));
+      s.append(el("option", {value: "", text: "Agent default"}), el("option", {value: "winner", text: "winner"}));
       for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
       if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
       s.value = value || "";
@@ -3428,7 +3460,7 @@ function openSettings(id) {
       const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: gate.checked || undefined, loop: loop.checked ? r : undefined};
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
-        if (!cur.members[0].model) return "Model: choose one.";
+        if (!cur.members[0].model) return {...out, model: undefined};
         return {...out, ...none, model: cur.members[0].model};
       }
       if (isWriter()) return "A Read and write agent cannot be a council: only one writer changes files.";
@@ -3441,6 +3473,30 @@ function openSettings(id) {
         min_ok: min === "" ? undefined : Number(min), merge: cur.merge === "judge" ? undefined : cur.merge,
         judge: cur.merge === "judge" ? cur.judge : undefined, judge_model: cur.merge === "judge" ? cur.jm : undefined};
     };
+    const extras = {};
+    for (const [key, label, numeric] of [["interview", "Interview rounds (empty: none)", true], ["solo", "Solo: skip this node", false], ["red", "Gate must fail after this step", false], ["keep_test", "Keep the reproduction test", false]]) {
+      const input = el("input", {type: numeric ? "number" : "checkbox", min: "1", max: "5"});
+      if (numeric) input.value = n[key] || ""; else input.checked = key === "solo" ? n.solo === "skip" : !!n[key];
+      extras[key] = [input, numeric];
+      body.append(el("label", {class: numeric ? "" : "inline"}, ...(numeric ? [label] : [input, label])));
+      if (numeric) body.append(input);
+    }
+    const collectAgent = fields.collect;
+    fields.collect = () => {
+      const out = collectAgent();
+      if (typeof out === "string") return out;
+      for (const [key, [input, numeric]] of Object.entries(extras)) out[key] = numeric ? (input.value ? Number(input.value) : undefined) : (input.checked ? (key === "solo" ? "skip" : true) : undefined);
+      return out;
+    };
+  } else if (k === "check" || k === "approve") {
+    if (k === "check") {
+      const evidence = el("input", {type: "checkbox"}); evidence.checked = !!n.evidence;
+      body.append(el("label", {class: "inline"}, evidence, "Keep gate output as evidence"));
+      fields.collect = () => ({check: true, evidence: evidence.checked || undefined});
+    } else {
+      body.append(el("div", {class: "hint", text: "Show the plan and wait for a person's approval."}));
+      fields.collect = () => ({approve: true});
+    }
   } else if (k === "if") {
     const m = String(n.if || "").trim().split(/\s+/);
     const cur = {t: m[0] || "", o: m[1] || "", v: m.slice(2).join(" ")};
@@ -3691,6 +3747,9 @@ function openSettings(id) {
   }
   $("#n-empty").classList.add("hidden"); $("#n-flow").classList.add("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
+  if (F.builtin) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
+  $("#n-apply").disabled = !!F.builtin;
+  $("#n-delete").disabled = !!F.builtin;
 }
 
 // The check errors of the flow that name this node (the last dry run), plus a message of the window itself.
@@ -3708,6 +3767,16 @@ function drawFlowSettings() {
   const box = $("#n-flow");
   box.replaceChildren();
   if (!F) return;
+  if (F.builtin) box.append(el("div", {class: "hint", text: "Built-in flow (read-only). Customize to edit its graph and settings."}));
+  const council = el("select", {}, el("option", {value: "", text: "Workspace default"}), el("option", {value: "true", text: "Council"}), el("option", {value: "false", text: "Solo"}));
+  council.value = F.council === undefined ? "" : String(F.council);
+  const solo = el("select", {}, el("option", {value: "", text: "Workspace default"}), ...S.models.map((m) => el("option", {value: m.name, text: m.name})));
+  solo.value = F.solo_model || "";
+  const comments = el("input", {type: "text", placeholder: "English"}); comments.value = F.comments || "";
+  for (const [label, input] of [["Council", council], ["Solo model", solo], ["Review comment language", comments]]) {
+    box.append(el("label", {text: label}), input); input.disabled = !!F.builtin;
+    input.addEventListener("change", () => { F.council = council.value === "" ? undefined : council.value === "true"; F.solo_model = solo.value || undefined; F.comments = comments.value.trim() || undefined; flowChanged(true); });
+  }
   const hooks = (S.hooks || []).map((h) => h.name);
   const wait = typeof F.on_wait === "string" ? {hook: F.on_wait} : (F.on_wait || {});
   const hookSel = (value, onchange) => {
@@ -3741,10 +3810,11 @@ function drawFlowSettings() {
     el("div", {class: "hint", text: "Runs always: done, failed or stopped."}),
     el("div", {}, el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
     hooks.length ? "" : el("div", {class: "hint", text: "No hooks yet. Add one in the Hooks tab."}));
+  box.querySelectorAll("input, select").forEach((input) => { input.disabled ||= !!F.builtin; });
 }
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
-  if (!NS) return;
+  if (!NS || F.builtin) return;
   const n = nodeById(NS.id), got = NS.collect();
   if (typeof got === "string") { showNodeErrors(got); return; }
   if (got.__fix) {   // the arrows of an Ask node follow its options; ask first when an arrow would go
@@ -3765,7 +3835,7 @@ $("#n-delete").addEventListener("click", () => {
   removeNode(NS.id);
 });
 
-const flowSpec = () => ({on_wait: F.on_wait, on_end: F.on_end || undefined, nodes: F.nodes, edges: F.edges});
+const flowSpec = () => ({council: F.council, solo_model: F.solo_model, comments: F.comments, on_wait: F.on_wait, on_end: F.on_end || undefined, nodes: F.nodes, edges: F.edges});
 const ftarget = () => (F.isNew ? "/api/flows" : "/api/flows/" + encodeURIComponent(F.name));
 
 function flowChanged(dirty) {
@@ -3774,6 +3844,7 @@ function flowChanged(dirty) {
   clearTimeout(ftimer);
   fok = false; $("#f-save").disabled = true;
   if (!F) { $("#flow-errors").replaceChildren(); return; }
+  if (F.builtin) { $("#flow-errors").replaceChildren(); return; }
   ftimer = setTimeout(flowDry, 250);
 }
 async function flowDry() {
@@ -3803,6 +3874,12 @@ $("#f-new").addEventListener("click", () => {
   fdirty = true; fsel = null;
   renderFlow(); $("#f-select").value = name;
   drawFlow(); flowChanged(true);
+});
+$("#f-customize").addEventListener("click", async () => {
+  if (!F || !F.builtin) return;
+  const name = F.name, res = await api("POST", "/api/flows/" + encodeURIComponent(name) + "/customize", {});
+  if (res.ok) { S = res.state; F = null; render(); openFlow(name); }
+  else banner("bad", "Flow was not customized", (res.errors || []).map(message));
 });
 $("#f-delete").addEventListener("click", async () => {
   if (!F) return;

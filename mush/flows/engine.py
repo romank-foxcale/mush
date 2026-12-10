@@ -1294,6 +1294,11 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
         opened = trails.open_trail(ws, trail)
         folder = trails.root(ws, trail) if ws.hub else next(iter(opened.values()))
         repos = {repo: str(path) for repo, path in opened.items()}
+        copied, warnings = trails.copy_task_files(ws, task, folder)
+        if copied:
+            rt.say(f"copied into the trail: {', '.join(copied)}")
+        if warnings:
+            extra["warnings"] = [*extra.get("warnings", []), *warnings]
     elif "folder" in extra:
         folder, repos = Path(extra.pop("folder")), extra.pop("repos", {})
     else:  # plan: the workspace as it is, read-only
@@ -1327,6 +1332,8 @@ def resume(rt: Runtime, flow: str, run_id: str, opts: Options) -> runs.Run:
     if changed:
         raise FlowError(f"run {run_id} cannot resume: its inputs changed since it started ({', '.join(changed)}); "
                         'start a new run')
+    if run.data.get("trail") and ws.hub:
+        trails.copy_task_files(ws, run.data["task"], Path(run.data["folder"]))
     current = ws.config.path.read_text(encoding='utf-8-sig') if ws.config.path else ''
     if runs.digest(current) != run.data.get('settings_hash'):
         rt.say('settings changed since the run started; this run keeps the old ones; add --new to start a new run')

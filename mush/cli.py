@@ -33,6 +33,7 @@ VERBS = {
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
+    "ui": ("edit workspace settings in the local browser", "ui"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -51,6 +52,9 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
     for verb, (text, _) in (VERBS | custom).items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
+        if verb == "ui":
+            sub.add_argument("--port", type=int, default=8790, help="local port (default: 8790)")
+            sub.add_argument("--dev", action="store_true", help="restart when UI code changes")
         if verb == "check":
             sub.add_argument("--skip-target", nargs=2, action="append", metavar=("TARGET", "REASON"), default=[],
                              help="stamp without this target; the stamp says it is not verified")
@@ -565,6 +569,16 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, AttributeError):
         names = ()
     args = parser(names).parse_args(argv)
+    if args.verb == "ui":
+        from mush.ui.server import run
+        path = cfg.find(Path.cwd())
+        if path is None:
+            print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+            return 1
+        if args.args:
+            print("mush ui edits the workspace mush.toml; it takes no path", file=sys.stderr)
+            return 2
+        return run(path, args.port, args.dev, dry_run=args.dry_run)
     if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
         return health_command(args.args)
     if args.verb == "migrate":  # an old file does not load: migrate reads the text itself

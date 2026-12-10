@@ -1,4 +1,4 @@
-# every model that our subscriptions and API keys offer; add a model here to see it in the Agents tab
+# Default model catalog. Add local names in ~/.mush/models.toml; the UI combines both catalogs.
 # a model name listed by more than one CLI shows as "model (cli)" for the later CLIs; API models show as "model (provider API)"
 
 [cli]

@@ -1,0 +1,304 @@
+"""Settings editor: skills."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+GLOBAL_DEPTH = 3  # ~/.claude/skills/<group>/<id>/<skill>
+
+
+def global_skills_roots() -> list[tuple[str, Path]]:
+    """(label, folder) of each global skills root that exists, in search order: `~/.agents/skills`, then
+    `~/.claude/skills`. `MUSH_GLOBAL_SKILLS` (folders split by os.pathsep) replaces them."""
+    env = os.environ.get("MUSH_GLOBAL_SKILLS")
+    folders = [Path(x) for x in env.split(os.pathsep) if x.strip()] if env else         [Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills"]
+    home = Path.home()
+    return [(("~/" + p.relative_to(home).as_posix()) if p.is_relative_to(home) else str(p), p)
+            for p in folders if p.is_dir()]
+
+
+def skill_description(text: str) -> str:
+    """The `description:` line of the front matter (a `>` or `|` block gives its first line)."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            break
+        m = re.match(r"description:\s*(.*)$", line)
+        if m:
+            value = m[1].strip()
+            if value in (">", "|", ">-", "|-"):
+                value = next((x.strip() for x in lines[i + 1:] if x.strip()), "")
+            return value.strip("\"'")
+    return ""
+
+
+def skill_list(base: Path) -> list[dict[str, str]]:
+    """Every skill of the three sources: {name, ref, source, group, description}. A global one also has `root`
+    (its root, when there are two) and `hidden_by` (the earlier root that has the same path, else \"\")."""
+    from mush.tomledit import SKILLS_DIR
+    from mush.ui.common import read_small
+    out: list[dict[str, str]] = []
+
+    def add(folder: Path, name: str, ref: str, source: str, group: str) -> None:
+        out.append({"name": name, "ref": ref, "source": source, "group": group,
+                    "description": skill_description(read_small(folder / "SKILL.md") or "")})
+
+    def kids(folder: Path) -> list[Path]:
+        try:
+            return sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith("."))  # no .trash
+        except OSError:
+            return []
+
+    for p in kids(SKILLS_DIR):
+        add(p, p.name, p.name, "mush", "")
+    for p in kids(base / "skills"):
+        add(p, p.name, "project:" + p.name, "project", "")
+    roots = global_skills_roots()
+    seen: dict[str, str] = {}  # reference -> the root label that holds it first
+
+    def walk(folder: Path, rel: list[str], label: str) -> None:
+        """A folder with SKILL.md is a skill; else look inside, up to GLOBAL_DEPTH levels
+        (synced skills are at synced/<id>/<skill>). The group is the first folder (synced, deprecated).
+        A path that an earlier root has already is hidden by it: shown, but not pickable."""
+        for p in kids(folder):
+            parts = [*rel, p.name]
+            ref = "global:" + "/".join(parts)
+            if (p / "SKILL.md").is_file():
+                add(p, p.name, ref, "global", parts[0] if len(parts) > 1 else "")
+                out[-1]["root"] = label if len(roots) > 1 else ""
+                out[-1]["hidden_by"] = seen[ref] if ref in seen and seen[ref] != label else ""
+                seen.setdefault(ref, label)
+            elif len(parts) < GLOBAL_DEPTH:
+                walk(p, parts, label)
+
+    for label, root in roots:
+        walk(root, [], label)
+    return out
+
+
+def skill_dir(ref: Any, base: Path) -> tuple[Path | None, str]:
+    """(folder, source) of a reference; folder is None when the reference is bad or the skill is missing."""
+    from mush.tomledit import NAME, SKILLS_DIR
+    if not isinstance(ref, str) or not ref:
+        return None, ""
+    if ref.startswith("project:"):
+        source, rel, root = "project", ref[8:], base / "skills"
+        ok = NAME.fullmatch(rel) is not None
+    elif ref.startswith("global:"):
+        source, rel, root = "global", ref[7:], None
+        parts = rel.split("/")
+        ok = 1 <= len(parts) <= GLOBAL_DEPTH and all(NAME.fullmatch(p) for p in parts)
+        for _, candidate in global_skills_roots():  # the first root that has it
+            if ok and (candidate / rel / "SKILL.md").is_file():
+                root = candidate
+                break
+        ok = ok and root is not None
+    else:
+        source, rel, root = "mush", ref, SKILLS_DIR
+        ok = NAME.fullmatch(rel) is not None
+    folder = root / rel if ok and root is not None else None
+    return (folder if folder and (folder / "SKILL.md").is_file() else None), source
+
+
+def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
+    from mush.ui.common import read_small
+    folder, source = skill_dir(ref, base)
+    if folder is None:
+        return None
+    files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())[:200]
+    return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
+            "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
+            "copy_name": "" if source == "project" else skill_slug(f"{folder.name}-{project_slug(base)}-adapted")}
+
+
+def skill_users(data: dict[str, Any], ref: str) -> list[str]:
+    from mush.tomledit import _names
+    agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
+    return [a for a, v in agents.items() if isinstance(v, dict) and ref in _names(v.get("skills"))]
+
+
+def skill_reply(status: int, message: str, **extra: Any) -> tuple[int, dict[str, Any]]:
+    from mush.tomledit import _err
+    return status, {"ok": status < 300, "errors": [] if status < 300 else [_err("skill", message)], **extra}
+
+
+def skill_name_ok(name: Any) -> bool:
+    """A new skill name follows the Agent Skills spec. Old skills with other names still load; only new names are checked."""
+    from mush.tomledit import SKILL_NAME
+    return (isinstance(name, str) and 1 <= len(name) <= 64 and SKILL_NAME.fullmatch(name) is not None
+            and "anthropic" not in name and "claude" not in name)
+
+
+def skill_slug(text: str) -> str:
+    """Any text as a spec skill name: lowercase letters, digits and single '-'."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:64].strip("-")
+
+
+def project_slug(base: Path) -> str:
+    """The folder that holds the toml, as a spec skill name part (for the customize name)."""
+    return skill_slug(base.resolve().name) or "project"
+
+
+def set_front_name(text: str, name: str) -> str:
+    """The SKILL.md text with the `name:` line of the front matter set to `name`. Only that line changes. No front matter,
+    or no `name:` line in it: the text stays as it is."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return text
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return text
+        if re.match(r"name\s*:", lines[i]):
+            eol = lines[i][len(lines[i].rstrip("\r\n")):]
+            lines[i] = f"name: {name}{eol}"
+            return "".join(lines)
+    return text
+
+
+def skill_text_name(text: str) -> str | None:
+    """The `name:` value of the front matter of a SKILL.md text; None when there is no front matter or no such line."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return None
+        found = re.match(r"name\s*:\s*(.*)$", line)
+        if found:
+            return found.group(1).strip().strip("\"'")
+    return None
+
+
+def skill_text_error(text: Any, check_name: bool = False) -> str | None:
+    """Why a SKILL.md text from the page is refused (None when it is fine). Same rules as a new skill: not empty, at most
+    SKILL_TEXT_MAX. `check_name`: a `name:` in the front matter must stay a valid spec name (SKILL_NAME)."""
+    from mush.tomledit import SKILL_NAME_HINT
+    if not isinstance(text, str) or not text.strip():
+        return "text: the skill text must not be empty"
+    if len(text.encode("utf-8")) > SKILL_TEXT_MAX:
+        return f"text: at most {SKILL_TEXT_MAX // 1024} KB"
+    name = skill_text_name(text) if check_name else None
+    if name is not None and not skill_name_ok(name):
+        return f"text: the front matter {SKILL_NAME_HINT}"
+    return None
+
+
+def skill_customize(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Copy a mush or global skill folder to skills/<skill>-<project>-adapted/ next to the toml; never write anywhere else."""
+    from mush.tomledit import LOCK, NAME, SKILL_NAME_HINT, atomic_write, read_file, save, verify_write
+    from mush.ui.common import inside
+    base, ref = path.parent, payload.get("ref")
+    folder, source = skill_dir(ref, base)
+    if folder is None:
+        return skill_reply(404, f"no skill '{ref}'")
+    if source == "project":
+        return skill_reply(422, "this skill is already in this project")
+    new_name = skill_slug(f"{folder.name}-{project_slug(base)}-adapted")
+    dest = inside(base, f"skills/{new_name}")
+    if dest is None or not NAME.fullmatch(folder.name) or not skill_name_ok(new_name):
+        return skill_reply(422, f"the new name '{new_name}' does not fit: {SKILL_NAME_HINT}")
+    new_ref = "project:" + new_name
+    edited = payload.get("text")  # the edited SKILL.md from the page; the original text is copied when it is not given
+    if edited is not None:
+        edited = edited.replace("\r\n", "\n") if isinstance(edited, str) else edited
+        problem = skill_text_error(edited)
+        if problem:
+            return skill_reply(422, problem)
+    if dest.exists():
+        return skill_reply(409, f"skills/{new_name} exists already; open it instead", exists=True, ref=new_ref, name=new_name)
+    verify_write()
+    shutil.copytree(folder, dest)
+    md = dest / "SKILL.md"
+    try:
+        old = md.read_bytes().decode("utf-8")
+        new = set_front_name(edited if edited is not None else old, new_name)
+        if new != old:
+            atomic_write(md, new.encode("utf-8"))
+    except (OSError, UnicodeDecodeError):
+        pass  # not readable as text: the copy stays as it is
+    with LOCK:
+        raw, bom, text = read_file(path)
+        result = swap_skill(text, path.parent, ref, new_ref, payload.get("agent"))
+        if not result.ok:
+            shutil.rmtree(dest, ignore_errors=True)
+            return result.status, {"ok": False, "errors": result.errors}
+        save(path, raw, bom, result.text or text)
+    return skill_reply(200, "", ref=new_ref, name=new_name)
+
+
+def swap_skill(text: str, base: Path, ref: str, new_ref: str, agent: Any) -> Result:
+    """The text after a customize: `new_ref` takes the place of `ref` in `[skills].use` (when it was there) and in the
+    skills of `agent` (when it had it). `ref` stays in `use` while another agent still uses it. Nothing is written."""
+    from mush.tomledit import Result, _names, parse_text
+    from mush.ui.common import skills_use
+    from mush.ui.forms import run_op
+    data = parse_text(text).data
+    use = skills_use(data)
+    spec = (data.get("agents", {}).get(agent) or {}) if isinstance(agent, str) and isinstance(data.get("agents"), dict) else {}
+    swap_agent = ref in _names(spec.get("skills"))
+    cur = text
+    if ref not in use and not swap_agent:
+        return Result(True, 200, [], text)
+    steps = [("skills", "", {"spec": {"use": [*use, new_ref]}})]
+    if swap_agent:
+        skills = list(dict.fromkeys(new_ref if s == ref else s for s in _names(spec.get("skills"))))
+        comment = parse_text(text).blocks["agents"][agent].comment  # an edit without a comment would drop it
+        steps.append(("agents", agent, {"spec": {**spec, "skills": skills}, "comment": comment}))
+    for sec, name, payload in steps:
+        result = run_op(cur, sec, "edit", name, payload, base)
+        if not result.ok:
+            return result
+        cur = result.text or cur
+    if ref in use and not skill_users(parse_text(cur).data, ref):
+        result = run_op(cur, "skills", "edit", "", {"spec": {"use": [u for u in skills_use(parse_text(cur).data) if u != ref]}}, base)
+        if not result.ok:
+            return result
+        cur = result.text or cur
+    return Result(True, 200, [], cur)
+
+
+HISTORY_ID = re.compile(r"\d{8}T\d{6}Z")
+
+
+NEW_SKILL = ("---\nname: {name}\ndescription: Say in one line when to use this skill.\n---\n\n"
+             "# {name}\n\nWrite the steps here.\n")
+
+
+SKILL_TEXT_MAX = 256 * 1024  # the largest SKILL.md the new-skill dialog may write
+
+
+def skill_new(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Create skills/<name>/SKILL.md next to the toml, with a front matter template."""
+    from mush.tomledit import LOCK, SKILL_NAME_HINT, atomic_write, parse_text, read_file, save
+    from mush.ui.common import inside, skills_use
+    from mush.ui.forms import run_op
+    name = payload.get("name")
+    dest = inside(path.parent, f"skills/{name}") if skill_name_ok(name) else None
+    if dest is None:
+        return skill_reply(422, SKILL_NAME_HINT)
+    if dest.exists():
+        return skill_reply(409, f"skills/{name} exists already", exists=True, ref="project:" + name)
+    text = payload.get("text")  # the SKILL.md text from the dialog; the template when it is not given
+    if text is None:
+        text = NEW_SKILL.format(name=name)
+    if not isinstance(text, str) or not text.strip():
+        return skill_reply(422, "text: the skill text must not be empty")
+    if len(text.encode("utf-8")) > SKILL_TEXT_MAX:
+        return skill_reply(422, f"text: at most {SKILL_TEXT_MAX // 1024} KB")
+    atomic_write(dest / "SKILL.md", text.encode("utf-8"))
+    with LOCK:  # a new project skill is chosen for the project right away
+        raw, bom, text = read_file(path)
+        use = skills_use(parse_text(text).data)
+        result = run_op(text, "skills", "edit", "", {"spec": {"use": [*use, "project:" + name]}}, path.parent)
+        if not result.ok:
+            shutil.rmtree(dest, ignore_errors=True)
+            return result.status, {"ok": False, "errors": result.errors}
+        save(path, raw, bom, result.text or text)
+    return skill_reply(200, "", ref="project:" + name)
+

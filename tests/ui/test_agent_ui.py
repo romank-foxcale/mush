@@ -4,20 +4,15 @@ from __future__ import annotations
 
 import copy
 import http.client
-import importlib.util
 import json
 import shutil
-import sys
 import threading
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).parent
-spec = importlib.util.spec_from_file_location("agent_ui_server", HERE / "server.py")
-server = importlib.util.module_from_spec(spec)
-sys.modules["agent_ui_server"] = server  # dataclasses look the module up here
-spec.loader.exec_module(server)
+from tests.ui import support as server
 
 MOCK = (HERE / "mock_mush.toml").read_bytes().decode("utf-8")
 
@@ -44,11 +39,11 @@ def payload(sec: str, name: str, text: str = MOCK, **change) -> dict:
 
 
 def edit(sec: str, name: str, text: str = MOCK, **change):
-    return server.run_op(text, sec, "edit", name, payload(sec, name, text, **change))
+    return server.run_op(text, sec, "edit", name, payload(sec, name, text, **change), HERE)
 
 
 def add(sec: str, name: str, new_spec: dict, text: str = MOCK, comment: str = ""):
-    return server.run_op(text, sec, "add", name, {"name": name, "spec": new_spec, "comment": comment})
+    return server.run_op(text, sec, "add", name, {"name": name, "spec": new_spec, "comment": comment}, HERE)
 
 
 @pytest.fixture
@@ -63,7 +58,7 @@ def toml_file(tmp_path: Path) -> Path:
 def test_mock_is_valid_and_has_the_four_sections():
     parsed = server.parse_text(MOCK)
     assert parsed.problem is None and "\r" not in MOCK
-    assert {"claude", "gpt", "sonnet", "cursor"} <= set(parsed.data["models"])
+    assert {"claude", "gpt-headroom", "sonnet", "cursor"} <= set(parsed.data["models"])
     assert "roles" not in parsed.data and "planner" in parsed.data["agents"] and "reviewer" in parsed.data["agents"]
     assert set(parsed.data["style"]) == {"to_agents", "to_user"} and list(parsed.data["flows"]) == ["build"]
     assert server.check(parsed.data) == []
@@ -85,7 +80,7 @@ def test_round_trip_with_no_change_is_byte_identical(toml_file):
 
 # --- models -------------------------------------------------------------------------------------------------
 def test_model_edit_changes_only_its_block_and_keeps_comments():
-    result = edit("models", "gpt", escalate={"effort": "max"})
+    result = edit("models", "gpt-headroom", escalate={"effort": "max"})
     assert result.ok, result.errors
     assert changed(MOCK, result.text) == [('escalate = { effort = "xhigh" }\n', 'escalate = { effort = "max" }\n')]
     result = edit("models", "claude", effort="high")  # the trailing comment keeps its column
@@ -93,21 +88,21 @@ def test_model_edit_changes_only_its_block_and_keeps_comments():
 
 
 def test_model_rename_updates_the_agents_that_name_it():
-    result = edit("models", "gpt", new_name="codex-main")
+    result = edit("models", "gpt-headroom", new_name="codex-main")
     assert result.ok, result.errors
     pairs = changed(MOCK, result.text)
-    assert pairs[0] == ("[models.gpt]\n", "[models.codex-main]\n")
-    assert len(pairs) == 1 + 5  # the header, planner, propose, reviewer, assess, judge
+    assert pairs[0] == ("[models.gpt-headroom]\n", "[models.codex-main]\n")
+    assert len(pairs) == 3  # the header and the two nodes
     after = server.parse_text(result.text).data
-    assert after["agents"]["reviewer"]["model"] == ["codex-main", "codex-main", "cursor"]
-    assert after["agents"]["planner"]["model"] == "codex-main" and server.check(after) == []
+    assert after["flows"]["build"]["nodes"][5]["model"] == ["codex-main", "codex-main", "cursor"]
+    assert after["flows"]["build"]["nodes"][1]["model"] == "codex-main" and server.check(after) == []
 
 
 def test_model_delete_is_refused_while_an_agent_names_it(toml_file):
     before = toml_file.read_bytes()
-    status, body = server.apply(toml_file, "models", "delete", "sonnet", {}, dry=False)
-    assert status == 409 and body["used_by"] == {"agents": ["triage", "note", "digest"]}
-    assert "triage, note, digest" in body["errors"][0]["message"] and toml_file.read_bytes() == before
+    status, body = server.apply(toml_file, "models", "delete", "gpt-headroom", {}, dry=False)
+    assert status == 409 and body["used_by"] == {"agents": [], "flows": ["build"]}
+    assert "flows: build" in body["errors"][0]["message"] and toml_file.read_bytes() == before
 
 
 def test_model_checks_still_apply():
@@ -138,8 +133,9 @@ def test_the_first_block_of_a_section_goes_before_repos():
 def test_a_write_agent_needs_claude_or_codex_models():
     bad = edit("agents", "writer", model="cursor")
     assert not bad.ok and bad.status == 422
-    assert any("cannot write" in e["message"] and e["field"] == "tools" for e in bad.errors)
-    assert edit("agents", "writer", model=["claude", "gpt"]).ok
+    assert any("cannot write" in e["message"] and e["field"] == "model" for e in bad.errors)
+    assert not edit("agents", "writer", model=["claude", "gpt-headroom"]).ok
+    assert edit("agents", "writer", model="winner").ok
     assert not edit("agents", "debugger", model=["claude", "cursor"]).ok
     assert edit("agents", "planner", model="cursor").ok  # a read agent may use cursor
 
@@ -158,29 +154,29 @@ def test_agent_rename_updates_the_flow_nodes():
     assert result.ok, result.errors
     pairs = changed(MOCK, result.text)
     assert len(pairs) == 2 and pairs[0][1].startswith("[agents.coder]")
-    assert pairs[1] == ('  { id = "write", agent = "writer", gate = true, x = 640, y = 120 },\n',
-                        '  { id = "write", agent = "coder", gate = true, x = 640, y = 120 },\n')
+    assert pairs[1] == ('  { id = "write", agent = "writer", model = "claude", gate = true, x = 660, y = 140 },\n',
+                        '  { id = "write", agent = "coder", model = "claude", gate = true, x = 660, y = 140 },\n')
 
 
 def test_agent_keys_are_written_in_order_and_checked():
-    result = add("agents", "sec", {"model": ["gpt", "claude"], "prompt": "builtin:security", "skills": ["lean-code"],
+    result = add("agents", "sec", {"model": ["gpt-headroom", "claude"], "prompt": "builtin:review", "skills": ["lean-code"],
                                    "output": "SEVERITY:", "tools": "read", "style": "user"})
     assert result.ok, result.errors
     assert server.block_text(result.text, "agents", "sec") == (
-        '[agents.sec]\nmodel  = ["gpt", "claude"]\nprompt = "builtin:security"\nskills = ["lean-code"]\n'
+        '[agents.sec]\nmodel  = ["gpt-headroom", "claude"]\nprompt = "builtin:review"\nskills = ["lean-code"]\n'
         'output = "SEVERITY:"\ntools  = "read"\nstyle  = "user"\n')
-    for bad in ({"model": "nobody", "prompt": "builtin:planner"}, {"model": "gpt", "prompt": "builtin:nope"},
-                {"model": "gpt", "prompt": "builtin:planner", "skills": ["nope"]},
-                {"model": "gpt", "prompt": "builtin:planner", "tools": "run"},
-                {"model": "gpt", "prompt": "builtin:planner", "style": "x"}):
+    for bad in ({"model": "nobody", "prompt": "builtin:planner"}, {"model": "gpt-headroom", "prompt": "builtin:nope"},
+                {"model": "gpt-headroom", "prompt": "builtin:planner", "skills": ["nope"]},
+                {"model": "gpt-headroom", "prompt": "builtin:planner", "tools": "run"},
+                {"model": "gpt-headroom", "prompt": "builtin:planner", "style": "x"}):
         assert not add("agents", "bad", bad).ok, bad
 
 
 def test_a_prompt_path_outside_the_folder_is_refused(tmp_path):
-    base = {"model": "gpt", "tools": "read"}
+    base = {"model": "gpt-headroom", "tools": "read"}
     for path in ("../x.md", "/etc/x.md", "C:/x.md", "~/x.md", "roles/../../x.md"):
         assert not add("agents", "p", {**base, "prompt": path}, MOCK).ok, path
-    assert add("agents", "p", {**base, "prompt": "roles/p.md"}).ok
+    assert not add("agents", "p", {**base, "prompt": "roles/p.md"}).ok  # the prompt must exist
     for rel in ("../x.md", "/tmp/x.md"):  # a file to write must also be inside the folder
         result = server.run_op(MOCK, "agents", "add", "p", {"name": "p", "spec": {**base, "prompt": rel}, "files": {rel: "x"}}, tmp_path)
         assert not result.ok and not result.writes
@@ -235,31 +231,31 @@ def test_flow_checks():
     flow = copy.deepcopy(server.parse_text(MOCK).data["flows"]["build"])
     nodes, edges = flow["nodes"], flow["edges"]
     assert any("does not exist" in m for m in flow_errors(edges=edges + [{"from": "end", "to": "nowhere"}]))
-    assert any("yes edge and one no edge" in m for m in flow_errors(edges=[e for e in edges if e.get("when") != "no"]))
-    assert any("exactly one start" in m for m in flow_errors(nodes=nodes + [{"id": "lonely", "end": True, "x": 0, "y": 0}]))
+    assert any("one yes arrow and exactly one no arrow" in m for m in flow_errors(edges=[e for e in edges if e.get("when") != "no"]))
+    assert any("exactly one Start" in m for m in flow_errors(nodes=nodes + [{"id": "second", "start": True}]))
     assert any("no agent 'ghost'" in m for m in flow_errors(nodes=[{**n, "agent": "ghost"} if n["id"] == "plan" else n for n in nodes]))
     assert any("used twice" in m for m in flow_errors(nodes=nodes + [dict(nodes[0])]))
-    assert any("loop must be" in m for m in flow_errors(nodes=[{**n, "loop": 101} if n["id"] == "review" else n for n in nodes]))
+    assert any("loop" in m for m in flow_errors(nodes=[{**n, "loop": 101} if n["id"] == "review" else n for n in nodes]))
     assert any("exactly one of" in m for m in flow_errors(nodes=[{**n, "end": True} if n["id"] == "plan" else n for n in nodes]))
 
 
 def test_flow_save_changes_only_its_block(toml_file):
     before = toml_file.read_text()
     new = payload("flows", "build")
-    new["spec"]["nodes"][0]["x"] = 60
-    new["spec"]["nodes"][3]["loop"] = 2
+    new["spec"]["nodes"][1]["x"] = 60
+    new["spec"]["nodes"][4]["loop"] = 2
     status, body = server.apply(toml_file, "flows", "edit", "build", new, dry=False)
     assert status == 200, body
     pairs = changed(before, toml_file.read_text())
-    assert pairs == [('  { id = "plan", agent = "planner", x = 40, y = 120 },\n', '  { id = "plan", agent = "planner", x = 60, y = 120 },\n'),
-                     ('  { id = "write", agent = "writer", gate = true, x = 640, y = 120 },\n',
-                      '  { id = "write", agent = "writer", gate = true, loop = 2, x = 640, y = 120 },\n')]
+    assert pairs == [('  { id = "plan", agent = "planner", model = "gpt-headroom", x = 80, y = 120 },\n', '  { id = "plan", agent = "planner", model = "gpt-headroom", x = 60, y = 120 },\n'),
+                     ('  { id = "write", agent = "writer", model = "claude", gate = true, x = 660, y = 140 },\n',
+                      '  { id = "write", agent = "writer", model = "claude", gate = true, loop = 2, x = 660, y = 140 },\n')]
     added = server.run_op(before, "flows", "add", "fix", {"name": "fix", "spec": {
-        "nodes": [{"id": "a", "agent": "debugger", "x": 40, "y": 40}, {"id": "end", "end": True, "x": 240, "y": 40}],
+        "nodes": [{"id": "a", "start": True, "x": 40, "y": 40}, {"id": "end", "end": True, "x": 240, "y": 40}],
         "edges": [{"from": "a", "to": "end"}]}, "comment": "fix flow"})
     assert added.ok, added.errors
-    head = before.split("[repos]")[0] + "[flows.fix]".ljust(37) + "# fix flow\nnodes = [\n"
-    assert added.text.startswith(head + '  { id = "a", agent = "debugger", x = 40, y = 40 },')
+    head = before.split("[skills]")[0] + "[flows.fix] # fix flow\nnodes = [\n"
+    assert added.text.startswith(head + '  { id = "a", start = true, x = 40, y = 40 },')
     assert server.parse_text(added.text).blocks["flows"].keys() == {"build", "fix"}
 
 
@@ -274,8 +270,8 @@ def test_a_real_flows_table_is_never_touched():
 # --- files, the old shape, the API --------------------------------------------------------------------------
 def test_the_old_shape_gives_a_clear_error():
     old = '[agents]\nclaude = { cli = "claude", model = "m" }\n\n[roles]\nwrite = "claude"\n'
-    assert server.parse_text(old).problem == "old [agents] shape; convert it"
-    assert server.parse_text("[roles]\nwrite = 1\n").problem == "old [roles] shape; convert it"
+    assert "mush migrate" in server.parse_text(old).problem
+    assert "mush migrate" in server.parse_text("[roles]\nwrite = 1\n").problem
     result = server.run_op(old, "models", "add", "x", {"name": "x", "spec": {"cli": "claude", "model": "m"}})
     assert not result.ok and result.status == 422
 
@@ -288,7 +284,7 @@ def test_crlf_and_bom_are_kept(tmp_path):
     assert status == 200 and body["ok"], body
     after = path.read_bytes()
     assert after.startswith(server.BOM) and b"\n" not in after.replace(b"\r\n", b"")
-    status, _ = server.apply(path, "agents", "add", "neo", {"name": "neo", "spec": {"model": "gpt", "prompt": "builtin:judge"}}, dry=False)
+    status, _ = server.apply(path, "agents", "add", "neo", {"name": "neo", "spec": {"model": "gpt-headroom", "prompt": "builtin:judge"}}, dry=False)
     assert status == 200 and b"\n" not in path.read_bytes().replace(b"\r\n", b"")
     assert path.with_name("mush.toml.bak").read_bytes().startswith(server.BOM)
 
@@ -296,7 +292,7 @@ def test_crlf_and_bom_are_kept(tmp_path):
 def test_an_old_problem_does_not_block_other_edits_but_a_new_one_does(toml_file):
     text = MOCK.replace('prompt = "builtin:judge"', 'prompt = "builtin:nope"')
     assert server.check(server.parse_text(text).data)  # the file is already wrong
-    assert edit("models", "gpt", text, effort="high").ok
+    assert edit("models", "gpt-headroom", text, effort="high").ok
     before = toml_file.read_bytes()
     status, body = server.apply(toml_file, "models", "edit", "claude", payload("models", "claude", cli="cursor"), dry=False)
     assert status == 422 and toml_file.read_bytes() == before  # the writer would use a cursor model
@@ -332,15 +328,18 @@ def test_api_state_and_writes(live):
     assert status == 200 and b'id="tabs"' in page and all(f'data-tab="{t}"'.encode() in page for t in ("models", "agents", "style", "flow"))
     assert call("GET", "/api/version")[1]["version"]
     assert call("GET", "/api/prompt?path=builtin:planner")[1]["kind"] == "builtin"
-    new = {"name": "neo", "spec": {"model": ["gpt", "cursor"], "prompt": "builtin:review", "tools": "read"}, "base": state["base"]}
+    new = {"name": "neo", "spec": {"model": ["gpt-headroom", "cursor"], "prompt": "builtin:review", "tools": "read"}, "base": state["base"]}
     status, body = call("POST", "/api/agents?dry=1", new)
     assert status == 200 and body["dry"] and "[agents.neo]" in body["preview"] and "neo" not in path.read_text()
     status, body = call("POST", "/api/agents", new)
     assert status == 200 and any(a["name"] == "neo" for a in body["state"]["agents"])
-    assert call("DELETE", "/api/agents/writer")[0] == 409
-    assert call("DELETE", "/api/agents/neo")[0] == 200 and path.read_text() == MOCK
-    assert call("PUT", "/api/style", {"spec": {"to_agents": "none"}})[0] == 200
-    assert call("PUT", "/api/flows/none", {"spec": {"nodes": []}})[0] == 404
+    base = body['state']['base']
+    assert call("DELETE", "/api/agents/writer", {'base': base})[0] == 409
+    assert call("DELETE", "/api/agents/neo", {'base': base})[0] == 200 and path.read_text() == MOCK
+    base = server.digest(path.read_bytes())
+    assert call("PUT", "/api/style", {"spec": {"to_agents": "none"}, 'base': base})[0] == 200
+    base = server.digest(path.read_bytes())
+    assert call("PUT", "/api/flows/none", {"spec": {"nodes": []}, 'base': base})[0] == 404
 
 
 def test_api_refuses_foreign_requests(live):
@@ -357,7 +356,7 @@ def test_global_skills_read_two_roots_and_the_first_hides_the_second(tmp_path, m
         for name in names:
             (root / name).mkdir(parents=True)
             (root / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: from {root.name}\n---\n", encoding="utf-8")
-    monkeypatch.setenv("MUSH_UI_GLOBAL_SKILLS", f"{agents_root}{server.os.pathsep}{claude_root}")
+    monkeypatch.setenv("MUSH_GLOBAL_SKILLS", f"{agents_root}{server.os.pathsep}{claude_root}")
     (a_label, _), (c_label, _) = server.global_skills_roots()
     items = {(i["root"], i["name"]): i for i in server.skill_list(tmp_path) if i["source"] == "global"}
     assert len(items) == 4 and items[(a_label, "news")]["hidden_by"] == ""
@@ -367,5 +366,5 @@ def test_global_skills_read_two_roots_and_the_first_hides_the_second(tmp_path, m
     assert folder == agents_root / "news"
     folder, _ = server.skill_dir("global:only-c", tmp_path)
     assert folder == claude_root / "only-c"
-    monkeypatch.setenv("MUSH_UI_GLOBAL_SKILLS", str(agents_root))  # one root: no sub-group by root
+    monkeypatch.setenv("MUSH_GLOBAL_SKILLS", str(agents_root))  # one root: no sub-group by root
     assert {i["root"] for i in server.skill_list(tmp_path) if i["source"] == "global"} == {""}
