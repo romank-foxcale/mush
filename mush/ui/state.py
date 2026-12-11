@@ -79,12 +79,16 @@ def state(path: Path) -> dict[str, Any]:
                         "info": {k: style_info(values.get(k), path.parent) for k in STYLE_ORDER}}
     models = parsed.data.get("models") if isinstance(parsed.data.get("models"), dict) else {}
     out["adapt"] = {"writer": ADAPT_WRITER,
-                    "models": [{"name": n, "model": v.get("model", ""), "reason": runnable(v) or ""}
+                    "models": [{"name": n, "model": v.get("model", ""), "provider": v.get("cli", ""),
+                                "reason": runnable(v) or ""}
                                for n, v in models.items() if isinstance(v, dict)]}
     out["provider_logins"] = login_status()
     cached = cached_cursor_models(path)
     model_options = with_codex_list(with_cursor_list(model_list(models_for(parsed.data, catalog)), cached), cached_codex_models(path))
     model_options = with_claude_list(model_options, cached_claude_models(path))
+    from mush.ui.agent_design import provider_model_choices
+    out["assistant_models"] = [{k: v for k, v in item.items() if k != "_entry"}
+                               for item in provider_model_choices(path, parsed.data)]
     out["options"] = {"providers": {k: list(v) for k, v in PROVIDERS.items()},
                       "efforts": {k: list(v) for k, v in EFFORTS.items()},
                       "models": models_for(parsed.data, catalog),

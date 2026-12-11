@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, parse_text, read_file, require_base, save, verify_write, write_guard
-from mush.ui.adapt import adapt_api
+from mush.ui.adapt import AdaptError, adapt_api
+from mush.ui.agent_design import REVIEW_FORMAT, REVIEW_SCOPE, compile_agent, diagnostics, guide_text, start as agent_design_start
 from mush.ui.assist import assist_start
 from mush.ui.common import skills_use
 from mush.ui.forms import run_op
@@ -82,6 +83,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, (HERE / "icons" / parts[1]).read_bytes(), "image/png")
             if method == "GET" and parts == ["api", "version"]:
                 return self.reply(200, {"version": version()})
+            if method == "GET" and parts == ["api", "agent-design", "guide"]:
+                return self.reply(200, {"ok": True, "guide": guide_text()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
             if method == "POST" and parts == ["api", "cursor-models"]:
@@ -117,6 +120,19 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["api", "gate-assist"] and method == "POST":
                 payload = self.body(method)
                 return None if payload is None else self.reply(*assist_start(path, payload))
+            if parts == ["api", "agent-design", "diagnose"] and method == "POST":
+                payload = self.body(method)
+                if payload is None:
+                    return
+                try:
+                    body = compile_agent(path, payload.get("agent", ""), payload.get("spec"), payload.get("prompt"))
+                except (AdaptError, OSError, UnicodeDecodeError, KeyError, ValueError) as error:
+                    return self.reply(422, {"ok": False, "errors": [_err("agent", str(error))]})
+                return self.reply(200, {"ok": True, "errors": [], "diagnostics": diagnostics(body), "body": body,
+                                        "review_contract": REVIEW_SCOPE + "\n\n" + REVIEW_FORMAT})
+            if len(parts) == 3 and parts[:2] == ["api", "agent-design"] and method == "POST":
+                payload = self.body(method)
+                return None if payload is None else self.reply(*agent_design_start(path, parts[2], payload))
             if parts[:2] == ["api", "prompts"]:
                 payload = self.body(method)
                 if payload is None:

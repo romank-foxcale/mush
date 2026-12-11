@@ -29,7 +29,12 @@ REF = re.compile(r"[\w:./-]+")
 
 def split(path: Path) -> tuple[dict[str, str], str]:
     """(front matter, body) of a markdown file. The front matter is `key: value` lines between `---` lines."""
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    return split_text(path.read_text(encoding="utf-8"))
+
+
+def split_text(text: str) -> tuple[dict[str, str], str]:
+    """(front matter, body) of Markdown text, using the same small front-matter format as skill and role files."""
+    text = text.replace("\r\n", "\n")
     if not text.startswith("---\n"):
         return {}, text
     head, _, body = text[4:].partition("\n---\n")

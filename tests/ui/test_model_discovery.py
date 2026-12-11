@@ -43,13 +43,14 @@ def test_saved_cursor_list_replaces_stale_catalog_but_keeps_other_providers():
 
 def test_claude_discovery_saves_supported_aliases(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    import mush.sandbox
+    import subprocess
 
     path = tmp_path / "mush.toml"
     path.write_text("", encoding="utf-8")
-    monkeypatch.setattr(mush.sandbox, "find_engine", lambda *_: object())
-    monkeypatch.setattr(mush.sandbox, "ensure_image", lambda _: "image")
-    monkeypatch.setattr(mush.sandbox, "run", lambda *_: SimpleNamespace(killed=False, returncode=0, stdout='["opus", "sonnet"]'))
+    def run(argv, **kwargs):
+        assert argv[:2] == ["node", "-e"] and kwargs["cwd"] != str(tmp_path)
+        return SimpleNamespace(returncode=0, stdout='["opus", "sonnet"]')
+    monkeypatch.setattr(subprocess, "run", run)
     status, body = discover_claude(path)
     assert status == 200 and body["models"] == ["opus", "sonnet"]
     assert cached_claude_models(path) == ["opus", "sonnet"]
@@ -58,15 +59,13 @@ def test_claude_discovery_saves_supported_aliases(tmp_path, monkeypatch):
 
 def test_claude_discovery_does_not_replace_saved_list_on_error(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    import mush.sandbox
+    import subprocess
 
     path = tmp_path / "mush.toml"
     path.write_text("", encoding="utf-8")
     cache = tmp_path / ".mush" / "ui-claude-models.json"
     cache.parent.mkdir()
     cache.write_text('["opus"]', encoding="utf-8")
-    monkeypatch.setattr(mush.sandbox, "find_engine", lambda *_: object())
-    monkeypatch.setattr(mush.sandbox, "ensure_image", lambda _: "image")
-    monkeypatch.setattr(mush.sandbox, "run", lambda *_: SimpleNamespace(killed=False, returncode=1, stdout=""))
+    monkeypatch.setattr(subprocess, "run", lambda *_, **__: SimpleNamespace(returncode=1, stdout=""))
     assert discover_claude(path)[0] == 422
     assert cached_claude_models(path) == ["opus"]

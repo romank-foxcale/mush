@@ -421,6 +421,28 @@ Keys of an agent:
 - An api model may be the model of a text-only agent only: `judge`, the other judges, `triage`, `note`, `digest`, `learn`.
 - The planner (`draft`, `planner`) and the writer (`writer`, `test-first`) must not have the same model.
 
+### Writing prompts
+
+A prompt is the role contract: the outcome this agent owns, its authority and boundaries, the inputs it receives, its
+place in the flow, the evidence and stop conditions, and the reply contract. A skill is a reusable method. A prompt may
+say when and why to use a skill, but does not repeat how the skill works. Runtime facts stay in the input, collaboration
+and branching stay in the flow, read/write authority stays in `tools`, and shared presentation preferences stay in
+`[style]`. The packaged guide and template are in `mush/ui/static/prompt-guide.md` and in the Prompts tab of `mush ui`.
+
+The UI can draft a project prompt without saving it, report deterministic contradictions in the whole effective agent,
+ask a model to review the prompt, skills, tools, model, style and flow uses together, and evaluate the contract against
+the standard normal, insufficient-evidence, untrusted-instruction, outside-authority and conflicting-upstream scenarios.
+Assistant results are drafts and advice only; no helper changes a prompt, skill or setting until the person applies and
+saves it.
+
+UI assistants are not flow agents. They use a logged-in Claude, Codex or Cursor CLI on the host so they consume the
+person's provider subscription rather than an API key, and they do not require the container engine. Each call starts in
+a new empty temporary directory and is never given the workspace path. Claude runs with tools and customizations off;
+Codex runs ephemeral with its read-only sandbox and user configuration off; Cursor runs in ask mode with its sandbox in
+the empty workspace. Any observed tool call discards the reply. Cancellation or timeout kills the host process group.
+Configured API models are not offered for UI assistance. Normal agents and other run work keep their existing sandbox
+and gate execution rules below.
+
 ### Fallback
 
 A failed call must not stop a run when another model can do the job. `fallback` is a list of model entries to try after this model, in order. An entry has the same keys as a model, except `fallback` and `escalate`. mush names the entry `<model>/fallback<n>`; stats and run logs show that name.
