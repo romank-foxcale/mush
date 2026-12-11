@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import json
 import os
+import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -114,15 +116,11 @@ p.stdin.write(JSON.stringify({type:'control_request',request_id:'mush-models',re
 
 
 def discover_claude(path: Path) -> tuple[int, dict]:
-    from mush.sandbox import Call, Kind, SandboxError, ensure_image, find_engine, run
-    from mush.sandbox.logins import LoginError
-    from mush.tomledit import parse_text, read_file
     try:
-        data = parse_text(read_file(path)[2]).data
-        eng = find_engine(data.get("sandbox", {}).get("engine", "docker"))
-        result = run(Call(kind=Kind.COLLECT, command=["node", "-e", CLAUDE_MODELS_SCRIPT], image=ensure_image(eng),
-                          cli="claude", hosts=["api.anthropic.com", ".claude.ai", ".anthropic.com"], timeout=60), eng)
-        if result.killed or result.returncode != 0:
+        with tempfile.TemporaryDirectory(prefix="mush-ui-models-") as folder:
+            result = subprocess.run(["node", "-e", CLAUDE_MODELS_SCRIPT], cwd=folder, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+        if result.returncode != 0:
             raise ValueError("Claude model query failed")
         models = json.loads(result.stdout)
         if not isinstance(models, list) or not models or not all(isinstance(m, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", m) for m in models):
@@ -132,20 +130,16 @@ def discover_claude(path: Path) -> tuple[int, dict]:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(models), encoding="utf-8")
         return 200, {"ok": True, "models": models}
-    except (SandboxError, LoginError, ValueError, OSError):
-        return 422, {"ok": False, "errors": [{"message": "Could not load Claude models. Check the login, container, and network."}]}
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return 422, {"ok": False, "errors": [{"message": "Could not load Claude models. Check the host CLI subscription login and network."}]}
 
 
 def discover_codex(path: Path) -> tuple[int, dict]:
-    from mush.sandbox import Call, Kind, SandboxError, ensure_image, find_engine, run
-    from mush.sandbox.logins import LoginError
-    from mush.tomledit import parse_text, read_file
     try:
-        data = parse_text(read_file(path)[2]).data
-        eng = find_engine(data.get("sandbox", {}).get("engine", "docker"))
-        result = run(Call(kind=Kind.COLLECT, command=["node", "-e", CODEX_MODELS_SCRIPT], image=ensure_image(eng),
-                          cli="codex", hosts=["chatgpt.com", ".openai.com"], timeout=60), eng)
-        if result.killed or result.returncode != 0:
+        with tempfile.TemporaryDirectory(prefix="mush-ui-models-") as folder:
+            result = subprocess.run(["node", "-e", CODEX_MODELS_SCRIPT], cwd=folder, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+        if result.returncode != 0:
             raise ValueError("Codex model query failed")
         models = json.loads(result.stdout)
         if not isinstance(models, list) or not models or not all(isinstance(m, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", m) for m in models):
@@ -154,29 +148,21 @@ def discover_codex(path: Path) -> tuple[int, dict]:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(list(dict.fromkeys(models))), encoding="utf-8")
         return 200, {"ok": True, "models": models}
-    except (SandboxError, LoginError, ValueError, OSError):
-        return 422, {"ok": False, "errors": [{"message": "Could not load Codex models. Check the login, container, and network."}]}
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return 422, {"ok": False, "errors": [{"message": "Could not load Codex models. Check the host CLI subscription login and network."}]}
 
 
 def discover_cursor(path: Path, login: str) -> tuple[int, dict]:
-    from mush.sandbox import Call, Kind, SandboxError, ensure_image, find_engine, run
-    from mush.sandbox.call import CURSOR_HOSTS
-    from mush.sandbox.logins import LoginError
-    from mush.tomledit import parse_text, read_file
-
     try:
-        data = parse_text(read_file(path)[2]).data
-        engine_name = data.get("sandbox", {}).get("engine", "docker")
-        eng = find_engine(engine_name)
-        result = run(Call(kind=Kind.COLLECT, command=["cursor-agent", "models"], image=ensure_image(eng),
-                          cli="cursor", login=login or None, hosts=list(CURSOR_HOSTS), timeout=60), eng)
-        if result.killed or result.returncode != 0:
-            raise ValueError("Cursor could not list models. Check the login and container network.")
+        with tempfile.TemporaryDirectory(prefix="mush-ui-models-") as folder:
+            result = subprocess.run(["cursor-agent", "models"], cwd=folder, capture_output=True,
+                                    text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
+        if result.returncode != 0:
+            raise ValueError("Cursor could not list models. Check the host subscription login and network.")
         models = parse_cursor_models(result.stdout)
-        if not login:
-            cache = path.parent / ".mush" / "ui-cursor-models.json"
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps(models), encoding="utf-8")
+        cache = path.parent / ".mush" / "ui-cursor-models.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(models), encoding="utf-8")
         return 200, {"ok": True, "models": models}
-    except (SandboxError, LoginError, ValueError, OSError):
-        return 422, {"ok": False, "errors": [{"message": "Could not load Cursor models. Check the login, container, and network."}]}
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return 422, {"ok": False, "errors": [{"message": "Could not load Cursor models. Check the host CLI subscription login and network."}]}

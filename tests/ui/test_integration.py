@@ -1,11 +1,9 @@
 """Phase 3 contracts: disk conflicts, built-in flows, packaged helpers and CLI."""
 
 import json
-import subprocess
 import time
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +44,8 @@ def test_adapted_flow_can_be_saved_without_overriding_builtin(live):
     ('DELETE', '/api/skill?ref=project:debug', None),
     ('POST', '/api/flows/fix/customize', {}), ('PUT', '/api/mushers/roman', {}),
     ('DELETE', '/api/mushers/roman', None), ('PUT', '/api/workspace', {}), ('POST', '/api/flows/fix/builtin', {}),
+    ('POST', '/api/agent-design/diagnose', {}), ('POST', '/api/agent-design/prompt-author', {}),
+    ('POST', '/api/agent-design/agent-review', {}), ('POST', '/api/agent-design/agent-evaluate', {}),
 ])
 def test_every_write_requires_base(live, method, url, body):
     call, path = live
@@ -176,21 +176,15 @@ def test_gate_assistant_checks_its_draft_with_config(tmp_path):
 
 
 @pytest.mark.parametrize('helper', ['adapt', 'gate'])
-def test_helpers_use_agents_call_with_text_access(toml_file, monkeypatch, helper):
+def test_ui_helpers_use_host_subscription_cli(toml_file, monkeypatch, helper):
     seen = []
     monkeypatch.setattr(adapt, 'run_job', lambda job, work: work('unused'))
     monkeypatch.setattr(adapt, 'fetch_content', lambda url: 'Source text')
-    monkeypatch.setattr(adapt, 'container_problem', lambda cfg: None)
-    monkeypatch.setattr('mush.sandbox.find_engine', lambda name: 'engine')
-    monkeypatch.setattr('mush.sandbox.ensure_image', lambda eng: 'image')
-    def no_host(*args, **kwargs):
-        pytest.fail('the UI helper started a host process')
-    monkeypatch.setattr(subprocess, 'run', no_host)
-    monkeypatch.setattr(subprocess, 'Popen', no_host)
-    def call(cfg, eng, image, model, request):
-        seen.append((cfg.root, eng, image, model, request))
-        return SimpleNamespace(ok=True, text='---\nname: adapted\n---\nBody', error='')
-    monkeypatch.setattr(agents, 'call', call)
+    def host_run(job, spec, prompt, timeout):
+        seen.append((spec, prompt, timeout))
+        return '---\nname: adapted\n---\nBody'
+    monkeypatch.setattr('mush.ui.host_text.run', host_run)
+    monkeypatch.setattr(agents, 'call', lambda *args: pytest.fail('UI helper used the container agent runner'))
     monkeypatch.setattr(assist, 'assist_draft', lambda answer, repo, root: {'answer': answer})
     job = {'state': 'running'}
     if helper == 'adapt':
@@ -198,19 +192,17 @@ def test_helpers_use_agents_call_with_text_access(toml_file, monkeypatch, helper
     else:
         assist.assist_job(job, toml_file, '', {}, 'claude', 'Draft a gate')
     assert job['state'] == 'done' and len(seen) == 1
-    root, eng, image, model, request = seen[0]
-    assert (root, eng, image, model) == (toml_file.parent, 'engine', 'image', 'claude')
-    assert request.access is agents.Access.TEXT and request.trail is None
+    spec, prompt, timeout = seen[0]
+    assert spec['cli'] == 'claude' and spec['model'] == 'claude-opus-5-5'
+    assert prompt and timeout == adapt.ADAPT_TIMEOUT
 
 
 def test_cancelled_call_cannot_publish_a_draft(toml_file, monkeypatch):
     job = {'state': 'running'}
-    monkeypatch.setattr('mush.sandbox.find_engine', lambda name: 'engine')
-    monkeypatch.setattr('mush.sandbox.ensure_image', lambda eng: 'image')
     def call(*args):
         job['state'] = 'cancelled'
-        return SimpleNamespace(ok=True, text='late result')
-    monkeypatch.setattr(agents, 'call', call)
+        return 'late result'
+    monkeypatch.setattr('mush.ui.host_text.run', call)
     assert adapt.model_run(job, toml_file, 'claude', 'Prompt') is None
     assert job['state'] == 'cancelled'
 

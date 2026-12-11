@@ -195,9 +195,8 @@ def fetch_content(url: str) -> str:
 
 
 def runnable(spec: Any) -> str | None:
-    if not isinstance(spec, dict) or not isinstance(spec.get('model'), str):
-        return 'no model name'
-    return None
+    from mush.ui.host_text import problem
+    return problem(spec)
 
 
 def adapt_models(path: Path) -> dict[str, Any]:
@@ -254,7 +253,7 @@ def new_job(kind: str, label: str, model: str) -> tuple[dict[str, Any] | None, s
 
 
 def adapt_job(job: dict[str, Any], path: Path, url: str, spec: dict[str, Any], model: str, skill_text: str, name: str) -> None:
-    """Fetch the URL and call a model in a container. The draft stays in memory until saved."""
+    """Fetch the URL and call a host subscription model. The draft stays in memory until saved."""
     def work(folder: str) -> None:
         job["phase"] = "Reading " + url
         content = fetch_content(url)
@@ -351,33 +350,26 @@ ASSIST_LIST_CAP = 300        # entries of the file list
 
 
 def container_problem(config) -> str | None:
-    from mush import sandbox
-    try:
-        eng = sandbox.find_engine(config.data.get('sandbox', {}).get('engine', 'docker'))
-        if eng.run('info', timeout=3, check=False).returncode != 0:
-            return 'needs the container engine'
-    except (OSError, sandbox.SandboxError):
-        return 'needs the container engine'
-    return None
+    """Compatibility name: UI helpers now need a host subscription CLI, not a container."""
+    return None if any(runnable(spec) is None for spec in config.models.values()) else 'needs a logged-in subscription CLI model'
 
 
-def model_run(job: dict[str, Any], path: Path, model: str, prompt: str) -> str | None:
-    """Call a configured model through the sandbox with an empty text-only trail."""
-    from mush import agents, config, sandbox
+def model_run(job: dict[str, Any], path: Path, model: str, prompt: str, model_spec: dict[str, Any] | None = None) -> str | None:
+    """Call a UI assistant through a logged-in host CLI, never Docker or a direct API."""
+    from mush import config
+    from mush.ui.host_text import HostTextError, run
     cfg = config.load(path)
+    spec = dict(model_spec) if model_spec is not None else cfg.models.get(model)
+    if not isinstance(spec, dict):
+        raise AdaptError(f"unknown model '{model}'")
     if job['state'] == 'cancelled':
         return None
-    job['phase'] = 'Preparing the container'
+    job['phase'] = f"Starting {spec.get('cli', 'subscription')} on this computer"
     try:
-        eng = sandbox.find_engine(cfg.data.get('sandbox', {}).get('engine', 'docker'))
-        image = sandbox.ensure_image(eng)
         job['phase'] = 'The agent is thinking'
-        reply = agents.call(cfg, eng, image, model,
-                            agents.Request(prompt, access=agents.Access.TEXT, timeout=ADAPT_TIMEOUT))
-    except (OSError, sandbox.SandboxError, agents.AgentError) as error:
+        reply = run(job, spec, prompt, float(spec.get('timeout', ADAPT_TIMEOUT)))
+    except (HostTextError, ValueError, TypeError) as error:
         raise AdaptError(str(error)) from None
     if job['state'] == 'cancelled':
         return None
-    if not reply.ok:
-        raise AdaptError(reply.error)
-    return reply.text
+    return reply

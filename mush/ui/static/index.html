@@ -321,6 +321,7 @@
       <summary>Prompts</summary>
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
+      <button type="button" id="p-guide">Prompt-writing guide</button>
     </div>
     <div class="pgrid">
       <div class="panel plist">
@@ -881,6 +882,33 @@
   </form>
 </dialog>
 
+<dialog id="ddlg" style="width:min(820px, 96vw)">
+  <div style="padding:16px 20px">
+    <div class="dhead"><h3 id="d-title" style="margin:0">Agent design</h3></div>
+    <div class="hint" id="d-hint"></div>
+    <div id="d-err" class="err"></div>
+    <div id="d-controls">
+      <label for="d-model" id="d-model-label">Assistant model</label>
+      <select id="d-model"></select>
+      <div id="d-answers-wrap" class="hidden">
+        <label for="d-answers">Role design</label>
+        <textarea id="d-answers" style="min-height:150px" placeholder="Outcome, inputs, authority, boundaries, flow position, selected skills, evidence, stop conditions, and output contract."></textarea>
+      </div>
+      <div class="row"><button type="button" class="primary" id="d-run">Run</button><button type="button" id="d-cancel" class="hidden">Cancel</button></div>
+    </div>
+    <div id="d-progress" class="hint hidden"></div>
+    <h3 class="small" id="d-static-title">Deterministic diagnostics</h3>
+    <div id="d-static" class="hint"></div>
+    <details id="d-review-wrap" class="hidden" style="margin-top:12px">
+      <summary>What this review checks and asks the model</summary>
+      <pre id="d-review-contract" style="max-height:300px"></pre>
+    </details>
+    <h3 class="small" id="d-result-title">Result</h3>
+    <pre id="d-result" style="max-height:430px"></pre>
+    <div class="foot"><button type="button" id="d-apply" class="primary hidden">Put draft in editor</button><button type="button" id="d-close">Close</button></div>
+  </div>
+</dialog>
+
 <dialog id="skdlg" style="width:min(720px, 96vw)">
   <div style="padding:16px 20px">
     <div class="dhead">
@@ -959,6 +987,90 @@ async function api(method, url, body) {
   const json = await res.json().catch(() => ({ok: false, errors: [{message: "bad reply from the server"}]}));
   return {status: res.status, ...json};
 }
+
+// Prompt authoring, whole-agent review and scenario evaluation use logged-in host subscription CLIs.
+let dmode = "", dtarget = null, djob = null, dtimer = null, ddraft = null;
+const dIssues = (items) => (items || []).map((x) => `[${x.severity || "info"}] ${x.where || "agent"}: ${x.problem || ""}${x.fix ? "\n  Fix: " + x.fix : ""}`).join("\n\n") || "No deterministic issues found.";
+function fillAssistantModels(select) {
+  const choices = S.assistant_models || [];
+  select.replaceChildren(...choices.map((m) => {
+    const option = el("option", {value: m.key, text: m.label + (m.reason ? " (" + m.reason + ")" : "")});
+    option.disabled = !!m.reason;
+    return option;
+  }));
+  const first = choices.find((m) => !m.reason);
+  if (first) select.value = first.key;
+  return first;
+}
+async function dGuide() {
+  const res = await api("GET", "/api/agent-design/guide");
+  dmode = "guide"; dtarget = null; ddraft = null;
+  $("#d-title").textContent = "Writing a mush agent prompt";
+  $("#d-hint").textContent = "The role contract, skill boundary, template and review checklist.";
+  $("#d-controls").classList.add("hidden"); $("#d-static-title").classList.add("hidden"); $("#d-static").classList.add("hidden");
+  $("#d-result-title").textContent = "Guide"; $("#d-result").textContent = res.guide || "The guide could not be loaded.";
+  $("#d-apply").classList.add("hidden"); $("#d-err").textContent = ""; $("#ddlg").showModal();
+}
+async function dOpen(mode, target) {
+  dmode = mode; dtarget = target; ddraft = null;
+  const titles = {"prompt-author": "Draft role prompt", "agent-review": "Review whole agent", "agent-evaluate": "Test agent scenarios"};
+  $("#d-title").textContent = titles[mode];
+  $("#d-hint").textContent = mode === "prompt-author" ? "The assistant writes only a prompt draft. Skills and configuration are not changed." :
+    mode === "agent-review" ? "Static facts are checked first; a host subscription model then reviews semantic interactions. Docker and API keys are not used." :
+    "Runs the host subscription model once for each of five scenarios: normal work, insufficient evidence, untrusted instructions, outside authority and conflicting upstream instructions.";
+  $("#d-controls").classList.remove("hidden"); $("#d-static-title").classList.remove("hidden"); $("#d-static").classList.remove("hidden");
+  $("#d-answers-wrap").classList.toggle("hidden", mode !== "prompt-author");
+  $("#d-review-wrap").classList.toggle("hidden", mode !== "agent-review");
+  $("#d-result-title").textContent = "Result"; $("#d-result").textContent = ""; $("#d-static").textContent = "Checking…";
+  $("#d-err").textContent = ""; $("#d-progress").classList.add("hidden"); $("#d-apply").classList.add("hidden");
+  $("#d-model-label").textContent = mode === "agent-evaluate" ? "Model under test" : "Assistant model";
+  const availableModel = fillAssistantModels($("#d-model"));
+  $("#d-run").disabled = !availableModel;
+  if (!availableModel) $("#d-err").textContent = "No runnable provider model is available.";
+  const configuredName = (Array.isArray(target.spec.model) ? target.spec.model[0] : target.spec.model) || (S.models[0] || {}).name;
+  const configured = (S.models.find((m) => m.name === configuredName) || {}).spec || {};
+  const kind = configured.cli ? "cli" : configured.api ? "api" : "";
+  const key = kind ? kind + ":" + configured[kind] + ":" + configured.model : "";
+  if (key && [...$("#d-model").options].some((o) => o.value === key && !o.disabled)) $("#d-model").value = key;
+  $("#ddlg").showModal();
+  const check = await api("POST", "/api/agent-design/diagnose", {agent: target.agent, spec: target.spec, prompt: target.prompt});
+  $("#d-static").textContent = check.ok ? dIssues(check.diagnostics) : (check.errors || []).map(message).join("; ");
+  $("#d-review-contract").textContent = check.review_contract || "";
+}
+function dStop(cancel) {
+  if (dtimer) { clearInterval(dtimer); dtimer = null; }
+  if (cancel && djob) api("DELETE", "/api/adapt/" + djob);
+  djob = null; $("#d-cancel").classList.add("hidden");
+  $("#d-run").disabled = !(S.assistant_models || []).some((m) => !m.reason); $("#d-progress").classList.add("hidden");
+}
+$("#d-run").addEventListener("click", async () => {
+  const payload = {agent: dtarget.agent, spec: dtarget.spec, prompt: dtarget.prompt, model: $("#d-model").value};
+  if (dmode === "prompt-author") payload.answers = $("#d-answers").value.trim();
+  $("#d-err").textContent = "";
+  const res = await api("POST", "/api/agent-design/" + dmode, payload);
+  if (!res.ok) { $("#d-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#d-static").textContent = dIssues(res.diagnostics); djob = res.id; $("#d-run").disabled = true;
+  $("#d-cancel").classList.remove("hidden"); $("#d-progress").classList.remove("hidden"); $("#d-progress").textContent = "Starting…";
+  dtimer = setInterval(async () => {
+    const id = djob, job = await api("GET", "/api/adapt/" + id);
+    if (id !== djob) return;
+    if (job.state === "running") { $("#d-progress").textContent = (job.phase || "Working") + "… " + job.seconds + "s"; return; }
+    dStop(false);
+    if (job.state === "failed") { $("#d-err").textContent = job.error || "Assistant failed."; return; }
+    if (job.state === "cancelled") return;
+    ddraft = job.draft; $("#d-result").textContent = JSON.stringify(job.draft, null, 2);
+    $("#d-apply").classList.toggle("hidden", dmode !== "prompt-author" || !job.draft || typeof job.draft.prompt !== "string");
+  }, 1000);
+});
+$("#d-cancel").addEventListener("click", () => dStop(true));
+$("#d-close").addEventListener("click", () => { dStop(true); $("#ddlg").close(); });
+$("#ddlg").addEventListener("close", () => dStop(true));
+$("#d-apply").addEventListener("click", () => {
+  if (!ddraft || !dtarget || !dtarget.editor) return;
+  const editor = dtarget.editor;
+  if (editor.value.trim() && editor.value !== dtarget.prompt && !confirm("Replace the current unsaved prompt draft?")) return;
+  editor.value = ddraft.prompt; editor.dispatchEvent(new Event("input")); $("#ddlg").close();
+});
 
 function el(tag, attrs = {}, ...kids) {
   const node = document.createElement(tag);
@@ -1442,8 +1554,15 @@ function renderAgents() {
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
         el("button", {text: "View", onclick: () => openAgent("edit", a.name, true)}), " ",
+        el("button", {text: "Diagnostics", onclick: () => openAgentDesign(a, "agent-review")}), " ",
+        el("button", {text: "Test", onclick: () => openAgentDesign(a, "agent-evaluate")}), " ",
         a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
   }
+}
+
+async function openAgentDesign(agent, mode) {
+  const info = await api("GET", "/api/prompt?path=" + encodeURIComponent(agent.spec.prompt || ""));
+  dOpen(mode, {agent: agent.name, spec: agent.spec, prompt: info.text || ""});
 }
 
 // --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
@@ -1750,9 +1869,14 @@ async function drawPrompt() {
   const sync = () => { const d = text.value !== pcur.text; save.disabled = !d; revert.disabled = !d; msg.textContent = ""; };
   text.addEventListener("input", sync);
   const rname = el("input", {type: "text", value: name});
+  const author = el("button", {text: "Draft with assistant", onclick: () => {
+    const agentName = item.users[0] || "draft";
+    const found = S.agents.find((a) => a.name === agentName);
+    dOpen("prompt-author", {agent: agentName, spec: found ? found.spec : {prompt: ref, tools: "read"}, prompt: text.value, editor: text});
+  }});
   main.append(el("h3", {text: name, style: "margin:4px 0"}), el("div", {class: "hint", text: "Project prompt: " + ref + ". " + users}),
     el("div", {class: "row"}, el("span", {class: "hint", text: "Name"}), rname,
-      el("button", {text: "Rename", onclick: () => renamePrompt(name, rname.value.trim())})),
+      el("button", {text: "Rename", onclick: () => renamePrompt(name, rname.value.trim())}), author),
     msg, text,
     el("div", {class: "foot", style: "justify-content:space-between"},
       el("button", {class: "danger", text: "Delete", onclick: () => deletePrompt(name, res.users)}),
@@ -1849,6 +1973,7 @@ async function deletePrompt(name, users) {
 }
 $("#p-filter").addEventListener("input", renderPrompts);
 $("#p-used").addEventListener("change", renderPrompts);
+$("#p-guide").addEventListener("click", dGuide);
 $("#p-new").addEventListener("click", async () => {
   const name = $("#p-newname").value.trim();
   const res = await api("POST", "/api/prompts", {name});
@@ -1965,11 +2090,12 @@ $("#nk-file").addEventListener("change", async () => {
   $("#nk-err").textContent = "";
   if (!$("#nk-name").value.trim()) $("#nk-name").value = f.name.replace(/\.(md|txt)$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 });
-// Adapt: the server fetches the URL and calls a model in a container; the draft goes into the editor, not to disk.
+// Adapt: the server fetches the URL and calls a host subscription CLI; the draft goes into the editor, not to disk.
 let adJob = null, adTimer = null;
 function fillRunnableModels(model) {   // the models of [models] that can run; the first one that can is the default
   model.replaceChildren(...S.adapt.models.map((m) => {
-    const o = el("option", {value: m.name, text: m.name + (m.reason ? " (" + m.reason + ")" : "")});
+    const detail = m.provider ? ` → ${m.model} (${m.provider} subscription)` : "";
+    const o = el("option", {value: m.name, text: m.name + detail + (m.reason ? " (" + m.reason + ")" : "")});
     o.disabled = !!m.reason;
     return o;
   }));
@@ -2809,7 +2935,7 @@ async function gsave() {
 }
 
 
-// Gate assistant: the server sends the answers and the repo files to a model in a container. The reply is a draft:
+// Gate assistant: the server sends the answers and repo text to a host subscription CLI. The reply is a draft:
 // targets for the cards, notes, and maybe a Dockerfile and a compose file that are written when the gate is saved.
 let gaJob = null, gaTimer = null, gaFiles = [];   // gaFiles: [{name, exists, text, write, over}]
 const GA_STACKS = ["Python", "Node/JavaScript/TypeScript", "Rust", "Go", ".NET", "Java/Kotlin", "Other"];
