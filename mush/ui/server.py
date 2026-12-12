@@ -253,7 +253,10 @@ class Handler(BaseHTTPRequestHandler):
             problem = skill_text_error(text, check_name=True)
             if problem:
                 return self.reply(*skill_reply(422, problem))
-            atomic_write(folder / "SKILL.md", text.encode("utf-8"))
+            with LOCK:
+                if "expected_text" in payload and (folder / "SKILL.md").read_text(encoding="utf-8") != payload["expected_text"]:
+                    return self.reply(*skill_reply(409, "The skill changed since the proposal was prepared; review it again."))
+                atomic_write(folder / "SKILL.md", text.encode("utf-8"))
             return self.reply(200, {"ok": True, "errors": []})
         with LOCK:
             users = skill_users(parse_text(read_file(path)[2]).data, ref)

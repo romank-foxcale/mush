@@ -178,6 +178,11 @@
   svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
   #flow-errors { margin-bottom:10px; }
+  .busy-indicator { display:flex; align-items:center; gap:8px; margin:6px 0; color:var(--muted); font-size:12px; }
+  .busy-indicator.hidden { display:none; }
+  .busy-spinner { width:15px; height:15px; border:2px solid #d9e1fa; border-top-color:var(--accent); border-radius:50%; animation:busyspin .8s linear infinite; flex:none; }
+  @keyframes busyspin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .busy-spinner, .nkbar div { animation-duration:2.5s; } }
   .nkbar { height:4px; background:#eef2ff; border-radius:2px; overflow:hidden; margin:6px 0 2px; }
   .nkbar div { height:100%; width:30%; background:#4f6bed; border-radius:2px; animation:nkmove 1.2s ease-in-out infinite; }
   @keyframes nkmove { 0% { margin-left:-30%; } 100% { margin-left:100%; } }
@@ -200,6 +205,11 @@
   .plist .item .sm { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .plist .ph { margin:10px 0 2px; font-size:12px; font-weight:600; color:var(--muted); }
   textarea.ptext { min-height:420px; height:52vh; }
+  .evidence-editor { position:relative; line-height:0; }
+  .evidence-layer { position:absolute; top:1px; left:1px; overflow:hidden; pointer-events:none; z-index:1; }
+  .evidence-content { box-sizing:border-box; white-space:pre-wrap; overflow-wrap:break-word;
+    font:12.5px/1.5 ui-monospace, Consolas, monospace; padding:5px 8px; color:transparent; }
+  .evidence-layer mark { color:transparent; background:rgba(255, 202, 40, .58); border-radius:2px; }
   .vrow { display:flex; gap:6px; align-items:center; padding:3px 0; border-bottom:1px solid var(--line); }
   .vrow .when { flex:1; font:12.5px ui-monospace, Consolas, monospace; }
   pre.diff div { display:block; width:100%; }
@@ -329,7 +339,10 @@
         <div class="row"><input type="text" id="p-filter" placeholder="Filter prompts…" style="flex:1"><select id="p-used" title="Show prompts by use" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used</option><option value="unused">Not used</option></select></div>
         <div id="p-list"></div>
       </div>
-      <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
+      <div>
+        <button type="button" id="p-review-back" class="hidden" style="margin-bottom:10px">Back to diagnostics</button>
+        <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
+      </div>
     </div>
     </details>
   </section>
@@ -341,7 +354,10 @@
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
-    <div id="k-list"></div>
+    <table id="k-list">
+      <thead><tr><th scope="col">Use</th><th scope="col">Skill</th><th scope="col">Description</th><th scope="col">Agents</th><th scope="col"></th></tr></thead>
+      <tbody id="k-rows"></tbody>
+    </table>
   </section>
 
   <section class="tab hidden" id="tab-repos">
@@ -615,6 +631,7 @@
           <div class="hact"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button><div class="warn vreason hidden" id="a-reason"></div></div>
         </div>
         <div id="a-general" class="err"></div>
+        <div id="a-diagnostics" class="hidden"></div>
         <fieldset class="vf">
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
@@ -655,6 +672,7 @@
         </details>
         </fieldset>
         <div class="foot">
+          <button type="button" id="a-back-review" class="hidden">Back to diagnostics</button>
           <button type="button" class="vonly" id="a-close">Close</button>
           <button type="button" class="eonly" id="a-cancel">Cancel</button>
           <button type="button" class="eonly primary" id="a-save">Save</button>
@@ -873,6 +891,7 @@
         </details>
         </fieldset>
         <div class="foot">
+          <button type="button" id="g-back-review" class="hidden">Back to diagnostics</button>
           <button type="button" class="vonly" id="g-close">Close</button>
           <button type="button" class="eonly" id="g-cancel">Cancel</button>
           <button type="button" class="eonly primary" id="g-save">Save</button>
@@ -896,8 +915,9 @@
       </div>
       <div class="row"><button type="button" class="primary" id="d-run">Run</button><button type="button" id="d-cancel" class="hidden">Cancel</button></div>
     </div>
-    <div id="d-progress" class="hint hidden"></div>
-    <h3 class="small" id="d-static-title">Deterministic diagnostics</h3>
+    <div id="d-progress" class="busy-indicator hidden" role="status" aria-live="polite"><span class="busy-spinner" aria-hidden="true"></span><span id="d-progress-text"></span></div>
+    <h3 class="small" id="d-static-title">Automatic checks</h3>
+    <div id="d-static-explanation" class="hint">Mush checks the agent for specific, known problems. No assistant is needed.</div>
     <div id="d-static" class="hint"></div>
     <details id="d-review-wrap" class="hidden" style="margin-top:12px">
       <summary>What this review checks and asks the model</summary>
@@ -905,7 +925,8 @@
     </details>
     <h3 class="small" id="d-result-title">Result</h3>
     <pre id="d-result" style="max-height:430px"></pre>
-    <div class="foot"><button type="button" id="d-apply" class="primary hidden">Put draft in editor</button><button type="button" id="d-close">Close</button></div>
+    <div id="d-review-results" class="hidden"></div>
+    <div class="foot"><button type="button" id="d-show-agent" class="hidden">Show in agent</button><button type="button" id="d-apply" class="primary hidden">Put draft in editor</button><button type="button" id="d-close">Close</button></div>
   </div>
 </dialog>
 
@@ -923,6 +944,7 @@
     <div class="hint" id="sk-files" style="margin-top:6px"></div>
     <div class="foot">
       <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
+      <button type="button" id="sk-back-review" class="hidden">Back to diagnostics</button>
       <button type="button" class="vonly" id="sk-close">Close</button>
       <button type="button" class="eonly" id="sk-cancel">Cancel</button>
       <button type="button" class="eonly primary" id="sk-save">Save</button>
@@ -989,8 +1011,347 @@ async function api(method, url, body) {
 }
 
 // Prompt authoring, whole-agent review and scenario evaluation use logged-in host subscription CLIs.
-let dmode = "", dtarget = null, djob = null, dtimer = null, ddraft = null;
-const dIssues = (items) => (items || []).map((x) => `[${x.severity || "info"}] ${x.where || "agent"}: ${x.problem || ""}${x.fix ? "\n  Fix: " + x.fix : ""}`).join("\n\n") || "No deterministic issues found.";
+let dmode = "", dtarget = null, djob = null, dtimer = null, ddraft = null, dstatic = [];
+let agentReview = null, dstartGeneration = 0;
+const reviewKey = (agent, builtin = false) => "mush-review:" + S.path + ":" + (builtin ? "builtin:" : "") + agent;
+function saveReview() {
+  if (!agentReview) return;
+  try { localStorage.setItem(reviewKey(agentReview.agent, agentReview.builtin), JSON.stringify(agentReview)); }
+  catch (_) { $("#d-err").textContent = "Could not save diagnostics in this browser."; }
+}
+function readReview(agent, builtin = false) {
+  try { return JSON.parse(localStorage.getItem(reviewKey(agent, builtin)) || "null"); } catch (_) { return null; }
+}
+function newIssue(issue, source) { return {...issue, source, status: "open", history: [{at: new Date().toISOString(), note: "Found"}]}; }
+function updateReview() {
+  if (!agentReview) agentReview = {agent: dtarget.agent, builtin: !!dtarget.builtin, issues: []};
+  const incoming = [...dstatic.map((x) => newIssue(x, "static")), ...((ddraft && ddraft.issues) || []).map((x) => newIssue(x, "model"))];
+  const previous = agentReview.issues || [];
+  for (const item of incoming) {
+    const old = previous.find((x) => x.source === item.source && x.where === item.where && x.problem === item.problem);
+    if (old) { item.history = old.history || []; item.history.push({at: new Date().toISOString(), note: "Found in a new review"}); }
+  }
+  // A new model review may word issues differently; retain old findings until individually re-evaluated.
+  agentReview.issues = [...incoming, ...previous.filter((x) => !incoming.some((y) => x.source === y.source && x.where === y.where && x.problem === y.problem))];
+  agentReview.verdict = ddraft?.verdict || ""; agentReview.strengths = ddraft?.strengths || [];
+  agentReview.model = $("#d-model").value; saveReview();
+}
+function renderReview() {
+  if (!agentReview) return;
+  const active = agentReview.issues.filter((x) => x.status !== "resolved");
+  const fixed = agentReview.issues.filter((x) => x.status === "resolved");
+  const staticIssues = active.filter((x) => x.source === "static"), modelIssues = active.filter((x) => x.source === "model");
+  $("#d-static-title").textContent = "Automatic checks (" + staticIssues.length + " open)";
+  issueCards($("#d-static"), staticIssues, true);
+  const results = $("#d-review-results"), model = el("div");
+  $("#d-result-title").textContent = "Assistant review (" + modelIssues.length + " open)";
+  results.replaceChildren(el("div", {class: "hint", text: "The assistant looks for additional design issues. Findings may overlap with automatic checks or with each other. Each card's actions apply only to that issue; a proposal may contain several edits."}),
+    ...(agentReview.verdict ? [el("strong", {text: "Verdict from last review: " + agentReview.verdict}),
+      el("div", {class: "hint", text: "This verdict reflects the last full review and does not change when individual issues are re-evaluated."})] :
+      [el("div", {class: "hint", text: "No assistant review has been run yet. Select a model and click Run."})]), model,
+    el("div", {class: "hint", text: "Findings and their history are saved in this browser. Re-evaluation checks saved changes."}));
+  if (agentReview.verdict || modelIssues.length) issueCards(model, modelIssues, true);
+  if (agentReview.strengths?.length) results.append(el("h4", {text: "Strengths"}), el("ul", {}, ...agentReview.strengths.map((x) => el("li", {text: x}))));
+  const history = el("details", {}, el("summary", {text: "Resolved issues (" + fixed.length + ")"}));
+  for (const x of fixed) history.append(el("div", {}, el("strong", {text: x.problem}), el("div", {class: "hint", text: (x.history || []).map((h) => h.at + " — " + h.note).join("; ")})));
+  results.append(history);
+  $("#d-review-results").classList.remove("hidden"); $("#d-result").classList.add("hidden");
+  $("#d-show-agent").classList.toggle("hidden", !active.length);
+}
+function showBusy(box, text) {
+  const label = el("span", {text});
+  box.replaceChildren(el("div", {class: "busy-indicator", role: "status", "aria-live": "polite"},
+    el("span", {class: "busy-spinner", "aria-hidden": "true"}), label));
+  return label;
+}
+async function recheckIssue(issue, button, progress) {
+  button.disabled = true; button.textContent = "Checking…";
+  const label = showBusy(progress, "Checking the saved settings…");
+  try {
+  await load();
+  const item = S.agents.find((a) => a.name === agentReview.agent) || (S.default_agents[agentReview.agent] ? {name: agentReview.agent, spec: S.default_agents[agentReview.agent]} : null);
+  if (!item) { progress.textContent = "The agent no longer exists."; return; }
+  const payload = {agent: item.name, spec: item.spec};
+  let outcome;
+  const startedAt = Date.now();
+  if (issue.source === "static") {
+    const res = await api("POST", "/api/agent-design/diagnose", payload);
+    if (!res.ok) outcome = {error: (res.errors || []).map(message).join("; ")};
+    else outcome = {resolved: !res.diagnostics.some((x) => x.where === issue.where && x.fix === issue.fix), explanation: "Deterministic checks re-run against saved settings."};
+  } else {
+    const res = await api("POST", "/api/agent-design/issue-recheck", {...payload, issue, model: agentReview.model || $("#d-model").value});
+    if (!res.ok) outcome = {error: (res.errors || []).map(message).join("; ")};
+    else {
+      let job;
+      do { await new Promise((resolve) => setTimeout(resolve, 1000)); job = await api("GET", "/api/adapt/" + res.id);
+        if (job.state === "running") label.textContent = (job.phase || "Re-evaluating") + "… " + (job.seconds || 0) + "s";
+      } while (job.state === "running");
+      outcome = job.state === "done" ? job.draft : {error: job.error || "Re-evaluation failed."};
+    }
+  }
+  if (outcome.error) { progress.textContent = outcome.error; return; }
+  issue.status = outcome.resolved ? "resolved" : "open";
+  (issue.history ||= []).push({at: new Date().toISOString(), note: "Finished in " + Math.round((Date.now() - startedAt) / 1000) + "s. " + (outcome.resolved ? "Resolved: " : "Still open: ") + outcome.explanation});
+  saveReview(); renderReview();
+  } catch (_) { progress.textContent = "Could not finish re-evaluation. Check the connection and try again."; }
+  finally { button.disabled = false; button.textContent = "Re-evaluate this issue"; }
+}
+async function assignCustomizedArtifact(kind, oldRef, newRef) {
+  await load();
+  const saved = agentReview.builtin ? null : S.agents.find((a) => a.name === agentReview.agent);
+  const spec = structuredClone(saved ? saved.spec : S.builtin_agents[agentReview.agent]);
+  if (!spec) throw new Error("The agent no longer exists.");
+  if (kind === "prompt") {
+    if (spec.prompt !== oldRef) throw new Error("The agent's prompt changed. Refresh diagnostics before continuing.");
+    spec.prompt = newRef;
+  } else {
+    const skills = spec.skills || [];
+    if (skills.includes(newRef) && !skills.includes(oldRef)) return;
+    if (!skills.includes(oldRef)) throw new Error("The agent no longer uses this skill. Refresh diagnostics before continuing.");
+    spec.skills = skills.map((ref) => ref === oldRef ? newRef : ref);
+  }
+  const name = saved ? agentReview.agent : adaptedName(agentReview.agent, S.agents.map((a) => a.name));
+  const res = await api(saved ? "PUT" : "POST", saved ? "/api/agents/" + encodeURIComponent(agentReview.agent) : "/api/agents",
+    {name, new_name: name, spec, comment: saved?.comment || ""});
+  if (!res.ok) throw new Error((res.errors || []).map(message).join("; ") || "Could not update the agent.");
+  agentReview.agent = name; agentReview.builtin = false; S = res.state; render();
+}
+async function customizeForFix(kind, ref, issue, box) {
+  const label = showBusy(box, "Creating a project copy…");
+  try {
+    let res;
+    if (kind === "prompt") {
+      const builtin = ref.slice("builtin:".length);
+      for (let n = 1; n <= 100; n++) {
+        const stem = builtin + adaptedSuffix();
+        const name = n === 1 ? stem : stem + "-v" + n;
+        res = await api("POST", "/api/prompts/customize", {builtin, name});
+        if (res.status !== 409 || !res.exists) break;
+      }
+    } else res = await api("POST", "/api/skill/customize", {ref, agent: agentReview.agent});
+    if (!res?.ok) throw new Error((res?.errors || []).map(message).join("; ") || "Could not create a project copy.");
+    label.textContent = "Selecting the project copy for this agent…";
+    try { await assignCustomizedArtifact(kind, ref, res.ref); }
+    catch (error) { throw new Error("Created " + res.ref + ", but could not select it for the agent: " + error.message); }
+    if (kind === "skill") issue.where = issue.where.split(ref).join(res.ref);
+    (issue.history ||= []).push({at: new Date().toISOString(), note: "Created and selected project copy " + res.ref});
+    saveReview();
+    await proposeFix(issue, box);
+  } catch (error) { box.textContent = error.message || "Could not create the project copy."; }
+}
+function issuePointsToPrompt(where, promptRef) {
+  const location = (where || "").toLowerCase(), ref = (promptRef || "").toLowerCase();
+  if (/\bprompt\b/.test(location)) return true;
+  if (!ref) return false;
+  // A reviewer may name the prompt by its path instead of calling it "prompt".
+  const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?:^|[^a-z0-9_./-])" + escaped + "(?=$|[^a-z0-9_./-])").test(location);
+}
+async function proposeFix(issue, box, feedback = "") {
+  if (box.dataset.busy === "true") return;
+  box.dataset.busy = "true";
+  const label = showBusy(box, "Preparing a proposal…");
+  try {
+  const agent = S.agents.find((a) => a.name === agentReview.agent) || {spec: S.default_agents[agentReview.agent] || {}};
+  const where = (issue.where || "").toLowerCase();
+  let kind, ref, original, url;
+  if (where.includes("skill")) {
+    const skill = (S.skill_items || []).find((x) => where.includes(x.ref.toLowerCase()));
+    if (skill) { kind = "skill"; ref = skill.ref; url = "/api/skill?ref=" + encodeURIComponent(ref); }
+  } else if (issuePointsToPrompt(where, agent.spec.prompt)) {
+    ref = agent.spec.prompt || "";
+    if (/^roles\/[a-zA-Z0-9_-]+\.md$/.test(ref)) { kind = "prompt"; url = pUrl(promptName(ref)); }
+  }
+  const copyKind = kind === "skill" && ref && !ref.startsWith("project:") ? "skill" :
+    issuePointsToPrompt(where, ref) && ref.startsWith("builtin:") ? "prompt" : "";
+  if (copyKind) {
+    box.replaceChildren(el("div", {text: "Create a project copy of " + ref + " and select it for this agent?"}),
+      el("button", {type: "button", class: "primary", text: "Yes", onclick: () => { box.querySelectorAll("button").forEach((button) => { button.disabled = true; }); customizeForFix(copyKind, ref, issue, box); }}), " ",
+      el("button", {type: "button", text: "No", onclick: () => { box.textContent = "No copy created."; }}));
+    return;
+  }
+  if (!url) { box.replaceChildren(el("div", {class: "hint", text: "Assistant fixes currently support project prompts and project skills."})); return; }
+  const source = await api("GET", url);
+  if (!source.text && source.text !== "") { box.textContent = (source.errors || []).map(message).join("; ") || "Cannot read the artifact."; return; }
+  original = source.text;
+  const start = await api("POST", "/api/agent-design/issue-fix", {agent: agentReview.agent, issue, artifact: original, artifact_kind: kind, artifact_ref: ref,
+    feedback, model: agentReview.model || $("#d-model").value});
+  if (!start.ok) { box.textContent = (start.errors || []).map(message).join("; "); return; }
+  let job;
+  do { await new Promise((resolve) => setTimeout(resolve, 1000)); job = await api("GET", "/api/adapt/" + start.id);
+    if (job.state === "running") label.textContent = (job.phase || "Preparing a proposal") + "… " + (job.seconds || 0) + "s";
+  } while (job.state === "running");
+  if (job.state !== "done") { box.textContent = job.error || "Proposal failed."; return; }
+  const changes = job.draft.changes;
+  const ranges = [];
+  for (const change of changes) {
+    const at = original.indexOf(change.before);
+    if (at < 0 || original.indexOf(change.before, at + 1) >= 0 || ranges.some(([a, b]) => at < b && at + change.before.length > a)) {
+      box.textContent = "The proposed passages were not unique or overlapped. No changes were made; request a new proposal."; return;
+    }
+    ranges.push([at, at + change.before.length]);
+  }
+  let current = original;
+  const users = kind === "prompt" ? (source.users || []) : ((S.skill_items || []).find((x) => x.ref === ref)?.users || []);
+  box.replaceChildren(el("div", {class: "hint", role: "status", text: "Finished in " + (job.seconds ?? 0) + "s."}),
+    el("div", {class: "hint", text: "Proposed changes to " + ref + ". Approve or reject each item; nothing is saved until you approve it." +
+    (users.length ? " Used by agents: " + users.join(", ") + "." : "")}));
+  for (const change of changes) {
+    const diff = el("pre", {class: "diff", style: "white-space:pre-wrap; max-height:260px"});
+    for (const line of change.before.split("\n")) diff.append(el("div", {class: "del", text: "− " + line}));
+    for (const line of change.after.split("\n")) diff.append(el("div", {class: "add", text: "+ " + line}));
+    const status = el("div", {class: "hint", role: "status"});
+    const approve = el("button", {type: "button", class: "primary", text: "Yes, apply", onclick: async () => {
+      const at = current.indexOf(change.before);
+      if (at < 0 || current.indexOf(change.before, at + 1) >= 0) { status.textContent = "This passage has changed. Request a new proposal."; return; }
+      approve.disabled = true;
+      const next = current.slice(0, at) + change.after + current.slice(at + change.before.length);
+      const saved = await api("PUT", url, {text: next, expected_text: current});
+      if (!saved.ok) { status.textContent = (saved.errors || []).map(message).join("; "); approve.disabled = false; return; }
+      current = next; reject.disabled = true; status.textContent = "Applied. Re-evaluate the issue to check whether it is resolved.";
+      (issue.history ||= []).push({at: new Date().toISOString(), note: "Applied proposed change: " + change.description}); saveReview();
+    }});
+    const reject = el("button", {type: "button", text: "No", onclick: () => { approve.disabled = true; reject.disabled = true; status.textContent = "Rejected; nothing was changed."; }});
+    box.append(el("div", {style: "margin:10px 0"}, el("strong", {text: change.description}), diff, approve, " ", reject, status));
+  }
+  const feedbackBox = el("textarea", {placeholder: "Describe how you want the proposal changed", rows: "3", style: "min-height:60px"});
+  box.append(el("label", {text: "Want a different approach?"}), feedbackBox,
+    el("button", {type: "button", text: "Revise proposal", onclick: () => {
+      const feedback = feedbackBox.value.trim();
+      if (feedback) proposeFix(issue, box, feedback);
+    }}));
+  } catch (_) { box.textContent = "Could not finish the proposal. Check the connection and try again."; }
+  finally { box.dataset.busy = "false"; }
+}
+async function backToReview(from) {
+  if (from === "agent" && JSON.stringify(acollect()) !== asnap && !confirm("Return to diagnostics? Unsaved agent changes will be lost.")) return;
+  if (from === "skill" && skDirty() && !confirm("Return to diagnostics? Unsaved skill changes will be lost.")) return;
+  if (from === "gate" && JSON.stringify(gcollect()) !== gsnap && !confirm("Return to diagnostics? Unsaved gate changes will be lost.")) return;
+  if (from === "prompt" && pDirty() && !confirm("Return to diagnostics? Unsaved prompt changes will be lost.")) return;
+  if (from === "agent") $("#adlg").close();
+  if (from === "skill") $("#skdlg").close();
+  if (from === "gate") $("#gdlg").close();
+  if (from === "prompt") $("#p-review-back").classList.add("hidden");
+  const item = S.agents.find((a) => a.name === agentReview.agent) || {name: agentReview.agent, spec: S.default_agents[agentReview.agent] || {}};
+  await dOpen("agent-review", {agent: item.name, spec: item.spec, prompt: "", builtin: !!agentReview.builtin}, true);
+}
+
+function issueCards(box, items, navigate = false) {
+  box.replaceChildren();
+  if (!items.length) { box.append(el("div", {class: "hint", text: "No issues found."})); return; }
+  items.forEach((issue) => {
+    const card = el("div", {style: "border:1px solid var(--border, #ccc); border-radius:6px; padding:10px; margin:8px 0"},
+      el("strong", {text: (issue.severity || "info").toUpperCase() + " · " + (issue.where || "agent")}),
+      el("div", {text: issue.problem || ""}),
+      ...(issue.evidence ? [el("div", {class: "hint", text: "Evidence: " + issue.evidence})] : []),
+      ...(issue.fix ? [el("div", {text: "Suggested fix: " + issue.fix})] : []));
+    if (navigate) {
+      card.append(el("button", {type: "button", text: "Show where", onclick: () => showIssue(issue)}), " ");
+      const progress = el("div");
+      const recheck = el("button", {type: "button", text: "Re-evaluate this issue", onclick: () => recheckIssue(issue, recheck, progress)});
+      card.append(recheck, " ");
+      const proposal = el("div");
+      card.append(el("button", {type: "button", text: "Propose fix for this issue", onclick: async (event) => {
+        const button = event.currentTarget; if (button.disabled) return;
+        button.disabled = true; button.textContent = "Preparing…";
+        try { await proposeFix(issue, proposal); } finally { button.disabled = false; button.textContent = "Propose fix for this issue"; }
+      }}), progress, proposal);
+      if (issue.history?.length > 1) card.append(el("div", {class: "hint", text: issue.history[issue.history.length - 1].note}));
+    }
+    box.append(card);
+  });
+}
+function markLocation(node, issue) {
+  node.scrollIntoView({behavior: "smooth", block: "center"}); node.focus();
+  const raw = issue.evidence || "";
+  const evidence = typeof node.value === "string" && node.value.includes(raw) ? raw : raw.trim().replace(/^[“"']|[”"']$/g, "");
+  const locate = () => {
+    if (!evidence || typeof node.value !== "string") return -1;
+    const start = issue.evidence_start, end = issue.evidence_end;
+    return Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start &&
+      node.value.slice(start, end) === evidence ? start : node.value.indexOf(evidence);
+  };
+  const offset = locate();
+  if (offset >= 0 && node.setSelectionRange) node.setSelectionRange(offset, offset + evidence.length);
+  let anchor = node;
+  if (node.tagName === "TEXTAREA") {
+    let wrap = node.closest(".evidence-editor");
+    if (!wrap) {
+      wrap = el("div", {class: "evidence-editor"});
+      node.before(wrap); wrap.append(node);
+      const layer = el("div", {class: "evidence-layer", "aria-hidden": "true"});
+      const content = el("div", {class: "evidence-content"});
+      layer.append(content); wrap.append(layer);
+      const syncScroll = () => { content.style.transform = `translate(${-node.scrollLeft}px, ${-node.scrollTop}px)`; };
+      node.addEventListener("scroll", syncScroll);
+      node.addEventListener("input", () => { if (wrap.paintEvidence) wrap.paintEvidence(); });
+      if (window.ResizeObserver) new ResizeObserver(() => {
+        layer.style.width = node.clientWidth + "px"; layer.style.height = node.clientHeight + "px"; syncScroll();
+      }).observe(node);
+    }
+    const layer = wrap.querySelector(".evidence-layer"), content = layer.firstElementChild;
+    wrap.paintEvidence = () => {
+      const pos = locate();
+      layer.style.width = node.clientWidth + "px"; layer.style.height = node.clientHeight + "px";
+      content.replaceChildren();
+      if (pos >= 0) content.append(document.createTextNode(node.value.slice(0, pos)),
+        el("mark", {text: node.value.slice(pos, pos + evidence.length)}), document.createTextNode(node.value.slice(pos + evidence.length)));
+      content.style.transform = `translate(${-node.scrollLeft}px, ${-node.scrollTop}px)`;
+      if (wrap.evidenceNote) wrap.evidenceNote.textContent = "• " + issue.problem + " Suggested fix: " + issue.fix +
+        (evidence && pos < 0 ? " Exact evidence is no longer present in this text." : "");
+    };
+    anchor = wrap;
+  }
+  const note = el("div", {class: "warn diagnostic-inline", text: "• " + issue.problem + " Suggested fix: " + issue.fix + (evidence && offset < 0 ? " Exact evidence was not found; locate it manually." : "")});
+  anchor.after(note);
+  if (anchor.paintEvidence) { anchor.evidenceNote = note; anchor.paintEvidence(); }
+  node.animate([{outline: "3px solid #f0a020"}, {outline: "3px solid transparent"}], {duration: 2400});
+}
+async function showIssue(issue) {
+  const where = (issue.where || "").toLowerCase();
+  $("#ddlg").close();
+  if (where.includes("gate")) {
+    const repo = (S.gates.repos || []).find((g) => where.includes(g.repo.toLowerCase()));
+    if (repo || S.gates.default) {
+      await openGate("edit", repo ? repo.repo : "", false);
+      if ($("#gdlg").open) { $("#g-back-review").classList.remove("hidden"); markLocation($("#g-targets"), issue); return; }
+    }
+  }
+  if (where.includes("skill")) {
+    const ref = (S.skill_items || []).find((x) => where.includes(x.ref.toLowerCase()));
+    if (ref) { await openSkill(ref.ref, true); $("#sk-back-review").classList.remove("hidden"); markLocation($("#sk-text"), issue); return; }
+  }
+  const agent = S.agents.find((a) => a.name === agentReview.agent) || {spec: S.default_agents[agentReview.agent] || {}};
+  if (issuePointsToPrompt(where, agent.spec.prompt)) {
+    const ref = agent.spec.prompt;
+    if (ref && (S.prompt_items || []).some((x) => x.ref === ref)) {
+      // Keep an already open draft intact, including when it belongs to this prompt.
+      if (psel !== ref && pDirty() && !confirm("This prompt has changes that are not saved. Leave without saving?")) {
+        $("#ddlg").showModal(); return;
+      }
+      $("#p-filter").value = ""; $("#p-used").value = "all";
+      location.hash = "#prompts"; showTab();
+      if (psel === ref && $("#p-text")) renderPrompts();
+      else { psel = ref; renderPrompts(); await drawPrompt(); }
+      const text = $("#p-text");
+      if (text && psel === ref) {
+        $("#p-review-back").classList.remove("hidden");
+        document.querySelectorAll("#p-main .diagnostic-inline").forEach((n) => n.remove());
+        markLocation(text, issue); return;
+      }
+    }
+  }
+  await openAgent("edit", agentReview.agent, false);
+  const field = where.includes("model") ? "#a-model" : where.includes("tool") || where.includes("access") ? "#a-tools" :
+    where.includes("output") ? "#a-output" : where.includes("style") ? "#a-style" : where.includes("skill") ? "#a-skills" : where.includes("job") ? "#a-jobs" : where.includes("prompt") ? "#a-text" : null;
+  if (field) markLocation($(field), issue);
+  else $("#a-general").textContent = "Location: " + (issue.where || "agent") + ". Navigate to the relevant tab to make this change.";
+}
+function showAgentReview() {
+  $("#a-diagnostics").classList.add("hidden");
+  $("#a-back-review").classList.toggle("hidden", !agentReview || agentReview.agent !== aedit.orig);
+  document.querySelectorAll("#adlg .diagnostic-inline, #skdlg .diagnostic-inline").forEach((n) => n.remove());
+}
 function fillAssistantModels(select) {
   const choices = S.assistant_models || [];
   select.replaceChildren(...choices.map((m) => {
@@ -1005,20 +1366,23 @@ function fillAssistantModels(select) {
 async function dGuide() {
   const res = await api("GET", "/api/agent-design/guide");
   dmode = "guide"; dtarget = null; ddraft = null;
+  $("#d-review-results").classList.add("hidden"); $("#d-result").classList.remove("hidden"); $("#d-show-agent").classList.add("hidden");
   $("#d-title").textContent = "Writing a mush agent prompt";
   $("#d-hint").textContent = "The role contract, skill boundary, template and review checklist.";
-  $("#d-controls").classList.add("hidden"); $("#d-static-title").classList.add("hidden"); $("#d-static").classList.add("hidden");
+  $("#d-controls").classList.add("hidden"); $("#d-static-title").classList.add("hidden"); $("#d-static-explanation").classList.add("hidden"); $("#d-static").classList.add("hidden");
   $("#d-result-title").textContent = "Guide"; $("#d-result").textContent = res.guide || "The guide could not be loaded.";
   $("#d-apply").classList.add("hidden"); $("#d-err").textContent = ""; $("#ddlg").showModal();
 }
-async function dOpen(mode, target) {
-  dmode = mode; dtarget = target; ddraft = null;
+async function dOpen(mode, target, restore = false) {
+  dmode = mode; dtarget = target; ddraft = null; dstatic = [];
+  $("#d-review-results").classList.add("hidden"); $("#d-result").classList.remove("hidden"); $("#d-show-agent").classList.add("hidden");
   const titles = {"prompt-author": "Draft role prompt", "agent-review": "Review whole agent", "agent-evaluate": "Test agent scenarios"};
   $("#d-title").textContent = titles[mode];
   $("#d-hint").textContent = mode === "prompt-author" ? "The assistant writes only a prompt draft. Skills and configuration are not changed." :
     mode === "agent-review" ? "Static facts are checked first; a host subscription model then reviews semantic interactions. Docker and API keys are not used." :
     "Runs the host subscription model once for each of five scenarios: normal work, insufficient evidence, untrusted instructions, outside authority and conflicting upstream instructions.";
-  $("#d-controls").classList.remove("hidden"); $("#d-static-title").classList.remove("hidden"); $("#d-static").classList.remove("hidden");
+  $("#d-controls").classList.remove("hidden"); $("#d-static-title").classList.remove("hidden"); $("#d-static-explanation").classList.remove("hidden"); $("#d-static").classList.remove("hidden");
+  $("#d-static-title").textContent = "Automatic checks";
   $("#d-answers-wrap").classList.toggle("hidden", mode !== "prompt-author");
   $("#d-review-wrap").classList.toggle("hidden", mode !== "agent-review");
   $("#d-result-title").textContent = "Result"; $("#d-result").textContent = ""; $("#d-static").textContent = "Checking…";
@@ -1033,11 +1397,19 @@ async function dOpen(mode, target) {
   const key = kind ? kind + ":" + configured[kind] + ":" + configured.model : "";
   if (key && [...$("#d-model").options].some((o) => o.value === key && !o.disabled)) $("#d-model").value = key;
   $("#ddlg").showModal();
+  if (mode === "agent-review" && (agentReview = readReview(target.agent, !!target.builtin))) {
+    renderReview();
+    if (agentReview.model && [...$("#d-model").options].some((o) => o.value === agentReview.model && !o.disabled)) $("#d-model").value = agentReview.model;
+    return;
+  }
   const check = await api("POST", "/api/agent-design/diagnose", {agent: target.agent, spec: target.spec, prompt: target.prompt});
-  $("#d-static").textContent = check.ok ? dIssues(check.diagnostics) : (check.errors || []).map(message).join("; ");
+  if (check.ok) { dstatic = check.diagnostics || []; if (mode === "agent-review") { agentReview = null; updateReview(); renderReview(); } else issueCards($("#d-static"), dstatic); }
+  else $("#d-static").textContent = (check.errors || []).map(message).join("; ");
+  if (mode !== "agent-review") $("#d-show-agent").classList.add("hidden");
   $("#d-review-contract").textContent = check.review_contract || "";
 }
 function dStop(cancel) {
+  dstartGeneration++;
   if (dtimer) { clearInterval(dtimer); dtimer = null; }
   if (cancel && djob) api("DELETE", "/api/adapt/" + djob);
   djob = null; $("#d-cancel").classList.add("hidden");
@@ -1047,21 +1419,41 @@ $("#d-run").addEventListener("click", async () => {
   const payload = {agent: dtarget.agent, spec: dtarget.spec, prompt: dtarget.prompt, model: $("#d-model").value};
   if (dmode === "prompt-author") payload.answers = $("#d-answers").value.trim();
   $("#d-err").textContent = "";
-  const res = await api("POST", "/api/agent-design/" + dmode, payload);
-  if (!res.ok) { $("#d-err").textContent = (res.errors || []).map(message).join("; "); return; }
-  $("#d-static").textContent = dIssues(res.diagnostics); djob = res.id; $("#d-run").disabled = true;
-  $("#d-cancel").classList.remove("hidden"); $("#d-progress").classList.remove("hidden"); $("#d-progress").textContent = "Starting…";
+  const generation = ++dstartGeneration;
+  $("#d-run").disabled = true; $("#d-progress").classList.remove("hidden"); $("#d-progress .busy-spinner").classList.remove("hidden"); $("#d-progress-text").textContent = "Starting…";
+  let res;
+  try { res = await api("POST", "/api/agent-design/" + dmode, payload); }
+  catch (_) { $("#d-err").textContent = "Could not start. Check the connection and try again."; dStop(false); return; }
+  if (generation !== dstartGeneration) { if (res.ok && res.id) api("DELETE", "/api/adapt/" + res.id); return; }
+  if (!res.ok) { $("#d-err").textContent = (res.errors || []).map(message).join("; "); dStop(false); return; }
+  dstatic = res.diagnostics || []; issueCards($("#d-static"), dstatic);
+  $("#d-show-agent").classList.toggle("hidden", dmode !== "agent-review" || !dstatic.length); djob = res.id; $("#d-run").disabled = true;
+  $("#d-cancel").classList.remove("hidden"); $("#d-progress").classList.remove("hidden"); $("#d-progress-text").textContent = "Starting…";
   dtimer = setInterval(async () => {
     const id = djob, job = await api("GET", "/api/adapt/" + id);
     if (id !== djob) return;
-    if (job.state === "running") { $("#d-progress").textContent = (job.phase || "Working") + "… " + job.seconds + "s"; return; }
+    if (job.state === "running") { $("#d-progress-text").textContent = (job.phase || "Working") + "… " + job.seconds + "s"; return; }
     dStop(false);
     if (job.state === "failed") { $("#d-err").textContent = job.error || "Assistant failed."; return; }
     if (job.state === "cancelled") return;
-    ddraft = job.draft; $("#d-result").textContent = JSON.stringify(job.draft, null, 2);
+    $("#d-progress .busy-spinner").classList.add("hidden");
+    $("#d-progress-text").textContent = "Finished in " + (job.seconds ?? 0) + "s.";
+    $("#d-progress").classList.remove("hidden");
+    ddraft = job.draft;
+    if (dmode === "agent-review" && ddraft) { updateReview(); renderReview(); }
+    else $("#d-result").textContent = JSON.stringify(job.draft, null, 2);
     $("#d-apply").classList.toggle("hidden", dmode !== "prompt-author" || !job.draft || typeof job.draft.prompt !== "string");
   }, 1000);
 });
+$("#d-show-agent").addEventListener("click", async () => {
+  if (!dtarget) return;
+  dStop(true); $("#ddlg").close();
+  await openAgent("edit", agentReview.agent, !!S.problem);
+});
+$("#p-review-back").addEventListener("click", () => backToReview("prompt"));
+$("#g-back-review").addEventListener("click", () => backToReview("gate"));
+$("#a-back-review").addEventListener("click", () => backToReview("agent"));
+$("#sk-back-review").addEventListener("click", () => backToReview("skill"));
 $("#d-cancel").addEventListener("click", () => dStop(true));
 $("#d-close").addEventListener("click", () => { dStop(true); $("#ddlg").close(); });
 $("#ddlg").addEventListener("close", () => dStop(true));
@@ -1530,19 +1922,30 @@ for (const id of ["#esc-other", "#esc-provider"]) $(id).addEventListener("input"
 // Tab 2: Agents
 // =====================================================================================================
 let aedit = null, aseq = 0, atimer = null, alastOk = false;
+const agentGroupsOpen = {"This project": true, "Built-in": true};
 
 function renderAgents() {
   $("#a-saved").textContent = S.saved.agents;
-  const configured = new Set(S.agents.map((a) => a.name));
-  const builtins = Object.entries(S.default_agents || {}).filter(([name]) => !configured.has(name))
+  const builtins = Object.entries(S.builtin_agents || {})
     .map(([name, spec]) => ({name, spec, comment: "Built-in", builtin: true}));
   const agents = [...S.agents, ...builtins];
   $("#a-count").textContent = agents.length + " agent(s)";
   const rows = $("#a-rows");
   rows.replaceChildren();
-  for (const a of agents) {
+  for (const [title, group] of [["This project", S.agents], ["Built-in", builtins]]) {
+    const groupRows = [];
+    const toggle = el("button", {type: "button", style: "border:0; background:transparent; padding:2px 0; font-weight:600; text-align:left"});
+    const setOpen = (open) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = (open ? "▾ " : "▸ ") + title + " (" + group.length + ")";
+      for (const row of groupRows) row.hidden = !open;
+    };
+    toggle.addEventListener("click", () => { agentGroupsOpen[title] = !agentGroupsOpen[title]; setOpen(agentGroupsOpen[title]); });
+    rows.append(el("tr", {}, el("th", {colspan: "8", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
+    if (!group.length) groupRows.push(el("tr", {}, el("td", {colspan: "8", class: "hint", text: "No agents."})));
+    for (const a of group) {
     const s = a.spec;
-    rows.append(el("tr", {},
+    groupRows.push(el("tr", {},
       el("td", {class: "mono", text: a.name},
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
@@ -1553,16 +1956,19 @@ function renderAgents() {
       el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openAgent("edit", a.name, true)}), " ",
+        el("button", {text: "View", onclick: () => openAgent("edit", a.name, true, !!a.builtin)}), " ",
         el("button", {text: "Diagnostics", onclick: () => openAgentDesign(a, "agent-review")}), " ",
         el("button", {text: "Test", onclick: () => openAgentDesign(a, "agent-evaluate")}), " ",
         a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
+    }
+    rows.append(...groupRows);
+    setOpen(agentGroupsOpen[title]);
   }
 }
 
 async function openAgentDesign(agent, mode) {
   const info = await api("GET", "/api/prompt?path=" + encodeURIComponent(agent.spec.prompt || ""));
-  dOpen(mode, {agent: agent.name, spec: agent.spec, prompt: info.text || ""});
+  dOpen(mode, {agent: agent.name, spec: agent.spec, prompt: info.text || "", builtin: !!agent.builtin});
 }
 
 // --- skills in the agent window: a compact picker. The Skills tab manages the skills. ----------------------
@@ -1708,15 +2114,16 @@ $("#a-editprompt").addEventListener("click", () => {
 });
 
 let asnap = "";
-async function openAgent(mode, name, view = false) {
+async function openAgent(mode, name, view = false, builtin = false) {
   await load();
-  const item = name ? S.agents.find((a) => a.name === name) || (S.default_agents[name] ? {name, spec: S.default_agents[name], comment: "", builtin: true} : null) : null;
-  aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null};
+  const item = name ? (builtin && S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} :
+    S.agents.find((a) => a.name === name) || (S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} : null)) : null;
+  aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null, builtin: !!item?.builtin};
   const s = item ? item.spec : {};
   $("#a-model").value = Array.isArray(s.model) ? s.model.join(", ") : s.model || "";
   $("#a-models").replaceChildren(...[...S.models.map((m) => m.name), "winner"].map((name) => el("option", {value: name})));
   $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
-  $("#a-name").value = item ? item.name : "";
+  $("#a-name").value = item ? (item.builtin && !view ? adaptedName(item.name, S.agents.map((a) => a.name)) : item.name) : "";
   fillPrompts(s.prompt || "");
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
@@ -1733,6 +2140,7 @@ async function openAgent(mode, name, view = false) {
   setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   asnap = JSON.stringify(acollect());
   if (!$("#adlg").open) $("#adlg").showModal();
+  showAgentReview();
   drawJobs();
   await showPrompt(promptValue());
   achanged();
@@ -1782,7 +2190,10 @@ async function asave() {
 $("#a-add").addEventListener("click", () => openAgent("add", null));
 $("#a-cancel").addEventListener("click", () => (aedit.mode === "add" ? $("#adlg").close() : openAgent("edit", aedit.orig, true)));
 $("#a-close").addEventListener("click", () => $("#adlg").close());
-$("#a-edit").addEventListener("click", () => { $("#a-title").textContent = "Edit agent: " + aedit.orig; setViewMode($("#adlg"), false); achanged(); });
+$("#a-edit").addEventListener("click", () => {
+  if (aedit.builtin) $("#a-name").value = adaptedName(aedit.orig, S.agents.map((a) => a.name));
+  $("#a-title").textContent = "Edit agent: " + $("#a-name").value; setViewMode($("#adlg"), false); achanged();
+});
 guardClose($("#adlg"), () => JSON.stringify(acollect()) !== asnap);
 $("#a-save").addEventListener("click", asave);
 for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
@@ -1846,7 +2257,7 @@ async function drawPrompt() {
     const info = await (await fetch("/api/prompt?path=" + encodeURIComponent(ref))).json();
     pcur = {text: info.text || "", users: item.users, versions: []};
     text.value = pcur.text; text.readOnly = true;
-    const cname = el("input", {type: "text", value: name});
+    const cname = el("input", {type: "text", value: adaptedName(name, (S.prompt_items || []).filter((p) => p.kind === "project").map((p) => p.name))});
     main.append(el("h3", {text: name, style: "margin:4px 0"}), el("div", {class: "hint", text: "Built-in, read-only: " + ref + ". " + users}),
       el("div", {class: "row"}, el("span", {class: "hint", text: "Customize copies it to roles/"}), cname, el("span", {class: "hint", text: ".md"}),
         el("button", {class: "primary", text: "Customize", onclick: async () => {
@@ -2001,30 +2412,50 @@ function kStatus() {
 }
 function drawSkillList() {
   const q = $("#k-filter").value.trim().toLowerCase(), mode = $("#k-use").value;
-  const items = (S.skill_items || []).filter((k) => mode === "all" || (mode === "used") === kuse.has(k.ref));
-  skillGroups($("#k-list"), items, q, kRow, kopen);
+  const rows = $("#k-rows");
+  rows.replaceChildren();
+  for (const [source, title] of [["project", "This project"], ["mush", "Built-in"], ["global", "Global"]]) {
+    const items = (S.skill_items || []).filter((k) => k.source === source && skmatch(k, q) &&
+      (mode === "all" || (mode === "used") === kuse.has(k.ref)));
+    if (q && !items.length) continue;
+    const open = q ? true : kopen[source];
+    const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skills."}))];
+    const toggle = el("button", {type: "button", "aria-expanded": String(open),
+      style: "border:0; background:transparent; padding:2px 0; font-weight:600; text-align:left",
+      text: (open ? "▾ " : "▸ ") + title + " (" + items.length + ")"});
+    const setOpen = (value) => {
+      toggle.setAttribute("aria-expanded", String(value));
+      toggle.textContent = (value ? "▾ " : "▸ ") + title + " (" + items.length + ")";
+      for (const row of groupRows) row.hidden = !value;
+    };
+    toggle.addEventListener("click", () => { const value = toggle.getAttribute("aria-expanded") !== "true"; kopen[source] = value; setOpen(value); });
+    rows.append(el("tr", {}, el("th", {colspan: "5", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
+    setOpen(open);
+  }
+  if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skill matches the filter."})));
   kStatus();
 }
 function kRow(k) {
-  if (k.hidden_by) {   // the same path is in an earlier root: that one is used, this one cannot be picked
-    const off = el("input", {type: "checkbox"});
-    off.disabled = true;
-    return el("div", {class: "skrow", title: k.ref}, off, el("span", {class: "nm", text: k.name}),
-      el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
-      el("span", {class: "hint", text: "(hidden by " + k.hidden_by + ")"}));
-  }
-  const used = k.users.length ? "used by " + k.users.join(", ") : "not used";
-  const box = el("input", {type: "checkbox"});
+  const box = el("input", {type: "checkbox", "aria-label": "Use " + k.name + " in this project"});
   box.checked = kuse.has(k.ref);
-  const locked = k.users.length && (S.use || []).includes(k.ref);   // saved as used and an agent has it: cannot be unchecked
-  if (locked) { box.disabled = true; box.title = "Cannot uncheck: used by " + k.users.join(", "); }
-  box.addEventListener("change", () => { box.checked ? kuse.add(k.ref) : kuse.delete(k.ref); kStatus(); });
-  const row = el("div", {class: "skrow"}, box, el("span", {class: "nm", text: k.name}),
-    el("span", {class: "ds", text: k.description || "", title: k.description || ""}),
-    el("span", {class: "hint", text: used}),
-    el("button", {type: "button", class: "small", text: "View", onclick: () => openSkill(k.ref)}));
-  if (k.source === "project") row.append(el("button", {type: "button", class: "small danger", text: "Delete", onclick: () => deleteSkill(k)}));
-  return row;
+  const locked = k.users.length && (S.use || []).includes(k.ref);
+  if (k.hidden_by) { box.disabled = true; box.title = "Hidden by " + k.hidden_by; }
+  else if (locked) { box.disabled = true; box.title = "Cannot uncheck: used by " + k.users.join(", "); }
+  box.addEventListener("change", () => {
+    box.checked ? kuse.add(k.ref) : kuse.delete(k.ref);
+    if ($("#k-use").value === "all") kStatus(); else drawSkillList();
+  });
+  const location = [k.root, k.group].filter(Boolean).join(" / ");
+  const label = k.hidden_by ? "Hidden by " + k.hidden_by : (location || k.ref);
+  const actions = el("td", {class: "actions"});
+  if (!k.hidden_by) {
+    actions.append(el("button", {type: "button", text: "View", onclick: () => openSkill(k.ref)}));
+    if (k.source === "project") actions.append(" ", el("button", {type: "button", class: "danger", text: "Delete", onclick: () => deleteSkill(k)}));
+  }
+  return el("tr", {}, el("td", {}, box),
+    el("td", {class: "mono"}, el("div", {text: k.name}), el("div", {class: "hint", text: label, title: k.ref})),
+    el("td", {text: k.description || ""}),
+    el("td", {class: "muted", text: k.users.length ? k.users.join(", ") : "Not used"}), actions);
 }
 
 let skcur = null;
@@ -2034,6 +2465,8 @@ async function openSkill(ref, edit = false) {
   const res = await api("GET", "/api/skill?ref=" + encodeURIComponent(ref));
   if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
   skcur = res;
+  $("#sk-back-review").classList.add("hidden");
+  document.querySelectorAll("#skdlg .diagnostic-inline").forEach((n) => n.remove());
   const item = (S.skill_items || []).find((k) => k.ref === ref) || {};
   const src = {project: "This project", mush: "Mush", global: "Global"}[res.source] || res.source;
   $("#sk-title").textContent = item.name || ref;
@@ -2134,9 +2567,12 @@ $("#nk-adapt").addEventListener("click", async () => {
   if (!/^https?:\/\/[^/\s]+/i.test(url)) { $("#nk-err").textContent = "url: only http and https URLs"; return; }
   if (nkTouched && $("#nk-text").value.trim() && !confirm("Replace the text in the editor with the draft?")) return;
   const model = $("#nk-model").value;
-  const res = await api("POST", "/api/adapt", {url, skill: $("#nk-writer").value, model, name: $("#nk-name").value.trim()});
-  if (!res.ok) { $("#nk-err").textContent = (res.errors || []).map(message).join("; "); return; }
-  adJob = res.id; adBefore = $("#nk-text").value; adBusy(true);
+  adBusy(true); $("#nk-cancel").disabled = true; $("#nk-status").textContent = "Starting…";
+  let res;
+  try { res = await api("POST", "/api/adapt", {url, skill: $("#nk-writer").value, model, name: $("#nk-name").value.trim()}); }
+  catch (_) { $("#nk-cancel").disabled = false; adBusy(false); $("#nk-err").textContent = "Could not start. Check the connection and try again."; return; }
+  if (!res.ok) { $("#nk-cancel").disabled = false; adBusy(false); $("#nk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#nk-cancel").disabled = false; adJob = res.id; adBefore = $("#nk-text").value; adBusy(true);
   $("#nk-note").classList.add("hidden"); $("#nk-text").classList.remove("fresh");
   $("#nk-text").value = ""; $("#nk-text").placeholder = "The draft appears here while the agent writes it…";
   $("#nk-status").textContent = "Starting… 0s";
@@ -2742,6 +3178,8 @@ async function openGate(mode, repo, view = false) {
     if (!free.length) return;
     repoName = free[0];
   }
+  $("#g-back-review").classList.add("hidden");
+  document.querySelectorAll("#gdlg .diagnostic-inline").forEach((n) => n.remove());
   gedit = {mode, repo: repoName || "", to: "", was: new Set(item ? item.targets.map((t) => t.target) : [])};
   gaReset();
   $("#g-title").textContent = (mode === "add" ? "Add the gate " : view ? "The gate " : "Edit the gate ") + gname(gedit.repo);
@@ -3018,9 +3456,12 @@ $("#ga-ask").addEventListener("click", async () => {
     stack: $("#ga-stack").value, stack_other: $("#ga-stack-other").value.trim(), platforms,
     service: $("#ga-service").value, service_other: $("#ga-service-other").value.trim(),
     tests: $("#ga-tests").value.trim(), extra: $("#ga-extra").value.trim()}};
-  const res = await api("POST", "/api/gate-assist", body);
-  if (!res.ok) { $("#ga-err").textContent = (res.errors || []).map(message).join("; "); return; }
-  gaJob = res.id; gaBusy(true);
+  gaBusy(true); $("#ga-cancel").disabled = true; $("#ga-status").textContent = "Starting…";
+  let res;
+  try { res = await api("POST", "/api/gate-assist", body); }
+  catch (_) { $("#ga-cancel").disabled = false; gaBusy(false); $("#ga-err").textContent = "Could not start. Check the connection and try again."; return; }
+  if (!res.ok) { $("#ga-cancel").disabled = false; gaBusy(false); $("#ga-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#ga-cancel").disabled = false; gaJob = res.id; gaBusy(true);
   $("#ga-draft").classList.add("hidden"); $("#ga-partial").textContent = "";
   const kb = Math.ceil(res.context.bytes / 1024);
   $("#ga-status").textContent = "Sending " + kb + " KB of context… 0s";
@@ -3273,6 +3714,12 @@ const connInfo = (n) => n.access === "write" ? "write: " + ((n.write || []).join
 // The mark in the flow list: a built-in flow is "(built-in)", a built-in with a block in mush.toml is "(customized)", a flow of your own has none.
 const projectSlug = () => (S.project || "project").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
 const adaptedSuffix = () => "-" + projectSlug() + "-adapted";
+function adaptedName(source, names) {
+  const stem = source + adaptedSuffix(), used = new Set(names);
+  let name = stem, version = 2;
+  while (used.has(name)) name = stem + "-v" + version++;
+  return name;
+}
 const flowLabel = (name, f) => f && f.builtin ? name + " (built-in)" :
   name.endsWith(adaptedSuffix()) ? name.slice(0, -adaptedSuffix().length) + " (" + projectSlug() + "-adapted)" :
   name + (f && f.customized ? " (customized)" : "");
@@ -4319,11 +4766,7 @@ $("#f-new").addEventListener("click", () => {
 });
 $("#f-customize").addEventListener("click", () => {
   if (!F || !F.builtin) return;
-  const source = F.name, name = source + adaptedSuffix();
-  if (S.flows.some((f) => f.name === name)) {
-    banner("bad", "The adapted flow already exists.", ["Select " + flowLabel(name) + " to edit it."]);
-    return;
-  }
+  const source = F.name, name = adaptedName(source, S.flows.map((f) => f.name));
   F = {...F, name, adaptedFrom: source, isNew: true, builtin: false, customized: false};
   fsel = null; clearSettings(); fdirty = true;
   renderFlow(); paintMode(); drawFlow(); flowChanged(true);

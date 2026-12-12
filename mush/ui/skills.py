@@ -114,7 +114,7 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
     files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())[:200]
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
             "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
-            "copy_name": "" if source == "project" else skill_slug(f"{folder.name}-{project_slug(base)}-adapted")}
+            "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 
 def skill_users(data: dict[str, Any], ref: str) -> list[str]:
@@ -143,6 +143,18 @@ def skill_slug(text: str) -> str:
 def project_slug(base: Path) -> str:
     """The folder that holds the toml, as a spec skill name part (for the customize name)."""
     return skill_slug(base.resolve().name) or "project"
+
+
+def adapted_skill_name(name: str, base: Path) -> str:
+    """Choose an available project skill name while preserving the adapted suffix."""
+    stem = skill_slug(f"{name}-{project_slug(base)}")
+    version = 1
+    while True:
+        suffix = "-adapted" + (f"-v{version}" if version > 1 else "")
+        candidate = stem[:64 - len(suffix)].rstrip("-") + suffix
+        if not (base / "skills" / candidate).exists():
+            return candidate
+        version += 1
 
 
 def set_front_name(text: str, name: str) -> str:
@@ -199,7 +211,7 @@ def skill_customize(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str,
         return skill_reply(404, f"no skill '{ref}'")
     if source == "project":
         return skill_reply(422, "this skill is already in this project")
-    new_name = skill_slug(f"{folder.name}-{project_slug(base)}-adapted")
+    new_name = adapted_skill_name(folder.name, base)
     dest = inside(base, f"skills/{new_name}")
     if dest is None or not NAME.fullmatch(folder.name) or not skill_name_ok(new_name):
         return skill_reply(422, f"the new name '{new_name}' does not fit: {SKILL_NAME_HINT}")
