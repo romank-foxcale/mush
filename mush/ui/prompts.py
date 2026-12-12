@@ -201,6 +201,8 @@ def prompt_api(method: str, parts: list[str], payload: dict[str, Any], path: Pat
                          "users": prompt_users(data, ref), "versions": history_ids(base, name)}
         if len(parts) == 1 and method == "PUT":
             new_name, text = payload.get("new_name"), payload.get("text")
+            if "expected_text" in payload and file.read_text(encoding="utf-8") != payload["expected_text"]:
+                return prompt_reply(409, "The prompt changed since the proposal was prepared; review it again.")
             if text is not None:
                 if not isinstance(text, str) or len(text) > MAX_TEXT:
                     return prompt_reply(422, "text: the prompt text")
