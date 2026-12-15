@@ -2965,7 +2965,9 @@ $("#mu-ws-save").addEventListener("click", async () => {
 });
 
 async function deleteMusher(id) {
-  if (!confirm("Delete the musher '" + id + "'? Its line in [mushers] is removed.")) return;
+  const isLead = (S.mushers || {}).workspace_set && S.mushers.workspace_lead === id;
+  if (!confirm("Delete the musher '" + id + "'? Its line in [mushers] is removed." +
+    (isLead ? " The workspace lead goes back to the default (the lead line in [workspace] is removed)." : ""))) return;
   const res = await api("DELETE", "/api/mushers/" + encodeURIComponent(id) + "?base=" + S.base);
   if (res.ok) { S = res.state; render(); banner("ok", "Deleted the musher '" + id + "'. " + OLD_FILE); return; }
   const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));

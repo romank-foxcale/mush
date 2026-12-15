@@ -570,8 +570,14 @@ def musher_change(text: str, op: str, name: str, payload: dict[str, Any], base: 
     expected = copy.deepcopy(data)
     i = found[name]
     if op == "delete":
-        if any(users.values()):
-            return refuse(409, _err(f"mushers.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+        blocking = {**users, "workspace": []}  # `[workspace] lead` falls back to the default; it does not block
+        if any(blocking.values()):
+            return refuse(409, _err(f"mushers.{name}", "cannot delete: " + describe_users(blocking), name), users=blocking, target=name)
+        if users["workspace"]:
+            cleared = workspace_change(text, {"lead": ""}, base)
+            if not cleared.ok or cleared.text is None:
+                return cleared
+            return musher_change(cleared.text, op, name, payload, base)
         del lines[i]
         del expected["mushers"][name]
         start, end = span

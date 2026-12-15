@@ -265,7 +265,7 @@ def test_musher_add_edit_delete_and_refusals(live):
     assert 'anna = { github = "ana-y" }' in path.read_text(encoding='utf-8')
     base = reply['state']['base']
     status, reply = call('DELETE', '/api/mushers/roman', {'base': base})
-    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == ['lead']
+    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == []
     status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'roman-x', 'new_id': 'rom'})
     assert status == 409 and 'cannot rename' in reply['errors'][0]['message']
     status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'rx'})   # a login change is fine
@@ -288,6 +288,20 @@ def test_workspace_lead_change(live):
     assert status == 422 and 'unknown musher' in bad['errors'][0]['message']
     status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': ''})
     assert status == 200 and '[workspace]' not in path.read_text(encoding='utf-8')
+
+
+def test_delete_workspace_lead_clears_it(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana'})
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'ana'})
+    assert status == 200 and 'lead = "ana"' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/mushers/ana', {'base': reply['state']['base']})
+    assert status == 200, reply
+    text = path.read_text(encoding='utf-8')
+    assert 'ana' not in text and '[workspace]' not in text
+    assert reply['state']['mushers']['workspace_set'] is False
+    assert config.problems(tomllib.loads(text), path.parent) == []
     status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'roman'})
     assert status == 200 and 'lead = "roman"' in path.read_text(encoding='utf-8')
     assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
