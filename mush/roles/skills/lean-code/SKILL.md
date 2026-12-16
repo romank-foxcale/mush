@@ -44,6 +44,4 @@ Input validation at trust boundaries, error handling that prevents data loss, se
 
 When working directly with a person: the change first, then at most three short lines on what was skipped and when to add it. No unrequested essays; an explanation longer than the code is complexity smuggled back in as prose. When a role defines an output format, that format wins.
 
-## Origin
-
-Adapted from Ponytail by DietrichGebert (https://github.com/dietrichgebert/ponytail, `skills/ponytail/SKILL.md` at commit 552acd5efd0aeae2583a12efe39373d2f076f25e), MIT License; see `LICENSE-ponytail` in this folder. Changes: modes, intensity levels and commands removed; the check rule bound to the repository's test framework; the marker renamed to `lean:`; role output formats take precedence. Ported to mush from the Control Center kit: the check runs in the mush gate instead of `./cc verify`, and "council role skill" became "role".
+Adapted from Ponytail by DietrichGebert, MIT License; see LICENSE-ponytail.

@@ -6,15 +6,12 @@ description: Use when implementing any feature, bug fix, refactoring or behaviou
 # TDD
 
 Write the test first. Watch it fail. Write the least code that passes.
-
 **If you did not watch the test fail, you do not know that it tests the right thing.**
 
 ## When
 
 **Always:** new features, bug fixes, refactoring, behaviour changes.
-
 **Exceptions, only with the person's agreement:** throwaway prototypes, generated code, configuration files.
-
 Thinking "skip TDD just this once"? Stop. That is a rationalization.
 
 ## The Iron Law
