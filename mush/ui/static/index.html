@@ -139,7 +139,7 @@
   .cards2 .card { padding:10px 14px 14px; background:#fff; }
   .cards2 .card h3 { margin:0 0 4px; font-size:14px; }
   /* flow */
-  .flowbox { display:grid; grid-template-columns: 170px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
+  .flowbox { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
   .flowright { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
   .npanel { flex:0 0 45%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; display:flex; flex-direction:column; min-height:0; }
@@ -152,24 +152,48 @@
   .npanel .foot { margin-top:8px; }
   .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 12px 12px; }
   .panel h3 { margin:6px 0; font-size:13px; }
-  .pal { padding:6px 10px; margin:6px 0; border:1px solid var(--line); border-radius:6px; background:#fafbfc; cursor:grab; user-select:none; }
+  .pal { display:flex; align-items:center; gap:8px; padding:5px 6px; margin:5px 0; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:grab; user-select:none; line-height:1.2; }
+  .pal .pt { display:flex; flex-direction:column; min-width:0; }
+  .pal .pt b { font-weight:600; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pal .pt small { color:var(--muted); font-size:11px; }
   .palh { margin:10px 0 2px; font-size:12px; font-weight:600; color:var(--muted); }
   .palh:first-child { margin-top:2px; }
   .pal:hover { border-color:var(--accent); }
-  .zoom { margin-left:12px; display:inline-flex; gap:2px; }
+  .canvaswrap { position:relative; flex:1 1 0; min-height:0; display:flex; }
+  .canvaswrap .canvasbox { flex:1 1 0; }
+  .zoom { position:absolute; right:12px; bottom:12px; display:inline-flex; gap:2px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:3px; box-shadow:0 1px 3px rgba(16,24,40,.08); }
   .zoom button { min-width:32px; padding:5px 8px; }
   #z-reset { min-width:56px; }
   .canvasbox { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; flex:1 1 0; min-height:0; }
   svg.canvas { display:block; background-color:#fff; background-image:radial-gradient(#d9dde3 1px, transparent 1px); background-size:20px 20px; }
   svg .node { cursor:move; }
-  svg .node .shape { fill:#f8fafc; stroke:#667085; stroke-width:1.5; }
-  svg .node.agent .shape { fill:#eef2ff; stroke:#4f6bed; }
-  svg .node.check .shape, svg .node.approve .shape { fill:#fff8e8; stroke:#b7791f; }
+  /* Node-editor look: white cards and tiles with a grey border, a coloured icon, curved grey wires. */
+  svg .node .shape { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
+  svg .node:hover .shape { stroke:#475467; }
+  svg .node.agent .shape { fill:#fff; stroke:#98a2b3; }
+  svg .node .ntile rect { fill:#7a5af8; }
+  svg .node .ntile .toolicon path, svg .node .ntile .toolicon circle { stroke:#fff; }
+  svg .node .ntile .toolicon circle.pupil { fill:#fff; }
+  svg .node text.tglyph { fill:#fff; font-size:13px; }
+  svg .node text.nname { font-weight:600; }
+  svg .node .subs .sline { stroke:#b8bec9; stroke-width:1.3; stroke-dasharray:3 3; fill:none; }
+  svg .node .subs .sport { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .node .subs circle { fill:#fff; stroke:#98a2b3; stroke-width:1.3; }
+  svg .node .subs .sub.empty circle { stroke-dasharray:2.5 2.5; }
+  svg .node .subs .splus { stroke:#98a2b3; stroke-width:1.4; }
+  svg .node .subs text.sglyph { font-size:10px; }
+  svg .node .subs .skills text.sglyph { fill:#ee46bc; }
+  svg .node .subs .hooks text.sglyph { fill:#667085; }
+  svg .node .subs text.slabel { font-size:9px; fill:#475467; }
+  svg .node .subs .scount circle { fill:#475467; stroke:none; }
+  svg .node .subs .scount text { font:bold 7.5px system-ui, sans-serif; fill:#fff; }
+  svg .node .subs .sub.empty text.slabel { fill:#98a2b3; }
+  svg .node.check .shape, svg .node.approve .shape { fill:#fff; stroke:#98a2b3; }
   svg .node.check .shield { fill:#fff; stroke:#8c5b12; stroke-width:1.6; stroke-linejoin:round; }
   svg .node.check .shield-check { fill:none; stroke:#17865f; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   svg .node.approve .checkmark { fill:none; stroke:#17865f; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
-  svg .node.if .shape { fill:#fff7e6; }
-  svg .node.ask .shape, svg .node.ask .tail { fill:#fff8e8; stroke:#b7791f; stroke-width:1.5; }
+  svg .node.if .shape { fill:#fff; }
+  svg .node.ask .shape, svg .node.ask .tail { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
   svg .node.ask .question, svg .node.if .question { font:30px system-ui, sans-serif; }
   svg .etoggle.fixed rect, svg .etoggle.fixed text { cursor:default; }
   .optrow { display:flex; gap:6px; align-items:center; }
@@ -188,11 +212,11 @@
   svg .node .mergebadge text { font:bold 10px system-ui, sans-serif; fill:#344054; }
   svg .node .pill rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .node .pill text { font:bold 10px system-ui, sans-serif; fill:#344054; }
-  svg .node.end .shape { fill:#d1f5d8; stroke:#2e9e4f; }
-  svg .node.end.out-failed .shape { fill:#fde2e0; stroke:#d92d20; }
-  svg .node.end.out-person .shape { fill:#fff1cc; stroke:#dc9a00; }
-  svg .node.conn .shape { fill:#e9f8f5; stroke:#16836f; stroke-dasharray:5 3; }
-  svg .node.start .shape { fill:#d1f5d8; stroke:#2e9e4f; }
+  svg .node.end .shape { fill:#fff; stroke:#2e9e4f; }
+  svg .node.end.out-failed .shape { fill:#fff; stroke:#d92d20; }
+  svg .node.end.out-person .shape { fill:#fff; stroke:#dc9a00; }
+  svg .node.conn .shape { fill:#fff; stroke:#16836f; stroke-dasharray:5 3; }
+  svg .node.start .shape { fill:#fff; stroke:#f79009; }
   svg .node.start text { font-size:10.5px; font-weight:600; }
   svg .handle.used { opacity:0; }
   svg .node:hover .handle.used { opacity:1; }
@@ -219,7 +243,18 @@
   svg .node text.sub { font-size:10.5px; fill:var(--muted); }
   details.palg > summary.palh { cursor:pointer; list-style-position:inside; }
   svg .handle { fill:#fff; stroke:var(--accent); stroke-width:2; cursor:crosshair; }
-  svg .edge { fill:none; stroke:#667085; stroke-width:1.8; }
+  svg .edge { fill:none; stroke:#98a2b3; stroke-width:2; }
+  svg .edgeg:hover .edge { stroke:#475467; }
+  svg .eplus { opacity:0; cursor:pointer; transition:opacity .1s; }
+  svg .edgeg:hover .eplus { opacity:1; }
+  svg .eplus rect { fill:#fff; stroke:#475467; stroke-width:1.2; }
+  svg .eplus path { stroke:#475467; stroke-width:1.6; }
+  .insmenu { position:fixed; z-index:9000; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.14); padding:6px; display:flex; flex-direction:column; gap:2px; min-width:180px; max-height:60vh; overflow:auto; }
+  .insmenu button { display:flex; align-items:center; gap:8px; border:0; text-align:left; padding:4px 6px; }
+  .insmenu button:hover { background:#f2f4f7; }
+  .pi { flex:none; width:22px; height:22px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#fff; }
+  .pi.ag { background:#7a5af8; } .pi.gt { background:#12b76a; } .pi.ap { background:#2e90fa; } .pi.ak { background:#f79009; }
+  .pi.if { background:#dc6803; } .pi.en { background:#344054; } .pi.cn { background:#16836f; }
   svg .edge.sel { stroke:var(--accent); stroke-width:2.6; }
   svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
@@ -320,7 +355,8 @@
   .act-map[open] summary { margin-bottom:8px; }
   #act-map { max-height:42vh; overflow:auto; }
   #act-map svg { display:block; width:100%; height:auto; background:#fff; }
-  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle { display:none; }
+  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle, #act-map svg .eplus { display:none; }
+  #act-map svg { margin:0 auto; }
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
@@ -775,12 +811,6 @@
         <button class="danger" id="f-delete">Delete flow</button>
         <button id="f-customize" class="primary hidden">Edit</button>
         <button id="f-dev" class="devonly hidden" title="Dev mode: edit mush/flows/builtin/<flow>.toml itself">Edit source (dev)</button>
-        <span class="zoom">
-          <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
-          <button id="z-reset" title="Back to 100%">100%</button>
-          <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
-          <button id="z-fit" title="Fit the flow in the view">Fit</button>
-        </span>
       </span>
       <span>
         <span class="hint" id="f-status"></span>
@@ -796,7 +826,15 @@
     <div class="flowbox">
       <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
       <div class="flowright">
-        <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+        <div class="canvaswrap">
+          <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+          <span class="zoom">
+            <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
+            <button id="z-reset" title="Back to 100%">100%</button>
+            <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
+            <button id="z-fit" title="Fit the flow in the view">Fit</button>
+          </span>
+        </div>
         <div class="npanel hidden" id="npanel">
           <div id="n-form" class="hidden">
             <h3 id="n-title" style="margin:0 0 4px"></h3>
@@ -4525,11 +4563,25 @@ const JW = 110, JH = 44, JGAP = 24, STACK = 8;
 const hasJudge = (n) => Array.isArray(modelOf(n)) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
 const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
+// VERT: the Activity map draws the flow from top to bottom (ports on the top and bottom sides, no sub-nodes).
+let VERT = false;
+const SQ = ["end", "check", "approve", "ask", "if"];
 const outPt = (n, e) => {
+  if (VERT) {
+    const k = nkind(n), cx = k === "start" ? n.x + SR : n.x + NW / 2;
+    if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w / 2 + spread(n, e, "out"), y: j.y + j.h}; }
+    return {x: cx + spread(n, e, "out"), y: SQ.includes(k) || k === "start" ? n.y + NH / 2 + SR : n.y + NH};
+  }
   if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
-  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
+  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
 };
-const inPt = (n, e) => ({x: n.x + (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
+const inPt = (n, e) => {
+  if (VERT) return {x: n.x + NW / 2 + spread(n, e, "in"), y: SQ.includes(nkind(n)) ? n.y + NH / 2 - SR : n.y};
+  return {x: n.x + (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")};
+};
+// The small nodes under an agent (model, skills, hooks), as in a node editor: on the canvas only, not for a judged council.
+const SUBH = 40;
+const hasSubs = (n) => !VERT && nkind(n) === "agent" && !hasJudge(n);
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
@@ -4659,8 +4711,15 @@ function paintMode() {
 function renderPalette() {
   const pal = $("#f-palette");
   pal.replaceChildren();
+  const LOOK = {agent: ["ag", "✦"], if: ["if", "?"], ask: ["ak", "?"], approve: ["ap", "✔"], check: ["gt", "✓"], end: ["en", "■"], conn: ["cn", "⇄"]};
+  const HINT = {if: "Takes one of two ways", ask: "Asks a person a question", approve: "A person says yes or no", check: "Runs the checks", end: "Ends the run"};
   const item = (label, payload) => {
-    const d = el("div", {class: "pal", draggable: "true", text: label});
+    const [cls, glyph] = LOOK[payload.kind] || ["en", "•"];
+    const spec = payload.kind === "agent" ? agentSpec(payload.name) || {} : {};
+    const hint = payload.kind === "agent" ? (spec.tools === "write" ? "Reads and writes files" : spec.tools === "read" ? "Reads files" : "Text only")
+      : payload.kind === "conn" ? "A connection" : HINT[payload.kind] || "";
+    const d = el("div", {class: "pal", draggable: "true", title: label},
+      el("span", {class: "pi " + cls, text: glyph}), el("span", {class: "pt"}, el("b", {text: label}), el("small", {text: hint})));
     d.addEventListener("dragstart", (e) => { if (fro()) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
     return d;
   };
@@ -4741,13 +4800,13 @@ function boxOf(n, x = n.x, y = n.y) {
   if (["end", "check", "approve", "ask", "if"].includes(k))
     return {x0: x + NW / 2 - SR, y0: y + NH / 2 - SR, x1: x + NW / 2 + SR, y1: y + NH / 2 + (k === "ask" ? 30 : SR)};
   const stack = k === "agent" && isCouncil(n) ? STACK : 0;   // the two copies behind a council box
-  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n)};   // with the judge box under it, if any
+  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n) + (hasSubs(n) ? SUBH - stack : 0)};   // with the judge box under it, if any
 }
 function containsNode(n, p) {
   const k = nkind(n), cx = n.x + NW / 2, cy = n.y + NH / 2;
-  if (k === "start") return Math.hypot(p.x - (n.x + SR), p.y - cy) <= SR;
-  if (["end", "check", "approve", "ask", "if"].includes(k)) {
-    if (Math.hypot(p.x - cx, p.y - cy) <= SR) return true;
+  if (k === "start") return Math.abs(p.x - (n.x + SR)) <= SR && Math.abs(p.y - cy) <= SR;
+  if (SQ.includes(k)) {
+    if (Math.abs(p.x - cx) <= SR && Math.abs(p.y - cy) <= SR) return true;
     if (k !== "ask") return false;
     const a = {x: cx - 18, y: cy + 17}, b = {x: cx - 22, y: cy + 30}, c = {x: cx - 4, y: cy + 23};
     const cross = (u, v) => (p.x - v.x) * (u.y - v.y) - (u.x - v.x) * (p.y - v.y);
@@ -4780,7 +4839,16 @@ canvas.addEventListener("drop", (e) => {
   if (!F || fro()) return;
   let p; try { p = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
   if (p.kind === "start" && F.nodes.some((n) => "start" in n)) { flowMessage("The flow has a Start node already."); return; }
-  const at = pt(e), x = clampX(snap(at.x - NW / 2)), y = clampY(snap(at.y - NH / 2));
+  const at = pt(e);
+  const node = placeNode(p, at.x, at.y);
+  if (!node) return;
+  fsel = {type: "node", id: node.id};
+  flowChanged(true); drawFlow();
+  openSettings(node.id);
+});
+// A new node from a palette item, on the free grid place nearest to (cx, cy); null when the canvas is full.
+function placeNode(p, cx, cy) {
+  const x = clampX(snap(cx - NW / 2)), y = clampY(snap(cy - NH / 2));
   const first = (S.models[0] || {}).name;   // a new agent node gets the first model
   const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...((agentSpec(p.name) || {}).model === undefined && first ? {model: first} : {}), x, y}
     : p.kind === "conn" ? newConn(p.service, x, y)
@@ -4790,17 +4858,40 @@ canvas.addEventListener("drop", (e) => {
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
     : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
-  if (!spot) { flowMessage("No free place on the canvas for a new node."); return; }
+  if (!spot) { flowMessage("No free place on the canvas for a new node."); return null; }
   node.x = spot.x; node.y = spot.y;
   F.nodes.push(node);
-  fsel = {type: "node", id: node.id};
-  flowChanged(true); drawFlow();
-  openSettings(node.id);
-});
+  return node;
+}
+// The + on a wire: pick a step, and it goes between the two nodes (a -> new -> b).
+function insertMenu(ev, e) {
+  document.querySelector(".insmenu")?.remove();
+  const pick = (p) => {
+    menu.remove();
+    const a = nodeById(e.from), b = nodeById(e.to), i = F.edges.indexOf(e);
+    if (!a || !b || i < 0) return;
+    const node = placeNode(p, (a.x + b.x + NW) / 2, (a.y + b.y + NH) / 2);
+    if (!node) return;
+    F.edges.splice(i, 1, {...e, to: node.id}, {from: node.id, to: e.to});
+    fsel = {type: "node", id: node.id};
+    flowChanged(true); drawFlow(); openSettings(node.id);
+    flowMessage("Added " + node.id + " between " + a.id + " and " + b.id + ".");
+  };
+  const item = (label, p, cls, glyph) => el("button", {type: "button", onclick: () => pick(p)}, el("span", {class: "pi " + cls, text: glyph}), label);
+  const menu = el("div", {class: "insmenu", style: `left:${ev.clientX + 8}px; top:${ev.clientY + 8}px`},
+    el("div", {class: "hint", text: "Insert a step here"}),
+    ...Object.keys(S.default_agents || {}).map((name) => item(name, {kind: "agent", name}, "ag", "✦")),
+    item("Gate", {kind: "check"}, "gt", "✓"), item("Approve", {kind: "approve"}, "ap", "✔"));
+  document.body.append(menu);
+  const off = (x) => { if (!menu.contains(x.target)) { menu.remove(); document.removeEventListener("pointerdown", off, true); } };
+  setTimeout(() => document.addEventListener("pointerdown", off, true));
+}
 
 function trim(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 function edgePath(a, b, e) {
-  const p = outPt(a, e), q = inPt(b, e), dx = Math.max(40, Math.abs(q.x - p.x) / 2);
+  const p = outPt(a, e), q = inPt(b, e);
+  if (VERT) { const dy = Math.max(24, Math.abs(q.y - p.y) / 2); return `M${p.x},${p.y} C${p.x},${p.y + dy} ${q.x},${q.y - dy} ${q.x},${q.y}`; }
+  const dx = Math.max(40, Math.abs(q.x - p.x) / 2);
   return `M${p.x},${p.y} C${p.x + dx},${p.y} ${q.x - dx},${q.y} ${q.x},${q.y}`;
 }
 
@@ -4846,6 +4937,39 @@ function judgeNode(n) {
   return g;
 }
 
+// Model, Skills and Hooks under an agent card: a diamond port on the bottom edge, a dashed line, and a small round node
+// with a short label. An empty one shows a dashed +. A click selects the agent (its settings change them).
+function subNodes(n) {
+  const g = sv("g", {class: "subs"}), spec = agentSpec(n.agent) || {};
+  const ports = [];
+  if (!isCouncil(n)) ports.push(["model", modelOf(n) ? [modelOf(n)] : [], "Model"]);
+  ports.push(["skills", spec.skills || [], "Skills"], ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
+  const step = ports.length === 3 ? 46 : 56;
+  ports.forEach(([kind, items, name], i) => {
+    const px = n.x + NW / 2 + (i - (ports.length - 1) / 2) * step, py = n.y + NH + (isCouncil(n) ? STACK : 0), sy = py + 17;
+    const tip = sv("title", {}); tip.textContent = name + ": " + (items.length ? items.join(", ") : "none") + (kind === "skills" ? " (set on the agent)" : "");
+    const s = sv("g", {class: "sub " + kind + (items.length ? "" : " empty")}, tip,
+      sv("path", {class: "sline", d: `M${px},${py + 4} V${sy - 8}`}),
+      sv("path", {class: "sport", d: `M${px},${py - 4} l4,4 l-4,4 l-4,-4 z`}),
+      sv("circle", {cx: px, cy: sy, r: 8}));
+    if (!items.length) s.append(sv("path", {class: "splus", d: `M${px - 3.5},${sy} H${px + 3.5} M${px},${sy - 3.5} V${sy + 3.5}`}));
+    else if (kind === "model") s.append(provIcon(items[0], px - 6, sy - 6, 12));
+    else {
+      const gl = sv("text", {x: px, y: sy + 3.5, "text-anchor": "middle", class: "sglyph"});
+      gl.textContent = kind === "skills" ? "★" : "⚓"; s.append(gl);
+    }
+    const lab = sv("text", {x: px, y: sy + 19, "text-anchor": "middle", class: "slabel"});
+    lab.textContent = items.length ? trim(items[0], 8) : name.toLowerCase();
+    s.append(lab);
+    if (items.length > 1) {   // more than one: a small count on the circle
+      const c = sv("g", {class: "scount", transform: `translate(${px + 7},${sy - 7})`}, sv("circle", {r: 5.5}));
+      const ct = sv("text", {x: 0, y: 3, "text-anchor": "middle"}); ct.textContent = items.length; c.append(ct); s.append(c);
+    }
+    g.append(s);
+  });
+  return g;
+}
+
 function drawFlow() {
   canvas.replaceChildren();
   if (NS && !(F && nodeById(NS.id))) clearSettings();
@@ -4861,6 +4985,15 @@ function drawFlow() {
     const g = sv("g", {class: "edgeg" + (on ? " sel" : "")}, path, sv("path", {d, class: "hit"}));
     g.addEventListener("pointerdown", (ev) => edgeDown(ev, e, i));
     canvas.append(g);
+    if (!VERT && !e.when && !fro() && path.getTotalLength) {   // the + in the middle of a wire inserts a step
+      let m; try { m = path.getPointAtLength(path.getTotalLength() / 2); } catch { m = null; }
+      if (m) {
+        const tip = sv("title", {}); tip.textContent = "Insert a step here";
+        const plus = sv("g", {class: "eplus", transform: `translate(${m.x},${m.y})`}, tip, sv("rect", {x: -10, y: -10, width: 20, height: 20, rx: 5}), sv("path", {d: "M-5,0 H5 M0,-5 V5"}));
+        plus.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); insertMenu(ev, e); });
+        g.append(plus);
+      }
+    }
     if (e.when) {
       const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
       const t = sv("text", {x: mx, y: my + 4, "text-anchor": "middle"});
@@ -4880,31 +5013,45 @@ function drawFlow() {
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
       for (const d of [STACK, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
-    if (["agent", "conn"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
+    if (["agent", "conn"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 10}));
     else if (k === "ask") {
-      g.append(sv("polygon", {class: "tail", points: `${cx - 18},${cy + 17} ${cx - 22},${cy + 30} ${cx - 4},${cy + 23}`}));
-      g.append(sv("circle", {class: "shape", cx, cy, r: SR}));
-      gx = cx - SR * 0.72; gy = cy - SR * 0.72;
+      g.append(sv("polygon", {class: "tail", points: `${cx - 18},${cy + 22} ${cx - 22},${cy + 34} ${cx - 6},${cy + 26}`}));
+      g.append(sv("rect", {class: "shape", x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 12}));
+      gx = cx - SR + 4; gy = cy - SR + 4;
     }
-    else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR - SR * 0.72; gy = cy - SR * 0.72; }
-    else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
-    const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
+    else if (k === "start") {   // a trigger: rounded on the left side
+      const x0 = n.x, y0 = cy - SR, w = 2 * SR, h = 2 * SR, rr = SR * 0.9;
+      g.append(sv("path", {class: "shape", d: `M${x0 + rr},${y0} H${x0 + w - 10} a10,10 0 0 1 10,10 V${y0 + h - 10} a10,10 0 0 1 -10,10 H${x0 + rr} a${rr},${SR} 0 0 1 0,${-h} Z`}));
+      gx = x0 + 6; gy = y0 + 6;
+    }
+    else { g.append(sv("rect", {class: "shape", x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 12})); gx = cx - SR + 4; gy = cy - SR + 4; }
+    const line = (txt, dy, cls, x) => {   // in the vertical map, a label under a square goes to its right
+      const side = VERT && dy >= SR + 10, sx = (x === undefined ? cx : x) + (side ? SR + 8 : 0);
+      const t = sv("text", {x: sx, y: side ? cy + 4 + (dy - SR - 14) : cy + dy, "text-anchor": side ? "start" : "middle", class: cls || ""}); t.textContent = txt; g.append(t);
+    };
     if (k === "agent") {
-      const tk = toolsOf(n.agent), nm = trim(n.agent, tk ? 15 : 20);
-      if (tk) {   // the pencil or the eye sits before the name; the pair is centred
-        const w = nm.length * 6.3, tx = cx + 7;
-        line(nm, -8, "", tx);
-        g.append(toolIcon(tk, tx - w / 2 - 14, cy - 18));
-      } else line(nm, -8);
-      const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);   // one icon per model, the provider's badge
-      if (!ms.length) line("(no model)", 12, "sub");
-      else {
-        const IS = 20, ST = IS + 4, room = 120, slots = Math.floor((room + 4) / ST), more = ms.length > slots ? ms.length - (slots - 1) : 0;
-        const shown = ms.slice(0, more ? slots - 1 : slots), tw = shown.length * ST - 4 + (more ? 22 : 0);
-        let ix = cx - tw / 2;
-        for (const m of shown) { g.append(provIcon(m, ix, n.y + 32, IS)); ix += ST; }
-        if (more) { const t = sv("text", {x: ix + 1, y: n.y + 46, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+      // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
+      const tk = toolsOf(n.agent), tip = sv("title", {});
+      tip.textContent = n.agent + (n.id !== n.agent ? " (" + n.id + ")" : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
+      const tile = sv("g", {class: "ntile", transform: `translate(${n.x + 8},${n.y + 8})`}, tip, sv("rect", {width: 24, height: 24, rx: 6}));
+      if (tk) tile.append(toolIcon(tk, 6.5, 6.5));
+      else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
+      g.append(tile);
+      const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.agent, 13); g.append(nmt);
+      if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the vertical map shows the model
+        const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
+        if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
+        else {
+          const IS = 16, ST = IS + 3, slots = 5, more = ms.length > slots ? ms.length - (slots - 1) : 0;
+          let ix = n.x + 40;
+          for (const m of ms.slice(0, more ? slots - 1 : slots)) { g.append(provIcon(m, ix, n.y + 31, IS)); ix += ST; }
+          if (more) { const t = sv("text", {x: ix + 1, y: n.y + 44, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+        }
+      } else {
+        const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"});
+        t.textContent = trim(n.id !== n.agent ? n.id : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only", 15); g.append(t);
       }
+      if (hasSubs(n)) g.append(subNodes(n));
       if (isCouncil(n)) {
         // the "×N" pill straddles the bottom-left edge; "all" / "vote" put a badge on the bottom-right, near the out port
         const pill = sv("g", {class: "pill", transform: `translate(${n.x + 6},${n.y + NH - 7})`}), tip = sv("title", {});
@@ -4920,7 +5067,7 @@ function drawFlow() {
         }
       }
       const hasHooks = Array.isArray(n.after) && n.after.length > 0;
-      if (hasHooks) {   // a hook: a fishing hook
+      if (hasHooks && !hasSubs(n)) {   // a hook: a fishing hook
         const ht = sv("title", {}); ht.textContent = "Runs hooks after this step: " + n.after.join(", ");
         g.append(sv("g", {class: "hookbadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, ht, sv("circle", {r: 14}),
           sv("path", {class: "hk", d: "M0,-8 V3.5 A3.5,3.5 0 1 1 -3.5,0.5 M-5.5,2.5 L-3.5,0.5 L-1.5,2.5"})));
@@ -5904,10 +6051,10 @@ function renderFeed() {
 
 // The flow map: the Flow tab's own drawing (drawFlow) of the exact flow this run used, scaled to fit. Each node
 // gets its state as a class; the running node pulses, and the node of the opened step is selected.
-function drawFlowInto(svg, flow, selected) {
-  const saved = [canvas, F, fsel, ftmp, NS];
-  canvas = svg; F = flow; fsel = selected ? {type: "node", id: selected} : null; ftmp = null; NS = null;
-  try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS] = saved; }
+function drawFlowInto(svg, flow, selected, vertical = false) {
+  const saved = [canvas, F, fsel, ftmp, NS, VERT];
+  canvas = svg; F = flow; fsel = selected ? {type: "node", id: selected} : null; ftmp = null; NS = null; VERT = vertical;
+  try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS, VERT] = saved; }
 }
 
 function runFlow() {
@@ -5956,11 +6103,14 @@ function renderMap() {
   const states = nodeStates(flow);
   const sel = ACT.steps.find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
-  drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
+  // Top to bottom: the canvas columns become rows (160 px apart on the canvas, 100 px here) and the rows become columns.
+  const nodes = structuredClone(flow.nodes).map((n) => ({...n, x: (n.y || 0) * 1.6, y: (n.x || 0) * 0.625}));
+  drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes, edges: structuredClone(flow.edges)}, stepNodeId(sel, flow), true);
   for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
-  const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
-  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
+  const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y), pad = 20;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 110 + pad - x0, h = Math.max(...ys) + NH + 40 + pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
+  svg.style.maxWidth = Math.round(w * 1.05) + "px";
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");
