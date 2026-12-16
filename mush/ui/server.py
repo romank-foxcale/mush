@@ -44,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # Reads that need no lock: they do not read or write mush.toml for an edit, and the provider check is slow
     # (it runs the CLI status commands), so it must not hold up the rest of the page.
-    FREE = ("/api/providers", "/api/runs", "/api/version")
+    FREE = ("/api/providers", "/api/runs", "/api/version", "/api/dev")
 
     def route(self, method: str) -> None:
         self.__dict__.pop('_payload', None)
@@ -98,6 +98,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True, "guide": guide_text()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
+            if parts[:2] == ["api", "dev"]:
+                from mush.ui import devmode
+                if method == "GET" and parts == ["api", "dev"]:
+                    return self.reply(200, devmode.info())
+                if method == "GET" and parts == ["api", "dev", "source"]:
+                    q = lambda key: query.get(key, [""])[0]  # noqa: E731
+                    return self.reply(*devmode.source(q("kind"), q("name"), q("file") or None))
+                payload = self.body(method)
+                if payload is None:
+                    return
+                if method == "POST" and parts == ["api", "dev", "mode"]:
+                    return self.reply(*devmode.set_mode(payload))
+                if method == "PUT" and parts == ["api", "dev", "source"]:
+                    return self.reply(*devmode.save_source(payload))
+                if method == "POST" and parts == ["api", "dev", "change"]:
+                    return self.reply(*devmode.submit(payload))
+                return self.reply(404, {"ok": False, "errors": [_err("request", "not found")]})
             if parts[:2] == ["api", "runs"]:
                 from mush.ui import activity
                 if method == "GET" and len(parts) == 2:
@@ -364,7 +381,8 @@ def offer_backup_ignore(root: Path) -> None:
         atomic_write(target, (old + ("\n" if old and not old.endswith("\n") else "") + "*.bak\n").encode("utf-8"))
 
 
-def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = False) -> int:
+def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = False, ask: bool = True) -> int:
+    """`ask=False`: the child of the dev supervisor; it has no terminal, and the supervisor asked already."""
     if not 1 <= port <= 65535:
         print('port must be between 1 and 65535', file=sys.stderr)
         return 2
@@ -375,10 +393,11 @@ def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = Fals
     if dry_run:
         print(f"would edit {path} at http://127.0.0.1:{port}/")
         return 0
+    if ask:
+        offer_backup_ignore(path.parent)
     if dev:
         from mush.ui.dev import supervise
         return supervise(path, port)
-    offer_backup_ignore(path.parent)
     try:
         server = make_server(path.resolve(), port)
     except OSError as error:
