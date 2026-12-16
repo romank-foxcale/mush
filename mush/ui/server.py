@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
-from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, parse_text, read_file, require_base, save, verify_write, write_guard
+from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, digest, parse_text, read_file, require_base, save, verify_write, write_guard
 from mush.ui.adapt import AdaptError, adapt_api
 from mush.ui.agent_design import REVIEW_FORMAT, REVIEW_SCOPE, compile_agent, diagnostics, guide_text, start as agent_design_start
 from mush.ui.assist import assist_start
@@ -98,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True, "guide": guide_text()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
+            if method == "GET" and parts == ["api", "base"]:   # the hash of mush.toml only: a cheap "did it change?"
+                return self.reply(200, {"ok": True, "base": digest(path.read_bytes())})
             if parts[:2] == ["api", "dev"]:
                 from mush.ui import devmode
                 if method == "GET" and parts == ["api", "dev"]:

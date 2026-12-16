@@ -119,9 +119,25 @@
   .pvs > span { display:inline-flex; gap:4px; flex-wrap:wrap; }
   /* List + detail: the agent and skill windows sit next to their list, not over the page. */
   .split { display:grid; grid-template-columns:minmax(360px, 40%) minmax(0, 1fr); gap:14px; align-items:start; }
+  .split.fit { grid-template-columns:fit-content(40%) minmax(0, 1fr); }
   .splitl { min-width:0; overflow-x:auto; }
-  #a-list td.actions { white-space:normal; }
-  #a-list td.actions button { padding:1px 8px; margin:1px 0; }
+  #tab-models .split.fit, #tab-agents .split.fit, #tab-skills .split.fit { grid-template-columns:minmax(0, 220px) minmax(0, 1fr); }
+  #tab-models .split.fold, #tab-agents .split.fold, #tab-skills .split.fold { grid-template-columns:40px minmax(0, 1fr); }
+  #tab-models .split.fold .splitl > :not(.act-runs-head), #tab-models .split.fold .act-runs-head h3,
+  #tab-agents .split.fold .splitl > :not(.act-runs-head), #tab-agents .split.fold .act-runs-head h3,
+  #tab-skills .split.fold .splitl > :not(.act-runs-head), #tab-skills .split.fold .act-runs-head h3 { display:none; }
+  #tab-models .split.fold .splitl, #tab-agents .split.fold .splitl, #tab-skills .split.fold .splitl { padding:8px 4px; }
+  #tab-models .split.fold .act-runs-head, #tab-agents .split.fold .act-runs-head, #tab-skills .split.fold .act-runs-head { justify-content:center; }
+  /* The model, agent and skill lists look like the Runs list of Activity: no grid lines, rounded rows. */
+  #m-list, #a-list, #k-list { border:0; }
+  #m-list td, #a-list th, #a-list td, #k-list th, #k-list td { border:0; padding:6px 8px; }
+  #a-list th, #k-list th { background:transparent !important; text-transform:none; letter-spacing:0; font-size:13px; color:inherit; }
+  #m-list td, #a-list td, #k-list td { border-radius:6px; font-size:13px; }
+  #m-list tbody tr:not(.sel):hover td, #a-list tbody tr:not(:has(th)):not(.sel):hover td, #k-list tbody tr:not(:has(th)):not(.sel):hover td { background:#f2f4f7; }
+  #m-list tr.sel td, #a-list tr.sel td, #k-list tr.sel td { color:var(--accent); font-weight:600; }
+  #m-list tr.sel td .hint, #a-list tr.sel td .hint { font-weight:400; }
+  .fold-btn { display:block; margin:0 0 6px auto; padding:2px 8px; }
+  .split.fold .fold-btn { margin:0; padding:2px 6px; }
   .dock { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 24px); overflow:auto; }
   .dock:has(dialog[open]) > .dock-empty { display:none; }
   .dock-empty { padding:18px; text-align:center; }
@@ -130,7 +146,6 @@
   dialog.docked .dlg > div > div { max-height:none !important; }
   table.dlist tr.sel td { background:#eef2ff; }
   table.dlist tbody tr:not(:has(th)) { cursor:pointer; }
-  #a-list th:nth-child(n+4):nth-child(-n+7), #a-list td:nth-child(n+4):nth-child(-n+7) { display:none; }
   #k-list th:nth-child(3), #k-list td:nth-child(3) { display:none; }
   /* "What is …?" help: a small link that opens a popover. */
   details.gatehelp { position:relative; display:inline-block; border:0; background:none; padding:0; margin:0 0 8px !important; }
@@ -144,6 +159,10 @@
   /* flow */
   .flowbox { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
+  .flowbox.fold { grid-template-columns:40px minmax(0,1fr); }
+  .flowbox.fold > .panel { padding:8px 4px; overflow:hidden; }
+  .flowbox.fold #f-palette, .flowbox.fold > .panel .act-runs-head h3 { display:none; }
+  .flowbox.fold > .panel .act-runs-head { justify-content:center; }
   .flowright { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
   .npanel { flex:0 0 45%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; display:flex; flex-direction:column; min-height:0; }
   .npanel.hidden { display:none; }
@@ -372,10 +391,13 @@
   .act-run:hover { background:#f2f4f7; }
   .act-run.on { background:#eef2ff; color:var(--accent); font-weight:600; }
   .act-run .hint { display:block; font-weight:400; }
+  .act-run-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .act-run.child { margin-left:16px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; }
   .act-live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ok); margin-right:6px; animation:act-pulse 1.2s infinite; }
   @keyframes act-pulse { 50% { opacity:.25; } }
-  .act-node { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 2px; display:flex; gap:6px; align-items:center; }
+  .act-node { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 2px; display:flex; gap:6px; align-items:center; cursor:pointer; user-select:none; }
+  .act-node:hover { color:#1d2433; }
+  .act-node .caret { width:10px; }
   .act-node .tag { text-transform:none; letter-spacing:0; }
   #act-feed { max-height:calc(100vh - 230px); overflow:auto; }
   .act-step { display:grid; grid-template-columns: 18px 1fr auto; gap:6px; align-items:center; padding:2px 6px; border-radius:5px; cursor:pointer; border:1px solid transparent; font-size:13px; }
@@ -481,17 +503,19 @@
       <span class="hint" id="m-count"></span>
       <button class="primary" id="m-add">+ Add model</button>
     </div>
-    <table>
-      <thead><tr>
-        <th>Name</th><th>Model</th><th>Effort</th><th>base_url</th>
-        <th>Fallback</th><th>Escalate</th><th>Comment</th><th></th>
-      </tr></thead>
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Models</h3><button type="button" class="small" id="m-fold" title="Hide the list">«</button></div>
+    <table class="dlist" id="m-list">
       <tbody id="m-rows"></tbody>
     </table>
     <details class="pv" data-key="m-saved">
       <summary>[models] as saved</summary>
       <pre id="m-saved"></pre>
     </details>
+    </div>
+    <div class="dock" id="m-dock"><div class="panel dock-empty hint">Select a model to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-agents">
@@ -500,12 +524,10 @@
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
     </div>
-    <div class="split">
-    <div class="splitl">
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Agents</h3><button type="button" class="small" id="a-fold" title="Hide the list">«</button></div>
     <table class="dlist" id="a-list">
-      <thead><tr>
-        <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Reply style</th><th>Comment</th><th></th>
-      </tr></thead>
       <tbody id="a-rows"></tbody>
     </table>
     <details class="pv" data-key="a-saved">
@@ -547,10 +569,10 @@
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
-    <div class="split">
-    <div class="splitl">
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Skills</h3><button type="button" class="small" id="k-fold" title="Hide the list">«</button></div>
     <table id="k-list" class="dlist">
-      <thead><tr><th scope="col">Use</th><th scope="col">Skill</th><th scope="col">Description</th><th scope="col">Agents</th><th scope="col"></th></tr></thead>
       <tbody id="k-rows"></tbody>
     </table>
     </div>
@@ -827,7 +849,7 @@
     </div>
     <div id="flow-errors"></div>
     <div class="flowbox">
-      <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
+      <div class="panel"><div class="act-runs-head"><h3>Drag onto the canvas</h3><button type="button" class="small" id="f-fold" title="Hide the list">«</button></div><div id="f-palette"></div></div>
       <div class="flowright">
         <div class="canvaswrap">
           <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
@@ -860,7 +882,7 @@
       <div style="overflow:auto; max-height:92vh">
         <div class="dhead">
           <h3 id="title">Model</h3>
-          <div class="hact"><button type="button" class="vonly primary vedit" id="m-edit">Edit</button><div class="warn vreason hidden" id="m-reason"></div></div>
+          <div class="hact"><div style="display:flex; gap:6px; justify-content:flex-end"><button type="button" class="vonly danger" id="m-del">Delete</button><button type="button" class="vonly primary vedit" id="m-edit">Edit</button></div><div class="warn vreason hidden" id="m-reason"></div></div>
         </div>
         <div id="general" class="err"></div>
         <fieldset class="vf">
@@ -911,7 +933,7 @@
       <div style="overflow:auto; max-height:92vh">
         <div class="dhead">
           <h3 id="a-title">Agent</h3>
-          <div class="hact"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button><div class="warn vreason hidden" id="a-reason"></div></div>
+          <div class="hact"><div id="a-acts" style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button></div><div class="warn vreason hidden" id="a-reason"></div></div>
         </div>
         <div id="a-general" class="err"></div>
         <div id="a-diagnostics" class="hidden"></div>
@@ -1892,6 +1914,12 @@ async function load() {
   S = await (await fetch("/api/state")).json();
   render();
 }
+// Before a window opens: the state in memory is used as it is, unless mush.toml changed since (then it loads again).
+// The full state is slow (all skills, prompts and flows) and render() draws every page, so a row click must not need it.
+async function freshState() {
+  const res = await api("GET", "/api/base");
+  if (!S || !res.ok || res.base !== S.base) await load();
+}
 
 function render() {
   $("#project").textContent = S.project;
@@ -1945,7 +1973,7 @@ function dockDialog(dlg, host) {
 function leaveDock(dlg, dirty) {
   return !(dlg.open && isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost."));
 }
-let aSel = "", kSel = "";
+let aSel = "", kSel = "", mSel = "";
 function guardClose(dlg, dirty) {   // Esc in edit mode with unsaved edits: ask first
   dlg.addEventListener("cancel", (ev) => {
     if (isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost.")) ev.preventDefault();
@@ -1970,26 +1998,20 @@ let main = null;         // the entry view of the model itself
 let mseq = 0, mtimer = null, mlastOk = false;
 
 const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t.model); };
-const escText = (e) => (!e ? "" : e.effort ? "effort " + e.effort : short(e));
 
 function renderModels() {
   $("#m-saved").textContent = S.saved.models;
   $("#m-count").textContent = S.models.length + " model(s)";
   const rows = $("#m-rows");
   rows.replaceChildren();
+  if (!S.models.length) rows.append(el("tr", {}, el("td", {class: "hint", text: "No models."})));
   for (const a of S.models) {
     const s = a.spec;
-    rows.append(el("tr", {},
-      el("td", {class: "mono", text: a.name}),
-      el("td", {class: "mono", text: s.model ? short(s) : ""}),
-      el("td", {class: "mono", text: s.effort || ""}),
-      el("td", {class: "mono", text: s.base_url || ""}),
-      el("td", {class: "mono", text: (s.fallback || []).map(short).join(" → ")}),
-      el("td", {class: "mono", text: escText(s.escalate)}),
-      el("td", {class: "muted", text: a.comment}),
-      el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openModel("edit", a.name, true)}), " ",
-        el("button", {class: "danger", text: "Delete", onclick: () => remove("models", a.name, "model")}))));
+    const openRow = () => { if (!leaveDock($("#dlg"), () => JSON.stringify(mcollect()) !== msnap)) return; mSel = a.name; markSel("#m-rows", a.name); openModel("edit", a.name, true); };
+    rows.append(el("tr", {"data-name": a.name, class: a.name === mSel ? "sel" : "",
+      onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
+      el("td", {class: "mono", text: a.name},
+        s.model ? el("div", {class: "hint", text: short(s) + (s.effort ? ", effort " + s.effort : "")}) : "")));
   }
 }
 
@@ -2393,7 +2415,7 @@ function escalateValue() {
 
 let msnap = "";
 async function openModel(mode, name, view = false) {
-  await load();
+  await freshState();
   const item = name ? S.models.find((a) => a.name === name) : null;
   medit = {mode, orig: item ? item.name : null};
   const s = item ? item.spec : {cli: "claude"};
@@ -2472,6 +2494,7 @@ async function msave() {
 $("#m-add").addEventListener("click", () => openModel("add", null));
 $("#cancel").addEventListener("click", () => (medit.mode === "add" ? $("#dlg").close() : openModel("edit", medit.orig, true)));
 $("#m-close").addEventListener("click", () => $("#dlg").close());
+$("#m-del").addEventListener("click", async () => { if (await remove("models", medit.orig, "model")) $("#dlg").close(); });
 $("#m-edit").addEventListener("click", () => { $("#title").textContent = "Edit model: " + medit.orig; setViewMode($("#dlg"), false); mchanged(); });
 guardClose($("#dlg"), () => JSON.stringify(mcollect()) !== msnap);
 $("#save").addEventListener("click", msave);
@@ -2507,8 +2530,8 @@ function renderAgents() {
       for (const row of groupRows) row.hidden = !open;
     };
     toggle.addEventListener("click", () => { agentGroupsOpen[title] = !agentGroupsOpen[title]; setOpen(agentGroupsOpen[title]); });
-    rows.append(el("tr", {}, el("th", {colspan: "8", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
-    if (!group.length) groupRows.push(el("tr", {}, el("td", {colspan: "8", class: "hint", text: "No agents."})));
+    rows.append(el("tr", {}, el("th", {scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
+    if (!group.length) groupRows.push(el("tr", {}, el("td", {class: "hint", text: "No agents."})));
     for (const a of group) {
     const s = a.spec;
     const openRow = () => { if (!leaveDock($("#adlg"), () => JSON.stringify(acollect()) !== asnap)) return; aSel = a.name; markSel("#a-rows", a.name); openAgent("edit", a.name, true, !!a.builtin); };
@@ -2517,16 +2540,7 @@ function renderAgents() {
       el("td", {class: "mono", text: a.name},
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
-      el("td", {class: "mono", text: s.prompt || ""}),
-      el("td", {class: "mono", text: (s.skills || []).join(", ")}),
-      el("td", {class: "mono", text: Object.keys(s.jobs || {}).join(", ")}),
-      el("td", {class: "mono", text: s.tools === "write" ? "read + write" : s.tools === "read" ? "read only" : ""}),
-      el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
-      el("td", {class: "muted", text: a.comment}),
-      el("td", {class: "actions"},
-        el("button", {text: "Diagnostics", onclick: () => openAgentDesign(a, "agent-review")}), " ",
-        el("button", {text: "Test", onclick: () => openAgentDesign(a, "agent-evaluate")}), " ",
-        a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
+      ));
     }
     rows.append(...groupRows);
     setOpen(agentGroupsOpen[title]);
@@ -2682,7 +2696,7 @@ $("#a-editprompt").addEventListener("click", () => {
 
 let asnap = "";
 async function openAgent(mode, name, view = false, builtin = false) {
-  await load();
+  await freshState();
   const item = name ? (builtin && S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} :
     S.agents.find((a) => a.name === name) || (S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} : null)) : null;
   aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null, builtin: !!item?.builtin};
@@ -2704,6 +2718,12 @@ async function openAgent(mode, name, view = false, builtin = false) {
     el("option", {value: "user", text: "Agent to Person"}));
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
+  $("#a-acts").replaceChildren(...(item ? [
+    el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
+    el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")}),
+    item.builtin ? "" : el("button", {type: "button", class: "danger", text: "Delete",
+      onclick: async () => { if (await remove("agents", item.name, "agent")) $("#adlg").close(); }}),
+  ] : []), $("#a-edit"));
   setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   asnap = JSON.stringify(acollect());
   if (!$("#adlg").open) $("#adlg").showModal();
@@ -2988,7 +3008,7 @@ function drawSkillList() {
       (mode === "all" || (mode === "used") === kuse.has(k.ref)));
     if (q && !items.length) continue;
     const open = q ? true : kopen[source];
-    const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skills."}))];
+    const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skills."}))];
     const toggle = el("button", {type: "button", "aria-expanded": String(open),
       style: "border:0; background:transparent; padding:2px 0; font-weight:600; text-align:left",
       text: (open ? "▾ " : "▸ ") + title + " (" + items.length + ")"});
@@ -2998,10 +3018,10 @@ function drawSkillList() {
       for (const row of groupRows) row.hidden = !value;
     };
     toggle.addEventListener("click", () => { const value = toggle.getAttribute("aria-expanded") !== "true"; kopen[source] = value; setOpen(value); });
-    rows.append(el("tr", {}, el("th", {colspan: "5", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
+    rows.append(el("tr", {}, el("th", {colspan: "2", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
     setOpen(open);
   }
-  if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skill matches the filter."})));
+  if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skill matches the filter."})));
   kStatus();
 }
 function kRow(k) {
@@ -3014,18 +3034,10 @@ function kRow(k) {
     box.checked ? kuse.add(k.ref) : kuse.delete(k.ref);
     if ($("#k-use").value === "all") kStatus(); else drawSkillList();
   });
-  const location = [k.root, k.group].filter(Boolean).join(" / ");
-  const label = k.hidden_by ? "Hidden by " + k.hidden_by : (location || k.ref);
-  const actions = el("td", {class: "actions"});
-  if (!k.hidden_by) {
-    actions.append(el("button", {type: "button", text: "View", onclick: () => openSkillRow(k.ref)}));
-    if (k.source === "project") actions.append(" ", el("button", {type: "button", class: "danger", text: "Delete", onclick: () => deleteSkill(k)}));
-  }
-  return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "",
+  const tip = (k.hidden_by ? "Hidden by " + k.hidden_by + "\n" : "") + (k.description || k.ref);
+  return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "", style: k.hidden_by ? "" : "cursor:pointer",
       onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
-    el("td", {class: "mono"}, el("div", {text: k.name}), el("div", {class: "hint", text: label, title: k.ref})),
-    el("td", {text: k.description || ""}),
-    el("td", {class: "muted", text: k.users.length ? k.users.join(", ") : "Not used"}), actions);
+    el("td", {class: "mono", text: k.name, title: tip}));
 }
 
 function markSel(tbody, name) {
@@ -5937,7 +5949,7 @@ function showTab() {
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
-const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true};
+const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true, folded: new Set()};
 const ICON = {event: "•", say: "💬", result: "✅", error: "⛔", tool: "🔧", prompt: "📨", reply: "📬"};
 const TOOL_ICON = [[/^(read|view|cat)\b/i, "📄"], [/^(grep|glob|search|ls|find|web search)/i, "🔎"], [/^(edit|write|multiedit|notebookedit|apply_patch)/i, "✏️"],
   [/^(bash|shell|run)/i, "▶"], [/^mcp_/i, "🔌"], [/^(webfetch|fetch)/i, "🌐"], [/^(task|todo)/i, "📝"]];
@@ -5970,8 +5982,9 @@ function renderRuns() {
   const kids = (id) => ACT.runs.filter((r) => r.parent === id);
   const row = (r, child) => el("div", {class: "act-run" + (r.id === ACT.open ? " on" : "") + (child ? " child" : ""), title: r.task,
     onclick: () => openRun(r.id)},
-    r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
-    r.task || r.id,
+    el("span", {class: "act-run-name"},
+      r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
+      r.task || r.id),
     el("span", {class: "hint"}, r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
   box.replaceChildren(...ACT.runs.filter((r) => !r.parent || !ACT.runs.some((p) => p.id === r.parent))
     .flatMap((r) => [row(r, false), ...kids(r.id).map((k) => row(k, true))]));
@@ -5979,7 +5992,7 @@ function renderRuns() {
 
 async function openRun(id) {
   clearTimeout(ACT.timer);
-  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true;
+  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true; ACT.folded = new Set();
   renderRuns();
   await pollRun();
 }
@@ -6013,7 +6026,7 @@ function renderFeed() {
   const feed = $("#act-feed");
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   feed.replaceChildren();
-  let group = null;
+  let group = null, folded = false;   // a group is folded by the n of its first step
   ACT.steps.forEach((s, i) => { s.no = i + 1; });   // shown numbers: 1, 2, 3 (n also counts tool result lines)
   const agentsOf = {};   // node -> the agents that worked in it, for the group header
   for (const s of ACT.steps) if (s.agent && s.agent !== "mush") {
@@ -6023,9 +6036,14 @@ function renderFeed() {
   for (const s of ACT.steps) {
     if (s.node !== group) {
       group = s.node;
-      feed.append(el("div", {class: "act-node"}, s.node || "run",
+      const key = s.n;
+      folded = ACT.folded.has(key);
+      feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
+          onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
+        el("span", {class: "caret", text: folded ? "▸" : "▾"}), s.node || "run",
         ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t}))));
     }
+    if (folded) continue;
     const drift = ACT.marks[String(s.n)] === "drift";
     const title = s.kind === "tool" ? s.title || s.tool : s.title || s.kind;
     feed.append(el("div", {class: "act-step" + (s.n === ACT.selected ? " on" : "") + (s.outside ? " outside" : "") + (drift ? " drift" : "") +
@@ -6236,8 +6254,34 @@ showTab();
 window.addEventListener("hashchange", activityShown);
 activityShown();
 
+dockDialog($("#dlg"), $("#m-dock"));
 dockDialog($("#adlg"), $("#a-dock"));
 dockDialog($("#skdlg"), $("#k-dock"));
+{
+  const fold = $("#m-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.modelsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.modelsFold"));
+}
+$("#dlg").addEventListener("close", () => { mSel = ""; markSel("#m-rows", ""); });
+{
+  const fold = $("#a-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.agentsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.agentsFold"));
+}
+{
+  const fold = $("#k-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.skillsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.skillsFold"));
+}
+{
+  const fold = $("#f-fold"), box = fold.closest(".flowbox");
+  const setFold = (on) => { box.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.flowFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!box.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.flowFold"));
+}
 for (const d of [$("#adlg"), $("#skdlg")]) d.addEventListener("close", () => { if (d.id === "adlg") { aSel = ""; markSel("#a-rows", ""); } else { kSel = ""; markSel("#k-rows", ""); } });
 
 // The left menu folds to icons; the choice is kept across reloads.
