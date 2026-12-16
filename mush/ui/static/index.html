@@ -1123,12 +1123,16 @@
         <button type="button" class="small" id="sk-fnew" title="Add a reference file next to SKILL.md">New file</button>
         <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
         <button type="button" class="small danger" id="sk-fdel" title="Delete this file">Delete file</button>
-        <span class="hint">Link to</span><select id="sk-linkto" style="width:auto"></select>
         <button type="button" class="small" id="sk-link" title="Insert a link to the chosen file at the cursor">Insert link</button>
+        <select id="sk-linkto" style="width:auto" title="The file the link points to"></select>
       </span>
     </div>
     <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:360px"></textarea>
     <div class="hint" id="sk-files" style="margin-top:6px">A file next to SKILL.md is read only when a text of the skill links to it by its name, for example: see `mocks.md`.</div>
+    <details id="sk-linked" class="pv" style="margin-top:8px" open>
+      <summary id="sk-linked-sum">Linked to</summary>
+      <ul id="sk-linked-list" style="margin:0; padding-left:18px"></ul>
+    </details>
     <div class="warn hidden" id="sk-check" style="margin-top:6px"></div>
     <div class="foot">
       <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
@@ -2889,7 +2893,18 @@ function skPaintFiles() {
   $("#sk-link").disabled = $("#sk-linkto").disabled = !others.length;
   skPaintCheck();
 }
+function skPaintLinked() {   // the files the open file links to; a click opens one
+  const text = $("#sk-text").value, known = Object.keys(skbuf), list = skLinks(text);
+  $("#sk-linked-sum").textContent = "Linked to (" + list.length + ") from " + skfile;
+  $("#sk-linked-list").replaceChildren(...(list.length ? list.map((n) => known.includes(n)
+    ? el("li", {}, el("a", {href: "#", class: "mono", text: n, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(n); }}))
+    : el("li", {}, el("span", {class: "mono", text: n}), el("span", {class: "err", text: " (not in this skill)"})))
+    : [el("li", {class: "hint", text: "No links."})]));
+}
+$("#sk-linked").open = localStorage.getItem("sk-linked") !== "0";
+$("#sk-linked").addEventListener("toggle", () => localStorage.setItem("sk-linked", $("#sk-linked").open ? "1" : "0"));
 function skPaintCheck() {   // links to files that are not in the skill, and files nothing links to
+  skPaintLinked();
   const known = Object.keys(skbuf), linked = new Map();
   for (const n of known) {
     const text = n === skfile ? $("#sk-text").value : skbuf[n] && skbuf[n].text;
