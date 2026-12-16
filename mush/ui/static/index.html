@@ -111,6 +111,9 @@
   main { min-width:0; max-width:none; }
   .phead { display:flex; align-items:baseline; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
   .phead h2 { margin:0; font-size:18px; }
+  section.tab > .phead { display:none; }   /* shown in the header (#pagehead) instead */
+  #pagehead { margin:0 0 0 14px; padding-left:14px; border-left:1px solid var(--line); }
+  #pagehead h2 { font-size:16px; }
   .pvstrip { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
   .pvs { display:inline-flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:13px; }
   .pvs > span { display:inline-flex; gap:4px; flex-wrap:wrap; }
@@ -354,9 +357,8 @@
   .act-usage td:first-child, .act-usage th:first-child { text-align:left; }
   .act-map[open] summary { margin-bottom:8px; }
   #act-map { max-height:42vh; overflow:auto; }
-  #act-map svg { display:block; width:100%; height:auto; background:#fff; }
+  #act-map svg { display:block; background:#fff; }
   #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle, #act-map svg .eplus { display:none; }
-  #act-map svg { margin:0 auto; }
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
@@ -442,6 +444,7 @@
 <header>
   <h1>Mush</h1>
   <span id="project">…</span>
+  <div class="phead" id="pagehead"></div>
   <span class="devbar hidden" id="devbar">
     <label class="inline" title="Dev mode: edit and save the built-in skills, prompts, styles and flows in the mush source, and ask an agent to change this page."><input type="checkbox" id="dev-on"> Dev</label>
     <button type="button" class="devonly" id="dev-pick" title="Select a part of the page and say what must change (Alt+D)">Change UI…</button>
@@ -4563,25 +4566,16 @@ const JW = 110, JH = 44, JGAP = 24, STACK = 8;
 const hasJudge = (n) => Array.isArray(modelOf(n)) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
 const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
-// VERT: the Activity map draws the flow from top to bottom (ports on the top and bottom sides, no sub-nodes).
-let VERT = false;
 const SQ = ["end", "check", "approve", "ask", "if"];
 const outPt = (n, e) => {
-  if (VERT) {
-    const k = nkind(n), cx = k === "start" ? n.x + SR : n.x + NW / 2;
-    if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w / 2 + spread(n, e, "out"), y: j.y + j.h}; }
-    return {x: cx + spread(n, e, "out"), y: SQ.includes(k) || k === "start" ? n.y + NH / 2 + SR : n.y + NH};
-  }
   if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
   return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
 };
-const inPt = (n, e) => {
-  if (VERT) return {x: n.x + NW / 2 + spread(n, e, "in"), y: SQ.includes(nkind(n)) ? n.y + NH / 2 - SR : n.y};
-  return {x: n.x + (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")};
-};
-// The small nodes under an agent (model, skills, hooks), as in a node editor: on the canvas only, not for a judged council.
+const inPt = (n, e) => ({x: n.x + (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
+// The small nodes under an agent (model, skills, hooks), as in a node editor: on the Flow canvas only (not on the
+// Activity map), and not for a judged council.
 const SUBH = 40;
-const hasSubs = (n) => !VERT && nkind(n) === "agent" && !hasJudge(n);
+const hasSubs = (n) => canvas.id === "f-canvas" && nkind(n) === "agent" && !hasJudge(n);
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
@@ -4890,7 +4884,6 @@ function insertMenu(ev, e) {
 function trim(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 function edgePath(a, b, e) {
   const p = outPt(a, e), q = inPt(b, e);
-  if (VERT) { const dy = Math.max(24, Math.abs(q.y - p.y) / 2); return `M${p.x},${p.y} C${p.x},${p.y + dy} ${q.x},${q.y - dy} ${q.x},${q.y}`; }
   const dx = Math.max(40, Math.abs(q.x - p.x) / 2);
   return `M${p.x},${p.y} C${p.x + dx},${p.y} ${q.x - dx},${q.y} ${q.x},${q.y}`;
 }
@@ -4985,7 +4978,7 @@ function drawFlow() {
     const g = sv("g", {class: "edgeg" + (on ? " sel" : "")}, path, sv("path", {d, class: "hit"}));
     g.addEventListener("pointerdown", (ev) => edgeDown(ev, e, i));
     canvas.append(g);
-    if (!VERT && !e.when && !fro() && path.getTotalLength) {   // the + in the middle of a wire inserts a step
+    if (canvas.id === "f-canvas" && !e.when && !fro() && path.getTotalLength) {   // the + in the middle of a wire inserts a step
       let m; try { m = path.getPointAtLength(path.getTotalLength() / 2); } catch { m = null; }
       if (m) {
         const tip = sv("title", {}); tip.textContent = "Insert a step here";
@@ -5025,10 +5018,7 @@ function drawFlow() {
       gx = x0 + 6; gy = y0 + 6;
     }
     else { g.append(sv("rect", {class: "shape", x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 12})); gx = cx - SR + 4; gy = cy - SR + 4; }
-    const line = (txt, dy, cls, x) => {   // in the vertical map, a label under a square goes to its right
-      const side = VERT && dy >= SR + 10, sx = (x === undefined ? cx : x) + (side ? SR + 8 : 0);
-      const t = sv("text", {x: sx, y: side ? cy + 4 + (dy - SR - 14) : cy + dy, "text-anchor": side ? "start" : "middle", class: cls || ""}); t.textContent = txt; g.append(t);
-    };
+    const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
     if (k === "agent") {
       // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
       const tk = toolsOf(n.agent), tip = sv("title", {});
@@ -5038,7 +5028,7 @@ function drawFlow() {
       else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
       g.append(tile);
       const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.agent, 13); g.append(nmt);
-      if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the vertical map shows the model
+      if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
         const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
         if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
         else {
@@ -5940,6 +5930,8 @@ function showTab() {
   CUR_TAB = tab;
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
+  const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
+  document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
 }
@@ -6051,10 +6043,10 @@ function renderFeed() {
 
 // The flow map: the Flow tab's own drawing (drawFlow) of the exact flow this run used, scaled to fit. Each node
 // gets its state as a class; the running node pulses, and the node of the opened step is selected.
-function drawFlowInto(svg, flow, selected, vertical = false) {
-  const saved = [canvas, F, fsel, ftmp, NS, VERT];
-  canvas = svg; F = flow; fsel = selected ? {type: "node", id: selected} : null; ftmp = null; NS = null; VERT = vertical;
-  try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS, VERT] = saved; }
+function drawFlowInto(svg, flow, selected) {
+  const saved = [canvas, F, fsel, ftmp, NS];
+  canvas = svg; F = flow; fsel = selected ? {type: "node", id: selected} : null; ftmp = null; NS = null;
+  try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS] = saved; }
 }
 
 function runFlow() {
@@ -6103,20 +6095,23 @@ function renderMap() {
   const states = nodeStates(flow);
   const sel = ACT.steps.find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
-  // Top to bottom: the canvas columns become rows (160 px apart on the canvas, 100 px here) and the rows become columns.
-  const nodes = structuredClone(flow.nodes).map((n) => ({...n, x: (n.y || 0) * 1.6, y: (n.x || 0) * 0.625}));
-  drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes, edges: structuredClone(flow.edges)}, stepNodeId(sel, flow), true);
+  drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
   for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
-  const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y), pad = 20;
-  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 110 + pad - x0, h = Math.max(...ys) + NH + 40 + pad - y0;
+  const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
-  svg.style.maxWidth = Math.round(w * 1.05) + "px";
+  // A readable size (75 %) that scrolls sideways, not shrunk to the width of the panel.
+  svg.setAttribute("width", Math.round(w * 0.75)); svg.setAttribute("height", Math.round(h * 0.75));
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");
     if (g) jumpToNode({id: g.dataset.id, label: flow.labels[g.dataset.id] || g.dataset.id});
   }, true);
+  const keep = box.scrollLeft;
   box.replaceChildren(svg);
+  const on = svg.querySelector("g.node.sel") || svg.querySelector("g.node.running");   // keep the selected or running node in view
+  if (on) { const b = on.getBoundingClientRect(), v = box.getBoundingClientRect(); box.scrollLeft = keep + (b.left < v.left || b.right > v.right ? b.left - v.left - v.width / 2 + b.width / 2 : 0); }
+  else box.scrollLeft = keep;
   $("#act-flowname").textContent = ACT.run.flow ? "flow: " + ACT.run.flow : "";
   renderUsage(flow);
   const running = flow.nodes.filter((n) => states[n.id] === "running").map((n) => n.agent || n.id);
