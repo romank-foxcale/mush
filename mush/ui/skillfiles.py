@@ -8,8 +8,11 @@ A global skill is read-only.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,8 @@ from mush.tomledit import _err, atomic_write
 TEXT_SUFFIXES = (".md", ".txt", ".py", ".sh", ".ps1", ".json", ".toml", ".yaml", ".yml")
 FILE_MAX = 256 * 1024
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")   # one path part of a reference file
+SOURCES = ".sources.json"   # where each copied file came from: {file: {"path": <workspace path>, "copied": <time>}}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".trash", "trails", "runs", "cache"}
 LINK = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)`|\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)\)")
 
 
@@ -45,7 +50,7 @@ def rel_ok(rel: Any) -> bool:
 
 def files(folder: Path) -> list[str]:
     """Every file of the folder, SKILL.md first."""
-    found = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())[:200]
+    found = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != SOURCES)[:200]
     return ["SKILL.md", *[f for f in found if f != "SKILL.md"]]
 
 
@@ -115,6 +120,9 @@ def delete(folder: Path, rel: str) -> tuple[int, dict[str, Any]]:
     path.unlink()
     if path.parent != folder and not any(path.parent.iterdir()):
         path.parent.rmdir()
+    record = sources(folder)
+    if record.pop(rel, None) is not None:
+        _save_sources(folder, record)
     return 200, {"ok": True, "errors": [], "check": check(folder)}
 
 
@@ -140,7 +148,90 @@ def rename(folder: Path, rel: str, to: Any) -> tuple[int, dict[str, Any]]:
         changed = pattern.sub(to, text)
         if changed != text:
             atomic_write(path, changed.encode("utf-8"))
+    record = sources(folder)
+    if rel in record:
+        record[to] = record.pop(rel)
+        _save_sources(folder, record)
     return 200, {"ok": True, "errors": [], "file": to, "check": check(folder)}
+
+
+def sources(folder: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((folder / SOURCES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_sources(folder: Path, record: dict[str, Any]) -> None:
+    if record:
+        atomic_write(folder / SOURCES, json.dumps(record, indent=1, sort_keys=True).encode("utf-8"))
+    else:
+        (folder / SOURCES).unlink(missing_ok=True)
+
+
+def workspace_files(base: Path, query: str, limit: int = 50) -> list[str]:
+    """Text files of the workspace whose path contains `query` (case ignored): the hub, and in a hub each clone
+    under .mush/repos/. Paths are relative to the folder of mush.toml."""
+    q = query.strip().lower().replace("\\", "/")
+    roots = [base] + sorted(p for p in (base / ".mush" / "repos").glob("*") if p.is_dir())
+    out: list[str] = []
+    seen = 0
+    for root in roots:
+        for here, dirs, names in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))  # clones are roots of their own
+            for name in sorted(names):
+                seen += 1
+                if seen > 50_000 or len(out) >= limit:
+                    return out
+                rel = (Path(here) / name).relative_to(base).as_posix()
+                if name.lower().endswith(TEXT_SUFFIXES) and q in rel.lower():
+                    out.append(rel)
+    return out
+
+
+def _workspace_file(base: Path, rel: Any) -> Path | None:
+    from mush.ui.common import inside
+    path = inside(base, rel)
+    return path if path is not None and path.is_file() and path.name.lower().endswith(TEXT_SUFFIXES) else None
+
+
+def import_file(folder: Path, base: Path, rel: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Copy a workspace file into the skill as `rel`, and record where it came from (for Refresh)."""
+    if not rel_ok(rel):
+        return _reply(422, "a file name like api.md or ref/api.md (letters, digits, . _ -; a text suffix)")
+    source = _workspace_file(base, payload.get("path"))
+    if source is None:
+        return _reply(404, "no such text file in the workspace")
+    if (folder / rel).exists():
+        return _reply(409, f"'{rel}' exists in the skill")
+    text = source.read_text(encoding="utf-8", errors="replace")
+    if len(text.encode("utf-8")) > FILE_MAX:
+        return _reply(422, f"the file is larger than {FILE_MAX // 1024} KB")
+    (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(folder / rel, text.encode("utf-8"))
+    record = sources(folder)
+    record[rel] = {"path": source.relative_to(base.resolve()).as_posix(), "copied": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    _save_sources(folder, record)
+    return 200, {"ok": True, "errors": [], "file": rel, "check": check(folder)}
+
+
+def refresh(folder: Path, base: Path, rel: str) -> tuple[int, dict[str, Any]]:
+    """Copy a recorded source file again; `changed` says whether the text differs."""
+    entry = sources(folder).get(rel)
+    if not isinstance(entry, dict):
+        return _reply(404, f"'{rel}' was not copied from the workspace")
+    source = _workspace_file(base, entry.get("path"))
+    if source is None:
+        return _reply(404, f"the source {entry.get('path')} is gone")
+    text = source.read_text(encoding="utf-8", errors="replace")
+    old = (folder / rel).read_text(encoding="utf-8") if (folder / rel).is_file() else None
+    if text != old:
+        atomic_write(folder / rel, text.encode("utf-8"))
+    record = sources(folder)
+    record[rel] = {**entry, "copied": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    _save_sources(folder, record)
+    return 200, {"ok": True, "errors": [], "file": rel, "changed": text != old, "text": text}
 
 
 def route(method: str, action: str, ref: Any, rel: str, payload: dict[str, Any], base: Path) -> tuple[int, dict[str, Any]]:
@@ -160,4 +251,8 @@ def route(method: str, action: str, ref: Any, rel: str, payload: dict[str, Any],
         return delete(folder, rel)
     if method == "POST" and action == "rename":
         return rename(folder, rel, payload.get("to"))
+    if method == "POST" and action == "import":
+        return import_file(folder, base, rel, payload)
+    if method == "POST" and action == "refresh":
+        return refresh(folder, base, rel)
     return _reply(405, "method not allowed")

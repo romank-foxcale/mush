@@ -57,3 +57,34 @@ def test_a_text_only_call_is_told_the_reference_files_are_not_there():
     text = skills.inline(["tdd"])
     assert "honest-tests.md, mocks.md, mutation-check.md) are not available" in text
     assert "not available" not in skills.inline(["writing-skills-from-sources"])
+
+
+def test_a_workspace_file_is_copied_in_recorded_and_refreshed(ws):
+    route = lambda method, rel, payload=None, action="": skillfiles.route(method, action, "project:demo", rel, payload or {}, ws)  # noqa: E731
+    repo_doc = ws / ".mush" / "repos" / "api" / "docs" / "api.md"
+    repo_doc.parent.mkdir(parents=True)
+    repo_doc.write_text("v1\n", encoding="utf-8")
+    assert skillfiles.workspace_files(ws, "docs/API") == [".mush/repos/api/docs/api.md"]
+    assert route("POST", "api.md", {"path": "../outside.md"}, "import")[0] == 404
+    status, body = route("POST", "api.md", {"path": ".mush/repos/api/docs/api.md"}, "import")
+    assert status == 200 and "api.md" in body["check"]["orphans"]
+    folder = ws / "skills" / "demo"
+    assert skillfiles.sources(folder)["api.md"]["path"] == ".mush/repos/api/docs/api.md"
+    assert ".sources.json" not in skillfiles.files(folder)
+    assert route("POST", "api.md", {"path": ".mush/repos/api/docs/api.md"}, "import")[0] == 409
+    assert route("POST", "api.md", {}, "refresh")[1]["changed"] is False
+    repo_doc.write_text("v2\n", encoding="utf-8")
+    status, body = route("POST", "api.md", {}, "refresh")
+    assert status == 200 and body["changed"] and (folder / "api.md").read_text(encoding="utf-8") == "v2\n"
+    assert route("POST", "mocks.md", {}, "refresh")[0] == 404  # not a copy
+    route("POST", "api.md", {"to": "ref/api.md"}, "rename")
+    assert list(skillfiles.sources(folder)) == ["ref/api.md"]
+    route("DELETE", "ref/api.md")
+    assert skillfiles.sources(folder) == {} and not (folder / ".sources.json").exists()
+
+
+def test_the_search_skips_git_and_build_folders(ws):
+    for rel in (".git/x.md", "node_modules/y.md", "docs/z.md", "docs/pic.png"):
+        (ws / rel).parent.mkdir(parents=True, exist_ok=True)
+        (ws / rel).write_text("x", encoding="utf-8")
+    assert skillfiles.workspace_files(ws, ".md") == ["docs/z.md", "skills/demo/SKILL.md", "skills/demo/mocks.md", "skills/demo/orphan.md"]

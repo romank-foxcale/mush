@@ -112,10 +112,10 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
     folder, source = skill_dir(ref, base)
     if folder is None:
         return None
-    files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())[:200]
+    files = skillfiles.files(folder)
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
             "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
-            "writable": skillfiles.writable(source), "check": skillfiles.check(folder),
+            "writable": skillfiles.writable(source), "check": skillfiles.check(folder), "sources": skillfiles.sources(folder),
             "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 

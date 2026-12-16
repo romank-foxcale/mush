@@ -326,6 +326,9 @@
   .skbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
   .skbar .skops { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   #sk-check ul { margin:2px 0 0; padding-left:18px; }
+  #sk-linked-list li { margin:3px 0; }
+  #sk-linked-list .lact { margin-left:8px; display:inline-flex; gap:4px; }
+  #sk-linked-list .gone { text-decoration:line-through; color:var(--muted); }
   .dev-catcher { position:fixed; inset:0; z-index:9000; cursor:crosshair; }
   .dev-hint { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:6px 12px; border-radius:6px; font-size:13px; z-index:9003; pointer-events:none; }
   .dev-box { position:fixed; z-index:9001; pointer-events:none; border:2px solid #f79009; background:rgba(247,144,9,.08); border-radius:3px; }
@@ -1120,7 +1123,7 @@
     <div class="skbar">
       <label class="inline" style="margin:0">File <select id="sk-file" style="width:auto; min-width:180px"></select></label>
       <span class="skops">
-        <button type="button" class="small" id="sk-fnew" title="Add a reference file next to SKILL.md">New file</button>
+        <button type="button" class="small" id="sk-fnew" title="Add a document to this skill and link to it">Add document…</button>
         <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
         <button type="button" class="small danger" id="sk-fdel" title="Delete this file">Delete file</button>
         <button type="button" class="small" id="sk-link" title="Insert a link to the chosen file at the cursor">Insert link</button>
@@ -1140,6 +1143,35 @@
       <button type="button" class="vonly" id="sk-close">Close</button>
       <button type="button" class="eonly" id="sk-cancel">Cancel</button>
       <button type="button" class="eonly primary" id="sk-save">Save</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="skadd" style="width:min(640px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 style="margin:0 0 4px">Add a document to the skill</h3>
+    <div class="hint">The document is stored in the skill folder, and a link to it is inserted at the cursor. An agent opens it only when the text links to it.</div>
+    <div style="margin-top:8px">
+      <label class="inline"><input type="radio" name="ska-src" value="new" checked> New empty file</label>
+      <label class="inline"><input type="radio" name="ska-src" value="workspace"> Copy of a workspace file</label>
+      <label class="inline"><input type="radio" name="ska-src" value="upload"> File from this computer</label>
+    </div>
+    <div id="ska-ws" class="hidden">
+      <label>Search the workspace and its repos</label>
+      <input type="text" id="ska-q" placeholder="part of the path, for example docs/api">
+      <select id="ska-hits" size="8" style="margin-top:4px; font:12.5px ui-monospace, Consolas, monospace"></select>
+      <div class="hint">A copy, not a live link. Refresh copies the source again later.</div>
+    </div>
+    <div id="ska-up" class="hidden">
+      <label>File (.md, .txt and other text files, at most 256 KB)</label>
+      <input type="file" id="ska-file" accept=".md,.txt,.py,.sh,.ps1,.json,.toml,.yaml,.yml">
+    </div>
+    <label>Name in the skill</label>
+    <input type="text" id="ska-name" placeholder="api.md or ref/api.md">
+    <div id="ska-err" class="err"></div>
+    <div class="foot">
+      <button type="button" id="ska-cancel">Cancel</button>
+      <button type="button" class="primary" id="ska-add">Add and link</button>
     </div>
   </div>
 </dialog>
@@ -2859,7 +2891,7 @@ async function openSkill(ref, edit = false) {
   $("#sk-hint").textContent = "Source: " + src + (item.group ? " / " + item.group : "") + ". " + ref;
   $("#sk-desc").textContent = item.description ? "Description: " + item.description : "";
   $("#sk-err").textContent = "";
-  skbuf = {"SKILL.md": {saved: res.text, text: res.text}};
+  skbuf = {"SKILL.md": {saved: res.text, text: res.text}}; skdel = new Set();
   for (const f of res.files) skbuf[f] = null;   // loaded when opened
   skfile = "SKILL.md";
   $("#sk-text").value = res.text;
@@ -2868,7 +2900,7 @@ async function openSkill(ref, edit = false) {
   if (!$("#skdlg").open) $("#skdlg").showModal();
 }
 // The files of the open skill: name -> {saved, text} (null until opened). `skfile` is the one in the editor.
-let skbuf = {}, skfile = "SKILL.md";
+let skbuf = {}, skfile = "SKILL.md", skdel = new Set();   // skdel: files deleted on Save
 const TEXT_FILE = /\.(md|txt|py|sh|ps1|json|toml|ya?ml)$/i;
 const skLinks = (text) => {   // the same rule as mush/ui/skillfiles.py links()
   const out = [];
@@ -2882,7 +2914,7 @@ function skKeep() { if (skbuf[skfile]) skbuf[skfile].text = $("#sk-text").value;
 function skPaintFiles() {
   const names = Object.keys(skbuf);
   const dirty = (n) => skbuf[n] && skbuf[n].text !== skbuf[n].saved;
-  $("#sk-file").replaceChildren(...names.map((n) => el("option", {value: n, text: n + (dirty(n) ? " *" : "")})));
+  $("#sk-file").replaceChildren(...names.filter((n) => !skdel.has(n)).map((n) => el("option", {value: n, text: n + (dirty(n) ? " *" : "")})));
   $("#sk-file").value = skfile;
   const others = names.filter((n) => n !== skfile && n !== "SKILL.md" && TEXT_FILE.test(n));
   $("#sk-linkto").replaceChildren(...others.map((n) => el("option", {value: n, text: n})));
@@ -2893,13 +2925,31 @@ function skPaintFiles() {
   $("#sk-link").disabled = $("#sk-linkto").disabled = !others.length;
   skPaintCheck();
 }
-function skPaintLinked() {   // the files the open file links to; a click opens one
+function skPaintLinked() {   // the files the open file links to, with actions in edit mode
   const text = $("#sk-text").value, known = Object.keys(skbuf), list = skLinks(text);
+  const can = !!skcur.writable && isEditing($("#skdlg"));
   $("#sk-linked-sum").textContent = "Linked to (" + list.length + ") from " + skfile;
-  $("#sk-linked-list").replaceChildren(...(list.length ? list.map((n) => known.includes(n)
-    ? el("li", {}, el("a", {href: "#", class: "mono", text: n, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(n); }}))
-    : el("li", {}, el("span", {class: "mono", text: n}), el("span", {class: "err", text: " (not in this skill)"})))
-    : [el("li", {class: "hint", text: "No links."})]));
+  const act = (label, fn, cls = "") => el("button", {type: "button", class: "small " + cls, text: label, onclick: (e) => { e.preventDefault(); fn(); }});
+  const row = (n) => {
+    const here = known.includes(n), src = (skcur.sources || {})[n];
+    const name = here && !skdel.has(n)
+      ? el("a", {href: "#", class: "mono", text: n, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(n); }})
+      : el("span", {class: "mono" + (skdel.has(n) ? " gone" : ""), text: n});
+    const li = el("li", {}, name);
+    if (!here) li.append(el("span", {class: "err", text: " (not in this skill)"}));
+    if (skdel.has(n)) li.append(el("span", {class: "hint", text: " (deleted on save)"}));
+    if (src) li.append(el("span", {class: "hint", text: " · copy of " + src.path + ", " + (src.copied || "").replace("T", " ").replace("+00:00", " UTC")}));
+    if (can) {
+      const acts = el("span", {class: "lact"});
+      if (!here) acts.append(act("Create", () => skCreate(n)));
+      if (here && !skdel.has(n)) acts.append(act("Rename", () => skRename(n)));
+      if (src && !skdel.has(n)) acts.append(act("Refresh", () => skRefresh(n), "", ));
+      acts.append(act("Remove link", () => skUnlink(n), "danger"));
+      li.append(acts);
+    }
+    return li;
+  };
+  $("#sk-linked-list").replaceChildren(...(list.length ? list.map(row) : [el("li", {class: "hint", text: "No links."})]));
 }
 $("#sk-linked").open = localStorage.getItem("sk-linked") !== "0";
 $("#sk-linked").addEventListener("toggle", () => localStorage.setItem("sk-linked", $("#sk-linked").open ? "1" : "0"));
@@ -2951,31 +3001,113 @@ function skMode(view) {
   skPaintFiles();
   skLoadAll();
 }
-const skDirty = () => { if (!skcur) return false; skKeep(); return Object.values(skbuf).some((b) => b && b.text !== b.saved); };
+const skDirty = () => { if (!skcur) return false; skKeep(); return skdel.size > 0 || Object.values(skbuf).some((b) => b && b.text !== b.saved); };
 $("#sk-file").addEventListener("change", (e) => skOpenFile(e.target.value));
 $("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); });
-$("#sk-fnew").addEventListener("click", async () => {
-  const name = (prompt("Name of the new file (for example mocks.md or ref/mocks.md):", "") || "").trim();
-  if (!name) return;
-  if (name in skbuf) { $("#sk-err").textContent = "'" + name + "' exists."; return; }
+async function skRename(from) {
+  if (from === "SKILL.md") return;
+  if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a rename rewrites the links in the saved files."; return; }
+  const to = (prompt("New name for " + from + ":", from) || "").trim();
+  if (!to || to === from) return;
+  const res = await api("POST", "/api/skill/file/rename?ref=" + encodeURIComponent(skcur.ref) + "&file=" + encodeURIComponent(from), {to});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  const keep = skfile === from ? to : skfile;
+  await openSkill(skcur.ref, true); await skOpenFile(keep);
+  banner("ok", "Renamed " + from + " to " + to + ". The links to it were rewritten.");
+}
+async function skCreate(name) {   // a link to a file that is not there yet: make the file
   const title = name.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
   const res = await api("PUT", skUrl(name), {text: "# " + title.charAt(0).toUpperCase() + title.slice(1) + "\n\n", create: true});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return false; }
+  skbuf[name] = null; skPaintFiles();
+  return true;
+}
+async function skRefresh(name) {
+  const b = skbuf[name];
+  if (b && b.text !== b.saved && !confirm(name + " has changes that are not saved. Refresh replaces them with the source. Continue?")) return;
+  const res = await api("POST", skUrl(name, "/refresh"));
   if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
-  skbuf[name] = null;
-  await skOpenFile(name);
-  banner("ok", "Created " + name + ". Link to it from SKILL.md with Insert link.");
+  skbuf[name] = {saved: res.text, text: res.text};
+  if (skfile === name) $("#sk-text").value = res.text;
+  const info = await api("GET", "/api/skill?ref=" + encodeURIComponent(skcur.ref));
+  if (info.status === 200) skcur.sources = info.sources;
+  skPaintFiles();
+  banner("ok", res.changed ? "Refreshed " + name + " from its source." : name + " is the same as its source.");
+}
+function skUnlink(name) {   // remove the links to `name` from every open text; the file can go too
+  skKeep();
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const drop = (s) => s.replace(new RegExp("\\[([^\\]]*)\\]\\(" + esc + "\\)", "g"), "$1")
+    .replace(new RegExp("[,;:]?\\s*\\(?see `" + esc + "`\\)?", "g"), "")
+    .replace(new RegExp("`" + esc + "`", "g"), name);
+  for (const b of Object.values(skbuf)) if (b) b.text = drop(b.text);
+  $("#sk-text").value = skbuf[skfile].text;
+  if (name in skbuf && name !== "SKILL.md" && confirm("Links to " + name + " removed (saved with Save).\nAlso delete the file " + name + " from the skill on Save?")) {
+    skdel.add(name);
+    if (skfile === name) { skfile = "SKILL.md"; $("#sk-text").value = skbuf["SKILL.md"].text; }
+  }
+  skPaintFiles();
+}
+// ---- Add document: a new file, a copy of a workspace file, or a file from this computer; then link to it
+let skaText = null, skaTimer = null;
+const skaSrc = () => document.querySelector("input[name=ska-src]:checked").value;
+function skaPaint() {
+  $("#ska-ws").classList.toggle("hidden", skaSrc() !== "workspace");
+  $("#ska-up").classList.toggle("hidden", skaSrc() !== "upload");
+  $("#ska-err").textContent = "";
+}
+document.querySelectorAll("input[name=ska-src]").forEach((r) => r.addEventListener("change", skaPaint));
+$("#sk-fnew").addEventListener("click", () => {
+  document.querySelector("input[name=ska-src][value=new]").checked = true;
+  $("#ska-name").value = ""; $("#ska-q").value = ""; $("#ska-hits").replaceChildren(); $("#ska-file").value = ""; skaText = null;
+  skaPaint(); $("#skadd").showModal(); $("#ska-name").focus();
 });
-$("#sk-fren").addEventListener("click", async () => {
-  if (skfile === "SKILL.md") return;
-  if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a rename rewrites the links in the saved files."; return; }
-  const to = (prompt("New name for " + skfile + ":", skfile) || "").trim();
-  if (!to || to === skfile) return;
-  const res = await api("POST", skUrl(skfile, "/rename"), {to});
-  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
-  const ref = skcur.ref;
-  await openSkill(ref, true); await skOpenFile(to);
-  banner("ok", "Renamed to " + to + ". The links to it were rewritten.");
+$("#ska-cancel").addEventListener("click", () => $("#skadd").close());
+$("#ska-q").addEventListener("input", () => {
+  clearTimeout(skaTimer);
+  skaTimer = setTimeout(async () => {
+    const q = $("#ska-q").value.trim();
+    if (q.length < 2) { $("#ska-hits").replaceChildren(); return; }
+    const res = await api("GET", "/api/skill/workspace-files?q=" + encodeURIComponent(q));
+    $("#ska-hits").replaceChildren(...(res.files || []).map((f) => el("option", {value: f, text: f.replace(/^\.mush\/repos\/([^/]+)\//, "$1: ")})));
+  }, 250);
 });
+$("#ska-hits").addEventListener("change", (e) => { if (!$("#ska-name").value.trim() || $("#ska-name").dataset.auto) { $("#ska-name").value = e.target.value.split("/").pop(); $("#ska-name").dataset.auto = "1"; } });
+$("#ska-name").addEventListener("input", () => { delete $("#ska-name").dataset.auto; });
+$("#ska-file").addEventListener("change", async () => {
+  const f = $("#ska-file").files[0];
+  skaText = null;
+  if (!f) return;
+  if (f.size > 256 * 1024) { $("#ska-err").textContent = "The file is too large (at most 256 KB)."; return; }
+  skaText = await f.text();
+  if (!$("#ska-name").value.trim()) $("#ska-name").value = f.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-");
+});
+$("#ska-add").addEventListener("click", async () => {
+  const name = $("#ska-name").value.trim(), src = skaSrc();
+  if (!name) { $("#ska-err").textContent = "Give the file a name in the skill."; return; }
+  if (name in skbuf && !skdel.has(name)) { $("#ska-err").textContent = "'" + name + "' exists in the skill."; return; }
+  let res;
+  if (src === "workspace") {
+    const path = $("#ska-hits").value;
+    if (!path) { $("#ska-err").textContent = "Pick a file from the search."; return; }
+    res = await api("POST", skUrl(name, "/import"), {path});
+  } else if (src === "upload") {
+    if (skaText == null) { $("#ska-err").textContent = "Choose a file."; return; }
+    res = await api("PUT", skUrl(name), {text: skaText, create: true});
+  } else {
+    if (!(await skCreate(name))) { $("#ska-err").textContent = $("#sk-err").textContent; $("#sk-err").textContent = ""; return; }
+    res = {ok: true};
+  }
+  if (!res.ok) { $("#ska-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#skadd").close();
+  skdel.delete(name); skbuf[name] = null;
+  if (src === "workspace") { const info = await api("GET", "/api/skill?ref=" + encodeURIComponent(skcur.ref)); if (info.status === 200) skcur.sources = info.sources; }
+  const tx = $("#sk-text");
+  if (!tx.readOnly) { tx.setRangeText("see `" + name + "`", tx.selectionStart, tx.selectionEnd, "end"); skKeep(); }
+  skPaintFiles();
+  banner("ok", "Added " + name + " to the skill" + (tx.readOnly ? "." : " and linked to it from " + skfile + ". Save keeps the link."));
+});
+$("#sk-fren").addEventListener("click", () => skRename(skfile));
 $("#sk-fdel").addEventListener("click", async () => {
   if (skfile === "SKILL.md" || !confirm("Delete " + skfile + " from this skill? This cannot be undone.")) return;
   const res = await api("DELETE", skUrl(skfile));
@@ -3129,6 +3261,7 @@ $("#sk-close").addEventListener("click", () => $("#skdlg").close());
 $("#sk-edit").addEventListener("click", () => skMode(false));
 $("#sk-cancel").addEventListener("click", () => {
   for (const b of Object.values(skbuf)) if (b) b.text = b.saved;
+  skdel = new Set();
   $("#sk-text").value = skbuf[skfile].text; $("#sk-err").textContent = ""; skMode(true);
 });
 guardClose($("#skdlg"), skDirty);
@@ -3143,6 +3276,12 @@ $("#sk-save").addEventListener("click", async () => {
       if (!res.ok) { $("#sk-err").textContent = name + ": " + (res.errors || []).map(message).join("; "); skPaintFiles(); return; }
       b.saved = b.text; saved.push(name);
     }
+    for (const name of skdel) {
+      const res = await api("DELETE", skUrl(name));
+      if (!res.ok && res.status !== 404) { $("#sk-err").textContent = name + ": " + (res.errors || []).map(message).join("; "); return; }
+      delete skbuf[name]; saved.push("deleted " + name);
+    }
+    skdel = new Set();
     $("#skdlg").close(); await load();
     banner("ok", saved.length ? "Saved " + saved.join(", ") + " of " + skcur.ref + (skcur.source === "mush" ? " in the mush source." : ".") : "Nothing changed.");
     return;

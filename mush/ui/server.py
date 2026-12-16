@@ -185,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
                 if payload is None:
                     return
                 return self.reply(*prompt_api(method, parts[2:], payload, path))
+            if method == "GET" and parts == ["api", "skill", "workspace-files"]:
+                from mush.ui.skillfiles import workspace_files
+                return self.reply(200, {"ok": True, "files": workspace_files(path.parent, query.get("q", [""])[0])})
             if parts[:3] == ["api", "skill", "file"] and len(parts) <= 4:
                 from mush.ui import skillfiles
                 payload = self.body(method)
