@@ -346,8 +346,8 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
     if op in ("edit", "delete") and name not in blocks:
         return refuse(404, _err(sec, f"no {SINGLE[sec]} '{name}'"))
     if sec == 'flows' and op in ('edit', 'delete') and 'nodes' not in items.get(name, {}):
-        from mush.config import FLOWS
-        if name not in FLOWS:
+        from mush.config import builtin_flows
+        if name not in builtin_flows():
             return refuse(404, _err(sec, f"no flow '{name}'"))
     expected = copy.deepcopy(data)
     target: str | None = None

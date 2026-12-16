@@ -20,7 +20,14 @@ FILE = "mush.toml"
 CLIS = {"claude", "codex", "cursor"}
 WRITING_CLIS = {"claude", "codex"}  # Cursor runs read-only (SPEC: Agents)
 APIS = {"openai", "anthropic"}
-FLOWS = {"plan", "build", "fix", "review"}
+FLOWS = {"plan", "build", "fix", "review"}  # the core flows; builtin_flows() adds every other file in flows/builtin
+
+
+def builtin_flows(folder: Path | None = None) -> tuple[str, ...]:
+    """The built-in flows: the core four first, then each other mush/flows/builtin/<name>.toml (added in dev mode)."""
+    core = ("plan", "build", "fix", "review")
+    folder = folder or Path(__file__).parent / "flows" / "builtin"
+    return core + tuple(sorted(p.stem for p in folder.glob("*.toml") if p.stem not in core))
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
 TARGETS = {"linux", "windows", "macos"}
 GATE_KEYS = {"env", "image", "check", "services", "target", "timeout"}
@@ -404,8 +411,8 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         if not isinstance(value, dict):
             bad(f"flows.{flow}", "must be a table", flow)
             continue
-        if "nodes" not in value and flow not in FLOWS:
-            bad(f"flows.{flow}", f"unknown flow; flows are {sorted(FLOWS)}, or a flow with `nodes`", flow)
+        if "nodes" not in value and flow not in builtin_flows():
+            bad(f"flows.{flow}", f"unknown flow; flows are {sorted(builtin_flows())}, or a flow with `nodes`", flow)
             continue
         if not NAME.fullmatch(flow):
             bad(f"flows.{flow}", "a flow name is letters, digits, '-' and '_'", flow, "name")

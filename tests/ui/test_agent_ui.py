@@ -385,3 +385,11 @@ def test_global_skills_read_two_roots_and_the_first_hides_the_second(tmp_path, m
     assert folder == claude_root / "only-c"
     monkeypatch.setenv("MUSH_GLOBAL_SKILLS", str(agents_root))  # one root: no sub-group by root
     assert {i["root"] for i in server.skill_list(tmp_path) if i["source"] == "global"} == {""}
+
+
+def test_api_base_is_the_hash_of_the_file_only(live):
+    call, path = live
+    base = call("GET", "/api/state")[1]["base"]
+    assert call("GET", "/api/base")[1] == {"ok": True, "base": base}
+    path.write_text(path.read_text(encoding="utf-8") + "\n# changed outside the page\n", encoding="utf-8")
+    assert call("GET", "/api/base")[1]["base"] == call("GET", "/api/state")[1]["base"] != base

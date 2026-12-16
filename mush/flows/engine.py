@@ -134,7 +134,8 @@ def load_graph(workspace: Workspace, flow: str) -> dict:
     else:
         path = BUILTIN / f'{flow}.toml'
         if not path.is_file():
-            raise FlowError(f"no flow '{flow}'; flows are {', '.join(FLOWS)}")
+            from mush.config import builtin_flows
+            raise FlowError(f"no flow '{flow}'; flows are {', '.join(builtin_flows())}")
         value = tomllib.loads(path.read_text(encoding='utf-8-sig')) | configured
     errors = graph.flow_problems(value, prompts.defaults(workspace.config), workspace.config.models,
                                  workspace.config.data.get('hooks', {}), WRITING_CLIS)

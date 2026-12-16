@@ -95,7 +95,15 @@ def stage(names: list[str], root: Path | None, into: Path) -> None:
 
 
 def inline(names: list[str], root: Path | None = None) -> str:
-    return "\n\n".join(f"# Skill: {name}\n\n{split(folder_of(name, root) / 'SKILL.md')[1]}" for name in names)
+    """The SKILL.md bodies only. A call with no file access cannot open the reference files, so it is told."""
+    parts = []
+    for name in names:
+        folder = folder_of(name, root)
+        refs = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md") if p.name != "SKILL.md")
+        note = (f"\n\n(This call has no file access: the reference files of this skill ({', '.join(refs)}) are not "
+                "available. Use the rules above.)") if refs else ""
+        parts.append(f"# Skill: {name}\n\n{split(folder / 'SKILL.md')[1]}{note}")
+    return "\n\n".join(parts)
 
 
 def listing(names: list[str], root: Path | None = None) -> str:

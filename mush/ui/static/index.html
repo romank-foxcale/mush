@@ -93,16 +93,76 @@
   .model-picker select { display:none; position:absolute; z-index:20; top:100%; left:0; width:100%; background:white; }
   .model-picker.open select { display:block; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#eef2ff; color:var(--accent); white-space:nowrap; }
-  nav.tabs { display:flex; gap:2px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); }
-  nav.tabs a { padding:9px 16px; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; margin-bottom:-1px; }
-  nav.tabs a:hover { color:#1d2433; }
-  nav.tabs a.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  /* Left menu in 3 groups; « folds it to icons (kept across reloads). */
+  body { display:grid; grid-template-columns:var(--navw, 210px) minmax(0, 1fr); grid-template-rows:auto 1fr; min-height:100vh; }
+  body.navc { --navw:52px; }
+  header { grid-column:1 / -1; }
+  nav.side { position:sticky; top:0; align-self:start; height:100vh; overflow:auto; background:#fff; border-right:1px solid var(--line); padding:10px 8px; }
+  nav.side .navhead { display:flex; align-items:center; justify-content:space-between; padding:0 4px 8px; border-bottom:1px solid var(--line); margin-bottom:4px; }
+  nav.side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:12px 8px 4px; }
+  nav.side a { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px; color:inherit; text-decoration:none; white-space:nowrap; }
+  nav.side a:hover { background:#f2f4f7; }
+  nav.side a.active { background:#eef2ff; color:var(--accent); font-weight:600; }
+  nav.side a .ic { width:20px; flex:none; text-align:center; color:var(--muted); }
+  nav.side a.active .ic { color:var(--accent); }
+  body.navc nav.side .grp, body.navc nav.side .lbl, body.navc nav.side .navhead .hint { display:none; }
+  body.navc nav.side .navhead { justify-content:center; }
+  body.navc nav.side a { justify-content:center; padding:7px 0; }
+  main { min-width:0; max-width:none; }
+  .phead { display:flex; align-items:baseline; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
+  .phead h2 { margin:0; font-size:18px; }
+  section.tab > .phead { display:none; }   /* shown in the header (#pagehead) instead */
+  #pagehead { margin:0 0 0 14px; padding-left:14px; border-left:1px solid var(--line); }
+  #pagehead h2 { font-size:16px; }
+  .pvstrip { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .pvs { display:inline-flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:13px; }
+  .pvs > span { display:inline-flex; gap:4px; flex-wrap:wrap; }
+  /* List + detail: the agent and skill windows sit next to their list, not over the page. */
+  .split { display:grid; grid-template-columns:minmax(360px, 40%) minmax(0, 1fr); gap:14px; align-items:start; }
+  .split.fit { grid-template-columns:fit-content(40%) minmax(0, 1fr); }
+  .splitl { min-width:0; overflow-x:auto; }
+  #tab-models .split.fit, #tab-agents .split.fit, #tab-skills .split.fit { grid-template-columns:minmax(0, 220px) minmax(0, 1fr); }
+  #tab-models .split.fold, #tab-agents .split.fold, #tab-skills .split.fold { grid-template-columns:40px minmax(0, 1fr); }
+  #tab-models .split.fold .splitl > :not(.act-runs-head), #tab-models .split.fold .act-runs-head h3,
+  #tab-agents .split.fold .splitl > :not(.act-runs-head), #tab-agents .split.fold .act-runs-head h3,
+  #tab-skills .split.fold .splitl > :not(.act-runs-head), #tab-skills .split.fold .act-runs-head h3 { display:none; }
+  #tab-models .split.fold .splitl, #tab-agents .split.fold .splitl, #tab-skills .split.fold .splitl { padding:8px 4px; }
+  #tab-models .split.fold .act-runs-head, #tab-agents .split.fold .act-runs-head, #tab-skills .split.fold .act-runs-head { justify-content:center; }
+  /* The model, agent and skill lists look like the Runs list of Activity: no grid lines, rounded rows. */
+  #m-list, #a-list, #k-list { border:0; }
+  #m-list td, #a-list th, #a-list td, #k-list th, #k-list td { border:0; padding:6px 8px; }
+  #a-list th, #k-list th { background:transparent !important; text-transform:none; letter-spacing:0; font-size:13px; color:inherit; }
+  #m-list td, #a-list td, #k-list td { border-radius:6px; font-size:13px; }
+  #m-list tbody tr:not(.sel):hover td, #a-list tbody tr:not(:has(th)):not(.sel):hover td, #k-list tbody tr:not(:has(th)):not(.sel):hover td { background:#f2f4f7; }
+  #m-list tr.sel td, #a-list tr.sel td, #k-list tr.sel td { color:var(--accent); font-weight:600; }
+  #m-list tr.sel td .hint, #a-list tr.sel td .hint { font-weight:400; }
+  .fold-btn { display:block; margin:0 0 6px auto; padding:2px 8px; }
+  .split.fold .fold-btn { margin:0; padding:2px 6px; }
+  .dock { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 24px); overflow:auto; }
+  .dock:has(dialog[open]) > .dock-empty { display:none; }
+  .dock-empty { padding:18px; text-align:center; }
+  dialog.docked { position:static; display:none; width:auto !important; max-width:none; max-height:none; margin:0; border:1px solid var(--line); border-radius:8px; }
+  dialog.docked[open] { display:block; }
+  dialog.docked .dlg > div > div { max-height:none !important; }
+  table.dlist tr.sel td { background:#eef2ff; }
+  table.dlist tbody tr:not(:has(th)) { cursor:pointer; }
+  #k-list th:nth-child(3), #k-list td:nth-child(3) { display:none; }
+  /* "What is …?" help: a small link that opens a popover. */
+  details.gatehelp { position:relative; display:inline-block; border:0; background:none; padding:0; margin:0 0 8px !important; }
+  details.gatehelp > summary { list-style:none; font-size:12.5px; font-weight:400; color:var(--accent); margin:0; }
+  details.gatehelp > summary::-webkit-details-marker { display:none; }
+  details.gatehelp > summary::before { content:"?"; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-right:6px; border-radius:50%; border:1px solid currentColor; font-size:11px; font-weight:700; }
+  details.gatehelp > .pop { position:absolute; z-index:30; top:24px; left:0; width:min(640px, 80vw); background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.14); padding:10px 14px; }
   .cards2 { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
   .cards2 .card { padding:10px 14px 14px; background:#fff; }
   .cards2 .card h3 { margin:0 0 4px; font-size:14px; }
   /* flow */
-  .flowbox { display:grid; grid-template-columns: 170px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
+  .flowbox { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
+  .flowbox.fold { grid-template-columns:40px minmax(0,1fr); }
+  .flowbox.fold > .panel { padding:8px 4px; overflow:hidden; }
+  .flowbox.fold #f-palette, .flowbox.fold > .panel .act-runs-head h3 { display:none; }
+  .flowbox.fold > .panel .act-runs-head { justify-content:center; }
   .flowright { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
   .npanel { flex:0 0 45%; background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; display:flex; flex-direction:column; min-height:0; }
   .npanel.hidden { display:none; }
@@ -114,24 +174,48 @@
   .npanel .foot { margin-top:8px; }
   .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px 12px 12px; }
   .panel h3 { margin:6px 0; font-size:13px; }
-  .pal { padding:6px 10px; margin:6px 0; border:1px solid var(--line); border-radius:6px; background:#fafbfc; cursor:grab; user-select:none; }
+  .pal { display:flex; align-items:center; gap:8px; padding:5px 6px; margin:5px 0; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:grab; user-select:none; line-height:1.2; }
+  .pal .pt { display:flex; flex-direction:column; min-width:0; }
+  .pal .pt b { font-weight:600; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pal .pt small { color:var(--muted); font-size:11px; }
   .palh { margin:10px 0 2px; font-size:12px; font-weight:600; color:var(--muted); }
   .palh:first-child { margin-top:2px; }
   .pal:hover { border-color:var(--accent); }
-  .zoom { margin-left:12px; display:inline-flex; gap:2px; }
+  .canvaswrap { position:relative; flex:1 1 0; min-height:0; display:flex; }
+  .canvaswrap .canvasbox { flex:1 1 0; }
+  .zoom { position:absolute; right:12px; bottom:12px; display:inline-flex; gap:2px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:3px; box-shadow:0 1px 3px rgba(16,24,40,.08); }
   .zoom button { min-width:32px; padding:5px 8px; }
   #z-reset { min-width:56px; }
   .canvasbox { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; flex:1 1 0; min-height:0; }
   svg.canvas { display:block; background-color:#fff; background-image:radial-gradient(#d9dde3 1px, transparent 1px); background-size:20px 20px; }
   svg .node { cursor:move; }
-  svg .node .shape { fill:#f8fafc; stroke:#667085; stroke-width:1.5; }
-  svg .node.agent .shape { fill:#eef2ff; stroke:#4f6bed; }
-  svg .node.check .shape, svg .node.approve .shape { fill:#fff8e8; stroke:#b7791f; }
+  /* Node-editor look: white cards and tiles with a grey border, a coloured icon, curved grey wires. */
+  svg .node .shape { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
+  svg .node:hover .shape { stroke:#475467; }
+  svg .node.agent .shape { fill:#fff; stroke:#98a2b3; }
+  svg .node .ntile rect { fill:#7a5af8; }
+  svg .node .ntile .toolicon path, svg .node .ntile .toolicon circle { stroke:#fff; }
+  svg .node .ntile .toolicon circle.pupil { fill:#fff; }
+  svg .node text.tglyph { fill:#fff; font-size:13px; }
+  svg .node text.nname { font-weight:600; }
+  svg .node .subs .sline { stroke:#b8bec9; stroke-width:1.3; stroke-dasharray:3 3; fill:none; }
+  svg .node .subs .sport { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .node .subs circle { fill:#fff; stroke:#98a2b3; stroke-width:1.3; }
+  svg .node .subs .sub.empty circle { stroke-dasharray:2.5 2.5; }
+  svg .node .subs .splus { stroke:#98a2b3; stroke-width:1.4; }
+  svg .node .subs text.sglyph { font-size:10px; }
+  svg .node .subs .skills text.sglyph { fill:#ee46bc; }
+  svg .node .subs .hooks text.sglyph { fill:#667085; }
+  svg .node .subs text.slabel { font-size:9px; fill:#475467; }
+  svg .node .subs .scount circle { fill:#475467; stroke:none; }
+  svg .node .subs .scount text { font:bold 7.5px system-ui, sans-serif; fill:#fff; }
+  svg .node .subs .sub.empty text.slabel { fill:#98a2b3; }
+  svg .node.check .shape, svg .node.approve .shape { fill:#fff; stroke:#98a2b3; }
   svg .node.check .shield { fill:#fff; stroke:#8c5b12; stroke-width:1.6; stroke-linejoin:round; }
   svg .node.check .shield-check { fill:none; stroke:#17865f; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   svg .node.approve .checkmark { fill:none; stroke:#17865f; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
-  svg .node.if .shape { fill:#fff7e6; }
-  svg .node.ask .shape, svg .node.ask .tail { fill:#fff8e8; stroke:#b7791f; stroke-width:1.5; }
+  svg .node.if .shape { fill:#fff; }
+  svg .node.ask .shape, svg .node.ask .tail { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
   svg .node.ask .question, svg .node.if .question { font:30px system-ui, sans-serif; }
   svg .etoggle.fixed rect, svg .etoggle.fixed text { cursor:default; }
   .optrow { display:flex; gap:6px; align-items:center; }
@@ -150,11 +234,11 @@
   svg .node .mergebadge text { font:bold 10px system-ui, sans-serif; fill:#344054; }
   svg .node .pill rect { fill:#fff; stroke:#98a2b3; stroke-width:1; }
   svg .node .pill text { font:bold 10px system-ui, sans-serif; fill:#344054; }
-  svg .node.end .shape { fill:#d1f5d8; stroke:#2e9e4f; }
-  svg .node.end.out-failed .shape { fill:#fde2e0; stroke:#d92d20; }
-  svg .node.end.out-person .shape { fill:#fff1cc; stroke:#dc9a00; }
-  svg .node.conn .shape { fill:#e9f8f5; stroke:#16836f; stroke-dasharray:5 3; }
-  svg .node.start .shape { fill:#d1f5d8; stroke:#2e9e4f; }
+  svg .node.end .shape { fill:#fff; stroke:#2e9e4f; }
+  svg .node.end.out-failed .shape { fill:#fff; stroke:#d92d20; }
+  svg .node.end.out-person .shape { fill:#fff; stroke:#dc9a00; }
+  svg .node.conn .shape { fill:#fff; stroke:#16836f; stroke-dasharray:5 3; }
+  svg .node.start .shape { fill:#fff; stroke:#f79009; }
   svg .node.start text { font-size:10.5px; font-weight:600; }
   svg .handle.used { opacity:0; }
   svg .node:hover .handle.used { opacity:1; }
@@ -181,7 +265,18 @@
   svg .node text.sub { font-size:10.5px; fill:var(--muted); }
   details.palg > summary.palh { cursor:pointer; list-style-position:inside; }
   svg .handle { fill:#fff; stroke:var(--accent); stroke-width:2; cursor:crosshair; }
-  svg .edge { fill:none; stroke:#667085; stroke-width:1.8; }
+  svg .edge { fill:none; stroke:#98a2b3; stroke-width:2; }
+  svg .edgeg:hover .edge { stroke:#475467; }
+  svg .eplus { opacity:0; cursor:pointer; transition:opacity .1s; }
+  svg .edgeg:hover .eplus { opacity:1; }
+  svg .eplus rect { fill:#fff; stroke:#475467; stroke-width:1.2; }
+  svg .eplus path { stroke:#475467; stroke-width:1.6; }
+  .insmenu { position:fixed; z-index:9000; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.14); padding:6px; display:flex; flex-direction:column; gap:2px; min-width:180px; max-height:60vh; overflow:auto; }
+  .insmenu button { display:flex; align-items:center; gap:8px; border:0; text-align:left; padding:4px 6px; }
+  .insmenu button:hover { background:#f2f4f7; }
+  .pi { flex:none; width:22px; height:22px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#fff; }
+  .pi.ag { background:#7a5af8; } .pi.gt { background:#12b76a; } .pi.ap { background:#2e90fa; } .pi.ak { background:#f79009; }
+  .pi.if { background:#dc6803; } .pi.en { background:#344054; } .pi.cn { background:#16836f; }
   svg .edge.sel { stroke:var(--accent); stroke-width:2.6; }
   svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
@@ -281,8 +376,8 @@
   .act-usage td:first-child, .act-usage th:first-child { text-align:left; }
   .act-map[open] summary { margin-bottom:8px; }
   #act-map { max-height:42vh; overflow:auto; }
-  #act-map svg { display:block; width:100%; height:auto; background:#fff; }
-  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle { display:none; }
+  #act-map svg { display:block; background:#fff; }
+  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle, #act-map svg .eplus { display:none; }
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
@@ -296,10 +391,13 @@
   .act-run:hover { background:#f2f4f7; }
   .act-run.on { background:#eef2ff; color:var(--accent); font-weight:600; }
   .act-run .hint { display:block; font-weight:400; }
+  .act-run-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .act-run.child { margin-left:16px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; }
   .act-live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ok); margin-right:6px; animation:act-pulse 1.2s infinite; }
   @keyframes act-pulse { 50% { opacity:.25; } }
-  .act-node { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 2px; display:flex; gap:6px; align-items:center; }
+  .act-node { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 2px; display:flex; gap:6px; align-items:center; cursor:pointer; user-select:none; }
+  .act-node:hover { color:#1d2433; }
+  .act-node .caret { width:10px; }
   .act-node .tag { text-transform:none; letter-spacing:0; }
   #act-feed { max-height:calc(100vh - 230px); overflow:auto; }
   .act-step { display:grid; grid-template-columns: 18px 1fr auto; gap:6px; align-items:center; padding:2px 6px; border-radius:5px; cursor:pointer; border:1px solid transparent; font-size:13px; }
@@ -315,10 +413,52 @@
   .act-detail h3 { font-size:16px; margin:0 0 10px; }
   .act-detail pre { font-size:13px; line-height:1.5; white-space:pre-wrap; word-break:break-word; max-height:none; padding:10px 12px; }
   .act-detail .sect { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:14px 0 4px; }
+  .act-detail .md { max-height:none; }
   .act-detail .diff-add { color:var(--ok); display:block; }
   .act-detail .diff-del { color:var(--bad); display:block; }
   .act-kv { display:grid; grid-template-columns: 70px 1fr; gap:4px 10px; font-size:13px; margin-bottom:4px; }
   .act-kv span:nth-child(odd) { color:var(--muted); }
+  /* Dev mode: built-in sources are editable and the picker changes the page itself. */
+  .devbar { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  body:not(.dev) .devonly { display:none !important; }
+  body.dev header { border-bottom:3px solid #f79009; }
+  /* Rendered Markdown (skill preview) */
+  .md { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 16px; max-height:62vh; overflow:auto; line-height:1.55; }
+  .md h1 { font-size:20px; margin:10px 0 6px; } .md h2 { font-size:16px; margin:16px 0 6px; } .md h3, .md h4 { font-size:14px; margin:14px 0 4px; }
+  .md p { margin:6px 0; } .md ul, .md ol { margin:4px 0; padding-left:22px; } .md li { margin:2px 0; }
+  .md code { font:12.5px ui-monospace, Consolas, monospace; background:#f2f4f7; border-radius:4px; padding:1px 4px; }
+  .md pre { margin:8px 0; background:#1d2433; color:#e6e9ef; border:none; position:relative; }
+  .md pre code { background:none; padding:0; color:inherit; white-space:pre; }
+  .md pre .lang { position:absolute; top:4px; right:8px; font-size:11px; color:#98a2b3; }
+  .md table { width:auto; margin:8px 0; } .md th, .md td { padding:4px 8px; }
+  .md blockquote { margin:6px 0; padding:2px 12px; border-left:3px solid var(--line); color:var(--muted); }
+  .md .front { font:12px ui-monospace, Consolas, monospace; background:#f8f9fb; border:1px dashed var(--line); border-radius:6px; padding:6px 10px; margin-bottom:8px; white-space:pre-wrap; color:#475467; }
+  .md hr { border:none; border-top:1px solid var(--line); margin:12px 0; }
+  .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; margin-left:-1px; }
+  .seg button.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); position:relative; }
+  .skbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .skbar .skops { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #sk-check ul { margin:2px 0 0; padding-left:18px; }
+  #sk-linked-list li { margin:3px 0; }
+  #sk-linked-list .lact { margin-left:8px; display:inline-flex; gap:4px; }
+  #sk-linked-list .gone { text-decoration:line-through; color:var(--muted); }
+  .dev-catcher { position:fixed; inset:0; z-index:9000; cursor:crosshair; }
+  .dev-hint { position:fixed; top:10px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:6px 12px; border-radius:6px; font-size:13px; z-index:9003; pointer-events:none; }
+  .dev-box { position:fixed; z-index:9001; pointer-events:none; border:2px solid #f79009; background:rgba(247,144,9,.08); border-radius:3px; }
+  .dev-box.area { border-style:dashed; }
+  .dev-box.chosen { border-color:var(--accent); background:rgba(36,87,214,.08); }
+  .dev-pop { position:fixed; z-index:9004; width:380px; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.18); padding:12px; }
+  .dev-pop textarea { min-height:90px; font:13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  .dev-pop .row { display:flex; gap:6px; align-items:center; margin-top:8px; }
+  .dev-panel { position:fixed; right:16px; bottom:16px; z-index:8999; width:420px; max-height:50vh; overflow:auto; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.14); font-size:13px; }
+  .dev-panel .head { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); cursor:pointer; font-weight:600; }
+  .dev-task { padding:8px 12px; border-bottom:1px solid var(--line); }
+  .dev-task .top { display:flex; gap:8px; align-items:center; }
+  .dev-task .cm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dev-task .pill { font-size:11px; padding:1px 7px; border-radius:9px; background:#eef2ff; color:var(--accent); }
+  .dev-task.failed .pill { background:var(--badbg); color:var(--bad); }
+  .dev-task.done .pill { background:#ecfdf3; color:var(--ok); }
+  .dev-task pre { white-space:pre-wrap; font-size:11.5px; margin-top:4px; }
   .act-warn { background:#fef3f2; border:1px solid #fda29b; color:var(--bad); border-radius:6px; padding:6px 8px; font-size:12px; margin:8px 0; }
 </style>
 </head>
@@ -326,80 +466,82 @@
 <header>
   <h1>Mush</h1>
   <span id="project">…</span>
+  <div class="phead" id="pagehead"></div>
+  <span class="devbar hidden" id="devbar">
+    <label class="inline" title="Dev mode: edit and save the built-in skills, prompts, styles and flows in the mush source, and ask an agent to change this page."><input type="checkbox" id="dev-on"> Dev</label>
+    <button type="button" class="devonly" id="dev-pick" title="Select a part of the page and say what must change (Alt+D)">Change UI…</button>
+  </span>
 </header>
-<nav class="tabs" id="tabs">
-  <a href="#models" data-tab="models">Models</a>
-  <a href="#agents" data-tab="agents">Agents</a>
-  <a href="#prompts" data-tab="prompts">Prompts</a>
-  <a href="#skills" data-tab="skills">Skills</a>
-  <a href="#repos" data-tab="repos">Connections</a>
-  <a href="#hooks" data-tab="hooks">Hooks</a>
-  <a href="#flow" data-tab="flow">Flow</a>
-  <a href="#activity" data-tab="activity">Activity</a>
+<nav class="side" id="tabs">
+  <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
+  <div class="grp">Work</div>
+  <a href="#activity" data-tab="activity" title="Activity"><span class="ic">▶</span><span class="lbl">Activity</span></a>
+  <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
+  <div class="grp">Library</div>
+  <a href="#agents" data-tab="agents" title="Agents"><span class="ic">✦</span><span class="lbl">Agents</span></a>
+  <a href="#prompts" data-tab="prompts" title="Prompts"><span class="ic">✎</span><span class="lbl">Prompts</span></a>
+  <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
+  <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
+  <a href="#models" data-tab="models" title="Models"><span class="ic">◆</span><span class="lbl">Models</span></a>
+  <div class="grp">Setup</div>
+  <a href="#accounts" data-tab="accounts" title="Accounts"><span class="ic">⚿</span><span class="lbl">Accounts</span></a>
+  <a href="#repos" data-tab="repos" title="Repos and gates"><span class="ic">⎇</span><span class="lbl">Repos and gates</span></a>
+  <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
+  <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
+  <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
 </nav>
 <main>
   <div id="banner"></div>
 
-  <section class="tab" id="tab-models">
-    <div class="cards2" id="provider-cards">
-      <div class="card">
-        <div class="top"><h3>Subscriptions</h3><button type="button" class="small" data-goto="subs">Add</button></div>
-        <div id="pv-subs-short" class="hint">Checking…</div>
-      </div>
-      <div class="card">
-        <div class="top"><h3>API</h3><button type="button" class="small" data-goto="apis">Add</button></div>
-        <div id="pv-apis-short" class="hint">Checking…</div>
-      </div>
+  <section class="tab hidden" id="tab-models">
+    <div class="phead"><h2>Models</h2><span class="hint">The models the agents use</span></div>
+    <div class="pvstrip" id="provider-cards">
+      <span class="pvs"><b>Subscriptions</b> <span id="pv-subs-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="subs">Add</button></span>
+      <span class="pvs"><b>API</b> <span id="pv-apis-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="apis">Add</button></span>
     </div>
     <div class="bar">
       <span class="hint" id="m-count"></span>
       <button class="primary" id="m-add">+ Add model</button>
     </div>
-    <table>
-      <thead><tr>
-        <th>Name</th><th>Model</th><th>Effort</th><th>base_url</th>
-        <th>Fallback</th><th>Escalate</th><th>Comment</th><th></th>
-      </tr></thead>
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Models</h3><button type="button" class="small" id="m-fold" title="Hide the list">«</button></div>
+    <table class="dlist" id="m-list">
       <tbody id="m-rows"></tbody>
     </table>
     <details class="pv" data-key="m-saved">
       <summary>[models] as saved</summary>
       <pre id="m-saved"></pre>
     </details>
+    </div>
+    <div class="dock" id="m-dock"><div class="panel dock-empty hint">Select a model to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-agents">
+    <div class="phead"><h2>Agents</h2><span class="hint">Prompt, skills, tools and default model of each agent</span></div>
     <div class="bar">
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
     </div>
-    <table>
-      <thead><tr>
-        <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Reply style</th><th>Comment</th><th></th>
-      </tr></thead>
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Agents</h3><button type="button" class="small" id="a-fold" title="Hide the list">«</button></div>
+    <table class="dlist" id="a-list">
       <tbody id="a-rows"></tbody>
     </table>
     <details class="pv" data-key="a-saved">
       <summary>[agents] as saved</summary>
       <pre id="a-saved"></pre>
     </details>
+    </div>
+    <div class="dock" id="a-dock"><div class="panel dock-empty hint">Select an agent to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-prompts">
-    <details class="sec" id="sec-style" data-key="sec-style">
-      <summary>Reply Style</summary>
-      <div class="bar">
-        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
-        <button class="primary" id="s-save">Save style</button>
-      </div>
-      <div class="cards2" id="s-cards"></div>
-      <details class="pv" data-key="s-saved">
-        <summary>[style] as saved</summary>
-        <pre id="s-saved"></pre>
-      </details>
-    </details>
-    <details class="sec" id="sec-prompts" data-key="sec-prompts" open>
-      <summary>Prompts</summary>
+    <div class="phead"><h2>Prompts</h2></div>
+    <div id="sec-prompts">
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
       <button type="button" id="p-guide">Prompt-writing guide</button>
@@ -407,6 +549,7 @@
     <div class="pgrid">
       <div class="panel plist">
         <div class="row"><input type="text" id="p-newname" placeholder="new-prompt-name"><button class="primary" id="p-new">+ New</button></div>
+        <div class="row devonly"><button id="p-newdev" title="Dev mode: a new built-in prompt in mush/roles/">+ New built-in (dev)</button></div>
         <div class="row"><input type="text" id="p-filter" placeholder="Filter prompts…" style="flex:1"><select id="p-used" title="Show prompts by use" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used</option><option value="unused">Not used</option></select></div>
         <div id="p-list"></div>
       </div>
@@ -415,63 +558,44 @@
         <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
       </div>
     </div>
-    </details>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-skills">
+    <div class="phead"><h2>Skills</h2><span class="hint">The skills this project uses</span></div>
     <div class="bar">
       <span class="row" style="margin:0"><input type="text" id="k-filter" placeholder="Filter skills…" style="width:220px"><select id="k-use" title="Show skills by use in this project" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used in project</option><option value="unused">Not used</option></select> <span class="hint" id="k-count"></span></span>
-      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button></span>
+      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button><button class="devonly" id="k-newdev" title="Dev mode: a new built-in skill in mush/roles/skills/">+ New built-in skill (dev)</button></span>
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
-    <table id="k-list">
-      <thead><tr><th scope="col">Use</th><th scope="col">Skill</th><th scope="col">Description</th><th scope="col">Agents</th><th scope="col"></th></tr></thead>
+    <div class="split fit">
+    <div class="splitl act-panel">
+    <div class="act-runs-head"><h3>Skills</h3><button type="button" class="small" id="k-fold" title="Hide the list">«</button></div>
+    <table id="k-list" class="dlist">
       <tbody id="k-rows"></tbody>
     </table>
+    </div>
+    <div class="dock" id="k-dock"><div class="panel dock-empty hint">Select a skill to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-repos">
-    <details class="sec" id="sec-providers" data-key="sec-providers" open><summary>Providers</summary>
-      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
-        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
-        <table>
-          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
-          <tbody id="pv-subs"></tbody>
-        </table>
-        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
-      </details>
-      <details class="sec" id="sec-apis" open><summary>APIs</summary>
-        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
-        <table>
-          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
-          <tbody id="pv-apis"></tbody>
-        </table>
-        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
-      </details>
-    </details>
-    <details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
-      <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
-    </details>
-    <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
-      <div id="sources-slack"></div>
-    </details>
-    <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
-      <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
-    </details>
-    <details class="sec" id="sec-github" data-key="sec-github" open>
-      <summary>GitHub</summary>
+    <div class="phead"><h2>Repos and gates</h2><span class="hint">The code mush works on, and the checks that prove it works</span></div>
+    <div id="sec-github">
     <details class="sec" id="sec-repos" data-key="sec-repos" open>
       <summary>Repos</summary>
         <details class="panel gatehelp" style="margin-bottom:12px">
           <summary>What is a repo here?</summary>
+<div class="pop">
           <ul class="help">
             <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
             <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
             <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
             <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
             <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
-          </ul>
+          </ul></div>
+
         </details>
         <div class="bar">
           <span class="hint" id="r-count"></span>
@@ -494,6 +618,7 @@
       <summary>Gates</summary>
         <details class="panel gatehelp" style="margin-bottom:12px">
           <summary>What is a gate?</summary>
+<div class="pop">
           <svg class="gdiagram" viewBox="0 0 610 150" role="img" aria-label="Agent writes code, the gate runs the checks. A pass gets a stamp and then a push. A fail goes back to the writer.">
             <defs>
               <marker id="gar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
@@ -523,7 +648,8 @@
             <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
             <li>In a flow, connect a Gate node after the writer. A failure stops the flow.</li>
             <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
-          </ul>
+          </ul></div>
+
         </details>
         <div class="bar">
           <span class="hint" id="g-count"></span>
@@ -545,18 +671,73 @@
         </details>
   
     </details>
+    </div>
+      </section>
+
+  <section class="tab hidden" id="tab-style">
+    <div class="phead"><h2>Reply style</h2><span class="hint">How the agents write their replies</span></div>
+<div id="sec-style">
+      <div class="bar">
+        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
+        <button class="primary" id="s-save">Save style</button>
+      </div>
+      <div class="cards2" id="s-cards"></div>
+      <details class="pv" data-key="s-saved">
+        <summary>[style] as saved</summary>
+        <pre id="s-saved"></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-accounts">
+    <div class="phead"><h2>Accounts</h2><span class="hint">How mush signs in to the model providers</span></div>
+<div id="sec-providers">
+      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
+        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
+        <table>
+          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
+          <tbody id="pv-subs"></tbody>
+        </table>
+        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
+      </details>
+      <details class="sec" id="sec-apis" open><summary>APIs</summary>
+        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
+        <table>
+          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
+          <tbody id="pv-apis"></tbody>
+        </table>
+        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-sources">
+    <div class="phead"><h2>Sources</h2><span class="hint">Where tasks come from</span></div>
+<details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
+      <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
     </details>
-    <details class="sec" id="sec-mushers" data-key="sec-mushers">
-      <summary>Mushers</summary>
+    <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
+      <div id="sources-slack"></div>
+    </details>
+    <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
+      <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
+    </details>
+      </section>
+
+  <section class="tab hidden" id="tab-team">
+    <div class="phead"><h2>Team</h2><span class="hint">The people on the team</span></div>
+<div id="sec-mushers">
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is a musher?</summary>
+<div class="pop">
       <ul class="help">
         <li>A musher is a person on the team. The id is the name other blocks use: <code>[areas]</code> leads and <code>[workspace] lead</code>.</li>
         <li>The GitHub login matches PR authors and reviewers to the musher. It is optional.</li>
         <li>The lead of an area approves plans and reviews for it. A repo takes its lead from its whole-repo area (set it in the Repos section).</li>
         <li>The workspace lead decides for any area that has no lead of its own. With one musher and no setting, that musher is the workspace lead.</li>
         <li>A musher cannot be deleted or renamed while an area, <code>[workspace]</code> or the PR reviewers name them.</li>
-      </ul>
+      </ul></div>
+
     </details>
     <div class="bar">
       <span class="hint" id="mu-count"></span>
@@ -583,12 +764,14 @@
       <summary>[workspace] and [mushers] as saved</summary>
       <pre id="mu-saved"></pre>
     </details>
-    </details>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-hooks">
+    <div class="phead"><h2>Hooks</h2><span class="hint">Commands mush runs at a point in a flow</span></div>
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is a hook?</summary>
+<div class="pop">
       <ul class="help">
         <li>A hook is a command that mush runs at a point you choose in a flow.</li>
         <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
@@ -597,7 +780,8 @@
         <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
         <li>Hooks run on your machine with your permissions: only add commands you trust.</li>
         <li>This tab only sets hooks up. mush does not run them yet.</li>
-      </ul>
+      </ul></div>
+
     </details>
     <div class="bar">
       <span class="hint" id="h-count"></span>
@@ -616,6 +800,7 @@
   </section>
 
   <section class="tab hidden" id="tab-activity">
+    <div class="phead"><h2>Activity</h2><span class="hint">The runs of this workspace</span></div>
     <div class="act-mock hidden" id="act-old">This run is older than the Activity feed: it shows the mush steps only, not each agent step.</div>
     <div class="act-wrap" id="act-wrap">
       <div class="act-panel act-runs-panel">
@@ -642,18 +827,15 @@
 
 
   <section class="tab hidden" id="tab-flow">
+    <div class="phead"><h2>Flows</h2><span class="hint">The steps of each flow</span></div>
     <div class="bar">
       <span>
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
+        <button id="f-newdev" class="devonly" title="Dev mode: a new built-in flow in mush/flows/builtin/; it runs as `mush <name>`">New built-in flow (dev)</button>
         <button class="danger" id="f-delete">Delete flow</button>
         <button id="f-customize" class="primary hidden">Edit</button>
-        <span class="zoom">
-          <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
-          <button id="z-reset" title="Back to 100%">100%</button>
-          <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
-          <button id="z-fit" title="Fit the flow in the view">Fit</button>
-        </span>
+        <button id="f-dev" class="devonly hidden" title="Dev mode: edit mush/flows/builtin/<flow>.toml itself">Edit source (dev)</button>
       </span>
       <span>
         <span class="hint" id="f-status"></span>
@@ -667,9 +849,17 @@
     </div>
     <div id="flow-errors"></div>
     <div class="flowbox">
-      <div class="panel"><h3>Drag onto the canvas</h3><div id="f-palette"></div></div>
+      <div class="panel"><div class="act-runs-head"><h3>Drag onto the canvas</h3><button type="button" class="small" id="f-fold" title="Hide the list">«</button></div><div id="f-palette"></div></div>
       <div class="flowright">
-        <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+        <div class="canvaswrap">
+          <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
+          <span class="zoom">
+            <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
+            <button id="z-reset" title="Back to 100%">100%</button>
+            <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
+            <button id="z-fit" title="Fit the flow in the view">Fit</button>
+          </span>
+        </div>
         <div class="npanel hidden" id="npanel">
           <div id="n-form" class="hidden">
             <h3 id="n-title" style="margin:0 0 4px"></h3>
@@ -692,7 +882,7 @@
       <div style="overflow:auto; max-height:92vh">
         <div class="dhead">
           <h3 id="title">Model</h3>
-          <div class="hact"><button type="button" class="vonly primary vedit" id="m-edit">Edit</button><div class="warn vreason hidden" id="m-reason"></div></div>
+          <div class="hact"><div style="display:flex; gap:6px; justify-content:flex-end"><button type="button" class="vonly danger" id="m-del">Delete</button><button type="button" class="vonly primary vedit" id="m-edit">Edit</button></div><div class="warn vreason hidden" id="m-reason"></div></div>
         </div>
         <div id="general" class="err"></div>
         <fieldset class="vf">
@@ -743,7 +933,7 @@
       <div style="overflow:auto; max-height:92vh">
         <div class="dhead">
           <h3 id="a-title">Agent</h3>
-          <div class="hact"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button><div class="warn vreason hidden" id="a-reason"></div></div>
+          <div class="hact"><div id="a-acts" style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end"><button type="button" class="vonly primary vedit" id="a-edit">Edit</button></div><div class="warn vreason hidden" id="a-reason"></div></div>
         </div>
         <div id="a-general" class="err"></div>
         <div id="a-diagnostics" class="hidden"></div>
@@ -1077,7 +1267,7 @@
   </div>
 </dialog>
 
-<dialog id="skdlg" style="width:min(720px, 96vw)">
+<dialog id="skdlg" style="width:min(900px, 96vw)">
   <div style="padding:16px 20px">
     <div class="dhead">
       <h3 id="sk-title" style="margin:0 0 4px"></h3>
@@ -1086,15 +1276,79 @@
     <div class="hint" id="sk-hint"></div>
     <div class="hint" id="sk-desc"></div>
     <div class="warn hidden" id="sk-copy"></div>
+    <div class="warn hidden devonly" id="sk-devnote">Dev mode: Save writes the built-in skill in the mush source. Every workspace that runs this checkout uses the change.</div>
     <div id="sk-err" class="err"></div>
-    <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:320px"></textarea>
-    <div class="hint" id="sk-files" style="margin-top:6px"></div>
+    <div class="skbar">
+      <label class="inline" style="margin:0">File <select id="sk-file" style="width:auto; min-width:180px"></select></label>
+      <span class="seg" id="sk-showbar"><button type="button" class="small" id="sk-show-md">Preview</button><button type="button" class="small" id="sk-show-text">Text</button></span>
+      <span class="skops">
+        <button type="button" class="small" id="sk-fnew" title="Add a document to this skill and link to it">Add document…</button>
+        <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
+        <button type="button" class="small danger" id="sk-fdel" title="Delete this file">Delete file</button>
+        <button type="button" class="small" id="sk-link" title="Insert a link to the chosen file at the cursor">Insert link</button>
+        <select id="sk-linkto" style="width:auto" title="The file the link points to"></select>
+      </span>
+    </div>
+    <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:360px"></textarea>
+    <div id="sk-md" class="md hidden" style="margin-top:8px"></div>
+    <div class="hint" id="sk-files" style="margin-top:6px">A file next to SKILL.md is read only when a text of the skill links to it by its name, for example: see `mocks.md`.</div>
+    <details id="sk-linked" class="pv" style="margin-top:8px" open>
+      <summary id="sk-linked-sum">Linked to</summary>
+      <ul id="sk-linked-list" style="margin:0; padding-left:18px"></ul>
+    </details>
+    <div class="warn hidden" id="sk-check" style="margin-top:6px"></div>
     <div class="foot">
       <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
       <button type="button" id="sk-back-review" class="hidden">Back to diagnostics</button>
       <button type="button" class="vonly" id="sk-close">Close</button>
       <button type="button" class="eonly" id="sk-cancel">Cancel</button>
       <button type="button" class="eonly primary" id="sk-save">Save</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="skadd" style="width:min(640px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 style="margin:0 0 4px">Add a document to the skill</h3>
+    <div class="hint">The document is stored in the skill folder, and a link to it is inserted at the cursor. An agent opens it only when the text links to it.</div>
+    <div style="margin-top:8px">
+      <label class="inline"><input type="radio" name="ska-src" value="new" checked> New empty file</label>
+      <label class="inline"><input type="radio" name="ska-src" value="workspace"> Copy of a workspace file</label>
+      <label class="inline"><input type="radio" name="ska-src" value="upload"> File from this computer</label>
+    </div>
+    <div id="ska-ws" class="hidden">
+      <label>Search the workspace and its repos</label>
+      <input type="text" id="ska-q" placeholder="part of the path, for example docs/api">
+      <select id="ska-hits" size="8" style="margin-top:4px; font:12.5px ui-monospace, Consolas, monospace"></select>
+      <div class="hint">A copy, not a live link. Refresh copies the source again later.</div>
+    </div>
+    <div id="ska-up" class="hidden">
+      <label>File (.md, .txt and other text files, at most 256 KB)</label>
+      <input type="file" id="ska-file" accept=".md,.txt,.py,.sh,.ps1,.json,.toml,.yaml,.yml">
+    </div>
+    <label>Name in the skill</label>
+    <input type="text" id="ska-name" placeholder="api.md or ref/api.md">
+    <div id="ska-err" class="err"></div>
+    <div class="foot">
+      <button type="button" id="ska-cancel">Cancel</button>
+      <button type="button" class="primary" id="ska-add">Add and link</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="devdlg" style="width:min(900px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 id="dev-title" style="margin:0 0 4px"></h3>
+    <div class="warn">Dev mode: Save writes the mush source file itself. Every workspace that runs this mush checkout uses the change.</div>
+    <div class="row" style="display:flex; gap:8px; align-items:center; margin-top:8px">
+      <span class="hint mono" id="dev-file"></span>
+      <select id="dev-files" class="hidden" style="width:auto; margin-left:auto"></select>
+    </div>
+    <div id="dev-err" class="err"></div>
+    <textarea id="dev-text" spellcheck="false" style="margin-top:8px; min-height:420px"></textarea>
+    <div class="foot">
+      <button type="button" id="dev-cancel">Cancel</button>
+      <button type="button" class="primary" id="dev-save">Save to source</button>
     </div>
   </div>
 </dialog>
@@ -1142,6 +1396,7 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 let S = null;            // the state from the server
+let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 const OTHER = "__other__";
 
 async function api(method, url, body) {
@@ -1659,6 +1914,12 @@ async function load() {
   S = await (await fetch("/api/state")).json();
   render();
 }
+// Before a window opens: the state in memory is used as it is, unless mush.toml changed since (then it loads again).
+// The full state is slow (all skills, prompts and flows) and render() draws every page, so a row click must not need it.
+async function freshState() {
+  const res = await api("GET", "/api/base");
+  if (!S || !res.ok || res.base !== S.base) await load();
+}
 
 function render() {
   $("#project").textContent = S.project;
@@ -1702,6 +1963,17 @@ function setViewMode(dlg, on, reason = "") {
   line.classList.toggle("hidden", !(on && reason));
 }
 const isEditing = (dlg) => !dlg.querySelector(".eonly").classList.contains("hidden");
+// A docked dialog shows inside the page (non-modal) next to its list. showModal() opens it in place.
+function dockDialog(dlg, host) {
+  host.append(dlg);
+  dlg.classList.add("docked");
+  dlg.showModal = () => { const y = scrollY; dlg.show(); scrollTo(scrollX, y); host.scrollTop = 0; };
+}
+// Before another row opens in a docked window: ask if the open one has unsaved edits.
+function leaveDock(dlg, dirty) {
+  return !(dlg.open && isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost."));
+}
+let aSel = "", kSel = "", mSel = "";
 function guardClose(dlg, dirty) {   // Esc in edit mode with unsaved edits: ask first
   dlg.addEventListener("cancel", (ev) => {
     if (isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost.")) ev.preventDefault();
@@ -1726,26 +1998,20 @@ let main = null;         // the entry view of the model itself
 let mseq = 0, mtimer = null, mlastOk = false;
 
 const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t.model); };
-const escText = (e) => (!e ? "" : e.effort ? "effort " + e.effort : short(e));
 
 function renderModels() {
   $("#m-saved").textContent = S.saved.models;
   $("#m-count").textContent = S.models.length + " model(s)";
   const rows = $("#m-rows");
   rows.replaceChildren();
+  if (!S.models.length) rows.append(el("tr", {}, el("td", {class: "hint", text: "No models."})));
   for (const a of S.models) {
     const s = a.spec;
-    rows.append(el("tr", {},
-      el("td", {class: "mono", text: a.name}),
-      el("td", {class: "mono", text: s.model ? short(s) : ""}),
-      el("td", {class: "mono", text: s.effort || ""}),
-      el("td", {class: "mono", text: s.base_url || ""}),
-      el("td", {class: "mono", text: (s.fallback || []).map(short).join(" → ")}),
-      el("td", {class: "mono", text: escText(s.escalate)}),
-      el("td", {class: "muted", text: a.comment}),
-      el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openModel("edit", a.name, true)}), " ",
-        el("button", {class: "danger", text: "Delete", onclick: () => remove("models", a.name, "model")}))));
+    const openRow = () => { if (!leaveDock($("#dlg"), () => JSON.stringify(mcollect()) !== msnap)) return; mSel = a.name; markSel("#m-rows", a.name); openModel("edit", a.name, true); };
+    rows.append(el("tr", {"data-name": a.name, class: a.name === mSel ? "sel" : "",
+      onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
+      el("td", {class: "mono", text: a.name},
+        s.model ? el("div", {class: "hint", text: short(s) + (s.effort ? ", effort " + s.effort : "")}) : "")));
   }
 }
 
@@ -2004,7 +2270,7 @@ function entryView(init, onchange) {
   const wLogin = field("login", login, "login", "(optional: path to the CLI's login file)");
   const wEffort = field("Effort", effort, "effort");
   const root = el("div", {},
-    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Connections)"),
+    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Accounts)"),
     field("Model", el("div", {}, model, names), "model"), example,
     field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
     field("Timeout", timeout, "timeout", "(seconds; default 900)"));
@@ -2149,7 +2415,7 @@ function escalateValue() {
 
 let msnap = "";
 async function openModel(mode, name, view = false) {
-  await load();
+  await freshState();
   const item = name ? S.models.find((a) => a.name === name) : null;
   medit = {mode, orig: item ? item.name : null};
   const s = item ? item.spec : {cli: "claude"};
@@ -2228,6 +2494,7 @@ async function msave() {
 $("#m-add").addEventListener("click", () => openModel("add", null));
 $("#cancel").addEventListener("click", () => (medit.mode === "add" ? $("#dlg").close() : openModel("edit", medit.orig, true)));
 $("#m-close").addEventListener("click", () => $("#dlg").close());
+$("#m-del").addEventListener("click", async () => { if (await remove("models", medit.orig, "model")) $("#dlg").close(); });
 $("#m-edit").addEventListener("click", () => { $("#title").textContent = "Edit model: " + medit.orig; setViewMode($("#dlg"), false); mchanged(); });
 guardClose($("#dlg"), () => JSON.stringify(mcollect()) !== msnap);
 $("#save").addEventListener("click", msave);
@@ -2263,25 +2530,17 @@ function renderAgents() {
       for (const row of groupRows) row.hidden = !open;
     };
     toggle.addEventListener("click", () => { agentGroupsOpen[title] = !agentGroupsOpen[title]; setOpen(agentGroupsOpen[title]); });
-    rows.append(el("tr", {}, el("th", {colspan: "8", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
-    if (!group.length) groupRows.push(el("tr", {}, el("td", {colspan: "8", class: "hint", text: "No agents."})));
+    rows.append(el("tr", {}, el("th", {scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
+    if (!group.length) groupRows.push(el("tr", {}, el("td", {class: "hint", text: "No agents."})));
     for (const a of group) {
     const s = a.spec;
-    groupRows.push(el("tr", {},
+    const openRow = () => { if (!leaveDock($("#adlg"), () => JSON.stringify(acollect()) !== asnap)) return; aSel = a.name; markSel("#a-rows", a.name); openAgent("edit", a.name, true, !!a.builtin); };
+    groupRows.push(el("tr", {"data-name": a.name, class: a.name === aSel ? "sel" : "",
+      onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
       el("td", {class: "mono", text: a.name},
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
-      el("td", {class: "mono", text: s.prompt || ""}),
-      el("td", {class: "mono", text: (s.skills || []).join(", ")}),
-      el("td", {class: "mono", text: Object.keys(s.jobs || {}).join(", ")}),
-      el("td", {class: "mono", text: s.tools === "write" ? "read + write" : s.tools === "read" ? "read only" : ""}),
-      el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
-      el("td", {class: "muted", text: a.comment}),
-      el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openAgent("edit", a.name, true, !!a.builtin)}), " ",
-        el("button", {text: "Diagnostics", onclick: () => openAgentDesign(a, "agent-review")}), " ",
-        el("button", {text: "Test", onclick: () => openAgentDesign(a, "agent-evaluate")}), " ",
-        a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
+      ));
     }
     rows.append(...groupRows);
     setOpen(agentGroupsOpen[title]);
@@ -2437,7 +2696,7 @@ $("#a-editprompt").addEventListener("click", () => {
 
 let asnap = "";
 async function openAgent(mode, name, view = false, builtin = false) {
-  await load();
+  await freshState();
   const item = name ? (builtin && S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} :
     S.agents.find((a) => a.name === name) || (S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} : null)) : null;
   aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null, builtin: !!item?.builtin};
@@ -2459,6 +2718,12 @@ async function openAgent(mode, name, view = false, builtin = false) {
     el("option", {value: "user", text: "Agent to Person"}));
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
+  $("#a-acts").replaceChildren(...(item ? [
+    el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
+    el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")}),
+    item.builtin ? "" : el("button", {type: "button", class: "danger", text: "Delete",
+      onclick: async () => { if (await remove("agents", item.name, "agent")) $("#adlg").close(); }}),
+  ] : []), $("#a-edit"));
   setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   asnap = JSON.stringify(acollect());
   if (!$("#adlg").open) $("#adlg").showModal();
@@ -2581,6 +2846,8 @@ async function drawPrompt() {
     text.value = pcur.text; text.readOnly = true;
     const cname = el("input", {type: "text", value: adaptedName(name, (S.prompt_items || []).filter((p) => p.kind === "project").map((p) => p.name))});
     main.append(el("h3", {text: name, style: "margin:4px 0"}), el("div", {class: "hint", text: "Built-in, read-only: " + ref + ". " + users}),
+      el("div", {class: "row devonly"}, el("button", {text: "Edit source (dev)", title: "Dev mode: edit mush/roles/" + name + ".md itself",
+        onclick: () => devEdit("role", name, null, drawPrompt)})),
       el("div", {class: "row"}, el("span", {class: "hint", text: "Customize copies it to roles/"}), cname, el("span", {class: "hint", text: ".md"}),
         el("button", {class: "primary", text: "Customize", onclick: async () => {
           const res = await api("POST", "/api/prompts/customize", {builtin: name, name: cname.value.trim()});
@@ -2741,7 +3008,7 @@ function drawSkillList() {
       (mode === "all" || (mode === "used") === kuse.has(k.ref)));
     if (q && !items.length) continue;
     const open = q ? true : kopen[source];
-    const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skills."}))];
+    const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skills."}))];
     const toggle = el("button", {type: "button", "aria-expanded": String(open),
       style: "border:0; background:transparent; padding:2px 0; font-weight:600; text-align:left",
       text: (open ? "▾ " : "▸ ") + title + " (" + items.length + ")"});
@@ -2751,10 +3018,10 @@ function drawSkillList() {
       for (const row of groupRows) row.hidden = !value;
     };
     toggle.addEventListener("click", () => { const value = toggle.getAttribute("aria-expanded") !== "true"; kopen[source] = value; setOpen(value); });
-    rows.append(el("tr", {}, el("th", {colspan: "5", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
+    rows.append(el("tr", {}, el("th", {colspan: "2", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
     setOpen(open);
   }
-  if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "5", class: "hint", text: "No skill matches the filter."})));
+  if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skill matches the filter."})));
   kStatus();
 }
 function kRow(k) {
@@ -2767,19 +3034,19 @@ function kRow(k) {
     box.checked ? kuse.add(k.ref) : kuse.delete(k.ref);
     if ($("#k-use").value === "all") kStatus(); else drawSkillList();
   });
-  const location = [k.root, k.group].filter(Boolean).join(" / ");
-  const label = k.hidden_by ? "Hidden by " + k.hidden_by : (location || k.ref);
-  const actions = el("td", {class: "actions"});
-  if (!k.hidden_by) {
-    actions.append(el("button", {type: "button", text: "View", onclick: () => openSkill(k.ref)}));
-    if (k.source === "project") actions.append(" ", el("button", {type: "button", class: "danger", text: "Delete", onclick: () => deleteSkill(k)}));
-  }
-  return el("tr", {}, el("td", {}, box),
-    el("td", {class: "mono"}, el("div", {text: k.name}), el("div", {class: "hint", text: label, title: k.ref})),
-    el("td", {text: k.description || ""}),
-    el("td", {class: "muted", text: k.users.length ? k.users.join(", ") : "Not used"}), actions);
+  const tip = (k.hidden_by ? "Hidden by " + k.hidden_by + "\n" : "") + (k.description || k.ref);
+  return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "", style: k.hidden_by ? "" : "cursor:pointer",
+      onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
+    el("td", {class: "mono", text: k.name, title: tip}));
 }
 
+function markSel(tbody, name) {
+  for (const tr of document.querySelectorAll(tbody + " tr[data-name]")) tr.classList.toggle("sel", tr.dataset.name === name);
+}
+function openSkillRow(ref) {
+  if (!leaveDock($("#skdlg"), skDirty)) return;
+  kSel = ref; markSel("#k-rows", ref); openSkill(ref);
+}
 let skcur = null;
 // View first: the text is read-only. Edit makes it editable. A project skill is saved in place; a Mush or Global skill
 // is saved as a project copy (<skill>-<project>-adapted) and the original stays unchanged.
@@ -2795,21 +3062,324 @@ async function openSkill(ref, edit = false) {
   $("#sk-hint").textContent = "Source: " + src + (item.group ? " / " + item.group : "") + ". " + ref;
   $("#sk-desc").textContent = item.description ? "Description: " + item.description : "";
   $("#sk-err").textContent = "";
+  skbuf = {"SKILL.md": {saved: res.text, text: res.text}}; skdel = new Set();
+  for (const f of res.files) skbuf[f] = null;   // loaded when opened
+  skfile = "SKILL.md";
   $("#sk-text").value = res.text;
-  $("#sk-files").textContent = res.files.length ? "Other files: " + res.files.join(", ") : "No other files.";
   $("#sk-delete").classList.toggle("hidden", !res.editable);
   skMode(!edit);
   if (!$("#skdlg").open) $("#skdlg").showModal();
 }
+// The files of the open skill: name -> {saved, text} (null until opened). `skfile` is the one in the editor.
+let skbuf = {}, skfile = "SKILL.md", skdel = new Set();   // skdel: files deleted on Save
+const TEXT_FILE = /\.(md|txt|py|sh|ps1|json|toml|ya?ml)$/i;
+const skLinks = (text) => {   // the same rule as mush/ui/skillfiles.py links()
+  const out = [];
+  for (const m of text.matchAll(/`([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)`|\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)\)/g)) {
+    const n = m[1] || m[2];
+    if (TEXT_FILE.test(n) && n !== "SKILL.md" && !n.startsWith("./") && !n.split("/").includes("..") && !out.includes(n)) out.push(n);
+  }
+  return out;
+};
+function skKeep() { if (skbuf[skfile]) skbuf[skfile].text = $("#sk-text").value; }
+function skPaintFiles() {
+  const names = Object.keys(skbuf);
+  const dirty = (n) => skbuf[n] && skbuf[n].text !== skbuf[n].saved;
+  $("#sk-file").replaceChildren(...names.filter((n) => !skdel.has(n)).map((n) => el("option", {value: n, text: n + (dirty(n) ? " *" : "")})));
+  $("#sk-file").value = skfile;
+  const others = names.filter((n) => n !== skfile && n !== "SKILL.md" && TEXT_FILE.test(n));
+  $("#sk-linkto").replaceChildren(...others.map((n) => el("option", {value: n, text: n})));
+  const view = !isEditing($("#skdlg")), can = !!skcur.writable && !view;
+  $("#sk-file").disabled = !skcur.writable && !view;   // a copy edit changes only SKILL.md
+  $(".skops").classList.toggle("hidden", !can);
+  $("#sk-fren").disabled = $("#sk-fdel").disabled = skfile === "SKILL.md";
+  $("#sk-link").disabled = $("#sk-linkto").disabled = !others.length;
+  skPaintCheck();
+}
+function skPaintLinked() {   // the files the open file links to, with actions in edit mode
+  const text = $("#sk-text").value, known = Object.keys(skbuf), list = skLinks(text);
+  const can = !!skcur.writable && isEditing($("#skdlg"));
+  $("#sk-linked-sum").textContent = "Linked to (" + list.length + ") from " + skfile;
+  const act = (label, fn, cls = "") => el("button", {type: "button", class: "small " + cls, text: label, onclick: (e) => { e.preventDefault(); fn(); }});
+  const row = (n) => {
+    const here = known.includes(n), src = (skcur.sources || {})[n];
+    const name = here && !skdel.has(n)
+      ? el("a", {href: "#", class: "mono", text: n, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(n); }})
+      : el("span", {class: "mono" + (skdel.has(n) ? " gone" : ""), text: n});
+    const li = el("li", {}, name);
+    if (!here) li.append(el("span", {class: "err", text: " (not in this skill)"}));
+    if (skdel.has(n)) li.append(el("span", {class: "hint", text: " (deleted on save)"}));
+    if (src) li.append(el("span", {class: "hint", text: " · copy of " + src.path + ", " + (src.copied || "").replace("T", " ").replace("+00:00", " UTC")}));
+    if (can) {
+      const acts = el("span", {class: "lact"});
+      if (!here) acts.append(act("Create", () => skCreate(n)));
+      if (here && !skdel.has(n)) acts.append(act("Rename", () => skRename(n)));
+      if (src && !skdel.has(n)) acts.append(act("Refresh", () => skRefresh(n), "", ));
+      acts.append(act("Remove link", () => skUnlink(n), "danger"));
+      li.append(acts);
+    }
+    return li;
+  };
+  $("#sk-linked-list").replaceChildren(...(list.length ? list.map(row) : [el("li", {class: "hint", text: "No links."})]));
+}
+$("#sk-linked").open = localStorage.getItem("sk-linked") !== "0";
+$("#sk-linked").addEventListener("toggle", () => localStorage.setItem("sk-linked", $("#sk-linked").open ? "1" : "0"));
+function skPaintCheck() {   // links to files that are not in the skill, and files nothing links to
+  skPaintLinked();
+  const known = Object.keys(skbuf), linked = new Map();
+  for (const n of known) {
+    const text = n === skfile ? $("#sk-text").value : skbuf[n] && skbuf[n].text;
+    if (text != null) for (const l of skLinks(text)) if (!linked.has(l)) linked.set(l, n);
+  }
+  const loaded = known.every((n) => skbuf[n] || !TEXT_FILE.test(n));
+  const missing = [...linked].filter(([l]) => !known.includes(l)).map(([l, n]) => l + " (in " + n + ")");
+  const orphans = loaded ? known.filter((n) => n !== "SKILL.md" && TEXT_FILE.test(n) && !linked.has(n)) : (skcur.check?.orphans || []);
+  const box = $("#sk-check");
+  box.replaceChildren();
+  if (missing.length) box.append(el("div", {text: "Links to files that are not in this skill:"}), el("ul", {}, ...missing.map((t) => el("li", {text: t}))));
+  if (orphans.length) box.append(el("div", {text: "Files no text links to (an agent will not open them):"}), el("ul", {}, ...orphans.map((t) => el("li", {text: t}))));
+  box.classList.toggle("hidden", !missing.length && !orphans.length);
+}
+const skUrl = (file, tail = "") => "/api/skill/file" + tail + "?ref=" + encodeURIComponent(skcur.ref) + "&file=" + encodeURIComponent(file);
+async function skOpenFile(name) {
+  skKeep();
+  if (!skbuf[name]) {
+    const res = await api("GET", skUrl(name));
+    if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); $("#sk-file").value = skfile; return; }
+    skbuf[name] = {saved: res.text, text: res.text};
+  }
+  skfile = name;
+  $("#sk-text").value = skbuf[name].text;
+  $("#sk-err").textContent = "";
+  skPaintFiles(); skPaintShow();
+}
+async function skLoadAll() {   // the check needs every text file
+  for (const n of Object.keys(skbuf)) if (!skbuf[n] && TEXT_FILE.test(n)) {
+    const res = await api("GET", skUrl(n));
+    if (res.ok) skbuf[n] = {saved: res.text, text: res.text};
+  }
+  skPaintCheck();
+}
+// ---- Markdown preview: a small renderer for skill texts (front matter, headings, fenced code, lists, tables, quotes)
+const mdEsc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function mdInline(s) {   // escaped text; code spans first, so nothing inside them is parsed
+  const codes = [];
+  s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => { codes.push(c.trim() ? c : c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = mdEsc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a) => "[image: " + a + "]")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, a, h) => /^https?:\/\//.test(h) ? '<a href="' + h + '" target="_blank" rel="noopener">' + a + "</a>" : '<a href="#" data-file="' + h + '">' + a + "</a>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => { const c = codes[+i]; return TEXT_FILE.test(c) && !/\s/.test(c) ? '<code><a href="#" data-file="' + mdEsc(c) + '">' + mdEsc(c) + "</a></code>" : "<code>" + mdEsc(c) + "</code>"; });
+}
+function mdRender(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n"), out = [];
+  let i = 0;
+  if (lines[0] === "---") {   // front matter
+    const end = lines.indexOf("---", 1);
+    if (end > 0) { out.push('<div class="front">' + mdEsc(lines.slice(1, end).join("\n")) + "</div>"); i = end + 1; }
+  }
+  const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || "");
+  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => mdInline(c.trim()));
+  while (i < lines.length) {
+    const l = lines[i];
+    const fence = l.match(/^\s*(`{3,}|~{3,})\s*([\w+-]*)/);
+    if (fence) {
+      const body = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      i++;
+      out.push("<pre>" + (fence[2] ? '<span class="lang">' + mdEsc(fence[2]) + "</span>" : "") + "<code>" + mdEsc(body.join("\n")) + "</code></pre>");
+      continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const h = l.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { const n = Math.min(h[1].length, 4); out.push("<h" + n + ">" + mdInline(h[2]) + "</h" + n + ">"); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (l.includes("|") && isTableSep(lines[i + 1])) {
+      const head = cells(l); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(cells(lines[i++]));
+      out.push("<table><tr>" + head.map((c) => "<th>" + c + "</th>").join("") + "</tr>" + rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</table>");
+      continue;
+    }
+    if (/^\s*>/.test(l)) {
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.push("<blockquote>" + mdRender(q.join("\n")) + "</blockquote>");
+      continue;
+    }
+    const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+    if (item.test(l)) {
+      const ordered = /\d/.test(l.match(item)[2]), items = [];
+      while (i < lines.length && (item.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+        const m = lines[i].match(item);
+        if (m && m[1].length < 2) items.push(m[3]); else items[items.length - 1] += "\n" + lines[i].trim();
+        i++;
+      }
+      const li = (s) => { const box = s.match(/^\[( |x|X)\]\s+(.*)$/s); return "<li>" + (box ? (box[1] === " " ? "☐ " : "☑ ") + mdInline(box[2]) : mdInline(s)).replace(/\n/g, "<br>") + "</li>"; };
+      out.push((ordered ? "<ol>" : "<ul>") + items.map(li).join("") + (ordered ? "</ol>" : "</ul>"));
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*(`{3,}|~{3,})|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i]) && !(lines[i].includes("|") && isTableSep(lines[i + 1]))) para.push(lines[i++]);
+    if (!para.length) para.push(lines[i++]);
+    out.push("<p>" + mdInline(para.join("\n")).replace(/\n/g, " ") + "</p>");
+  }
+  return out.join("\n");
+}
+let skShowMd = true;   // view mode: Preview by default; edit mode: Text by default
+function skPaintShow() {
+  const md = skShowMd && TEXT_FILE.test(skfile) && /\.md$/i.test(skfile);
+  $("#sk-md").classList.toggle("hidden", !md);
+  $("#sk-text").classList.toggle("hidden", md);
+  if (md) $("#sk-md").innerHTML = mdRender($("#sk-text").value);
+  $("#sk-show-md").classList.toggle("on", md); $("#sk-show-text").classList.toggle("on", !md);
+  $("#sk-showbar").classList.toggle("hidden", !/\.md$/i.test(skfile));
+}
+$("#sk-show-md").addEventListener("click", () => { skKeep(); skShowMd = true; skPaintShow(); });
+$("#sk-show-text").addEventListener("click", () => { skShowMd = false; skPaintShow(); $("#sk-text").focus(); });
+$("#sk-md").addEventListener("click", (e) => {   // a link to a file of the skill opens it
+  const a = e.target.closest("a[data-file]");
+  if (!a) return;
+  e.preventDefault();
+  if (a.dataset.file in skbuf && (skcur.writable || !isEditing($("#skdlg")))) skOpenFile(a.dataset.file);
+});
 function skMode(view) {
-  const why = !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
+  skShowMd = view;
+  const why = !skcur.writable && !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
   setViewMode($("#skdlg"), view, why);
   $("#sk-text").readOnly = view;
-  const copy = !skcur.editable && !view;
+  if (!view && !skcur.writable && skfile !== "SKILL.md") skOpenFile("SKILL.md");
+  const copy = !skcur.writable && !view;
   $("#sk-copy").textContent = copy ? "Saving makes a project copy: " + skcur.copy_name + ". The original stays unchanged." : "";
   $("#sk-copy").classList.toggle("hidden", !copy);
+  $("#sk-devnote").classList.toggle("hidden", !(skcur.source === "mush" && skcur.writable && !view));
+  skPaintFiles(); skPaintShow();
+  skLoadAll();
 }
-const skDirty = () => !!skcur && $("#sk-text").value !== skcur.text;
+const skDirty = () => { if (!skcur) return false; skKeep(); return skdel.size > 0 || Object.values(skbuf).some((b) => b && b.text !== b.saved); };
+$("#sk-file").addEventListener("change", (e) => skOpenFile(e.target.value));
+$("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); });
+async function skRename(from) {
+  if (from === "SKILL.md") return;
+  if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a rename rewrites the links in the saved files."; return; }
+  const to = (prompt("New name for " + from + ":", from) || "").trim();
+  if (!to || to === from) return;
+  const res = await api("POST", "/api/skill/file/rename?ref=" + encodeURIComponent(skcur.ref) + "&file=" + encodeURIComponent(from), {to});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  const keep = skfile === from ? to : skfile;
+  await openSkill(skcur.ref, true); await skOpenFile(keep);
+  banner("ok", "Renamed " + from + " to " + to + ". The links to it were rewritten.");
+}
+async function skCreate(name) {   // a link to a file that is not there yet: make the file
+  const title = name.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+  const res = await api("PUT", skUrl(name), {text: "# " + title.charAt(0).toUpperCase() + title.slice(1) + "\n\n", create: true});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return false; }
+  skbuf[name] = null; skPaintFiles();
+  return true;
+}
+async function skRefresh(name) {
+  const b = skbuf[name];
+  if (b && b.text !== b.saved && !confirm(name + " has changes that are not saved. Refresh replaces them with the source. Continue?")) return;
+  const res = await api("POST", skUrl(name, "/refresh"));
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  skbuf[name] = {saved: res.text, text: res.text};
+  if (skfile === name) $("#sk-text").value = res.text;
+  const info = await api("GET", "/api/skill?ref=" + encodeURIComponent(skcur.ref));
+  if (info.status === 200) skcur.sources = info.sources;
+  skPaintFiles();
+  banner("ok", res.changed ? "Refreshed " + name + " from its source." : name + " is the same as its source.");
+}
+function skUnlink(name) {   // remove the links to `name` from every open text; the file can go too
+  skKeep();
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const drop = (s) => s.replace(new RegExp("\\[([^\\]]*)\\]\\(" + esc + "\\)", "g"), "$1")
+    .replace(new RegExp("[,;:]?\\s*\\(?see `" + esc + "`\\)?", "g"), "")
+    .replace(new RegExp("`" + esc + "`", "g"), name);
+  for (const b of Object.values(skbuf)) if (b) b.text = drop(b.text);
+  $("#sk-text").value = skbuf[skfile].text;
+  if (name in skbuf && name !== "SKILL.md" && confirm("Links to " + name + " removed (saved with Save).\nAlso delete the file " + name + " from the skill on Save?")) {
+    skdel.add(name);
+    if (skfile === name) { skfile = "SKILL.md"; $("#sk-text").value = skbuf["SKILL.md"].text; }
+  }
+  skPaintFiles();
+}
+// ---- Add document: a new file, a copy of a workspace file, or a file from this computer; then link to it
+let skaText = null, skaTimer = null;
+const skaSrc = () => document.querySelector("input[name=ska-src]:checked").value;
+function skaPaint() {
+  $("#ska-ws").classList.toggle("hidden", skaSrc() !== "workspace");
+  $("#ska-up").classList.toggle("hidden", skaSrc() !== "upload");
+  $("#ska-err").textContent = "";
+}
+document.querySelectorAll("input[name=ska-src]").forEach((r) => r.addEventListener("change", skaPaint));
+$("#sk-fnew").addEventListener("click", () => {
+  document.querySelector("input[name=ska-src][value=new]").checked = true;
+  $("#ska-name").value = ""; $("#ska-q").value = ""; $("#ska-hits").replaceChildren(); $("#ska-file").value = ""; skaText = null;
+  skaPaint(); $("#skadd").showModal(); $("#ska-name").focus();
+});
+$("#ska-cancel").addEventListener("click", () => $("#skadd").close());
+$("#ska-q").addEventListener("input", () => {
+  clearTimeout(skaTimer);
+  skaTimer = setTimeout(async () => {
+    const q = $("#ska-q").value.trim();
+    if (q.length < 2) { $("#ska-hits").replaceChildren(); return; }
+    const res = await api("GET", "/api/skill/workspace-files?q=" + encodeURIComponent(q));
+    $("#ska-hits").replaceChildren(...(res.files || []).map((f) => el("option", {value: f, text: f.replace(/^\.mush\/repos\/([^/]+)\//, "$1: ")})));
+  }, 250);
+});
+$("#ska-hits").addEventListener("change", (e) => { if (!$("#ska-name").value.trim() || $("#ska-name").dataset.auto) { $("#ska-name").value = e.target.value.split("/").pop(); $("#ska-name").dataset.auto = "1"; } });
+$("#ska-name").addEventListener("input", () => { delete $("#ska-name").dataset.auto; });
+$("#ska-file").addEventListener("change", async () => {
+  const f = $("#ska-file").files[0];
+  skaText = null;
+  if (!f) return;
+  if (f.size > 256 * 1024) { $("#ska-err").textContent = "The file is too large (at most 256 KB)."; return; }
+  skaText = await f.text();
+  if (!$("#ska-name").value.trim()) $("#ska-name").value = f.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-");
+});
+$("#ska-add").addEventListener("click", async () => {
+  const name = $("#ska-name").value.trim(), src = skaSrc();
+  if (!name) { $("#ska-err").textContent = "Give the file a name in the skill."; return; }
+  if (name in skbuf && !skdel.has(name)) { $("#ska-err").textContent = "'" + name + "' exists in the skill."; return; }
+  let res;
+  if (src === "workspace") {
+    const path = $("#ska-hits").value;
+    if (!path) { $("#ska-err").textContent = "Pick a file from the search."; return; }
+    res = await api("POST", skUrl(name, "/import"), {path});
+  } else if (src === "upload") {
+    if (skaText == null) { $("#ska-err").textContent = "Choose a file."; return; }
+    res = await api("PUT", skUrl(name), {text: skaText, create: true});
+  } else {
+    if (!(await skCreate(name))) { $("#ska-err").textContent = $("#sk-err").textContent; $("#sk-err").textContent = ""; return; }
+    res = {ok: true};
+  }
+  if (!res.ok) { $("#ska-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#skadd").close();
+  skdel.delete(name); skbuf[name] = null;
+  if (src === "workspace") { const info = await api("GET", "/api/skill?ref=" + encodeURIComponent(skcur.ref)); if (info.status === 200) skcur.sources = info.sources; }
+  const tx = $("#sk-text");
+  if (!tx.readOnly) { tx.setRangeText("see `" + name + "`", tx.selectionStart, tx.selectionEnd, "end"); skKeep(); }
+  skPaintFiles();
+  banner("ok", "Added " + name + " to the skill" + (tx.readOnly ? "." : " and linked to it from " + skfile + ". Save keeps the link."));
+});
+$("#sk-fren").addEventListener("click", () => skRename(skfile));
+$("#sk-fdel").addEventListener("click", async () => {
+  if (skfile === "SKILL.md" || !confirm("Delete " + skfile + " from this skill? This cannot be undone.")) return;
+  const res = await api("DELETE", skUrl(skfile));
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  const gone = skfile;
+  delete skbuf[gone]; skfile = "SKILL.md"; $("#sk-text").value = skbuf["SKILL.md"].text;
+  skPaintFiles();
+  banner("ok", "Deleted " + gone + ".");
+});
+$("#sk-link").addEventListener("click", () => {
+  const name = $("#sk-linkto").value, t = $("#sk-text");
+  if (!name || t.readOnly) return;
+  const add = "see `" + name + "`";
+  const [a, b] = [t.selectionStart, t.selectionEnd];
+  t.setRangeText(add, a, b, "end"); t.focus();
+  skKeep(); skPaintFiles();
+});
 const kLoseDraft = () => !kdirty() || confirm("The skill selection is not saved. Continue? It is lost.");
 $("#k-filter").addEventListener("input", drawSkillList);
 $("#k-use").addEventListener("change", drawSkillList);
@@ -2944,14 +3514,31 @@ async function deleteSkill(k) {
 }
 $("#sk-close").addEventListener("click", () => $("#skdlg").close());
 $("#sk-edit").addEventListener("click", () => skMode(false));
-$("#sk-cancel").addEventListener("click", () => { $("#sk-text").value = skcur.text; $("#sk-err").textContent = ""; skMode(true); });
+$("#sk-cancel").addEventListener("click", () => {
+  for (const b of Object.values(skbuf)) if (b) b.text = b.saved;
+  skdel = new Set();
+  $("#sk-text").value = skbuf[skfile].text; $("#sk-err").textContent = ""; skMode(true);
+});
 guardClose($("#skdlg"), skDirty);
 $("#sk-save").addEventListener("click", async () => {
-  const text = $("#sk-text").value;
-  if (skcur.editable) {
-    const res = await api("PUT", "/api/skill?ref=" + encodeURIComponent(skcur.ref), {text});
-    if (res.ok) { $("#skdlg").close(); await load(); banner("ok", "Saved " + skcur.ref + "."); }
-    else $("#sk-err").textContent = (res.errors || []).map(message).join("; ");
+  skKeep();
+  const text = skbuf["SKILL.md"].text;
+  if (skcur.writable) {   // every changed file, SKILL.md first
+    const saved = [];
+    for (const [name, b] of Object.entries(skbuf)) {
+      if (!b || b.text === b.saved) continue;
+      const res = await api("PUT", skUrl(name), {text: b.text, expected_text: b.saved});
+      if (!res.ok) { $("#sk-err").textContent = name + ": " + (res.errors || []).map(message).join("; "); skPaintFiles(); return; }
+      b.saved = b.text; saved.push(name);
+    }
+    for (const name of skdel) {
+      const res = await api("DELETE", skUrl(name));
+      if (!res.ok && res.status !== 404) { $("#sk-err").textContent = name + ": " + (res.errors || []).map(message).join("; "); return; }
+      delete skbuf[name]; saved.push("deleted " + name);
+    }
+    skdel = new Set();
+    $("#skdlg").close(); await load();
+    banner("ok", saved.length ? "Saved " + saved.join(", ") + " of " + skcur.ref + (skcur.source === "mush" ? " in the mush source." : ".") : "Nothing changed.");
     return;
   }
   if (!kLoseDraft()) return;
@@ -3005,8 +3592,12 @@ function styleCard([key, title, sub]) {
   text.addEventListener("input", () => { view.dirty = true; });
   sync();
   view.paint(S.style.info[key] || {kind: "none"});
+  const dev = el("button", {class: "devonly", text: "Edit source (dev)", title: "Dev mode: edit mush/styles/plain.md itself",
+    onclick: () => devEdit("style", "plain", null, () => view.refresh())});
+  const syncDev = () => dev.classList.toggle("hidden", kind.value !== "plain");
+  kind.addEventListener("change", syncDev); syncDev();
   view.root = el("div", {class: "card"}, el("h3", {text: title}), el("div", {class: "hint", text: sub + " ([style] " + key + ")"}),
-    el("label", {text: "Source"}), kind, el("label", {text: "Path or URL"}), input, el("label", {text: "Text"}), text, hint);
+    el("label", {text: "Source"}), kind, el("label", {text: "Path or URL"}), input, el("label", {text: "Text"}), text, hint, dev);
   return view;
 }
 
@@ -3987,11 +4578,16 @@ const JW = 110, JH = 44, JGAP = 24, STACK = 8;
 const hasJudge = (n) => Array.isArray(modelOf(n)) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
 const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
+const SQ = ["end", "check", "approve", "ask", "if"];
 const outPt = (n, e) => {
   if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
-  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
+  return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
 };
-const inPt = (n, e) => ({x: n.x + (["end", "check", "approve", "ask", "if"].includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
+const inPt = (n, e) => ({x: n.x + (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0), y: n.y + NH / 2 + spread(n, e, "in")});
+// The small nodes under an agent (model, skills, hooks), as in a node editor: on the Flow canvas only (not on the
+// Activity map), and not for a judged council.
+const SUBH = 40;
+const hasSubs = (n) => canvas.id === "f-canvas" && nkind(n) === "agent" && !hasJudge(n);
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
@@ -4092,20 +4688,26 @@ function openFlow(name) {
   drawFlow(); flowChanged(false);
 }
 
+// A built-in flow is read-only, except in dev mode: then the canvas saves mush/flows/builtin/<name>.toml itself.
+const fro = () => !!(F && F.builtin && !(DEV && DEV.on));
+const fdev = () => !!(F && F.builtin && DEV && DEV.on);
 // The mode bar above the canvas: read-only built-in, customized built-in, or nothing (a flow of your own).
 function paintMode() {
-  const ro = !!(F && F.builtin), custom = !!(F && F.customized && !F.isNew);
+  const ro = fro(), custom = !!(F && F.customized && !F.isNew);
   $("#f-mode").classList.toggle("hidden", !custom);
   $("#f-mode").classList.toggle("custom", custom);
-  $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "." : "";
+  $("#f-mode").classList.toggle("hidden", !custom && !fdev());
+  $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "."
+    : fdev() ? "Dev mode: Save writes mush/flows/builtin/" + F.name + ".toml in the mush source." : "";
   $("#f-customize").classList.toggle("hidden", !ro);
+  $("#f-dev").classList.toggle("hidden", !(F && F.builtin));
   $("#f-cancel-edit").classList.toggle("hidden", !(F && F.adaptedFrom));
   $("#f-save").classList.toggle("hidden", ro);
   $("#f-back").classList.toggle("hidden", !custom);
   const running = custom ? (S.active_runs || []).filter((r) => r.flow === F.name) : [];
   $("#f-back").disabled = running.length > 0;
   $("#f-back").title = running.length ? "A run of this flow is " + running[0].status + ". Finish or stop it first." : "Remove the changes and use the built-in flow again.";
-  $("#f-delete").disabled = !F || ro || custom;
+  $("#f-delete").disabled = !F || ro || custom || !!F.builtin;
   $("#f-delete").title = custom ? "Use Back to built-in" : "";
   $("#f-palette").style.pointerEvents = ro ? "none" : "";
   $("#f-palette").style.opacity = ro ? ".5" : "";
@@ -4115,9 +4717,16 @@ function paintMode() {
 function renderPalette() {
   const pal = $("#f-palette");
   pal.replaceChildren();
+  const LOOK = {agent: ["ag", "✦"], if: ["if", "?"], ask: ["ak", "?"], approve: ["ap", "✔"], check: ["gt", "✓"], end: ["en", "■"], conn: ["cn", "⇄"]};
+  const HINT = {if: "Takes one of two ways", ask: "Asks a person a question", approve: "A person says yes or no", check: "Runs the checks", end: "Ends the run"};
   const item = (label, payload) => {
-    const d = el("div", {class: "pal", draggable: "true", text: label});
-    d.addEventListener("dragstart", (e) => { if (F && F.builtin) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
+    const [cls, glyph] = LOOK[payload.kind] || ["en", "•"];
+    const spec = payload.kind === "agent" ? agentSpec(payload.name) || {} : {};
+    const hint = payload.kind === "agent" ? (spec.tools === "write" ? "Reads and writes files" : spec.tools === "read" ? "Reads files" : "Text only")
+      : payload.kind === "conn" ? "A connection" : HINT[payload.kind] || "";
+    const d = el("div", {class: "pal", draggable: "true", title: label},
+      el("span", {class: "pi " + cls, text: glyph}), el("span", {class: "pt"}, el("b", {text: label}), el("small", {text: hint})));
+    d.addEventListener("dragstart", (e) => { if (fro()) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
     return d;
   };
   // A collapsible section; its open/closed state is kept across reloads.
@@ -4197,13 +4806,13 @@ function boxOf(n, x = n.x, y = n.y) {
   if (["end", "check", "approve", "ask", "if"].includes(k))
     return {x0: x + NW / 2 - SR, y0: y + NH / 2 - SR, x1: x + NW / 2 + SR, y1: y + NH / 2 + (k === "ask" ? 30 : SR)};
   const stack = k === "agent" && isCouncil(n) ? STACK : 0;   // the two copies behind a council box
-  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n)};   // with the judge box under it, if any
+  return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n) + (hasSubs(n) ? SUBH - stack : 0)};   // with the judge box under it, if any
 }
 function containsNode(n, p) {
   const k = nkind(n), cx = n.x + NW / 2, cy = n.y + NH / 2;
-  if (k === "start") return Math.hypot(p.x - (n.x + SR), p.y - cy) <= SR;
-  if (["end", "check", "approve", "ask", "if"].includes(k)) {
-    if (Math.hypot(p.x - cx, p.y - cy) <= SR) return true;
+  if (k === "start") return Math.abs(p.x - (n.x + SR)) <= SR && Math.abs(p.y - cy) <= SR;
+  if (SQ.includes(k)) {
+    if (Math.abs(p.x - cx) <= SR && Math.abs(p.y - cy) <= SR) return true;
     if (k !== "ask") return false;
     const a = {x: cx - 18, y: cy + 17}, b = {x: cx - 22, y: cy + 30}, c = {x: cx - 4, y: cy + 23};
     const cross = (u, v) => (p.x - v.x) * (u.y - v.y) - (u.x - v.x) * (p.y - v.y);
@@ -4233,10 +4842,19 @@ function freeSpot(n, x, y) {
 
 canvas.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (!F || F.builtin) return;
+  if (!F || fro()) return;
   let p; try { p = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
   if (p.kind === "start" && F.nodes.some((n) => "start" in n)) { flowMessage("The flow has a Start node already."); return; }
-  const at = pt(e), x = clampX(snap(at.x - NW / 2)), y = clampY(snap(at.y - NH / 2));
+  const at = pt(e);
+  const node = placeNode(p, at.x, at.y);
+  if (!node) return;
+  fsel = {type: "node", id: node.id};
+  flowChanged(true); drawFlow();
+  openSettings(node.id);
+});
+// A new node from a palette item, on the free grid place nearest to (cx, cy); null when the canvas is full.
+function placeNode(p, cx, cy) {
+  const x = clampX(snap(cx - NW / 2)), y = clampY(snap(cy - NH / 2));
   const first = (S.models[0] || {}).name;   // a new agent node gets the first model
   const node = p.kind === "agent" ? {id: uniqueId(p.name), agent: p.name, ...((agentSpec(p.name) || {}).model === undefined && first ? {model: first} : {}), x, y}
     : p.kind === "conn" ? newConn(p.service, x, y)
@@ -4246,23 +4864,45 @@ canvas.addEventListener("drop", (e) => {
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
     : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
-  if (!spot) { flowMessage("No free place on the canvas for a new node."); return; }
+  if (!spot) { flowMessage("No free place on the canvas for a new node."); return null; }
   node.x = spot.x; node.y = spot.y;
   F.nodes.push(node);
-  fsel = {type: "node", id: node.id};
-  flowChanged(true); drawFlow();
-  openSettings(node.id);
-});
+  return node;
+}
+// The + on a wire: pick a step, and it goes between the two nodes (a -> new -> b).
+function insertMenu(ev, e) {
+  document.querySelector(".insmenu")?.remove();
+  const pick = (p) => {
+    menu.remove();
+    const a = nodeById(e.from), b = nodeById(e.to), i = F.edges.indexOf(e);
+    if (!a || !b || i < 0) return;
+    const node = placeNode(p, (a.x + b.x + NW) / 2, (a.y + b.y + NH) / 2);
+    if (!node) return;
+    F.edges.splice(i, 1, {...e, to: node.id}, {from: node.id, to: e.to});
+    fsel = {type: "node", id: node.id};
+    flowChanged(true); drawFlow(); openSettings(node.id);
+    flowMessage("Added " + node.id + " between " + a.id + " and " + b.id + ".");
+  };
+  const item = (label, p, cls, glyph) => el("button", {type: "button", onclick: () => pick(p)}, el("span", {class: "pi " + cls, text: glyph}), label);
+  const menu = el("div", {class: "insmenu", style: `left:${ev.clientX + 8}px; top:${ev.clientY + 8}px`},
+    el("div", {class: "hint", text: "Insert a step here"}),
+    ...Object.keys(S.default_agents || {}).map((name) => item(name, {kind: "agent", name}, "ag", "✦")),
+    item("Gate", {kind: "check"}, "gt", "✓"), item("Approve", {kind: "approve"}, "ap", "✔"));
+  document.body.append(menu);
+  const off = (x) => { if (!menu.contains(x.target)) { menu.remove(); document.removeEventListener("pointerdown", off, true); } };
+  setTimeout(() => document.addEventListener("pointerdown", off, true));
+}
 
 function trim(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 function edgePath(a, b, e) {
-  const p = outPt(a, e), q = inPt(b, e), dx = Math.max(40, Math.abs(q.x - p.x) / 2);
+  const p = outPt(a, e), q = inPt(b, e);
+  const dx = Math.max(40, Math.abs(q.x - p.x) / 2);
   return `M${p.x},${p.y} C${p.x + dx},${p.y} ${q.x - dx},${q.y} ${q.x},${q.y}`;
 }
 
 // The yes/no of an edge from an If node flips on a click. With two arrows out, the other one takes the old value.
 function flipWhen(e) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   const old = e.when, now = old === "yes" ? "no" : "yes";
   if (F.edges.filter((x) => x.from === e.from).length === 2)
     for (const x of F.edges) if (x !== e && x.from === e.from && x.when === now) x.when = old;
@@ -4302,6 +4942,39 @@ function judgeNode(n) {
   return g;
 }
 
+// Model, Skills and Hooks under an agent card: a diamond port on the bottom edge, a dashed line, and a small round node
+// with a short label. An empty one shows a dashed +. A click selects the agent (its settings change them).
+function subNodes(n) {
+  const g = sv("g", {class: "subs"}), spec = agentSpec(n.agent) || {};
+  const ports = [];
+  if (!isCouncil(n)) ports.push(["model", modelOf(n) ? [modelOf(n)] : [], "Model"]);
+  ports.push(["skills", spec.skills || [], "Skills"], ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
+  const step = ports.length === 3 ? 46 : 56;
+  ports.forEach(([kind, items, name], i) => {
+    const px = n.x + NW / 2 + (i - (ports.length - 1) / 2) * step, py = n.y + NH + (isCouncil(n) ? STACK : 0), sy = py + 17;
+    const tip = sv("title", {}); tip.textContent = name + ": " + (items.length ? items.join(", ") : "none") + (kind === "skills" ? " (set on the agent)" : "");
+    const s = sv("g", {class: "sub " + kind + (items.length ? "" : " empty")}, tip,
+      sv("path", {class: "sline", d: `M${px},${py + 4} V${sy - 8}`}),
+      sv("path", {class: "sport", d: `M${px},${py - 4} l4,4 l-4,4 l-4,-4 z`}),
+      sv("circle", {cx: px, cy: sy, r: 8}));
+    if (!items.length) s.append(sv("path", {class: "splus", d: `M${px - 3.5},${sy} H${px + 3.5} M${px},${sy - 3.5} V${sy + 3.5}`}));
+    else if (kind === "model") s.append(provIcon(items[0], px - 6, sy - 6, 12));
+    else {
+      const gl = sv("text", {x: px, y: sy + 3.5, "text-anchor": "middle", class: "sglyph"});
+      gl.textContent = kind === "skills" ? "★" : "⚓"; s.append(gl);
+    }
+    const lab = sv("text", {x: px, y: sy + 19, "text-anchor": "middle", class: "slabel"});
+    lab.textContent = items.length ? trim(items[0], 8) : name.toLowerCase();
+    s.append(lab);
+    if (items.length > 1) {   // more than one: a small count on the circle
+      const c = sv("g", {class: "scount", transform: `translate(${px + 7},${sy - 7})`}, sv("circle", {r: 5.5}));
+      const ct = sv("text", {x: 0, y: 3, "text-anchor": "middle"}); ct.textContent = items.length; c.append(ct); s.append(c);
+    }
+    g.append(s);
+  });
+  return g;
+}
+
 function drawFlow() {
   canvas.replaceChildren();
   if (NS && !(F && nodeById(NS.id))) clearSettings();
@@ -4317,6 +4990,15 @@ function drawFlow() {
     const g = sv("g", {class: "edgeg" + (on ? " sel" : "")}, path, sv("path", {d, class: "hit"}));
     g.addEventListener("pointerdown", (ev) => edgeDown(ev, e, i));
     canvas.append(g);
+    if (canvas.id === "f-canvas" && !e.when && !fro() && path.getTotalLength) {   // the + in the middle of a wire inserts a step
+      let m; try { m = path.getPointAtLength(path.getTotalLength() / 2); } catch { m = null; }
+      if (m) {
+        const tip = sv("title", {}); tip.textContent = "Insert a step here";
+        const plus = sv("g", {class: "eplus", transform: `translate(${m.x},${m.y})`}, tip, sv("rect", {x: -10, y: -10, width: 20, height: 20, rx: 5}), sv("path", {d: "M-5,0 H5 M0,-5 V5"}));
+        plus.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); insertMenu(ev, e); });
+        g.append(plus);
+      }
+    }
     if (e.when) {
       const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
       const t = sv("text", {x: mx, y: my + 4, "text-anchor": "middle"});
@@ -4336,31 +5018,42 @@ function drawFlow() {
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
       for (const d of [STACK, 4]) g.append(sv("rect", {class: "stack", x: n.x + d, y: n.y + d, width: NW, height: NH, rx: 8}));
-    if (["agent", "conn"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 8}));
+    if (["agent", "conn"].includes(k)) g.append(sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 10}));
     else if (k === "ask") {
-      g.append(sv("polygon", {class: "tail", points: `${cx - 18},${cy + 17} ${cx - 22},${cy + 30} ${cx - 4},${cy + 23}`}));
-      g.append(sv("circle", {class: "shape", cx, cy, r: SR}));
-      gx = cx - SR * 0.72; gy = cy - SR * 0.72;
+      g.append(sv("polygon", {class: "tail", points: `${cx - 18},${cy + 22} ${cx - 22},${cy + 34} ${cx - 6},${cy + 26}`}));
+      g.append(sv("rect", {class: "shape", x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 12}));
+      gx = cx - SR + 4; gy = cy - SR + 4;
     }
-    else if (k === "start") { g.append(sv("circle", {class: "shape", cx: n.x + SR, cy, r: SR})); gx = n.x + SR - SR * 0.72; gy = cy - SR * 0.72; }
-    else { g.append(sv("circle", {class: "shape", cx, cy, r: 26})); gx = cx - 26 * 0.72; gy = cy - 26 * 0.72; }
+    else if (k === "start") {   // a trigger: rounded on the left side
+      const x0 = n.x, y0 = cy - SR, w = 2 * SR, h = 2 * SR, rr = SR * 0.9;
+      g.append(sv("path", {class: "shape", d: `M${x0 + rr},${y0} H${x0 + w - 10} a10,10 0 0 1 10,10 V${y0 + h - 10} a10,10 0 0 1 -10,10 H${x0 + rr} a${rr},${SR} 0 0 1 0,${-h} Z`}));
+      gx = x0 + 6; gy = y0 + 6;
+    }
+    else { g.append(sv("rect", {class: "shape", x: cx - SR, y: cy - SR, width: 2 * SR, height: 2 * SR, rx: 12})); gx = cx - SR + 4; gy = cy - SR + 4; }
     const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
     if (k === "agent") {
-      const tk = toolsOf(n.agent), nm = trim(n.agent, tk ? 15 : 20);
-      if (tk) {   // the pencil or the eye sits before the name; the pair is centred
-        const w = nm.length * 6.3, tx = cx + 7;
-        line(nm, -8, "", tx);
-        g.append(toolIcon(tk, tx - w / 2 - 14, cy - 18));
-      } else line(nm, -8);
-      const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);   // one icon per model, the provider's badge
-      if (!ms.length) line("(no model)", 12, "sub");
-      else {
-        const IS = 20, ST = IS + 4, room = 120, slots = Math.floor((room + 4) / ST), more = ms.length > slots ? ms.length - (slots - 1) : 0;
-        const shown = ms.slice(0, more ? slots - 1 : slots), tw = shown.length * ST - 4 + (more ? 22 : 0);
-        let ix = cx - tw / 2;
-        for (const m of shown) { g.append(provIcon(m, ix, n.y + 32, IS)); ix += ST; }
-        if (more) { const t = sv("text", {x: ix + 1, y: n.y + 46, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+      // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
+      const tk = toolsOf(n.agent), tip = sv("title", {});
+      tip.textContent = n.agent + (n.id !== n.agent ? " (" + n.id + ")" : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
+      const tile = sv("g", {class: "ntile", transform: `translate(${n.x + 8},${n.y + 8})`}, tip, sv("rect", {width: 24, height: 24, rx: 6}));
+      if (tk) tile.append(toolIcon(tk, 6.5, 6.5));
+      else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
+      g.append(tile);
+      const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.agent, 13); g.append(nmt);
+      if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
+        const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
+        if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
+        else {
+          const IS = 16, ST = IS + 3, slots = 5, more = ms.length > slots ? ms.length - (slots - 1) : 0;
+          let ix = n.x + 40;
+          for (const m of ms.slice(0, more ? slots - 1 : slots)) { g.append(provIcon(m, ix, n.y + 31, IS)); ix += ST; }
+          if (more) { const t = sv("text", {x: ix + 1, y: n.y + 44, class: "sub"}); t.textContent = "+" + more; g.append(t); }
+        }
+      } else {
+        const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"});
+        t.textContent = trim(n.id !== n.agent ? n.id : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only", 15); g.append(t);
       }
+      if (hasSubs(n)) g.append(subNodes(n));
       if (isCouncil(n)) {
         // the "×N" pill straddles the bottom-left edge; "all" / "vote" put a badge on the bottom-right, near the out port
         const pill = sv("g", {class: "pill", transform: `translate(${n.x + 6},${n.y + NH - 7})`}), tip = sv("title", {});
@@ -4376,7 +5069,7 @@ function drawFlow() {
         }
       }
       const hasHooks = Array.isArray(n.after) && n.after.length > 0;
-      if (hasHooks) {   // a hook: a fishing hook
+      if (hasHooks && !hasSubs(n)) {   // a hook: a fishing hook
         const ht = sv("title", {}); ht.textContent = "Runs hooks after this step: " + n.after.join(", ");
         g.append(sv("g", {class: "hookbadge", transform: `translate(${n.x + NW - 4 - (n.loop ? 30 : 0)},${n.y + 4})`}, ht, sv("circle", {r: 14}),
           sv("path", {class: "hk", d: "M0,-8 V3.5 A3.5,3.5 0 1 1 -3.5,0.5 M-5.5,2.5 L-3.5,0.5 L-1.5,2.5"})));
@@ -4427,7 +5120,7 @@ function drawFlow() {
 canvas.addEventListener("pointerdown", () => { if (fsel) { fsel = null; drawFlow(); } clearSettings(); });
 
 function nodeDown(ev, n) {
-  if (F && F.builtin) { ev.stopPropagation(); openSettings(n.id); return; }
+  if (fro()) { ev.stopPropagation(); openSettings(n.id); return; }
   ev.stopPropagation();
   ev.preventDefault();
   const start = pt(ev);
@@ -4492,7 +5185,7 @@ function keepReason(id) {
   return "";
 }
 function removeNode(id) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   if (!F) return;
   const why = keepReason(id);
   if (why) { flowMessage(why); return; }
@@ -4507,7 +5200,7 @@ function removeNode(id) {
 // Pull an arrow: its end leaves the node and follows the mouse. Let go on another node: the arrow
 // now ends there. Let go anywhere else: the arrow is ripped off and removed. A click only selects it.
 function edgeDown(ev, e, i) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   ev.stopPropagation(); ev.preventDefault();
   const start = pt(ev);
   let moved = false;
@@ -4533,13 +5226,13 @@ function edgeDown(ev, e, i) {
   drawFlow();
 }
 function removeEdge(i) {
-  if (!F || F.builtin) return;
+  if (!F || fro()) return;
   F.edges.splice(i, 1);
   fsel = null;
   flowChanged(true); drawFlow();
 }
 function removeSelected() {
-  if (F && F.builtin) return;
+  if (fro()) return;
   if (!F || !fsel) return;
   if (fsel.type === "node") { removeNode(fsel.id); return; }
   F.edges.splice(fsel.index, 1);
@@ -5032,9 +5725,9 @@ function openSettings(id) {
   }
   $("#npanel").classList.remove("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
-  if (F.builtin) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
-  $("#n-apply").disabled = !!F.builtin;
-  $("#n-delete").disabled = !!F.builtin;
+  if (fro()) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
+  $("#n-apply").disabled = fro();
+  $("#n-delete").disabled = fro();
 }
 
 // The check errors of the flow that name this node (the last dry run), plus a message of the window itself.
@@ -5049,7 +5742,7 @@ function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#
 
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
-  if (!NS || F.builtin) return;
+  if (!NS || fro()) return;
   const n = nodeById(NS.id), got = NS.collect();
   if (typeof got === "string") { showNodeErrors(got); return; }
   if (got.__fix) {   // the arrows of an Ask node follow its options; ask first when an arrow would go
@@ -5079,12 +5772,12 @@ function flowChanged(dirty) {
   clearTimeout(ftimer);
   fok = false; $("#f-save").disabled = true;
   if (!F) { $("#flow-errors").replaceChildren(); return; }
-  if (F.builtin) { $("#flow-errors").replaceChildren(); return; }
+  if (fro()) { $("#flow-errors").replaceChildren(); return; }
   ftimer = setTimeout(flowDry, 250);
 }
 async function flowDry() {
   const mine = ++fseq;
-  const res = await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), comment: F.comment || "", base: S.base});
+  const res = fdev() ? await api("PUT", "/api/dev/flow", {name: F.name, spec: flowSpec(), dry: true}) : await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (mine !== fseq) return;
   const errs = res.errors || [];
   ferrs = errs;
@@ -5142,6 +5835,13 @@ $("#f-delete").addEventListener("click", async () => {
 });
 $("#f-save").addEventListener("click", async () => {
   if (!fok) return;
+  if (fdev()) {
+    const name = F.name, res = await api("PUT", "/api/dev/flow", {name, spec: flowSpec()});
+    if (!res.ok) { $("#flow-errors").replaceChildren(el("div", {class: "banner bad"}, el("ul", {}, ...(res.errors || []).map((e) => el("li", {text: message(e)}))))); return; }
+    fdirty = false; F = null; await load(); $("#f-select").value = name; openFlow(name);
+    banner("ok", "Saved " + res.file + " in the mush source.");
+    return;
+  }
   const name = F.name, res = await api(F.isNew ? "POST" : "PUT", ftarget(), {name, new_name: name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (res.ok) {
     S = res.state; fdirty = false; F = null; render(); $("#f-select").value = name; openFlow(name);
@@ -5232,20 +5932,24 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {gates: "repos", mushers: "repos", providers: "repos", style: "prompts"};
+const TAB_OF = {gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
+let CUR_TAB = "";
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : links[0].dataset.tab;
+  CUR_TAB = tab;
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
+  const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
+  document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
-  if (target && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
+  if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
-const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true};
+const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true, folded: new Set()};
 const ICON = {event: "•", say: "💬", result: "✅", error: "⛔", tool: "🔧", prompt: "📨", reply: "📬"};
 const TOOL_ICON = [[/^(read|view|cat)\b/i, "📄"], [/^(grep|glob|search|ls|find|web search)/i, "🔎"], [/^(edit|write|multiedit|notebookedit|apply_patch)/i, "✏️"],
   [/^(bash|shell|run)/i, "▶"], [/^mcp_/i, "🔌"], [/^(webfetch|fetch)/i, "🌐"], [/^(task|todo)/i, "📝"]];
@@ -5278,8 +5982,9 @@ function renderRuns() {
   const kids = (id) => ACT.runs.filter((r) => r.parent === id);
   const row = (r, child) => el("div", {class: "act-run" + (r.id === ACT.open ? " on" : "") + (child ? " child" : ""), title: r.task,
     onclick: () => openRun(r.id)},
-    r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
-    r.task || r.id,
+    el("span", {class: "act-run-name"},
+      r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
+      r.task || r.id),
     el("span", {class: "hint"}, r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
   box.replaceChildren(...ACT.runs.filter((r) => !r.parent || !ACT.runs.some((p) => p.id === r.parent))
     .flatMap((r) => [row(r, false), ...kids(r.id).map((k) => row(k, true))]));
@@ -5287,7 +5992,7 @@ function renderRuns() {
 
 async function openRun(id) {
   clearTimeout(ACT.timer);
-  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true;
+  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true; ACT.folded = new Set();
   renderRuns();
   await pollRun();
 }
@@ -5321,7 +6026,7 @@ function renderFeed() {
   const feed = $("#act-feed");
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   feed.replaceChildren();
-  let group = null;
+  let group = null, folded = false;   // a group is folded by the n of its first step
   ACT.steps.forEach((s, i) => { s.no = i + 1; });   // shown numbers: 1, 2, 3 (n also counts tool result lines)
   const agentsOf = {};   // node -> the agents that worked in it, for the group header
   for (const s of ACT.steps) if (s.agent && s.agent !== "mush") {
@@ -5331,9 +6036,14 @@ function renderFeed() {
   for (const s of ACT.steps) {
     if (s.node !== group) {
       group = s.node;
-      feed.append(el("div", {class: "act-node"}, s.node || "run",
+      const key = s.n;
+      folded = ACT.folded.has(key);
+      feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
+          onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
+        el("span", {class: "caret", text: folded ? "▸" : "▾"}), s.node || "run",
         ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t}))));
     }
+    if (folded) continue;
     const drift = ACT.marks[String(s.n)] === "drift";
     const title = s.kind === "tool" ? s.title || s.tool : s.title || s.kind;
     feed.append(el("div", {class: "act-step" + (s.n === ACT.selected ? " on" : "") + (s.outside ? " outside" : "") + (drift ? " drift" : "") +
@@ -5408,12 +6118,18 @@ function renderMap() {
   const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
+  // A readable size (75 %) that scrolls sideways, not shrunk to the width of the panel.
+  svg.setAttribute("width", Math.round(w * 0.75)); svg.setAttribute("height", Math.round(h * 0.75));
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");
     if (g) jumpToNode({id: g.dataset.id, label: flow.labels[g.dataset.id] || g.dataset.id});
   }, true);
+  const keep = box.scrollLeft;
   box.replaceChildren(svg);
+  const on = svg.querySelector("g.node.sel") || svg.querySelector("g.node.running");   // keep the selected or running node in view
+  if (on) { const b = on.getBoundingClientRect(), v = box.getBoundingClientRect(); box.scrollLeft = keep + (b.left < v.left || b.right > v.right ? b.left - v.left - v.width / 2 + b.width / 2 : 0); }
+  else box.scrollLeft = keep;
   $("#act-flowname").textContent = ACT.run.flow ? "flow: " + ACT.run.flow : "";
   renderUsage(flow);
   const running = flow.nodes.filter((n) => states[n.id] === "running").map((n) => n.agent || n.id);
@@ -5489,13 +6205,30 @@ function renderStep() {
     ...(diffText ? [el("div", {class: "sect", text: "Change"}), el("pre", {}, ...diffText.split("\n").map((l) =>
       el("span", {class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "", text: l || " "})))] : []),
     ...(input && !diffText ? [el("div", {class: "sect", text: "Input"}), el("pre", {text: JSON.stringify(input, null, 2)})] : []),
-    ...(s.output ? [el("div", {class: "sect", text: s.failed ? "Result (failed)" : "Result"}), el("pre", {text: s.output})] :
+    ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
       s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
     el("div", {class: "row", style: "margin-top:12px"},
       el("button", {type: "button", class: "primary", text: "🌿 Branch from here", disabled: true,
         title: "Coming next: start a new run from this step"}),
       el("button", {type: "button", text: drift ? "Unmark drift" : "Mark as drift", onclick: () => markDrift(s.n, !drift)})));
 }
+
+// Result as Markdown or as plain text. Agent text opens as Markdown; tool output (files, command logs) as text.
+const actMd = {say: localStorage.getItem("act-md-say") !== "0", tool: localStorage.getItem("act-md-tool") === "1"};
+const actMdKey = (s) => (s.kind === "tool" ? "tool" : "say");
+function actResult(s) {
+  if (!actMd[actMdKey(s)]) return el("pre", {text: s.output});
+  const box = el("div", {class: "md"});
+  box.innerHTML = mdRender(s.output);
+  return box;
+}
+function actShowBar(s) {
+  const key = actMdKey(s), set = (on) => { actMd[key] = on; localStorage.setItem("act-md-" + key, on ? "1" : "0"); renderStep(); };
+  return el("span", {class: "seg", style: "margin-left:10px; text-transform:none; letter-spacing:0; font-weight:400"},
+    el("button", {type: "button", class: "small" + (actMd[key] ? " on" : ""), text: "Preview", onclick: () => set(true)}),
+    el("button", {type: "button", class: "small" + (actMd[key] ? "" : " on"), text: "Text", onclick: () => set(false)}));
+}
+$("#act-detail").addEventListener("click", (e) => { if (e.target.closest(".md a[data-file]")) e.preventDefault(); });
 
 async function markDrift(n, drift) {
   const res = await api("POST", "/api/runs/" + encodeURIComponent(ACT.open) + "/mark", {n, drift});
@@ -5513,14 +6246,57 @@ $("#act-runs-toggle").addEventListener("click", () => {
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
 let actLoaded = false;
 function activityShown() {   // load when the tab opens; refresh the run list each 10 s while it is open
-  if (location.hash !== "#activity") return;
-  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (location.hash === "#activity") loadRuns(); }, 10000); }
+  if (CUR_TAB !== "activity") return;
+  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (CUR_TAB === "activity") loadRuns(); }, 10000); }
 }
+window.addEventListener("hashchange", showTab);
+showTab();
 window.addEventListener("hashchange", activityShown);
 activityShown();
 
-window.addEventListener("hashchange", showTab);
-showTab();
+dockDialog($("#dlg"), $("#m-dock"));
+dockDialog($("#adlg"), $("#a-dock"));
+dockDialog($("#skdlg"), $("#k-dock"));
+{
+  const fold = $("#m-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.modelsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.modelsFold"));
+}
+$("#dlg").addEventListener("close", () => { mSel = ""; markSel("#m-rows", ""); });
+{
+  const fold = $("#a-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.agentsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.agentsFold"));
+}
+{
+  const fold = $("#k-fold"), split = fold.closest(".split");
+  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.skillsFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.skillsFold"));
+}
+{
+  const fold = $("#f-fold"), box = fold.closest(".flowbox");
+  const setFold = (on) => { box.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.flowFold", on ? "1" : ""); };
+  fold.addEventListener("click", () => setFold(!box.classList.contains("fold")));
+  setFold(!!localStorage.getItem("mush.flowFold"));
+}
+for (const d of [$("#adlg"), $("#skdlg")]) d.addEventListener("close", () => { if (d.id === "adlg") { aSel = ""; markSel("#a-rows", ""); } else { kSel = ""; markSel("#k-rows", ""); } });
+
+// The left menu folds to icons; the choice is kept across reloads.
+function foldNav(closed) {
+  document.body.classList.toggle("navc", closed);
+  $("#nav-toggle").textContent = closed ? "»" : "«";
+  $("#nav-toggle").title = closed ? "Open the menu" : "Fold the menu";
+  localStorage.setItem("nav-closed", closed ? "1" : "");
+}
+$("#nav-toggle").addEventListener("click", () => foldNav(!document.body.classList.contains("navc")));
+foldNav(!!localStorage.getItem("nav-closed"));
+// A "What is …?" popover closes on a click outside it.
+document.addEventListener("click", (ev) => {
+  for (const d of document.querySelectorAll("details.gatehelp[open]")) if (!d.contains(ev.target)) d.open = false;
+});
 
 // Live reload: when server.py or index.html changes, the page loads again.
 let shownVersion = null;
@@ -5531,6 +6307,255 @@ setInterval(async () => {
     else if (v !== shownVersion) location.reload();
   } catch (e) { /* the server is restarting */ }
 }, 1000);
+
+// =====================================================================================================
+// Dev mode: only when mush runs from its git checkout. The Dev switch (kept in localStorage "mush-dev") lets the page
+// save the built-in skills, prompts, styles and flows in the mush source, and starts the picker: select an element or
+// an area of this page, write what must change, and a subscription CLI (claude or codex) changes the mush source.
+// =====================================================================================================
+let devcur = null;       // {kind, name, file, text, after} of the source dialog
+async function devInfo() {
+  DEV = await (await fetch("/api/dev")).json().catch(() => null);
+  return DEV;
+}
+function devPaint() {
+  const on = !!(DEV && DEV.on);
+  document.body.classList.toggle("dev", on);
+  $("#dev-on").checked = on;
+  $("#devbar").classList.toggle("hidden", !(DEV && DEV.available));
+  devPanel();
+  if (typeof F !== "undefined" && F && F.builtin) { paintMode(); drawFlow(); flowChanged(fdirty); }
+}
+async function devSet(on) {
+  const res = await api("POST", "/api/dev/mode", {on});
+  if (!res.ok) { banner("bad", "Dev mode not changed:", (res.errors || []).map(message)); }
+  else DEV = res;
+  localStorage.setItem("mush-dev", DEV && DEV.on ? "1" : "0");
+  devPaint();
+}
+$("#dev-on").addEventListener("change", (e) => devSet(e.target.checked));
+(async () => {
+  await devInfo();
+  if (DEV && DEV.available && !DEV.on && localStorage.getItem("mush-dev") === "1") await devSet(true);
+  else devPaint();
+})();
+
+// ---- new built-ins: a skill, a prompt or a flow in the mush package
+async function devNew(kind, name) {
+  name = (name || "").trim();
+  if (!name) return null;
+  const res = await api("POST", "/api/dev/new", {kind, name});
+  if (!res.ok) { banner("bad", "Not added:", (res.errors || []).map(message)); return null; }
+  await load();
+  banner("ok", "Added " + res.file + " to the mush source.");
+  return res;
+}
+$("#k-newdev").addEventListener("click", async () => {
+  const name = prompt("Name of the new built-in skill (lowercase letters, digits and -):", "");
+  if (await devNew("skill", name)) { drawSkillList(); openSkill(name.trim(), true); }
+});
+$("#p-newdev").addEventListener("click", async () => {
+  const name = $("#p-newname").value.trim() || prompt("Name of the new built-in prompt (letters, digits, - and _):", "");
+  if (await devNew("role", name)) { $("#p-newname").value = ""; await selectPrompt("builtin:" + name.trim()); devEdit("role", name.trim(), null, drawPrompt); }
+});
+$("#f-newdev").addEventListener("click", async () => {
+  if (fdirty && !confirm("Drop the changes that are not saved?")) return;
+  const name = prompt("Name of the new built-in flow. It runs as `mush <name>`:", "");
+  if (await devNew("flow", name)) { fdirty = false; F = null; render(); $("#f-select").value = name.trim(); openFlow(name.trim()); }
+});
+
+// ---- the source dialog
+async function devEdit(kind, name, file, after) {
+  const q = "?kind=" + encodeURIComponent(kind) + "&name=" + encodeURIComponent(name) + (file ? "&file=" + encodeURIComponent(file) : "");
+  const res = await api("GET", "/api/dev/source" + q);
+  if (!res.ok) { banner("bad", "Cannot open the source:", (res.errors || []).map(message)); return; }
+  devcur = {kind, name, file: file || null, text: res.text, after};
+  $("#dev-title").textContent = "Built-in " + kind + ": " + name;
+  $("#dev-file").textContent = res.file;
+  const files = $("#dev-files");
+  files.replaceChildren(...res.files.map((f) => el("option", {value: f, text: f})));
+  files.value = res.file.split("/" + name + "/")[1] || "SKILL.md";
+  files.classList.toggle("hidden", res.files.length < 2);
+  $("#dev-err").textContent = "";
+  $("#dev-text").value = res.text;
+  if (!$("#devdlg").open) $("#devdlg").showModal();
+}
+const devDirty = () => !!devcur && $("#dev-text").value !== devcur.text;
+$("#dev-files").addEventListener("change", (e) => {
+  if (devDirty() && !confirm("This file has changes that are not saved. Leave without saving?")) { e.target.value = devcur.file || "SKILL.md"; return; }
+  devEdit(devcur.kind, devcur.name, e.target.value, devcur.after);
+});
+$("#dev-cancel").addEventListener("click", () => {
+  if (devDirty() && !confirm("Drop the changes that are not saved?")) return;
+  $("#devdlg").close();
+});
+$("#devdlg").addEventListener("cancel", (e) => { if (devDirty() && !confirm("Drop the changes that are not saved?")) e.preventDefault(); });
+$("#dev-save").addEventListener("click", async () => {
+  if (!devcur) return;
+  const res = await api("PUT", "/api/dev/source", {kind: devcur.kind, name: devcur.name, file: devcur.file, text: $("#dev-text").value, expected_text: devcur.text});
+  if (!res.ok) { $("#dev-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  const after = devcur.after;
+  devcur = null; $("#devdlg").close();
+  banner("ok", "Saved " + res.file + " in the mush source.");
+  await load();
+  if (after) await after();
+});
+$("#f-dev").addEventListener("click", () => {
+  if (!F || !F.builtin) return;
+  if (fdirty && !confirm("Drop the changes that are not saved?")) return;
+  const name = F.name;
+  devEdit("flow", name, null, () => { fdirty = false; F = null; render(); openFlow(name); });
+});
+
+// ---- the picker: click = one element, drag = an area; Esc stops
+const isDevUi = (n) => !!(n && n.closest && n.closest("[data-devtool]"));
+let devPick = null;      // {catcher, hover, drag, start}
+const rectOf = (n) => { const r = n.getBoundingClientRect(); return {left: r.left, top: r.top, width: r.width, height: r.height}; };
+function cssPath(n) {
+  const parts = [];
+  for (let e = n; e && e !== document.body && parts.length < 7; e = e.parentElement) {
+    let p = e.tagName.toLowerCase();
+    if (e.id) { parts.unshift(p + "#" + e.id); break; }
+    const cls = [...e.classList].slice(0, 3).join(".");
+    if (cls) p += "." + cls;
+    const sibs = e.parentElement ? [...e.parentElement.children].filter((c) => c.tagName === e.tagName) : [];
+    if (sibs.length > 1) p += ":nth-of-type(" + (sibs.indexOf(e) + 1) + ")";
+    parts.unshift(p);
+  }
+  return parts.join(" > ");
+}
+const textOf = (n, k) => ((n.innerText || n.textContent || "") + "").replace(/\s+/g, " ").trim().slice(0, k);
+function placeOf(n) {    // where the element sits: the tab, the dialog, the section and the card around it
+  const dlg = n.closest("dialog"), sec = n.closest("details.sec"), card = n.closest(".card, .panel");
+  return {
+    tab: "#" + CUR_TAB,
+    dialog: dlg ? {id: dlg.id, title: textOf(dlg.querySelector("h3") || dlg, 80)} : undefined,
+    section: sec ? textOf(sec.querySelector("summary") || sec, 80) : undefined,
+    card: card ? textOf(card.querySelector("h3, .ph, .nm") || card, 80) : undefined,
+  };
+}
+function describe(n, full) {
+  const attrs = {};
+  for (const a of n.attributes) {
+    if (a.name.startsWith("data-") || ["title", "href", "role", "type", "name", "placeholder", "for", "value"].includes(a.name)) attrs[a.name] = a.value.slice(0, 200);
+  }
+  return {tag: n.tagName.toLowerCase(), id: n.id || undefined, classes: [...n.classList], text: textOf(n, full ? 400 : 120),
+    attributes: attrs, cssPath: cssPath(n), place: placeOf(n), ...(full ? {html: n.outerHTML.slice(0, 1500), rect: rectOf(n)} : {})};
+}
+const elementAt = (x, y) => document.elementsFromPoint(x, y).find((n) => !isDevUi(n) && n !== document.documentElement && n !== document.body) || null;
+function elementsIn(r) {   // the outermost elements fully inside the area, at most 15
+  const inside = (e) => { const b = e.getBoundingClientRect();
+    return b.width > 0 && b.height > 0 && b.left >= r.left - 2 && b.top >= r.top - 2 && b.right <= r.left + r.width + 2 && b.bottom <= r.top + r.height + 2; };
+  const found = [];
+  const walk = (e) => { for (const c of e.children) { if (isDevUi(c)) continue; if (inside(c)) found.push(c); else walk(c); if (found.length >= 15) return; } };
+  walk(document.body);
+  return found;
+}
+const devBox = (r, cls) => el("div", {class: "dev-box " + cls, "data-devtool": "", style: `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`});
+function devStop() {
+  document.querySelectorAll("[data-devtool].dev-catcher, [data-devtool].dev-box, [data-devtool].dev-hint, [data-devtool].dev-pop").forEach((n) => n.remove());
+  devPick = null;
+}
+function devStart() {
+  if (!(DEV && DEV.on)) return;
+  devStop();
+  const top = document.querySelector("dialog[open]") || document.body;   // an open modal dialog is the top layer
+  const catcher = el("div", {class: "dev-catcher", "data-devtool": ""});
+  const hint = el("div", {class: "dev-hint", "data-devtool": "", text: "Click an element or drag an area. Esc stops."});
+  devPick = {top, catcher, hover: null, drag: null, start: null};
+  const setBox = (key, r, cls) => { if (devPick[key]) devPick[key].remove(); devPick[key] = r ? devBox(r, cls) : null; if (devPick[key]) top.append(devPick[key]); };
+  catcher.addEventListener("mousemove", (e) => {
+    if (devPick.start) {
+      const s = devPick.start, r = {left: Math.min(s.x, e.clientX), top: Math.min(s.y, e.clientY), width: Math.abs(e.clientX - s.x), height: Math.abs(e.clientY - s.y)};
+      if (r.width > 6 || r.height > 6) { setBox("drag", r, "area"); setBox("hover", null); return; }
+    }
+    const n = elementAt(e.clientX, e.clientY);
+    setBox("hover", n ? rectOf(n) : null, "");
+  });
+  catcher.addEventListener("mousedown", (e) => { e.preventDefault(); devPick.start = {x: e.clientX, y: e.clientY}; });
+  catcher.addEventListener("mouseup", (e) => {
+    e.preventDefault();
+    const s = devPick.start; devPick.start = null;
+    const r = s ? {left: Math.min(s.x, e.clientX), top: Math.min(s.y, e.clientY), width: Math.abs(e.clientX - s.x), height: Math.abs(e.clientY - s.y)} : null;
+    let target;
+    if (r && (r.width > 6 || r.height > 6)) {
+      const centre = elementAt(r.left + r.width / 2, r.top + r.height / 2);
+      target = {kind: "area", rect: r, elements: elementsIn(r).map((n) => describe(n, false)), atCentre: centre ? describe(centre, false) : null};
+    } else {
+      const n = elementAt(e.clientX, e.clientY);
+      if (!n) return;
+      target = {kind: "element", ...describe(n, true)};
+    }
+    catcher.remove(); hint.remove(); setBox("hover", null); setBox("drag", null);
+    setBox("chosen", target.rect, "chosen");
+    devAsk(target);
+  });
+  top.append(catcher, hint);
+}
+function devAsk(target) {
+  const top = devPick.top, sel = target.rect;
+  const text = el("textarea", {placeholder: "What must change here?", spellcheck: "true"});
+  const agent = el("select", {style: "width:auto"});
+  for (const [name, ok] of Object.entries(DEV.agents || {})) agent.append(el("option", {value: name, text: name + (ok ? "" : " (not on PATH)"), disabled: !ok}));
+  agent.value = localStorage.getItem("mush-dev-agent") || "claude";
+  if (agent.selectedOptions[0]?.disabled) agent.value = [...agent.options].find((o) => !o.disabled)?.value || "claude";
+  const err = el("div", {class: "err"});
+  const send = async () => {
+    if (!text.value.trim()) return;
+    localStorage.setItem("mush-dev-agent", agent.value);
+    const res = await api("POST", "/api/dev/change", {comment: text.value, agent: agent.value, target,
+      page: "#" + CUR_TAB, viewport: {width: innerWidth, height: innerHeight}});
+    if (!res.ok) { err.textContent = (res.errors || []).map(message).join("; "); return; }
+    DEV = res; devStop(); devPanel(true);
+  };
+  text.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
+  const left = Math.min(Math.max(8, sel.left), innerWidth - 396);
+  const y = sel.top + sel.height + 230 < innerHeight ? sel.top + sel.height + 8 : Math.max(8, sel.top - 222);
+  const pop = el("div", {class: "dev-pop", "data-devtool": "", style: `left:${left}px;top:${y}px`},
+    el("div", {class: "hint", text: "Change this " + target.kind + (target.kind === "element" ? " <" + target.tag + ">" : "")}),
+    text, err,
+    el("div", {class: "row"}, el("span", {class: "hint", text: "Agent"}), agent, el("span", {class: "hint", style: "flex:1", text: "Ctrl+Enter sends"}),
+      el("button", {type: "button", text: "Cancel", onclick: devStop}), el("button", {type: "button", class: "primary", text: "Send", onclick: send})));
+  top.append(pop);
+  text.focus();
+}
+$("#dev-pick").addEventListener("click", devStart);
+document.addEventListener("keydown", (e) => {
+  if (!(DEV && DEV.on)) return;
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyD") { e.preventDefault(); devPick ? devStop() : devStart(); }
+  else if (e.key === "Escape" && devPick) { e.preventDefault(); e.stopPropagation(); devStop(); }
+}, true);
+
+// ---- the requests panel: polls while a request is queued or running
+let devOpen = true, devTimer = null;
+function devPanel(open) {
+  if (open) devOpen = true;
+  document.querySelector(".dev-panel")?.remove();
+  clearTimeout(devTimer);
+  const tasks = (DEV && DEV.tasks) || [];
+  if (!(DEV && DEV.on) || !tasks.length) return;
+  const busy = tasks.some((t) => t.status === "queued" || t.status === "running");
+  const panel = el("div", {class: "dev-panel", "data-devtool": ""},
+    el("div", {class: "head", onclick: () => { devOpen = !devOpen; devPanel(); }}, el("span", {text: "Change requests" + (busy ? " · working…" : "")}), el("span", {class: "hint", text: devOpen ? "▾" : "▸"})));
+  if (devOpen) for (const t of tasks.slice(0, 6)) {
+    const more = el("div", {class: "hidden"},
+      t.summary ? el("pre", {text: t.summary}) : "",
+      t.changed.length ? el("div", {class: "hint mono", text: "Changed: " + t.changed.join(", ")}) : "",
+      t.progress.length ? el("pre", {class: "hint", text: t.progress.join("\n")}) : "");
+    const last = t.progress[t.progress.length - 1];
+    const page = t.changed.some((p) => p.endsWith("ui/static/index.html"));
+    panel.append(el("div", {class: "dev-task " + t.status},
+      el("div", {class: "top"}, el("span", {class: "pill", text: t.status}), el("span", {class: "cm", text: t.comment, title: t.comment}),
+        el("button", {type: "button", class: "small", text: "more", onclick: () => more.classList.toggle("hidden")})),
+      el("div", {class: "hint", text: t.agent + " · " + t.page + " · " + t.target}),
+      (t.status === "running" || t.status === "queued") && last ? el("div", {class: "hint", text: last}) : "",
+      t.error ? el("pre", {class: t.status === "failed" ? "err" : "hint", text: t.error}) : "",
+      t.status === "done" && page ? el("button", {type: "button", class: "small primary", text: "Reload the page", onclick: () => location.reload()}) : "",
+      more));
+  }
+  document.body.append(panel);
+  if (busy) devTimer = setTimeout(async () => { await devInfo(); devPanel(); }, 1500);
+}
 </script>
 </body>
 </html>

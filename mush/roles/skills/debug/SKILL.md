@@ -52,6 +52,4 @@ If thorough investigation shows a cause that is truly environmental, timing-depe
 
 Tests that pass sometimes usually guess at timing or share state; see `flaky-tests.md`.
 
-## Origin
-
-Adapted from Superpowers by Jesse Vincent (https://github.com/obra/superpowers, `skills/systematic-debugging/` at commit 8ca22dba9a94f28898bbce59f2537ff4d87c747d), MIT License; see `LICENSE-superpowers` in this folder. Changes: reproduction and verification through target platform gates, `git bisect`, defense-in-depth limited to the layers the bug crossed, debt notes for unresolved causes, language-neutral examples, the polluter bisection script replaced by a technique. Ported to mush from the Control Center kit: `./cc` commands replaced by the mush gate, `cc-learn` and the hack and debt folders replaced by `mush note` and debt notes, and the split of phases between investigators and writers in the fix flow named.
+Adapted from Superpowers by Jesse Vincent (systematic-debugging), MIT License; see LICENSE-superpowers.
