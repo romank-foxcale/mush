@@ -185,6 +185,14 @@ class Handler(BaseHTTPRequestHandler):
                 if payload is None:
                     return
                 return self.reply(*prompt_api(method, parts[2:], payload, path))
+            if parts[:3] == ["api", "skill", "file"] and len(parts) <= 4:
+                from mush.ui import skillfiles
+                payload = self.body(method)
+                if payload is None:
+                    return
+                q = lambda key: query.get(key, [""])[0]  # noqa: E731
+                return self.reply(*skillfiles.route(method, parts[3] if len(parts) == 4 else "", q("ref"), q("file") or "SKILL.md",
+                                                    payload, path.parent))
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
