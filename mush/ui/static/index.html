@@ -21,8 +21,16 @@
   .bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px; }
   .banner { padding:10px 14px; border-radius:6px; margin-bottom:12px; border:1px solid var(--line); background:#fff; }
   .banner.bad { background:var(--badbg); border-color:#fda29b; color:var(--bad); }
-  .banner.ok { color:var(--ok); border-color:#abefc6; }
+  .banner.ok { color:var(--ok); background:#ecfdf3; border-color:#abefc6; }
+  .st-ok { color:var(--ok); font-weight:600; }
+  .st-bad { color:var(--bad); font-weight:600; }
+  .banner.warn { color:#b54708; background:#fffaeb; border-color:#fedf89; }
   .banner ul { margin:4px 0 0; padding-left:20px; }
+  .banner.timed { display:flex; gap:10px; align-items:flex-start; }
+  .banner .timer { flex:none; width:16px; height:16px; margin-top:2px; transform:rotate(-90deg); }
+  .banner .timer circle { fill:none; stroke:currentColor; stroke-width:3; stroke-dasharray:37.7; stroke-dashoffset:0;
+    animation:banner-timer var(--banner-ms) linear forwards; }   /* r = 6: the length of the circle is 2 * pi * 6 = 37.7 */
+  @keyframes banner-timer { to { stroke-dashoffset:37.7; } }
   table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:6px; }
   th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); background:#fafbfc; }
@@ -254,6 +262,64 @@
   .gpick { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .gpick select { width:auto; max-width:100%; }
   .gpick input[type=text] { flex:1; min-width:180px; }
+  /* Activity (mock): the live feed of a run, step details and branches */
+  .act-mock { background:#fffaeb; border:1px solid #fedf89; color:#b54708; border-radius:6px; padding:6px 10px; font-size:12px; margin-bottom:10px; }
+  .act-wrap { display:grid; grid-template-columns: 220px minmax(320px, 1fr) minmax(440px, 1.35fr); gap:12px; align-items:start; }
+  .act-wrap.runs-closed { grid-template-columns: 36px minmax(320px, 1fr) minmax(440px, 1.35fr); }
+  .act-wrap.runs-closed #act-runs, .act-wrap.runs-closed .act-runs-head h3 { display:none; }
+  .act-runs-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .act-runs-head h3 { margin:0; }
+  .act-wrap.runs-closed .act-runs-panel { padding:8px 4px; }
+  .act-wrap.runs-closed .act-runs-head { justify-content:center; }
+  .act-right { position:sticky; top:8px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 24px); min-width:0; }
+  .act-detail { overflow:auto; padding:14px 18px; flex:1; min-height:120px; }
+  .act-map summary { cursor:pointer; font-size:13px; }
+  .act-flowname { float:right; font-size:12px; font-weight:600; color:var(--accent); background:#eef2ff; border-radius:10px; padding:1px 10px; }
+  .act-usage { margin-top:8px; font-size:12px; }
+  .act-usage table { font-size:12px; margin-top:6px; }
+  .act-usage td, .act-usage th { padding:2px 8px; text-align:right; }
+  .act-usage td:first-child, .act-usage th:first-child { text-align:left; }
+  .act-map[open] summary { margin-bottom:8px; }
+  #act-map { max-height:42vh; overflow:auto; }
+  #act-map svg { display:block; width:100%; height:auto; background:#fff; }
+  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle { display:none; }
+  #act-map svg .node { cursor:pointer; }
+  #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
+  #act-map svg .node.skipped { opacity:.4; }
+  #act-map svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
+  #act-map svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
+  #act-map svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
+  #act-map svg .node.sel .shape { stroke:var(--accent); stroke-width:4; }
+  .act-panel { border:1px solid var(--line); border-radius:8px; background:#fff; padding:10px 12px; }
+  .act-panel h3 { margin:0 0 8px; font-size:13px; }
+  .act-run { padding:6px 8px; border-radius:6px; cursor:pointer; font-size:13px; margin:2px 0; }
+  .act-run:hover { background:#f2f4f7; }
+  .act-run.on { background:#eef2ff; color:var(--accent); font-weight:600; }
+  .act-run .hint { display:block; font-weight:400; }
+  .act-run.child { margin-left:16px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; }
+  .act-live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ok); margin-right:6px; animation:act-pulse 1.2s infinite; }
+  @keyframes act-pulse { 50% { opacity:.25; } }
+  .act-node { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 2px; display:flex; gap:6px; align-items:center; }
+  .act-node .tag { text-transform:none; letter-spacing:0; }
+  #act-feed { max-height:calc(100vh - 230px); overflow:auto; }
+  .act-step { display:grid; grid-template-columns: 18px 1fr auto; gap:6px; align-items:center; padding:2px 6px; border-radius:5px; cursor:pointer; border:1px solid transparent; font-size:13px; }
+  .act-step:hover { background:#f9fafb; }
+  .act-step.on { border-color:var(--accent); background:#f5f8ff; }
+  .act-step .ico { text-align:center; }
+  .act-step .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .act-step .t .d { color:var(--muted); font-size:12px; margin-left:6px; }
+  .act-step .time { font-size:11px; color:var(--muted); white-space:nowrap; }
+  .act-step.outside .time::before { content:"outside"; font-size:10px; color:var(--bad); border:1px solid #fda29b; border-radius:8px; padding:0 5px; margin-right:6px; }
+  .act-step.drift { background:#fef3f2; }
+  .act-step.pending { opacity:.55; }
+  .act-detail h3 { font-size:16px; margin:0 0 10px; }
+  .act-detail pre { font-size:13px; line-height:1.5; white-space:pre-wrap; word-break:break-word; max-height:none; padding:10px 12px; }
+  .act-detail .sect { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:14px 0 4px; }
+  .act-detail .diff-add { color:var(--ok); display:block; }
+  .act-detail .diff-del { color:var(--bad); display:block; }
+  .act-kv { display:grid; grid-template-columns: 70px 1fr; gap:4px 10px; font-size:13px; margin-bottom:4px; }
+  .act-kv span:nth-child(odd) { color:var(--muted); }
+  .act-warn { background:#fef3f2; border:1px solid #fda29b; color:var(--bad); border-radius:6px; padding:6px 8px; font-size:12px; margin:8px 0; }
 </style>
 </head>
 <body>
@@ -266,19 +332,24 @@
   <a href="#agents" data-tab="agents">Agents</a>
   <a href="#prompts" data-tab="prompts">Prompts</a>
   <a href="#skills" data-tab="skills">Skills</a>
-  <a href="#repos" data-tab="repos">Sources</a>
+  <a href="#repos" data-tab="repos">Connections</a>
   <a href="#hooks" data-tab="hooks">Hooks</a>
   <a href="#flow" data-tab="flow">Flow</a>
+  <a href="#activity" data-tab="activity">Activity</a>
 </nav>
 <main>
   <div id="banner"></div>
 
   <section class="tab" id="tab-models">
-    <div class="card">
-      <strong>Provider logins</strong>
-      <div id="provider-logins" aria-label="Provider credentials found"></div>
-      <button type="button" id="update-model-list" class="small">Update list</button>
-      <span id="update-model-status" class="hint">Updates the model lists for available CLI logins.</span>
+    <div class="cards2" id="provider-cards">
+      <div class="card">
+        <div class="top"><h3>Subscriptions</h3><button type="button" class="small" data-goto="subs">Add</button></div>
+        <div id="pv-subs-short" class="hint">Checking…</div>
+      </div>
+      <div class="card">
+        <div class="top"><h3>API</h3><button type="button" class="small" data-goto="apis">Add</button></div>
+        <div id="pv-apis-short" class="hint">Checking…</div>
+      </div>
     </div>
     <div class="bar">
       <span class="hint" id="m-count"></span>
@@ -361,6 +432,24 @@
   </section>
 
   <section class="tab hidden" id="tab-repos">
+    <details class="sec" id="sec-providers" data-key="sec-providers" open><summary>Providers</summary>
+      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
+        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
+        <table>
+          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
+          <tbody id="pv-subs"></tbody>
+        </table>
+        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
+      </details>
+      <details class="sec" id="sec-apis" open><summary>APIs</summary>
+        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
+        <table>
+          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
+          <tbody id="pv-apis"></tbody>
+        </table>
+        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
+      </details>
+    </details>
     <details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
       <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
     </details>
@@ -525,6 +614,32 @@
       <pre id="h-saved"></pre>
     </details>
   </section>
+
+  <section class="tab hidden" id="tab-activity">
+    <div class="act-mock hidden" id="act-old">This run is older than the Activity feed: it shows the mush steps only, not each agent step.</div>
+    <div class="act-wrap" id="act-wrap">
+      <div class="act-panel act-runs-panel">
+        <div class="act-runs-head"><h3>Runs</h3><button type="button" class="small" id="act-runs-toggle" title="Hide the runs">«</button></div>
+        <div id="act-runs"></div>
+      </div>
+      <div class="act-panel">
+        <div class="row" style="margin:0 0 6px; justify-content:space-between">
+          <h3 id="act-title" style="margin:0"></h3>
+          <span class="hint" id="act-sum"></span>
+        </div>
+        <div id="act-feed"></div>
+      </div>
+      <div class="act-right">
+        <details class="act-panel act-map" id="act-map-box" open>
+          <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
+          <div id="act-map"></div>
+          <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
+        </details>
+        <div class="act-panel act-detail" id="act-detail"></div>
+      </div>
+    </div>
+  </section>
+
 
   <section class="tab hidden" id="tab-flow">
     <div class="bar">
@@ -783,6 +898,38 @@
           <button type="button" class="vonly" id="r-close">Close</button>
           <button type="button" class="eonly" id="r-cancel">Cancel</button>
           <button type="button" class="eonly primary" id="r-save">Save</button>
+        </div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="kdlg" style="width:min(520px, 96vw)">
+  <form id="kform" method="dialog" autocomplete="off">
+    <div class="dlg">
+      <div>
+        <h3 id="ak-title">API key</h3>
+        <div id="ak-general" class="err"></div>
+        <label for="ak-name">Name</label>
+        <input type="text" id="ak-name" placeholder="team key">
+        <div class="hint">Your own label for this key. It is shown only here.</div>
+        <div class="err" data-kerr="name"></div>
+        <label for="ak-api">Provider</label>
+        <select id="ak-api"><option value="anthropic">anthropic</option><option value="openai">openai</option></select>
+        <div class="err" data-kerr="api"></div>
+        <label for="ak-env">Key variable</label>
+        <input type="text" id="ak-env" placeholder="TEAM_ANTHROPIC_KEY">
+        <div class="hint">The name a model uses in mush.toml (<code>key_env</code>): A-Z, 0-9 and _. A rename moves a stored key to the new name. Change a model that uses the old name yourself.</div>
+        <div class="err" data-kerr="env"></div>
+        <label>Key</label>
+        <div class="row" style="margin:0; justify-content:space-between">
+          <span id="ak-state" class="muted"></span>
+          <button type="button" id="ak-set">Set key</button>
+        </div>
+        <div class="hint" style="margin-top:4px">Opens PowerShell with <code>mush key set &lt;VAR&gt;</code>. Paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page.</div>
+        <div class="row" style="justify-content:flex-end; margin-top:16px">
+          <button type="button" id="ak-cancel">Cancel</button>
+          <button type="button" class="primary" id="ak-save">Save</button>
         </div>
       </div>
     </div>
@@ -1482,12 +1629,25 @@ function sv(tag, attrs = {}, ...kids) {
   return node;
 }
 
+const BANNER_MS = 10000;   // every message goes after 10 s: ok (green), warn (yellow), bad (red)
+let bannerTimer = null;
+
 function banner(kind, title, lines = []) {
   const box = $("#banner");
+  clearTimeout(bannerTimer);
   box.replaceChildren();
   if (!title) return;
-  const div = el("div", {class: "banner " + kind}, el("strong", {text: title}));
-  if (lines.length) div.append(el("ul", {}, ...lines.map((l) => el("li", {text: l}))));
+  const text = el("div", {}, el("strong", {text: title}));
+  if (lines.length) text.append(el("ul", {}, ...lines.map((l) => el("li", {text: l}))));
+  const div = el("div", {class: "banner " + kind}, text);
+  {   // a circle at the left that empties clockwise, then the message goes
+    div.classList.add("timed");
+    div.style.setProperty("--banner-ms", BANNER_MS + "ms");
+    const timer = document.createElement("span");
+    timer.innerHTML = '<svg class="timer" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle></svg>';
+    div.prepend(timer.firstChild);
+    bannerTimer = setTimeout(() => div.remove(), BANNER_MS);
+  }
   box.append(div);
   if (kind === "bad") box.scrollIntoView({block: "nearest"});   // an error of a section far down the page must be seen
 }
@@ -1503,6 +1663,7 @@ async function load() {
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
+  if (typeof ACT !== "undefined" && ACT.run) renderMap();   // an older run's map needs the flows of the state
   renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderHooks(); renderFlow(); renderSources();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
@@ -1510,7 +1671,7 @@ function render() {
   else banner("");
   const active = S.active_runs || [];
   let notice = $("#active-runs");
-  if (!notice) { notice = el("div", {id: "active-runs", class: "banner"}); $("#banner").after(notice); }
+  if (!notice) { notice = el("div", {id: "active-runs", class: "banner warn"}); $("#banner").after(notice); }
   notice.textContent = active.length ? active.length + " runs are active. They keep their settings. Your save applies to the next run." : "";
   notice.classList.toggle("hidden", !active.length);
   for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
@@ -1568,8 +1729,6 @@ const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t
 const escText = (e) => (!e ? "" : e.effort ? "effort " + e.effort : short(e));
 
 function renderModels() {
-  const providerIcons = {claude: "claude", codex: "openai", cursor: "cursor"};
-  $("#provider-logins").replaceChildren(...Object.entries(S.provider_logins || {}).filter(([name, found]) => found === true && providerIcons[name]).map(([name]) => el("img", {src: "/icons/" + providerIcons[name] + ".png", alt: name + " credentials found", title: name + ": credentials found; subscription not checked", width: "24", height: "24", style: "margin:4px 8px 4px 0"})));
   $("#m-saved").textContent = S.saved.models;
   $("#m-count").textContent = S.models.length + " model(s)";
   const rows = $("#m-rows");
@@ -1590,24 +1749,159 @@ function renderModels() {
   }
 }
 
-$("#update-model-list").addEventListener("click", async () => {
-  const button = $("#update-model-list"), status = $("#update-model-status");
-  button.disabled = true;
-  status.textContent = "Updating model lists…";
-  try {
-    const messages = [];
-    for (const provider of ["claude", "codex", "cursor"]) {
-      if (!S.provider_logins?.[provider]) continue;
-      const result = await api("POST", "/api/" + provider + "-models", {login: ""});
-      messages.push(result.ok ? provider + ": updated" : provider + ": update failed");
+// Providers: CLI subscriptions and API keys. GET /api/providers runs the CLI status commands, so it is loaded
+// apart from the state, once at start and on "Refresh".
+let P = null;
+const PROVIDER_ICON = {claude: "claude", codex: "openai", cursor: "cursor", anthropic: "claude", openai: "openai"};
+const SUB_STATUS = {logged_in: "Logged in", disconnected: "Disconnected", not_installed: "Not installed", unknown: "Unknown"};
+
+async function loadProviders() {
+  $("#pv-when").textContent = "Checking…";
+  const res = await api("GET", "/api/providers");
+  if (!res.ok) { $("#pv-when").textContent = "Could not check: " + (res.errors || []).map(message).join(" "); return; }
+  P = {subscriptions: res.subscriptions, apis: res.apis};
+  $("#pv-when").textContent = "Checked at " + new Date().toLocaleTimeString();
+  renderProviders();
+}
+
+const connectedSubs = () => (P ? P.subscriptions.filter((x) => x.status === "logged_in").map((x) => x.cli) : null);
+const connectedApis = () => (P ? [...new Set(P.apis.filter((x) => x.set).map((x) => x.api))] : null);
+
+function providerChip(name, title) {
+  const icon = PROVIDER_ICON[name];
+  return el("span", {class: "tag", title, style: "margin:4px 6px 0 0; display:inline-flex; gap:4px; align-items:center"},
+    icon ? el("img", {src: "/icons/" + icon + ".png", alt: "", width: "14", height: "14"}) : "", name);
+}
+
+function apiCheckText(c) {
+  if (!c) return "Not checked";
+  const when = new Date(c.at).toLocaleString();
+  return (c.ok ? "Works" : "Failed: " + c.message) + " (" + when + ")";
+}
+
+function renderProviders() {
+  if (!P) return;
+  const subs = connectedSubs(), apis = connectedApis();
+  $("#pv-subs-short").replaceChildren(...(subs.length ? subs.map((c) => providerChip(c, c + ": logged in")) : [el("span", {text: "None logged in."})]));
+  $("#pv-apis-short").replaceChildren(...(apis.length ? apis.map((a) => providerChip(a, a + ": key set")) : [el("span", {text: "No API key set."})]));
+  $("#pv-subs").replaceChildren(...P.subscriptions.map((x) => el("tr", {},
+    el("td", {}, providerChip(x.cli, x.cli)),
+    el("td", {class: x.status === "logged_in" ? "st-ok" : x.status === "disconnected" ? "st-bad" : "muted", text: SUB_STATUS[x.status] || x.status}),
+    el("td", {class: "mono", text: x.login_command}),
+    el("td", {class: "actions"},
+      el("button", {type: "button", text: x.status === "logged_in" ? "Log in again" : "Log in", disabled: x.status === "not_installed",
+        onclick: () => providerLogin(x.cli, false)}), " ",
+      el("button", {type: "button", class: "danger", text: "Log out", disabled: x.status !== "logged_in",
+        onclick: () => providerLogin(x.cli, true)})))));
+  $("#pv-apis").replaceChildren(...P.apis.map((x) => el("tr", {},
+    el("td", {class: x.added ? "" : "muted", text: x.name}),
+    el("td", {}, providerChip(x.api, x.api)),
+    el("td", {class: "mono", text: x.env}),
+    el("td", {class: x.set ? "st-ok" : "st-bad", text: x.source === "env" ? "Set (environment)" : x.source === "store" ? "Stored" : "Not set"}),
+    el("td", {class: !x.check ? "muted" : x.check.ok ? "st-ok" : "st-bad", text: apiCheckText(x.check)}),
+    el("td", {class: "actions"},
+      el("button", {type: "button", text: "Edit", onclick: () => openKeyDialog(x)}), " ",
+      el("button", {type: "button", text: "Check", disabled: !x.set, onclick: (ev) => providerCheck(x, ev.target)}), " ",
+      el("button", {type: "button", class: "danger", text: "Remove", disabled: !x.set && !x.added, onclick: () => providerRemoveKey(x)})))));
+}
+
+async function providerLogin(cli, logout) {
+  if (logout && !confirm("Log out of " + cli + "? This ends the login of the " + cli + " CLI on this computer for every program that uses it, not only mush. You can log in again later.")) return;
+  const res = await api("POST", "/api/providers/" + (logout ? "logout" : "login"), {cli});
+  if (res.ok) banner("ok", "Opened PowerShell with `" + res.command + "`. Finish there, then click Refresh.");
+  else banner("bad", "Cannot open the login for " + cli + ":", (res.errors || []).map(message));
+}
+
+async function providerRemoveKey(row) {
+  if (!confirm("Remove the key " + row.env + "? The stored key is deleted from the password store and cannot be restored; you need the key again to set it.")) return;
+  const res = await api("POST", "/api/providers/remove-api", {env: row.env});
+  if (!res.ok) { banner("bad", "Not removed:", (res.errors || []).map(message)); return; }
+  P.apis = res.apis; renderProviders();
+  banner(res.note ? "warn" : "ok", "Removed " + row.env + "." + (res.note ? " " + res.note + "." : ""));
+}
+
+let keyEdit = null;   // the old variable of the entry being edited; null for a new one
+let keyFixed = false; // a default variable or a key_env of mush.toml: only its key can be set here
+function openKeyDialog(row) {
+  keyEdit = row ? row.env : null;
+  keyFixed = !!row && !row.added;
+  $("#ak-title").textContent = !row ? "Add API key" : keyFixed ? "API key (" + row.name + ")" : "Edit API key";
+  $("#ak-name").value = row ? (keyFixed ? "" : row.name) : "";
+  $("#ak-name").placeholder = keyFixed ? row.name : "team key";
+  $("#ak-api").value = row ? row.api : "anthropic";
+  $("#ak-env").value = row ? row.env : "";
+  for (const id of ["#ak-name", "#ak-api", "#ak-env"]) $(id).disabled = keyFixed;
+  $("#ak-save").classList.toggle("hidden", keyFixed);
+  $("#ak-cancel").textContent = keyFixed ? "Close" : "Cancel";
+  $("#ak-state").textContent = !row ? "Not set" : row.source === "env" ? "Set (environment)" : row.source === "store" ? "Stored" : "Not set";
+  $("#ak-state").className = row && row.set ? "st-ok" : "st-bad";
+  $("#ak-set").textContent = row && row.source === "store" ? "Replace key" : "Set key";
+  for (const e of document.querySelectorAll("#kform [data-kerr], #ak-general")) e.textContent = "";
+  $("#kdlg").showModal();
+}
+
+// Set key in the dialog: a new or changed entry is saved first, so the variable exists when PowerShell opens.
+async function setKeyFromDialog() {
+  const env = $("#ak-env").value.trim();
+  const row = P.apis.find((x) => x.env === keyEdit);
+  const changed = !keyFixed && (!row || row.name !== $("#ak-name").value || row.api !== $("#ak-api").value || row.env !== env);
+  if (changed && !(await saveKeyDialog(true))) return;
+  providerSetKey({env});
+  $("#ak-state").textContent = "Waiting for PowerShell… click Refresh after you press Enter there";
+  $("#ak-state").className = "muted";
+}
+
+async function saveKeyDialog(keepOpen = false) {
+  const body = {name: $("#ak-name").value, api: $("#ak-api").value, env: $("#ak-env").value.trim(), was: keyEdit || ""};
+  const res = await api("POST", "/api/providers/save-api", body);
+  for (const e of document.querySelectorAll("#kform [data-kerr], #ak-general")) e.textContent = "";
+  if (!res.ok) {
+    for (const e of res.errors || []) {
+      const slot = e.field && $('#kform [data-kerr="' + e.field + '"]');
+      (slot || $("#ak-general")).textContent = e.message;
     }
-    await load();
-    renderModels();
-    status.textContent = (messages.join("; ") || "No default CLI login found") + ". Claude reports supported aliases; access may vary.";
-  } catch (error) {
-    status.textContent = error.message || "Could not update the list.";
-  } finally { button.disabled = false; }
-});
+    return false;
+  }
+  P.apis = res.apis; renderProviders();
+  keyEdit = body.env;
+  if (keepOpen) return true;
+  $("#kdlg").close();
+  banner("ok", "Saved the API key '" + body.name + "'." + (res.moved ? " The stored key moved from " + res.moved + " to " + body.env + "." : ""));
+  return true;
+}
+
+async function providerSetKey(row) {
+  const res = await api("POST", "/api/providers/key", {env: row.env});
+  if (res.ok) banner("ok", "Opened PowerShell with `" + res.command + "`. Paste the key there and press Enter, then click Refresh.");
+  else banner("bad", "Cannot open Set key for " + row.env + ":", (res.errors || []).map(message));
+}
+
+async function providerCheck(row, button) {
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const res = await api("POST", "/api/providers/check", {api: row.api, env: row.env});
+    if (!res.ok) { banner("bad", "Not checked:", (res.errors || []).map(message)); return; }
+    P.apis = res.apis;
+    renderProviders();
+    banner(res.check.ok ? "ok" : "bad", row.api + " (" + row.env + "): " + apiCheckText(res.check));
+  } finally { button.disabled = false; button.textContent = "Check"; }
+}
+
+$("#pv-refresh").addEventListener("click", loadProviders);
+$("#pv-add").addEventListener("click", () => openKeyDialog(null));
+$("#ak-save").addEventListener("click", () => saveKeyDialog());
+$("#ak-set").addEventListener("click", setKeyFromDialog);
+$("#ak-cancel").addEventListener("click", () => $("#kdlg").close());
+for (const button of document.querySelectorAll("#provider-cards [data-goto]")) {
+  button.addEventListener("click", () => {
+    location.hash = "#providers";
+    showTab();
+    const sub = document.getElementById("sec-" + button.dataset.goto);
+    sub.open = true;
+    sub.scrollIntoView({block: "start"});
+  });
+}
 
 function field(label, control, err, hint) {
   const lab = el("label", {text: label});
@@ -1675,63 +1969,92 @@ function makeModelPicker(select) {
   syncModelPicker(select);
 }
 
+// How a model name is written, per provider: an example line and a few names to suggest.
+// The names only help with typing; any name is allowed, and the provider decides at the first run.
+const MODEL_HELP = {
+  "cli/claude": {example: "an alias: opus, sonnet, haiku; or a full id: claude-opus-5-5",
+                 names: ["opus", "sonnet", "haiku", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]},
+  "cli/codex": {example: "a Codex model id, for example gpt-6.1-sol", names: ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol"]},
+  "cli/cursor": {example: "an id from the list of `cursor-agent models`", names: []},
+  "api/anthropic": {example: "a full model id, for example claude-sonnet-5-5", names: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]},
+  "api/openai": {example: "a full model id, for example gpt-6.1-sol", names: ["gpt-6.1-sol", "gpt-6.1-terra"]},
+};
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+let datalistId = 0;
+
+// The providers to choose: the logged-in subscriptions and the APIs with a key; all of them until P is loaded.
+function providerChoices(keep) {
+  const all = Object.entries(S.options.providers).flatMap(([kind, list]) => list.map((p) => kind + "/" + p));
+  const subs = connectedSubs(), apis = connectedApis();
+  const ok = subs === null ? all : all.filter((k) => subs.includes(k.slice(4)) && k.startsWith("cli/") || apis.includes(k.slice(4)) && k.startsWith("api/"));
+  const list = ok.length ? ok : all;   // nothing connected yet: show every provider, so the form still works
+  return keep && !list.includes(keep) ? [...list, keep] : list;
+}
+
 function entryView(init, onchange) {
-  const model = el("select"), tag = el("span", {class: "tag"});
-  const other = el("input", {type: "text", placeholder: "model name"}), otherProv = el("select");
+  const t0 = triple(init);
+  const prov = el("select", {"aria-label": "Provider"});
+  const listId = "model-names-" + (++datalistId);
+  const names = el("datalist", {id: listId});
+  const model = el("input", {type: "text", placeholder: "model name", autocomplete: "off", list: listId, "aria-label": "Model"});
+  const example = el("div", {class: "hint"});
   const base = el("input", {type: "text"}), key = el("input", {type: "text", placeholder: "ANTHROPIC_API_KEY"});
   const login = el("input", {type: "text"}), effort = el("select"), timeout = el("input", {type: "number", min: "1", step: "1", placeholder: "900"});
-  const wOther = el("div", {class: "two"}, other, otherProv);
   const wKey = field("API key", key, "key_env", "(" + S.options.key_hint + ")");
   const wLogin = field("login", login, "login", "(optional: path to the CLI's login file)");
   const wEffort = field("Effort", effort, "effort");
   const root = el("div", {},
-    field("Model", el("div", {class: "modelrow"}, model, tag), "model"), wOther,
-    el("div", {class: "hint", text: "Catalog names may not be available to your account."}),
+    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Connections)"),
+    field("Model", el("div", {}, model, names), "model"), example,
     field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
     field("Timeout", timeout, "timeout", "(seconds; default 900)"));
-  const ctl = {model, cli: model, api: model, base_url: base, key_env: key, login, effort, timeout};
-  makeModelPicker(model);
+  const ctl = {model, cli: prov, api: prov, base_url: base, key_env: key, login, effort, timeout};
 
-  for (const [kind, list] of Object.entries(S.options.providers))
-    for (const p of list) otherProv.append(el("option", {value: kind + "/" + p, text: provName(kind, p)}));
+  const keep = t0.provider ? t0.kind + "/" + t0.provider : "";
+  for (const k of providerChoices(keep)) {
+    const [kind, p] = k.split("/");
+    prov.append(el("option", {value: k, text: provName(kind, p)}));
+  }
+  prov.value = keep && [...prov.options].some((o) => o.value === keep) ? keep : (prov.options[0]?.value || "");
+  model.value = t0.model;
 
   function current() {
-    if (model.value !== OTHER) return parseKey(model.value);
-    const [kind, provider] = otherProv.value.split("/");
-    return {kind, provider, model: other.value.trim()};
+    const [kind, provider] = (prov.value || "/").split("/");
+    return {kind, provider, model: model.value.trim()};
   }
   const levels = () => (current().kind === "cli" ? S.options.efforts[current().provider] : null);
 
-  function syncModel(init) {
-    const t = triple(init), list = S.options.model_list;
-    const found = list.find((m) => sameModel(m, t)) || (t.model ? null : list.find((m) => m.kind === t.kind && m.provider === t.provider));
-    fillModels(model, list, found ? keyOf(found.kind, found.provider, found.model) : "", el("option", {value: OTHER, text: "Other…"}));
-    if (!found) {
-      model.value = OTHER; other.value = t.model;
-      otherProv.value = t.kind + "/" + t.provider;
-      if (otherProv.value !== t.kind + "/" + t.provider) otherProv.selectedIndex = 0;
-    }
-    syncModelPicker(model);
+  function syncNames() {
+    const help = MODEL_HELP[prov.value] || {example: "", names: []};
+    const c = current();
+    const known = S.options.model_list.filter((m) => m.kind === c.kind && m.provider === c.provider).map((m) => m.model);
+    names.replaceChildren(...[...new Set([...help.names, ...known])].filter(Boolean).map((n) => el("option", {value: n})));
+    example.textContent = help.example ? "How to write it: " + help.example + "." : "";
+  }
+  function checkName() {
+    const v = model.value.trim();
+    const bad = v !== "" && !MODEL_NAME.test(v);
+    model.classList.toggle("bad", bad);
+    const slot = root.querySelector('[data-err="model"]');
+    if (slot) slot.textContent = bad ? "Use letters, digits, '.', '_' and '-'; start with a letter or digit." : "";
   }
   function syncFields(effortNow) {
     const c = current();
-    wOther.classList.toggle("hidden", model.value !== OTHER);
-    tag.textContent = provName(c.kind, c.provider);
     wKey.classList.toggle("hidden", c.kind !== "api");
     wLogin.classList.toggle("hidden", c.kind !== "cli");
     const lv = levels();
     fill(effort, lv || [], effortNow, "(none)");
     wEffort.classList.toggle("hidden", !lv);
+    syncNames();
   }
 
-  syncModel(init);
   base.value = init.base_url || ""; key.value = init.key_env || ""; login.value = init.login || "";
   timeout.value = init.timeout || "";
   syncFields(init.effort);
 
-  model.addEventListener("change", () => { syncFields(effort.value); onchange(); });
-  otherProv.addEventListener("change", () => { syncFields(effort.value); onchange(); });
-  for (const input of [other, base, key, login, timeout]) input.addEventListener("input", onchange);
+  prov.addEventListener("change", () => { syncFields(effort.value); onchange(); });
+  model.addEventListener("input", () => { checkName(); onchange(); });
+  for (const input of [base, key, login, timeout]) input.addEventListener("input", onchange);
   effort.addEventListener("change", onchange);
 
   return {
@@ -1755,7 +2078,6 @@ function entryView(init, onchange) {
       if (!slot) return false;
       slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
       const c = ctl[e.field]; if (c) c.classList.add("bad");
-      if (name === "model" && model.value === OTHER) other.classList.add("bad");
       return true;
     },
   };
@@ -2766,12 +3088,37 @@ function renderRepos() {
   }
 }
 
-async function deleteRepo(name) {
-  if (!confirm("Delete the repo '" + name + "'? Its line in [repos] is removed.")) return;
-  const res = await api("DELETE", "/api/repos/" + encodeURIComponent(name) + "?base=" + S.base);
-  if (res.ok) { S = res.state; render(); banner("ok", "Deleted the repo '" + name + "'. " + OLD_FILE); return; }
+// A delete that other blocks depend on: the server lists them (409); after a second "yes" it deletes anyway
+// with ?force=1 and puts each of them back to its default.
+const RESET = {
+  repo: {areas: "the area is removed (with the areas inside it)", gates: "the gate is removed",
+         hooks: "the hook loses its repo", repos: "the repo is removed from 'after'", flows: "the node loses its repo; a GitHub start becomes a manual start"},
+  musher: {areas: "the area loses its lead (it takes the parent's lead)", workspace: "the workspace lead goes back to the default",
+           flows: "remove the id from [flows.pr] reviewers by hand"},
+};
+async function forceDelete(kind, url, name, label) {
+  if (!confirm("Delete the " + kind + " '" + name + "'? Its line in [" + label + "] is removed.")) return null;
+  let res = await api("DELETE", url + "?base=" + S.base);
+  const deps = Object.entries(res.used_by || {}).filter(([, v]) => v.length);
+  if (res.ok || res.status !== 409 || !deps.length) return res;
+  const list = deps.flatMap(([k, v]) => v.map((x) => "- " + k + ": " + x + (RESET[kind][k] ? " (" + RESET[kind][k] + ")" : "")));
+  if (!confirm("'" + name + "' is used by:\n" + list.join("\n") + "\n\nDelete anyway? Each of these goes back to its default.")) {
+    return {ok: false, cancelled: true};
+  }
+  return await api("DELETE", url + "?base=" + S.base + "&force=1");
+}
+
+function deleteFailed(name, res) {
+  if (res.cancelled) return;
   const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));
-  banner("bad", "Not deleted: '" + name + "'" + (users.length ? " is named by:" : ""), users.length ? users : (res.errors || []).map(message));
+  banner("bad", "Not deleted: '" + name + "'" + (users.length ? " is named by:" : ""), [...(res.errors || []).map(message), ...users]);
+}
+
+async function deleteRepo(name) {
+  const res = await forceDelete("repo", "/api/repos/" + encodeURIComponent(name), name, "repos");
+  if (!res) return;
+  if (res.ok) { S = res.state; render(); banner("ok", "Deleted the repo '" + name + "'. " + OLD_FILE); return; }
+  deleteFailed(name, res);
 }
 
 function rcollect() {
@@ -2965,11 +3312,10 @@ $("#mu-ws-save").addEventListener("click", async () => {
 });
 
 async function deleteMusher(id) {
-  if (!confirm("Delete the musher '" + id + "'? Its line in [mushers] is removed.")) return;
-  const res = await api("DELETE", "/api/mushers/" + encodeURIComponent(id) + "?base=" + S.base);
+  const res = await forceDelete("musher", "/api/mushers/" + encodeURIComponent(id), id, "mushers");
+  if (!res) return;
   if (res.ok) { S = res.state; render(); banner("ok", "Deleted the musher '" + id + "'. " + OLD_FILE); return; }
-  const users = Object.entries(res.used_by || {}).flatMap(([k, v]) => v.map((x) => k + ": " + x));
-  banner("bad", "Not deleted: '" + id + "'" + (users.length ? " is named by:" : ""), users.length ? users : (res.errors || []).map(message));
+  deleteFailed(id, res);
 }
 
 function mucollect() {
@@ -3806,7 +4152,7 @@ function newConn(service, x, y) {
   return n;
 }
 
-const canvas = $("#f-canvas");
+let canvas = $("#f-canvas");   // drawFlowInto() points it at another svg for a moment
 // Zoom: the SVG keeps its 1400 x 700 coordinates (viewBox); only its size on screen changes.
 // PAD: an empty margin around the area where nodes can be; the stored x, y start at 0 inside it.
 const CW = 1400, CH = 700, PAD = 40, ZMIN = 0.25, ZMAX = 2;
@@ -3985,7 +4331,7 @@ function drawFlow() {
   });
   for (const n of F.nodes) {
     const k = nkind(n), on = fsel && fsel.type === "node" && fsel.id === n.id;
-    const g = sv("g", {class: "node " + k + (k === "end" ? " out-" + outcomeOf(n) : "") + (on ? " sel" : "")});
+    const g = sv("g", {class: "node " + k + (k === "end" ? " out-" + outcomeOf(n) : "") + (on ? " sel" : ""), "data-id": n.id});
     const cx = n.x + NW / 2, cy = n.y + NH / 2;
     let gx = n.x + 2, gy = n.y + 2;    // the delete button, at the top-left corner
     if (k === "agent" && isCouncil(n))   // stacked: two lighter copies behind, 8 px and 4 px down-right
@@ -4874,7 +5220,7 @@ function renderSources() {
 for (const kind of ["trello", "notion"])
   $("#source-add-" + kind).addEventListener("click", () => $("#sources-" + kind).append(sourceCard(kind, null)));
 
-load();
+load().then(loadProviders);
 for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
   const saved = localStorage.getItem("sec-" + d.dataset.key);
   if (saved !== null) d.open = saved === "1";
@@ -4886,7 +5232,7 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {gates: "repos", mushers: "repos", style: "prompts"};
+const TAB_OF = {gates: "repos", mushers: "repos", providers: "repos", style: "prompts"};
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
@@ -4897,6 +5243,282 @@ function showTab() {
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
 }
+// Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
+// is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
+const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true};
+const ICON = {event: "•", say: "💬", result: "✅", error: "⛔", tool: "🔧", prompt: "📨", reply: "📬"};
+const TOOL_ICON = [[/^(read|view|cat)\b/i, "📄"], [/^(grep|glob|search|ls|find|web search)/i, "🔎"], [/^(edit|write|multiedit|notebookedit|apply_patch)/i, "✏️"],
+  [/^(bash|shell|run)/i, "▶"], [/^mcp_/i, "🔌"], [/^(webfetch|fetch)/i, "🌐"], [/^(task|todo)/i, "📝"]];
+const STATUS_CLASS = {done: "st-ok", running: "", waiting: "", failed: "st-bad", stopped: "st-bad", blocked: "st-bad", rejected: "st-bad"};
+const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}); };
+const day = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}); };
+function stepIcon(s) {
+  if (s.kind !== "tool") return ICON[s.kind] || "•";
+  if (s.outside) return "🔴";
+  return (TOOL_ICON.find(([re]) => re.test(s.tool || "")) || [null, "🔧"])[1];
+}
+function stepDetail(s) {
+  if (s.kind === "tool") return s.failed ? "failed" : s.output === undefined ? "…" : (s.output.split("\n").find((l) => l.trim()) || "").slice(0, 120);
+  if (s.kind === "event") return "";
+  return "";
+}
+
+async function loadRuns() {
+  const res = await api("GET", "/api/runs");
+  if (!res.ok) return;
+  ACT.runs = res.runs;
+  if (!ACT.open && ACT.runs.length) ACT.open = ACT.runs[0].id;
+  renderRuns();
+  if (ACT.open && (!ACT.run || ACT.run.id !== ACT.open)) await openRun(ACT.open);
+}
+
+function renderRuns() {
+  const box = $("#act-runs");
+  if (!ACT.runs.length) { box.replaceChildren(el("div", {class: "hint", text: "No runs yet. Start one with mush plan, build, fix or review."})); return; }
+  const kids = (id) => ACT.runs.filter((r) => r.parent === id);
+  const row = (r, child) => el("div", {class: "act-run" + (r.id === ACT.open ? " on" : "") + (child ? " child" : ""), title: r.task,
+    onclick: () => openRun(r.id)},
+    r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
+    r.task || r.id,
+    el("span", {class: "hint"}, r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
+  box.replaceChildren(...ACT.runs.filter((r) => !r.parent || !ACT.runs.some((p) => p.id === r.parent))
+    .flatMap((r) => [row(r, false), ...kids(r.id).map((k) => row(k, true))]));
+}
+
+async function openRun(id) {
+  clearTimeout(ACT.timer);
+  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true;
+  renderRuns();
+  await pollRun();
+}
+
+async function pollRun() {
+  const id = ACT.open;
+  const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "?since=" + ACT.last);
+  if (id !== ACT.open) return;   // another run was opened meanwhile
+  if (!res.ok) { $("#act-feed").replaceChildren(el("div", {class: "err", text: (res.errors || []).map(message).join(" ")})); return; }
+  const wasStatus = ACT.run && ACT.run.status;
+  ACT.run = res.run; ACT.marks = res.marks; ACT.usage = res.usage;
+  for (const o of res.outputs) { const s = ACT.steps.find((x) => x.n === o.n); if (s) { s.output = o.output; s.failed = o.failed; if (o.blob_out) s.blob_out = o.blob_out; } }
+  for (const st of res.steps) (st.kind === "node" ? ACT.starts : ACT.steps).push(st);
+  ACT.last = res.last;
+  if (ACT.selected === null && ACT.steps.length) ACT.selected = ACT.steps[ACT.steps.length - 1].n;
+  else if (ACT.follow && res.steps.length) ACT.selected = res.steps[res.steps.length - 1].n;
+  renderFeed();
+  if (wasStatus && wasStatus !== res.run.status) loadRuns();
+  if (res.run.status === "running" || res.run.status === "waiting") ACT.timer = setTimeout(pollRun, 2000);
+}
+
+function renderFeed() {
+  const run = ACT.run;
+  $("#act-old").classList.toggle("hidden", run.detailed);
+  $("#act-title").textContent = run.task || run.id;
+  $("#act-title").title = run.id;
+  const outside = ACT.steps.filter((s) => s.outside).length;
+  const tools = ACT.steps.filter((s) => s.kind === "tool").length;
+  $("#act-sum").textContent = ACT.steps.length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
+    (outside ? " · " + outside + " outside changes" : "") + " · " + run.status + (run.status === "running" ? " (live)" : "");
+  const feed = $("#act-feed");
+  const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  feed.replaceChildren();
+  let group = null;
+  ACT.steps.forEach((s, i) => { s.no = i + 1; });   // shown numbers: 1, 2, 3 (n also counts tool result lines)
+  const agentsOf = {};   // node -> the agents that worked in it, for the group header
+  for (const s of ACT.steps) if (s.agent && s.agent !== "mush") {
+    const tag = s.agent + (s.model ? " · " + s.model : "");
+    (agentsOf[s.node] ||= new Set()).add(tag);
+  }
+  for (const s of ACT.steps) {
+    if (s.node !== group) {
+      group = s.node;
+      feed.append(el("div", {class: "act-node"}, s.node || "run",
+        ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t}))));
+    }
+    const drift = ACT.marks[String(s.n)] === "drift";
+    const title = s.kind === "tool" ? s.title || s.tool : s.title || s.kind;
+    feed.append(el("div", {class: "act-step" + (s.n === ACT.selected ? " on" : "") + (s.outside ? " outside" : "") + (drift ? " drift" : "") +
+        (s.kind === "tool" && s.output === undefined && run.status === "running" ? " pending" : ""),
+      title: title, onclick: () => { ACT.selected = s.n; ACT.follow = false; renderFeed(); }},
+      el("span", {class: "ico", text: stepIcon(s)}),
+      el("div", {class: "t"}, s.no + ". " + title, el("span", {class: "d" + (s.failed ? " st-bad" : ""), text: stepDetail(s)})),
+      el("span", {class: "time", text: hhmm(s.time)})));
+  }
+  if (!ACT.steps.length) feed.append(el("div", {class: "hint", text: "No steps yet."}));
+  if (ACT.follow && atEnd) feed.scrollTop = feed.scrollHeight;
+  renderMap();
+  renderStep();
+}
+
+// The flow map: the Flow tab's own drawing (drawFlow) of the exact flow this run used, scaled to fit. Each node
+// gets its state as a class; the running node pulses, and the node of the opened step is selected.
+function drawFlowInto(svg, flow, selected) {
+  const saved = [canvas, F, fsel, ftmp, NS];
+  canvas = svg; F = flow; fsel = selected ? {type: "node", id: selected} : null; ftmp = null; NS = null;
+  try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS] = saved; }
+}
+
+function runFlow() {
+  const g = ACT.run.graph;
+  if (g && Array.isArray(g.nodes) && g.nodes.some((n) => n.x !== undefined)) return {nodes: g.nodes, edges: g.edges || [], labels: g.labels || {}};
+  const known = ((S && S.flows) || []).find((f) => f.name === ACT.run.flow);   // an older run: the flow as it is now
+  if (!known) return null;
+  const labels = {};   // the engine's step numbers: control nodes (start, if, end) have none
+  (known.spec.nodes || []).filter((n) => !("start" in n || "if" in n || "end" in n)).forEach((n, i) => { labels[n.id] = String(i + 1); });
+  return {nodes: known.spec.nodes || [], edges: known.spec.edges || [], labels};
+}
+
+function nodeStates(flow) {
+  const run = ACT.run, states = run.states || {}, live = run.status === "running" || run.status === "waiting";
+  const started = new Set(ACT.starts.map((x) => x.node_id));
+  const out = {};
+  for (const n of flow.nodes) {
+    const st = states[n.id];
+    out[n.id] = st === "done" || st === "skipped" || st === "waiting" ? st
+      : started.has(n.id) ? (live ? "running" : run.status === "done" ? "done" : "failed") : "";
+  }
+  return out;
+}
+
+// The steps mush writes when the run ends ("the run finished", the saved plan, a failure) belong to the End node.
+const FINISH = new Set(["done", "failed", "stopped", "rejected", "blocked", "plan"]);
+function endNodeId(flow) {
+  const ends = flow.nodes.filter((n) => "end" in n);
+  const states = ACT.run.states || {};
+  return (ends.find((n) => states[n.id] === "done") || ends[0] || {}).id || null;
+}
+
+function stepNodeId(s, flow) {
+  if (!s) return null;
+  if (s.node_id) return s.node_id;
+  if (FINISH.has(s.node)) return endNodeId(flow);
+  const label = (s.node || "").split(" ")[0];   // "1 assess" -> the node whose step label is "1"
+  return Object.entries(flow.labels).find(([, l]) => l === label)?.[0] || (flow.nodes.some((n) => n.id === s.node) ? s.node : null);
+}
+
+function renderMap() {
+  const box = $("#act-map");
+  if (!S) { box.replaceChildren(el("div", {class: "hint", text: "Loading…"})); return; }   // drawFlow needs the settings; render() draws it again
+  const flow = runFlow();
+  if (!flow || !flow.nodes.length) { box.replaceChildren(el("div", {class: "hint", text: "The flow of this run is not known."})); $("#act-map-sum").textContent = ""; return; }
+  const states = nodeStates(flow);
+  const sel = ACT.steps.find((x) => x.n === ACT.selected);
+  const svg = sv("svg", {});
+  drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
+  for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+  const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
+  svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
+  svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
+    ev.stopPropagation(); ev.preventDefault();
+    const g = ev.target.closest("g.node");
+    if (g) jumpToNode({id: g.dataset.id, label: flow.labels[g.dataset.id] || g.dataset.id});
+  }, true);
+  box.replaceChildren(svg);
+  $("#act-flowname").textContent = ACT.run.flow ? "flow: " + ACT.run.flow : "";
+  renderUsage(flow);
+  const running = flow.nodes.filter((n) => states[n.id] === "running").map((n) => n.agent || n.id);
+  const real = flow.nodes.filter((n) => !("start" in n) && !("end" in n));
+  $("#act-map-sum").textContent = running.length ? "running: " + running.join(", ")
+    : real.filter((n) => states[n.id] === "done").length + " of " + real.length + " nodes done";
+}
+
+const kTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
+const secs = (n) => (n == null ? "" : n >= 60 ? Math.floor(n / 60) + "m " + Math.round(n % 60) + "s" : Math.round(n) + "s");
+function renderUsage(flow) {
+  const u = ACT.usage;
+  if (!u) return;
+  const t = u.total;
+  $("#act-usage-sum").textContent = kTok(t.total) + " tokens · " + secs(t.wall) + (t.calls ? " · " + t.calls + " agent calls" : "");
+  const head = el("tr", {}, ...["", "calls", "agent time", "wall time", "input", "cached", "output", "total"].map((h) => el("th", {text: h})));
+  const row = (name, r) => el("tr", {}, el("td", {class: "mono", text: name}), el("td", {text: r.calls + (r.failed ? " (" + r.failed + " failed)" : "")}),
+    el("td", {text: secs(r.seconds)}), el("td", {text: secs(r.wall)}), el("td", {text: kTok(r.input)}), el("td", {text: kTok(r.cached)}),
+    el("td", {text: kTok(r.output)}), el("td", {text: kTok(r.total)}));
+  const names = Object.fromEntries(flow.nodes.map((n) => [n.id, n.agent || n.id]));
+  const order = flow.nodes.map((n) => n.id).filter((id) => u.nodes[id] && (u.nodes[id].calls || u.nodes[id].wall));
+  $("#act-usage").replaceChildren(
+    el("div", {class: "sect", text: "Per node"}), el("table", {}, head.cloneNode(true), ...order.map((id) => row(names[id], u.nodes[id])), row("total", t)),
+    el("div", {class: "sect", text: "Per agent"}), el("table", {}, head, ...Object.entries(u.agents).map(([a, r]) => row(a, r))),
+    el("div", {class: "hint", text: "Agent time adds up the agent calls (parallel calls overlap); wall time is from the first to the last step. Kept in the run's state.json for later analysis."}));
+}
+
+function jumpToNode(n) {
+  const flow = runFlow();
+  const s = (flow && ACT.steps.find((x) => stepNodeId(x, flow) === n.id)) ||
+    ACT.steps.find((x) => x.node === n.label || (x.node || "").startsWith(n.label + " "));
+  if (!s) return;
+  ACT.selected = s.n; ACT.follow = false; renderFeed(); scrollToStep(s.n);
+}
+function scrollToStep(n) {
+  const i = ACT.steps.findIndex((x) => x.n === n);
+  const row = $("#act-feed").querySelectorAll(".act-step")[i];
+  if (row) row.scrollIntoView({block: "center"});
+}
+
+// A long step keeps a preview in the feed; its whole text is loaded once, when the step is opened.
+async function loadFull(s) {
+  s.loading = true;
+  for (const [key, n] of [["input", s.blob_in], ["output", s.blob_out]]) {
+    if (!n) continue;
+    const res = await api("GET", "/api/runs/" + encodeURIComponent(ACT.open) + "/blob/" + n);
+    if (res.ok && res[key] !== undefined) s[key] = res[key];
+    else if (!res.ok) s.fullError = (res.errors || []).map(message).join(" ");
+  }
+  s.full = true; s.loading = false;
+  if (ACT.selected === s.n) renderStep();
+}
+
+function renderStep() {
+  const box = $("#act-detail");
+  const s = ACT.steps.find((x) => x.n === ACT.selected);
+  if (!s) { box.replaceChildren(el("div", {class: "hint", text: "Click a step to see what the agent did."})); return; }
+  if ((s.blob_in || s.blob_out) && !s.full && !s.loading) loadFull(s);
+  const drift = ACT.marks[String(s.n)] === "drift";
+  const input = s.input && Object.keys(s.input).length ? s.input : null;
+  const diffText = input && (input.old_string !== undefined || input.new_string !== undefined)
+    ? (input.old_string || "").split("\n").map((l) => "-" + l).join("\n") + "\n" + (input.new_string || "").split("\n").map((l) => "+" + l).join("\n") : null;
+  box.replaceChildren(
+    el("h3", {text: "Step " + s.no + ": " + (s.title || s.tool || s.kind)}),
+    el("div", {class: "act-kv"},
+      el("span", {text: "Node"}), el("span", {class: "mono", text: s.node || ""}),
+      el("span", {text: "Agent"}), el("span", {class: "mono", text: [s.role, s.agent, s.model].filter(Boolean).join(" · ") || "mush"}),
+      ...(s.tool ? [el("span", {text: "Tool"}), el("span", {class: "mono", text: s.tool})] : []),
+      el("span", {text: "Time"}), el("span", {text: new Date(s.time).toLocaleString()})),
+    s.outside ? el("div", {class: "act-warn", text: "This step changed something outside mush (a connector write, a push or a post)."}) : "",
+    s.loading ? el("div", {class: "hint", text: "Loading the full text…"}) : "",
+    s.fullError ? el("div", {class: "err", text: s.fullError}) : "",
+    ...(diffText ? [el("div", {class: "sect", text: "Change"}), el("pre", {}, ...diffText.split("\n").map((l) =>
+      el("span", {class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "", text: l || " "})))] : []),
+    ...(input && !diffText ? [el("div", {class: "sect", text: "Input"}), el("pre", {text: JSON.stringify(input, null, 2)})] : []),
+    ...(s.output ? [el("div", {class: "sect", text: s.failed ? "Result (failed)" : "Result"}), el("pre", {text: s.output})] :
+      s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
+    el("div", {class: "row", style: "margin-top:12px"},
+      el("button", {type: "button", class: "primary", text: "🌿 Branch from here", disabled: true,
+        title: "Coming next: start a new run from this step"}),
+      el("button", {type: "button", text: drift ? "Unmark drift" : "Mark as drift", onclick: () => markDrift(s.n, !drift)})));
+}
+
+async function markDrift(n, drift) {
+  const res = await api("POST", "/api/runs/" + encodeURIComponent(ACT.open) + "/mark", {n, drift});
+  if (!res.ok) { banner("bad", "Not marked:", (res.errors || []).map(message)); return; }
+  ACT.marks = res.marks;
+  renderFeed();
+}
+
+$("#act-runs-toggle").addEventListener("click", () => {
+  const closed = $("#act-wrap").classList.toggle("runs-closed");
+  $("#act-runs-toggle").textContent = closed ? "»" : "«";
+  $("#act-runs-toggle").title = closed ? "Show the runs" : "Hide the runs";
+  localStorage.setItem("act-runs-closed", closed ? "1" : "");
+});
+if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
+let actLoaded = false;
+function activityShown() {   // load when the tab opens; refresh the run list each 10 s while it is open
+  if (location.hash !== "#activity") return;
+  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (location.hash === "#activity") loadRuns(); }, 10000); }
+}
+window.addEventListener("hashchange", activityShown);
+activityShown();
+
 window.addEventListener("hashchange", showTab);
 showTab();
 

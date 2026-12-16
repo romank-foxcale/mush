@@ -246,6 +246,38 @@ HUB = (
 )
 
 
+def view_base(call):
+    return call('GET', '/api/state')[1]['base']
+
+
+def test_delete_repo_anyway_resets_what_named_it(live):
+    call, path = live
+    path.write_bytes((HUB.replace('[repos]\napi = { url = "github.com/acme/api" }   # the api\n',
+                                  '[repos]\napi = { url = "github.com/acme/api" }   # the api\n'
+                                  'web = { url = "github.com/acme/web", after = ["api"] }\n')
+                      + 'db  = { in = "api", paths = ["db/"] }\n'
+                      + 'ui  = { repo = "web", lead = "roman" }\n'
+                      + '\n[hooks.lint]\nrun = "make lint"\nrepo = "api"\n'
+                      + '\n[gates.api]\nenv   = "docker"\nimage = "python:3.13"\ncheck = ["pytest"]\n'
+                      + '\n[flows.ship]\nnodes = [\n'
+                        '  { id = "start", start = true, on = "github", repo = "api", event = "PR opened" },\n'
+                        '  { id = "done", end = true },\n]\nedges = [\n  { from = "start", to = "done" },\n]\n'
+                      ).encode('utf-8'))
+    status, reply = call('DELETE', '/api/repos/api', {'base': view_base(call)})
+    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['repos'] == ['web']
+    assert reply['used_by']['hooks'] == ['lint'] and 'api = {' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/repos/api?force=1', {'base': view_base(call)})
+    assert status == 200, reply
+    text = path.read_text(encoding='utf-8')
+    data = tomllib.loads(text)
+    assert set(data['repos']) == {'web'} and 'after' not in data['repos']['web']
+    assert set(data['areas']) == {'ui'}  # `api` and `db` inside it are gone
+    assert data['hooks']['lint'] == {'run': 'make lint'}
+    assert 'gates' not in data
+    assert data['flows']['ship']['nodes'][0] == {'id': 'start', 'start': True}  # a manual start now
+    assert config.problems(data, path.parent) == []
+
+
 def hub(call, path):
     path.write_bytes(HUB.encode('utf-8'))
     return call('GET', '/api/state')[1]
@@ -264,8 +296,6 @@ def test_musher_add_edit_delete_and_refusals(live):
     assert status == 200, reply
     assert 'anna = { github = "ana-y" }' in path.read_text(encoding='utf-8')
     base = reply['state']['base']
-    status, reply = call('DELETE', '/api/mushers/roman', {'base': base})
-    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == ['lead']
     status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'roman-x', 'new_id': 'rom'})
     assert status == 409 and 'cannot rename' in reply['errors'][0]['message']
     status, reply = call('PUT', '/api/mushers/roman', {'base': base, 'github': 'rx'})   # a login change is fine
@@ -274,6 +304,13 @@ def test_musher_add_edit_delete_and_refusals(live):
     assert status == 200, reply
     assert 'anna' not in path.read_text(encoding='utf-8')
     assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
+    status, reply = call('DELETE', '/api/mushers/roman', {'base': reply['state']['base']})
+    assert status == 409 and reply['used_by']['areas'] == ['api'] and reply['used_by']['workspace'] == ['lead']
+    status, reply = call('DELETE', '/api/mushers/roman?force=1', {'base': view_base(call)})
+    assert status == 200, reply   # the areas they led lose `lead`; the workspace lead goes back to the default
+    text = path.read_text(encoding='utf-8')
+    assert 'roman' not in text and 'api = { repo = "api" }' in text
+    assert config.problems(tomllib.loads(text), path.parent) == []
 
 
 def test_workspace_lead_change(live):
@@ -288,6 +325,22 @@ def test_workspace_lead_change(live):
     assert status == 422 and 'unknown musher' in bad['errors'][0]['message']
     status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': ''})
     assert status == 200 and '[workspace]' not in path.read_text(encoding='utf-8')
+
+
+def test_delete_workspace_lead_clears_it(live):
+    call, path = live
+    view = hub(call, path)
+    status, reply = call('POST', '/api/mushers', {'base': view['base'], 'id': 'ana'})
+    status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'ana'})
+    assert status == 200 and 'lead = "ana"' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/mushers/ana', {'base': reply['state']['base']})
+    assert status == 409 and reply['used_by']['workspace'] == ['lead'] and 'ana' in path.read_text(encoding='utf-8')
+    status, reply = call('DELETE', '/api/mushers/ana?force=1', {'base': view_base(call)})
+    assert status == 200, reply
+    text = path.read_text(encoding='utf-8')
+    assert 'ana' not in text and '[workspace]' not in text
+    assert reply['state']['mushers']['workspace_set'] is False
+    assert config.problems(tomllib.loads(text), path.parent) == []
     status, reply = call('PUT', '/api/workspace', {'base': reply['state']['base'], 'lead': 'roman'})
     assert status == 200 and 'lead = "roman"' in path.read_text(encoding='utf-8')
     assert config.problems(tomllib.loads(path.read_text(encoding='utf-8')), path.parent) == []
@@ -333,7 +386,7 @@ def test_back_to_builtin_refusals(live):
 def test_page_has_sources_tab_with_github_sections(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
-    assert 'data-tab="gates"' not in page and '>Sources</a>' in page
+    assert 'data-tab="gates"' not in page and '>Connections</a>' in page
     for section in ('sec-github', 'sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
         assert section in page
     assert page.count('id="m-add"') == 1   # one id: the Models button only

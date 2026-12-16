@@ -1,0 +1,191 @@
+"""The Activity tab: the runs of the workspace and the steps of one run, read from `.mush/runs/<id>/`.
+
+A new run writes `steps.jsonl` (each mush event and each agent step). An older run has only `events.jsonl`; its
+events are shown as steps. A tool's output arrives as its own line ({"kind": "output", "id": ...}) and is joined
+here to its call. The person's drift marks live in `marks.json` next to the steps.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from mush.workspace import STATE
+
+RUN_ID = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+def runs_folder(base: Path) -> Path:
+    return base / STATE / "runs"
+
+
+def run_folder(base: Path, run_id: str) -> Path | None:
+    if not RUN_ID.fullmatch(run_id):
+        return None
+    folder = runs_folder(base) / run_id
+    return folder if (folder / "state.json").is_file() else None
+
+
+def _json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _lines(path: Path) -> list[dict[str, Any]]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue  # a line that is being written
+        if isinstance(item, dict):
+            out.append(item)
+    return out
+
+
+def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
+    """Newest first: id, flow, task, status, started, updated, parent (a branch's run)."""
+    folder = runs_folder(base)
+    if not folder.is_dir():
+        return []
+    out = []
+    for path in sorted(folder.iterdir(), reverse=True)[:limit]:
+        data = _json(path / "state.json")
+        if not isinstance(data, dict):
+            continue
+        out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
+                    "status": data.get("status", ""), "reason": str(data.get("reason", ""))[:300],
+                    "started": data.get("started", ""), "updated": data.get("updated", ""),
+                    "parent": data.get("branch_of", {}).get("run") if isinstance(data.get("branch_of"), dict) else None,
+                    "detailed": (path / "steps.jsonl").is_file()})
+    return out
+
+
+def _from_events(folder: Path) -> list[dict[str, Any]]:
+    out = []
+    for i, e in enumerate(_lines(folder / "events.jsonl"), 1):
+        out.append({"n": i, "time": e.get("time", ""), "kind": "event", "node": e.get("step", ""), "agent": "mush",
+                    "title": str(e.get("text", ""))})
+    return out
+
+
+def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, Any]]:
+    """The steps after number `since`, with tool outputs joined to their calls. `outputs` holds outputs that arrived
+    for a call already sent (number <= since), so the page can fill them in."""
+    folder = run_folder(base, run_id)
+    if folder is None:
+        return 404, {"ok": False, "errors": [{"message": f"no run '{run_id}'"}]}
+    raw = _lines(folder / "steps.jsonl") if (folder / "steps.jsonl").is_file() else _from_events(folder)
+    by_call: dict[tuple[str, str], dict[str, Any]] = {}
+    steps: list[dict[str, Any]] = []
+    late: list[dict[str, Any]] = []
+    for item in raw:
+        if item.get("kind") == "output":
+            target = by_call.get((str(item.get("call", "")), str(item.get("id", ""))))
+            if target is not None:
+                target["output"] = item.get("output", "")
+                if item.get("blob"):
+                    target["blob_out"] = item.get("n")
+                if item.get("failed"):
+                    target["failed"] = True
+                if target["n"] <= since:
+                    late.append({"n": target["n"], "output": target["output"], "failed": bool(target.get("failed")),
+                                 **({"blob_out": target["blob_out"]} if target.get("blob_out") else {})})
+            continue
+        step = dict(item)
+        if step.pop("blob", False):
+            step["blob_in" if step.get("kind") == "tool" else "blob_out"] = step.get("n")
+        if step.get("kind") == "tool" and step.get("id"):
+            by_call[(str(step.get("call", "")), str(step["id"]))] = step
+        steps.append(step)
+    data = _json(folder / "state.json") or {}
+    marks = _json(folder / "marks.json") or {}
+    return 200, {"ok": True, "run": {"id": data.get("id", run_id), "flow": data.get("flow", ""), "task": data.get("task", ""),
+                                     "status": data.get("status", ""), "reason": data.get("reason", ""),
+                                     "started": data.get("started", ""), "detailed": (folder / "steps.jsonl").is_file(),
+                                     "graph": data.get("graph") if isinstance(data.get("graph"), dict) else None,
+                                     "states": {k: v.get("status", "") for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}},
+                 "steps": [s for s in steps if s.get("n", 0) > since], "outputs": late,
+                 "usage": usage(data, steps),
+                 "last": max((s.get("n", 0) for s in steps), default=0),
+                 "marks": marks if isinstance(marks, dict) else {}}
+
+
+def _seconds(a: str, b: str) -> float | None:
+    from datetime import datetime
+    try:
+        return (datetime.fromisoformat(b.replace("Z", "+00:00")) - datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds()
+    except (ValueError, AttributeError):
+        return None
+
+
+def usage(data: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """Tokens and time of a run: total, per node and per agent. From the calls in state.json (kept after the step
+    logs are pruned), plus each node's wall time from its first to its last step."""
+    def blank() -> dict[str, Any]:
+        return {"calls": 0, "failed": 0, "seconds": 0.0, "tool_calls": 0, "input": 0, "cached": 0, "output": 0}
+
+    def add(row: dict[str, Any], call: dict[str, Any]) -> None:
+        tokens = call.get("tokens") or {}
+        row["calls"] += 1
+        row["failed"] += 0 if call.get("ok", True) else 1
+        row["seconds"] = round(row["seconds"] + float(call.get("seconds") or 0), 1)
+        row["tool_calls"] += int(call.get("tool_calls") or 0)
+        for k in ("input", "cached", "output"):
+            row[k] += int(tokens.get(k) or 0)
+
+    total, nodes, agents = blank(), {}, {}
+    for call in data.get("calls") or []:
+        if not isinstance(call, dict):
+            continue
+        add(total, call)
+        add(nodes.setdefault(str(call.get("node", "")), blank()), call)
+        add(agents.setdefault(str(call.get("agent", "")), blank()), call)
+    times: dict[str, list[str]] = {}
+    for s in steps:
+        if s.get("node_id") and s.get("time"):
+            times.setdefault(s["node_id"], []).append(s["time"])
+    for nid, ts in times.items():
+        nodes.setdefault(nid, blank())["wall"] = _seconds(min(ts), max(ts))
+    total["wall"] = _seconds(data.get("started", ""), data.get("updated", ""))
+    for row in (total, *nodes.values(), *agents.values()):
+        row["total"] = row["input"] + row["cached"] + row["output"]
+    return {"total": total, "nodes": nodes, "agents": agents}
+
+
+def blob(base: Path, run_id: str, n: str) -> tuple[int, dict[str, Any]]:
+    """The whole text of a long step: {"output": ..., "input": ...} from blobs/<n>.json.gz."""
+    import gzip
+    folder = run_folder(base, run_id)
+    if folder is None or not n.isdigit():
+        return 404, {"ok": False, "errors": [{"message": "no such step"}]}
+    try:
+        data = json.loads(gzip.decompress((folder / "blobs" / f"{int(n)}.json.gz").read_bytes()).decode("utf-8"))
+    except (OSError, ValueError):
+        return 404, {"ok": False, "errors": [{"message": "the full text of this step is gone (older than [clean] steps_days, or never saved)"}]}
+    return 200, {"ok": True, **data}
+
+
+def mark(base: Path, run_id: str, n: Any, drift: Any) -> tuple[int, dict[str, Any]]:
+    """Mark or unmark one step as the point where the agent started to drift."""
+    folder = run_folder(base, run_id)
+    if folder is None:
+        return 404, {"ok": False, "errors": [{"message": f"no run '{run_id}'"}]}
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        return 422, {"ok": False, "errors": [{"message": "n must be a step number"}]}
+    marks = _json(folder / "marks.json")
+    marks = marks if isinstance(marks, dict) else {}
+    if drift:
+        marks[str(n)] = "drift"
+    else:
+        marks.pop(str(n), None)
+    (folder / "marks.json").write_text(json.dumps(marks, indent=2), encoding="utf-8")
+    return 200, {"ok": True, "marks": marks}

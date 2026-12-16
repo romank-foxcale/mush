@@ -20,7 +20,7 @@ WORKSPACE = "workspace"
 @dataclass(frozen=True)
 class Area:
     name: str
-    lead: str
+    lead: str | None  # None: the lead of the parent area, then the workspace lead
     parent: str | None  # None: the workspace
     repo: str | None
     prefixes: tuple[str, ...]  # "" means the whole repo
@@ -100,7 +100,7 @@ class Team:
             area = raw[name]
             return area.get("repo") or (repo_of(area["in"]) if "in" in area else None)
 
-        self.areas = {name: Area(name, a["lead"], a.get("in"), repo_of(name),
+        self.areas = {name: Area(name, a.get("lead"), a.get("in"), repo_of(name),
                                  tuple(_prefix(p) for p in a.get("paths", [])) or ("",))
                       for name, a in raw.items()}
         self._git_name = git_name or _git_name
@@ -118,7 +118,12 @@ class Team:
         return None
 
     def lead(self, area: str | None) -> str | None:
-        return self.workspace_lead() if area is None else self.areas[area].lead
+        """The lead of an area: its own `lead`, else the lead of the nearest parent that has one, else the workspace lead."""
+        while area is not None:
+            if self.areas[area].lead:
+                return self.areas[area].lead
+            area = self.areas[area].parent
+        return self.workspace_lead()
 
     def chain(self, area: str | None) -> list[str | None]:
         """The area, its parents, and finally the workspace (None)."""
@@ -198,7 +203,7 @@ class Team:
             "me": {"name": me.name, "how": me.how, "github": github(me.name)},
             "workspace": {"lead": self.workspace_lead(), "github": github(self.workspace_lead()),
                           "areas": self.children(None)},
-            "areas": {n: {"lead": a.lead, "github": github(a.lead), "parent": a.parent, "repo": a.repo,
+            "areas": {n: {"lead": self.lead(n), "github": github(self.lead(n)), "parent": a.parent, "repo": a.repo,
                           "paths": [p for p in a.prefixes if p], "areas": self.children(n),
                           "leads_chain": [self.lead(x) for x in self.chain(n)]}
                       for n, a in sorted(self.areas.items())},
@@ -220,7 +225,7 @@ class Team:
                 continue
             for prefix in area.prefixes:
                 pattern = f"/{prefix}/" if prefix else "*"
-                rules.append((len(prefix.split("/")) if prefix else 0, pattern, owner(area.lead), name))
+                rules.append((len(prefix.split("/")) if prefix else 0, pattern, owner(self.lead(name)), name))
         for _, pattern, login, name in sorted(rules, key=lambda r: (r[0], r[1])):
             lead = self.lead(None if name == WORKSPACE else name)
             lines.append(f"{pattern} {login}" if login else f"# {pattern}: area {name}, lead {lead or '?'} has no github login")
