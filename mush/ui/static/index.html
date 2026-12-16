@@ -323,6 +323,20 @@
   .devbar { margin-left:auto; display:flex; gap:8px; align-items:center; }
   body:not(.dev) .devonly { display:none !important; }
   body.dev header { border-bottom:3px solid #f79009; }
+  /* Rendered Markdown (skill preview) */
+  .md { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 16px; max-height:62vh; overflow:auto; line-height:1.55; }
+  .md h1 { font-size:20px; margin:10px 0 6px; } .md h2 { font-size:16px; margin:16px 0 6px; } .md h3, .md h4 { font-size:14px; margin:14px 0 4px; }
+  .md p { margin:6px 0; } .md ul, .md ol { margin:4px 0; padding-left:22px; } .md li { margin:2px 0; }
+  .md code { font:12.5px ui-monospace, Consolas, monospace; background:#f2f4f7; border-radius:4px; padding:1px 4px; }
+  .md pre { margin:8px 0; background:#1d2433; color:#e6e9ef; border:none; position:relative; }
+  .md pre code { background:none; padding:0; color:inherit; white-space:pre; }
+  .md pre .lang { position:absolute; top:4px; right:8px; font-size:11px; color:#98a2b3; }
+  .md table { width:auto; margin:8px 0; } .md th, .md td { padding:4px 8px; }
+  .md blockquote { margin:6px 0; padding:2px 12px; border-left:3px solid var(--line); color:var(--muted); }
+  .md .front { font:12px ui-monospace, Consolas, monospace; background:#f8f9fb; border:1px dashed var(--line); border-radius:6px; padding:6px 10px; margin-bottom:8px; white-space:pre-wrap; color:#475467; }
+  .md hr { border:none; border-top:1px solid var(--line); margin:12px 0; }
+  .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; margin-left:-1px; }
+  .seg button.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); position:relative; }
   .skbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
   .skbar .skops { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   #sk-check ul { margin:2px 0 0; padding-left:18px; }
@@ -1122,6 +1136,7 @@
     <div id="sk-err" class="err"></div>
     <div class="skbar">
       <label class="inline" style="margin:0">File <select id="sk-file" style="width:auto; min-width:180px"></select></label>
+      <span class="seg" id="sk-showbar"><button type="button" class="small" id="sk-show-md">Preview</button><button type="button" class="small" id="sk-show-text">Text</button></span>
       <span class="skops">
         <button type="button" class="small" id="sk-fnew" title="Add a document to this skill and link to it">Add document…</button>
         <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
@@ -1131,6 +1146,7 @@
       </span>
     </div>
     <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:360px"></textarea>
+    <div id="sk-md" class="md hidden" style="margin-top:8px"></div>
     <div class="hint" id="sk-files" style="margin-top:6px">A file next to SKILL.md is read only when a text of the skill links to it by its name, for example: see `mocks.md`.</div>
     <details id="sk-linked" class="pv" style="margin-top:8px" open>
       <summary id="sk-linked-sum">Linked to</summary>
@@ -2980,7 +2996,7 @@ async function skOpenFile(name) {
   skfile = name;
   $("#sk-text").value = skbuf[name].text;
   $("#sk-err").textContent = "";
-  skPaintFiles();
+  skPaintFiles(); skPaintShow();
 }
 async function skLoadAll() {   // the check needs every text file
   for (const n of Object.keys(skbuf)) if (!skbuf[n] && TEXT_FILE.test(n)) {
@@ -2989,7 +3005,91 @@ async function skLoadAll() {   // the check needs every text file
   }
   skPaintCheck();
 }
+// ---- Markdown preview: a small renderer for skill texts (front matter, headings, fenced code, lists, tables, quotes)
+const mdEsc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function mdInline(s) {   // escaped text; code spans first, so nothing inside them is parsed
+  const codes = [];
+  s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => { codes.push(c.trim() ? c : c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = mdEsc(s)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a) => "[image: " + a + "]")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, a, h) => /^https?:\/\//.test(h) ? '<a href="' + h + '" target="_blank" rel="noopener">' + a + "</a>" : '<a href="#" data-file="' + h + '">' + a + "</a>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => { const c = codes[+i]; return TEXT_FILE.test(c) && !/\s/.test(c) ? '<code><a href="#" data-file="' + mdEsc(c) + '">' + mdEsc(c) + "</a></code>" : "<code>" + mdEsc(c) + "</code>"; });
+}
+function mdRender(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n"), out = [];
+  let i = 0;
+  if (lines[0] === "---") {   // front matter
+    const end = lines.indexOf("---", 1);
+    if (end > 0) { out.push('<div class="front">' + mdEsc(lines.slice(1, end).join("\n")) + "</div>"); i = end + 1; }
+  }
+  const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || "");
+  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => mdInline(c.trim()));
+  while (i < lines.length) {
+    const l = lines[i];
+    const fence = l.match(/^\s*(`{3,}|~{3,})\s*([\w+-]*)/);
+    if (fence) {
+      const body = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      i++;
+      out.push("<pre>" + (fence[2] ? '<span class="lang">' + mdEsc(fence[2]) + "</span>" : "") + "<code>" + mdEsc(body.join("\n")) + "</code></pre>");
+      continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const h = l.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { const n = Math.min(h[1].length, 4); out.push("<h" + n + ">" + mdInline(h[2]) + "</h" + n + ">"); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (l.includes("|") && isTableSep(lines[i + 1])) {
+      const head = cells(l); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(cells(lines[i++]));
+      out.push("<table><tr>" + head.map((c) => "<th>" + c + "</th>").join("") + "</tr>" + rows.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</table>");
+      continue;
+    }
+    if (/^\s*>/.test(l)) {
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.push("<blockquote>" + mdRender(q.join("\n")) + "</blockquote>");
+      continue;
+    }
+    const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+    if (item.test(l)) {
+      const ordered = /\d/.test(l.match(item)[2]), items = [];
+      while (i < lines.length && (item.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+        const m = lines[i].match(item);
+        if (m && m[1].length < 2) items.push(m[3]); else items[items.length - 1] += "\n" + lines[i].trim();
+        i++;
+      }
+      const li = (s) => { const box = s.match(/^\[( |x|X)\]\s+(.*)$/s); return "<li>" + (box ? (box[1] === " " ? "☐ " : "☑ ") + mdInline(box[2]) : mdInline(s)).replace(/\n/g, "<br>") + "</li>"; };
+      out.push((ordered ? "<ol>" : "<ul>") + items.map(li).join("") + (ordered ? "</ol>" : "</ul>"));
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*(`{3,}|~{3,})|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i]) && !(lines[i].includes("|") && isTableSep(lines[i + 1]))) para.push(lines[i++]);
+    if (!para.length) para.push(lines[i++]);
+    out.push("<p>" + mdInline(para.join("\n")).replace(/\n/g, " ") + "</p>");
+  }
+  return out.join("\n");
+}
+let skShowMd = true;   // view mode: Preview by default; edit mode: Text by default
+function skPaintShow() {
+  const md = skShowMd && TEXT_FILE.test(skfile) && /\.md$/i.test(skfile);
+  $("#sk-md").classList.toggle("hidden", !md);
+  $("#sk-text").classList.toggle("hidden", md);
+  if (md) $("#sk-md").innerHTML = mdRender($("#sk-text").value);
+  $("#sk-show-md").classList.toggle("on", md); $("#sk-show-text").classList.toggle("on", !md);
+  $("#sk-showbar").classList.toggle("hidden", !/\.md$/i.test(skfile));
+}
+$("#sk-show-md").addEventListener("click", () => { skKeep(); skShowMd = true; skPaintShow(); });
+$("#sk-show-text").addEventListener("click", () => { skShowMd = false; skPaintShow(); $("#sk-text").focus(); });
+$("#sk-md").addEventListener("click", (e) => {   // a link to a file of the skill opens it
+  const a = e.target.closest("a[data-file]");
+  if (!a) return;
+  e.preventDefault();
+  if (a.dataset.file in skbuf && (skcur.writable || !isEditing($("#skdlg")))) skOpenFile(a.dataset.file);
+});
 function skMode(view) {
+  skShowMd = view;
   const why = !skcur.writable && !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
   setViewMode($("#skdlg"), view, why);
   $("#sk-text").readOnly = view;
@@ -2998,7 +3098,7 @@ function skMode(view) {
   $("#sk-copy").textContent = copy ? "Saving makes a project copy: " + skcur.copy_name + ". The original stays unchanged." : "";
   $("#sk-copy").classList.toggle("hidden", !copy);
   $("#sk-devnote").classList.toggle("hidden", !(skcur.source === "mush" && skcur.writable && !view));
-  skPaintFiles();
+  skPaintFiles(); skPaintShow();
   skLoadAll();
 }
 const skDirty = () => { if (!skcur) return false; skKeep(); return skdel.size > 0 || Object.values(skbuf).some((b) => b && b.text !== b.saved); };
