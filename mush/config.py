@@ -64,7 +64,7 @@ SECTIONS = {
     "napkin": {"max_lines"},
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"to_agents", "to_user"},
-    "clean": {"after_run", "cache_days", "image_days"},
+    "clean": {"after_run", "cache_days", "image_days", "steps_days"},
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
@@ -451,9 +451,7 @@ def _check(data: dict[str, Any]) -> list[Problem]:
             bad(f"areas.{name}.in", f"unknown area '{area['in']}'")
         if not isinstance(area.get("paths", []), list):
             bad(f"areas.{name}.paths", "must be a list")
-        if "lead" not in area:
-            bad(f"areas.{name}", "'lead' is required")
-        else:
+        if "lead" in area:  # optional: an area with no lead takes the lead of its parent, then the workspace lead
             musher_ref(f"areas.{name}.lead", area["lead"], f"areas.{name}", "lead")
     claims: dict[tuple[Any, str], str] = {}
     for name in areas:
@@ -529,7 +527,7 @@ def _check(data: dict[str, Any]) -> list[Problem]:
     cleaning = data.get("clean", {}) if isinstance(data.get("clean"), dict) else {}
     if "after_run" in cleaning and cleaning["after_run"] not in ("ask", "yes", "no"):
         bad("clean.after_run", '"ask", "yes" or "no"')
-    for key in ("cache_days", "image_days"):
+    for key in ("cache_days", "image_days", "steps_days"):
         value = cleaning.get(key, 1)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             bad(f"clean.{key}", "a whole number, 1 or more")

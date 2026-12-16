@@ -42,8 +42,19 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("Host") in hosts and (origin is None or urlparse(origin).netloc in hosts)
 
+    # Reads that need no lock: they do not read or write mush.toml for an edit, and the provider check is slow
+    # (it runs the CLI status commands), so it must not hold up the rest of the page.
+    FREE = ("/api/providers", "/api/runs", "/api/version")
+
     def route(self, method: str) -> None:
         self.__dict__.pop('_payload', None)
+        if method == "GET" and urlparse(self.path).path.startswith(self.FREE):
+            try:
+                if not self.allowed():
+                    return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
+                return self.dispatch(method)
+            except (OSError, UnicodeDecodeError) as error:
+                return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
         with LOCK:
             try:
                 if not self.allowed():
@@ -87,21 +98,40 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True, "guide": guide_text()})
             if method == "GET" and parts == ["api", "state"]:
                 return self.reply(200, state(path))
-            if method == "POST" and parts == ["api", "cursor-models"]:
-                from mush.ui.discovery import discover_cursor
-                payload = self.body(method)
-                if payload is None:
+            if parts[:2] == ["api", "runs"]:
+                from mush.ui import activity
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(200, {"ok": True, "runs": activity.list_runs(path.parent)})
+                if method == "GET" and len(parts) == 3:
+                    since = query.get("since", ["0"])[0]
+                    return self.reply(*activity.run_steps(path.parent, parts[2], int(since) if since.isdigit() else 0))
+                if method == "GET" and len(parts) == 5 and parts[3] == "blob":
+                    return self.reply(*activity.blob(path.parent, parts[2], parts[4]))
+                if method == "POST" and len(parts) == 4 and parts[3] == "mark":
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    return self.reply(*activity.mark(path.parent, parts[2], payload.get("n"), payload.get("drift")))
+                return self.reply(404, {"ok": False, "errors": [_err("request", "not found")]})
+            if parts[:2] == ["api", "providers"]:
+                from mush.ui import providers as prov
+                data = parse_text(read_file(path)[2]).data
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(200, {"ok": True, **prov.providers(path.parent, data)})
+                payload = self.body(method) if method == "POST" else None
+                if method == "POST" and payload is not None and parts[2:] in (["login"], ["logout"]):
+                    return self.reply(*prov.open_login(str(payload.get("cli", "")), parts[2] == "logout"))
+                if method == "POST" and payload is not None and parts[2:] == ["key"]:
+                    return self.reply(*prov.open_set_key(path.parent, data, str(payload.get("env", ""))))
+                if method == "POST" and payload is not None and parts[2:] == ["save-api"]:
+                    return self.reply(*prov.save_api(path.parent, data, payload))
+                if method == "POST" and payload is not None and parts[2:] == ["remove-api"]:
+                    return self.reply(*prov.remove_api(path.parent, data, str(payload.get("env", ""))))
+                if method == "POST" and payload is not None and parts[2:] == ["check"]:
+                    return self.reply(*prov.check_api(path.parent, data, str(payload.get("api", "")), str(payload.get("env", ""))))
+                if payload is None and method == "POST":
                     return
-                login = payload.get("login", "")
-                if not isinstance(login, str):
-                    return self.reply(422, {"ok": False, "errors": [_err("login", "invalid login")]})
-                return self.reply(*discover_cursor(path, login))
-            if method == "POST" and parts == ["api", "codex-models"]:
-                from mush.ui.discovery import discover_codex
-                return self.reply(*discover_codex(path))
-            if method == "POST" and parts == ["api", "claude-models"]:
-                from mush.ui.discovery import discover_claude
-                return self.reply(*discover_claude(path))
+                return self.reply(404, {"ok": False, "errors": [_err("request", "not found")]})
             if method == "POST" and parts == ["api", "sources"]:
                 from mush.ui.sources import save_source
                 payload = self.body(method)
@@ -149,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if query.get("base"):
                     payload["base"] = query["base"][0]
+                if query.get("force"):
+                    payload["force"] = True
                 if parts == ["api", "workspace"] and method == "PUT":
                     return self.reply(*apply_musher(path, payload, dry, "workspace"))
                 if parts == ["api", "mushers"] and method == "POST":
@@ -185,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if query.get("base"):
                     payload["base"] = query["base"][0]
+                if query.get("force"):
+                    payload["force"] = True
                 name = parts[2] if len(parts) == 3 else None
                 if method == "POST" and name is None:
                     return self.reply(*apply_repo(path, "add", None, payload, dry))

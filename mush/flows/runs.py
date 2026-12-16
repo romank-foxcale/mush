@@ -1,4 +1,5 @@
-"""Run state in `.mush/runs/<id>/`: `state.json` (nodes, calls, status) and `events.jsonl` (progress).
+"""Run state in `.mush/runs/<id>/`: `state.json` (nodes, calls, status), `events.jsonl` (progress) and
+`steps.jsonl` (the Activity feed: each mush event and each agent step, numbered, as it happens).
 
 Notes, task and repo commits are hashed. Settings and call assets are kept in the run snapshot.
 """
@@ -6,7 +7,9 @@ Notes, task and repo commits are hashed. Settings and call assets are kept in th
 from __future__ import annotations
 
 import hashlib
+import gzip
 import json
+import shutil
 import secrets
 import time
 import threading
@@ -14,7 +17,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mush import redact
 from mush.workspace import Workspace
+
+STEPS_DAYS = 30
 
 STATUSES = ("running", "waiting", "done", "stopped", "failed", "blocked", "rejected")
 
@@ -65,8 +71,41 @@ class Run:
     def event(self, step: str, text: str, say: Callable[[str], None] | None = None) -> None:
         with (self.folder / "events.jsonl").open("a", encoding="utf-8", newline="\n") as file:
             file.write(json.dumps({"time": now(), "step": step, "text": text}, ensure_ascii=False) + "\n")
+        self.step({"kind": "event", "node": step, "agent": "mush", "title": text})
         if say:
             say(f"[{step}] {text}")
+
+    def step(self, record: dict) -> None:
+        """One line of `steps.jsonl`. Secrets are masked first. A long output or input value keeps a preview here;
+        the whole text goes to `blobs/<n>.json.gz`, read when the person opens the step. Never raises: the feed
+        must not stop a run."""
+        try:
+            record = redact.deep(record)
+            with self.lock:
+                self._steps = getattr(self, "_steps", None)
+                if self._steps is None:
+                    path = self.folder / "steps.jsonl"
+                    self._steps = sum(1 for _ in path.open(encoding="utf-8")) if path.is_file() else 0
+                self._steps += 1
+                line = {"n": self._steps, "time": now(), **record}
+                full = {}
+                if isinstance(line.get("output"), str) and len(line["output"]) > INLINE:
+                    full["output"] = line["output"]
+                    line["output"] = preview(line["output"])
+                if isinstance(line.get("input"), dict):
+                    long = {k: v for k, v in line["input"].items() if isinstance(v, str) and len(v) > INLINE}
+                    if long:
+                        full["input"] = dict(line["input"])
+                        line["input"] = {k: preview(v) if k in long else v for k, v in line["input"].items()}
+                if full:
+                    blobs = self.folder / "blobs"
+                    blobs.mkdir(exist_ok=True)
+                    (blobs / f"{self._steps}.json.gz").write_bytes(gzip.compress(json.dumps(full, ensure_ascii=False).encode("utf-8")))
+                    line["blob"] = True
+                with (self.folder / "steps.jsonl").open("a", encoding="utf-8", newline="\n") as file:
+                    file.write(json.dumps(line, ensure_ascii=False) + "\n")
+        except (OSError, TypeError, ValueError):
+            pass
 
     def events(self) -> list[dict]:
         path = self.folder / "events.jsonl"
@@ -102,11 +141,56 @@ class Run:
         self.save()
 
 
+INLINE = 4000  # characters of one value in steps.jsonl; the rest is in blobs/<n>.json.gz
+
+
+def preview(text: str) -> str:
+    return text[:INLINE] + f"\n… ({len(text) - INLINE} more characters; open the step to see all)"
+
+
+STEP_FILES = ("steps.jsonl", "blobs", "marks.json")
+
+
+def prune_steps(workspace: Workspace, days: int, dry_run: bool = False) -> tuple[list[str], int]:
+    """Remove the Activity step logs of runs not updated for `days` days; the rest of each run stays.
+    Returns (run ids, bytes freed). A running run is never touched."""
+    base = folder(workspace)
+    if not base.is_dir():
+        return [], 0
+    limit = time.time() - days * 86400
+    gone, freed = [], 0
+    for path in base.iterdir():
+        files = [path / name for name in STEP_FILES if (path / name).exists()]
+        if not files:
+            continue
+        try:
+            data = json.loads((path / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("status") in ("running", "waiting"):
+            continue
+        if max(f.stat().st_mtime for f in files) > limit:
+            continue
+        size = sum(p.stat().st_size for f in files for p in ([f] if f.is_file() else f.rglob("*")) if p.is_file())
+        if not dry_run:
+            for f in files:
+                shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
+        gone.append(path.name)
+        freed += size
+    return sorted(gone), freed
+
+
 def folder(workspace: Workspace) -> Path:
     return workspace.state / "runs"
 
 
 def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: dict) -> Run:
+    try:  # old step logs go at the start of a run ([clean] steps_days, default 30)
+        table = workspace.config.data.get("clean", {})
+        days = table.get("steps_days", STEPS_DAYS) if isinstance(table, dict) else STEPS_DAYS
+        prune_steps(workspace, days if isinstance(days, int) and not isinstance(days, bool) and days >= 1 else STEPS_DAYS)
+    except (OSError, AttributeError):
+        pass
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{flow}-{secrets.token_hex(2)}"
     path = folder(workspace) / run_id
     path.mkdir(parents=True)

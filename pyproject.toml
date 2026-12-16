@@ -4,7 +4,9 @@ version = "0.0.1"
 description = "Run coding agents as one team: they propose alone, a judge picks, one writes, a gate proves it."
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "keyring>=25.7.0",
+]
 
 [project.scripts]
 mush = "mush.cli:main"

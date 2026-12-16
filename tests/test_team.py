@@ -211,3 +211,15 @@ def test_cli_codeowners_in_a_hub_only_prints(tmp_path: Path, monkeypatch, capsys
 def test_cli_team_json(one_repo: Path, capsys):
     assert cli.main(["team", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["me"]["name"] == "r"
+
+
+def test_area_without_lead_takes_the_parent_lead():
+    data = tomllib.loads(PV.replace('db         = { in = "backend", paths = ["db/", "migrations/"], lead = "roman" }',
+                                    'db         = { in = "backend", paths = ["db/", "migrations/"] }')
+                         .replace('fe         = { repo = "web", lead = "b" }', 'fe         = { repo = "web" }'))
+    assert cfg.validate(data) == []
+    t = team.Team(data, git_name=lambda: None)
+    assert t.lead("db") == "a"  # the parent area
+    assert t.lead("migrations") == "b"  # its own lead still wins
+    assert t.lead("fe") == "roman"  # no parent area: the workspace lead
+    assert "/ @romank-foxcale" not in t.codeowners("web") and "* @romank-foxcale" in t.codeowners("web")

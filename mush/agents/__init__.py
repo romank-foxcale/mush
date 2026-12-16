@@ -20,11 +20,12 @@ import enum
 import os
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from mush import sandbox
-from mush.agents import api, skills
+from mush.agents import api, events, skills
 from mush.agents.events import Transcript, Usage, strip_fence
 from mush.config import WRITING_CLIS, Config
 from mush.sandbox import Kind
@@ -59,6 +60,7 @@ class Request:
     allowed_tools: list[str] = field(default_factory=list)  # COLLECT: the connector's read tools, by exact name
     env: dict[str, str] = field(default_factory=dict)  # extra container variables (tests put a fake CLI on PATH)
     style: str = "to_agents"  # the [style] slot at the end of the prompt: to_agents, or to_user for a reply the person reads
+    on_step: Callable[[dict], None] | None = None  # each step of the agent, as it happens (the Activity feed)
 
 
 @dataclass
@@ -245,6 +247,12 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
 
     def on_line(line: str) -> bool:
         transcript.feed(line)
+        if request.on_step is not None:
+            try:
+                for step in events.steps(cli, line):
+                    request.on_step(step)
+            except Exception:  # the feed must never stop the call
+                pass
         return transcript.tool_calls <= request.tool_cap
 
     with tempfile.TemporaryDirectory(prefix="mush-text-") as empty,             tempfile.TemporaryDirectory(prefix="mush-skills-") as staged:

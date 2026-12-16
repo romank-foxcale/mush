@@ -34,6 +34,7 @@ VERBS = {
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
+    "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
     "poll": ("poll a flow trigger once; no daemon", "graph"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
@@ -582,6 +583,9 @@ def main(argv: list[str] | None = None) -> int:
         return run(path, args.port, args.dev, dry_run=args.dry_run)
     if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
         return health_command(args.args)
+    if args.verb == "key":  # the password store is per user, not per workspace
+        from mush.keys import command as key_command
+        return key_command(args.args)
     if args.verb == "migrate":  # an old file does not load: migrate reads the text itself
         from mush import migrate
 
@@ -628,6 +632,15 @@ def main(argv: list[str] | None = None) -> int:
 def clean_command(config: cfg.Config, args: argparse.Namespace) -> int:
     """`mush clean`: show what the container engine keeps that no mush run uses, and remove it after a yes."""
     from mush.sandbox import SandboxError, clean, find_engine
+    from mush.flows import runs as run_store
+    from mush.workspace import Workspace
+
+    if config.root is not None:  # Activity step logs of old runs ([clean] steps_days)
+        table = config.data.get("clean", {}) if isinstance(config.data.get("clean"), dict) else {}
+        days = table.get("steps_days", run_store.STEPS_DAYS)
+        gone, freed = run_store.prune_steps(Workspace(config.root, config), days, dry_run=args.dry_run)
+        print(f"step logs older than {days} days: {len(gone)} run(s), {freed / 1_048_576:.1f} MB"
+              + (" (would be removed)" if args.dry_run and gone else " removed" if gone else ""))
 
     try:
         eng = find_engine(config.data.get("sandbox", {}).get("engine", "docker"))

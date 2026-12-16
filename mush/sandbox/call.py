@@ -16,6 +16,7 @@ A timeout or Ctrl+C kills the container, which ends every process in it.
 from __future__ import annotations
 
 import enum
+import os
 import subprocess
 import tempfile
 import threading
@@ -214,6 +215,15 @@ class _Proxy:
             self.eng.run("network", "rm", network, check=False)
 
 
+def engine_env(call: Call) -> dict[str, str] | None:
+    """The environment of the engine process. A variable passed by name only (`-e NAME`, an API key) and not set
+    here is taken from the password store (`mush key`); its value never goes on a command line."""
+    from mush import keys
+    missing = [k for k, v in call.env.items() if v is None and not os.environ.get(k)]
+    found = {k: v for k in missing if (v := keys.stored(k))}
+    return {**os.environ, **found} if found else None
+
+
 def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], object]) -> tuple[str, str, dict[str, bool]]:
     """Feed stdin, read stdout line by line and stderr in the background; kill on timeout or when on_line says
     stop. Ctrl+C kills too, then goes on."""
@@ -268,7 +278,7 @@ def run(call: Call, eng: Engine) -> Result:
             address = proxy.start() if proxy else None
             network = proxy.inner if proxy else (call.services_network or "none")
             args = [eng.binary, *container_args(call, eng, name, network, address, staged), call.image, *call.command]
-            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=engine_env(call),
                                        stdin=subprocess.PIPE if call.stdin is not None else subprocess.DEVNULL,
                                        text=True, encoding="utf-8", errors="replace")
             out, err, flags = _collect(process, call, lambda: eng.run("kill", name, check=False))

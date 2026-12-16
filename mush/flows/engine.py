@@ -396,10 +396,26 @@ class Flow:
         invocation = f"{role}-{agent}-{secrets.token_hex(3)}"  # unique even for the same agent twice (M15)
         trail = None if access is Access.TEXT else self.folder
         try:
-            reply = self.rt.call(agent, Request(prompt, trail, access,
+            node = f"{self.label(self.node['id'])} {role}"  # the same name as the node's mush events
+            model = self.config.models.get(agent, {}).get("model", "")
+
+            base = {"node": node, "node_id": self.node.get("id", ""), "role": role, "agent": agent, "model": model,
+                    "call": invocation, **({"job": job} if job else {})}
+
+            def on_step(step: dict, base=base) -> None:
+                self.run.step({**base, **step})
+
+            self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
+            reply = self.rt.call(agent, Request(prompt, trail, access, on_step=on_step,
                                                 style=self.config.style_slot(ROLE_AGENT.get(role, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
+        try:
+            self.run.step({**base, "kind": "reply", "title": (f"Failed: {reply.error[:160]}" if reply.error else f"Reply from {agent}"),
+                           "output": reply.text or reply.error, **({"failed": True} if reply.error else {}),
+                           "tokens": asdict(reply.tokens) if reply.tokens else None, "seconds": reply.seconds})
+        except NameError:  # the call failed before `base` was made
+            pass
         with self.lock:
             self.data["calls"].append({"id": invocation, "role": role, "agent": agent, "ok": reply.ok,
                                        "node": self.node["id"],
@@ -1278,13 +1294,28 @@ class Flow:
             elif self.data['status'] in ('done', 'failed', 'stopped', 'rejected', 'blocked'):
                 self.lifecycle('on_end')
 
+    def map_graph(self) -> None:
+        """The flow definition of this run (nodes, edges, step labels), kept in the run for the Activity map."""
+        try:
+            # the exact definition this run uses (with the canvas positions), so the map matches the run later too
+            labels = {n["id"]: self.label(n["id"]) for n in self.graph.flow["nodes"]}
+            with self.lock:
+                self.data["graph"] = {"nodes": copy.deepcopy(self.graph.flow["nodes"]), "edges": copy.deepcopy(self.graph.edges),
+                                      "labels": labels}
+                self.run.save()
+        except Exception:  # the map must never stop a run
+            pass
+
     def _execute(self) -> runs.Run:
         from mush.flows.nodes import NODES
         stopped = []
         active = {}
         attempted = set()
 
+        self.map_graph()
+
         def invoke(nid):
+            self.run.step({"kind": "node", "node": self.label(nid), "node_id": nid, "state": "start"})
             worker = copy.copy(self)
             worker.node = self.graph.nodes[nid]
             upstream = graph.Upstream({e['from']: self.data['nodes'][e['from']]['result']

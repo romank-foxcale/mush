@@ -336,3 +336,28 @@ def test_every_listed_skill_has_a_description():
     for folder in sorted(skills.SKILLS.iterdir()):
         meta, body = skills.split(folder / "SKILL.md")
         assert meta["name"] == folder.name and meta["description"].strip() and body
+
+
+def test_a_cli_call_sends_each_step_to_on_step(tmp_path, monkeypatch):
+    from mush.sandbox.call import Result
+    import json as _json
+
+    c = cfg.Config(tmp_path / "mush.toml", tomllib.loads(SKILL_AGENTS + '[style]\nto_agents = "none"\nto_user = "none"\n'))
+    lines = [_json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "a.py"}}]}}),
+             _json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]}}),
+             _json.dumps({"type": "result", "result": "done"})]
+
+    def fake_run(call, eng):
+        for text in lines:
+            call.on_line(text)
+        return Result(0, "\n".join(lines), "", 0.1, False)
+
+    monkeypatch.setattr(agents.sandbox, "run", fake_run)
+    monkeypatch.setattr(agents.sandbox, "network_for", lambda *a: type("N", (), {"base_url": "", "hosts": [], "ports": [], "env": {}})())
+    got = []
+    reply = agents.call(c, object(), "img", "claude", agents.Request("p", tmp_path, Access.READ, on_step=got.append))
+    assert [s["kind"] for s in got] == ["tool", "output", "result"] and reply.text == "done"
+
+    def broken(step):
+        raise RuntimeError("feed is down")
+    assert agents.call(c, object(), "img", "claude", agents.Request("p", tmp_path, Access.READ, on_step=broken)).text == "done"

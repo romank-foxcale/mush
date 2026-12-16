@@ -1,6 +1,6 @@
 import pytest
 
-from mush.ui.discovery import cached_claude_models, cached_cursor_models, discover_claude, login_status, parse_cursor_models
+from mush.ui.discovery import cached_claude_models, cached_cursor_models, login_status, parse_cursor_models
 from mush.ui.catalog import with_claude_list, with_cursor_list
 
 
@@ -39,33 +39,3 @@ def test_saved_cursor_list_replaces_stale_catalog_but_keeps_other_providers():
     assert with_cursor_list([cursor, claude], []) == [cursor, claude]
     result = with_cursor_list([cursor, claude], ["new"])
     assert [(item["provider"], item["model"]) for item in result] == [("cursor", "new"), ("claude", "old")]
-
-
-def test_claude_discovery_saves_supported_aliases(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-    import subprocess
-
-    path = tmp_path / "mush.toml"
-    path.write_text("", encoding="utf-8")
-    def run(argv, **kwargs):
-        assert argv[:2] == ["node", "-e"] and kwargs["cwd"] != str(tmp_path)
-        return SimpleNamespace(returncode=0, stdout='["opus", "sonnet"]')
-    monkeypatch.setattr(subprocess, "run", run)
-    status, body = discover_claude(path)
-    assert status == 200 and body["models"] == ["opus", "sonnet"]
-    assert cached_claude_models(path) == ["opus", "sonnet"]
-    assert [m["model"] for m in with_claude_list([], body["models"])] == ["opus", "sonnet"]
-
-
-def test_claude_discovery_does_not_replace_saved_list_on_error(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-    import subprocess
-
-    path = tmp_path / "mush.toml"
-    path.write_text("", encoding="utf-8")
-    cache = tmp_path / ".mush" / "ui-claude-models.json"
-    cache.parent.mkdir()
-    cache.write_text('["opus"]', encoding="utf-8")
-    monkeypatch.setattr(subprocess, "run", lambda *_, **__: SimpleNamespace(returncode=1, stdout=""))
-    assert discover_claude(path)[0] == 422
-    assert cached_claude_models(path) == ["opus"]

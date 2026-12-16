@@ -166,3 +166,130 @@ def strip_fence(text: str) -> str:
     stripped = text.strip()
     match = FENCE.fullmatch(stripped)
     return match.group(1).strip() if match else stripped
+
+
+# --- Steps for the Activity feed ---------------------------------------------------------------------------------
+# A step is one thing an agent did: {"kind": "tool" | "say" | "result" | "error", "tool": name, "title": short text,
+# "input": dict, "output": text, "id": the CLI's call id}. A tool's output often arrives later than its call; it
+# comes as {"kind": "output", "id": ..., "output": ...} and the reader joins it to the call.
+
+TEXT_MAX = 1_000_000  # a hard limit per value; the run moves anything over 4,000 characters to a compressed file
+
+
+def _cut(value: Any) -> Any:
+    if isinstance(value, str):
+        return value if len(value) <= TEXT_MAX else value[:TEXT_MAX] + f"\n… ({len(value) - TEXT_MAX} more characters)"
+    if isinstance(value, dict):
+        return {k: _cut(v) for k, v in list(value.items())[:20]}
+    if isinstance(value, list):
+        return [_cut(v) for v in value[:50]]
+    return value
+
+
+def _text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(_text(c.get("text", c.get("content", ""))) if isinstance(c, dict) else str(c) for c in content)
+    return "" if content is None else str(content)
+
+
+def title_of(tool: str, arguments: dict[str, Any]) -> str:
+    target = next((str(arguments[k]) for k in ("file_path", "path", "pattern", "command", "query", "url", "globPattern")
+                   if k in arguments), "")
+    return f"{tool} {' '.join(target.split())}".strip()[:200]
+
+
+OUTSIDE_WORDS = ("create", "update", "move", "delete", "remove", "send", "post", "add", "comment", "archive", "merge",
+                 "close", "edit", "write", "publish", "upload", "assign", "label", "react")
+OUTSIDE_COMMANDS = re.compile(r"\b(git\s+push|gh\s+(pr|issue|release)\s+(create|edit|merge|close|comment)|gh\s+api\b.*-X\s*(POST|PATCH|PUT|DELETE)|curl\b.*-X\s*(POST|PATCH|PUT|DELETE))", re.I)
+
+
+def outside(tool: str, arguments: dict[str, Any]) -> bool:
+    """A step that changes something outside the trail: a connector (MCP) write, or a push or post by command."""
+    name = tool.lower()
+    if name.startswith("mcp__") or name.startswith("mcp_"):
+        action = name.rsplit("__", 1)[-1]
+        return any(word in action for word in OUTSIDE_WORDS)
+    command = str(arguments.get("command", ""))
+    return bool(command and OUTSIDE_COMMANDS.search(command))
+
+
+def tool_step(tool: str, arguments: dict[str, Any], call_id: str = "") -> dict[str, Any]:
+    step = {"kind": "tool", "tool": tool, "title": title_of(tool, arguments), "input": _cut(arguments), "id": call_id}
+    if outside(tool, arguments):
+        step["outside"] = True
+    return step
+
+
+def steps_claude(event: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    message = event.get("message") if isinstance(event.get("message"), dict) else {}
+    if event.get("type") == "assistant":
+        for item in message.get("content", []):
+            if item.get("type") == "tool_use":
+                out.append(tool_step(str(item.get("name")), item.get("input") or {}, str(item.get("id", ""))))
+            elif item.get("type") == "text" and item.get("text", "").strip():
+                out.append({"kind": "say", "title": " ".join(item["text"].split())[:200], "output": _cut(item["text"])})
+    elif event.get("type") == "user":
+        for item in message.get("content", []) if isinstance(message.get("content"), list) else []:
+            if isinstance(item, dict) and item.get("type") == "tool_result":
+                out.append({"kind": "output", "id": str(item.get("tool_use_id", "")), "output": _cut(_text(item.get("content"))),
+                            **({"failed": True} if item.get("is_error") else {})})
+    elif event.get("type") == "result":
+        out.append({"kind": "error" if event.get("is_error") else "result", "title": "finished" if not event.get("is_error") else "failed",
+                    "output": _cut(str(event.get("result", "")))})
+    return out
+
+
+def steps_codex(event: dict[str, Any]) -> list[dict[str, Any]]:
+    item = event.get("item") if isinstance(event.get("item"), dict) else {}
+    kind, what = event.get("type"), item.get("type")
+    call_id = str(item.get("id", ""))
+    if kind == "item.started" and what == "command_execution":
+        return [tool_step("shell", {"command": item.get("command", "")}, call_id)]
+    if kind == "item.completed" and what == "command_execution":
+        return [{"kind": "output", "id": call_id, "output": _cut(str(item.get("aggregated_output", ""))),
+                 **({"failed": True} if item.get("exit_code") not in (0, None) else {})}]
+    if kind == "item.completed" and what == "file_change":
+        paths = [c.get("path", "?") for c in item.get("changes", [])]
+        return [{**tool_step("edit", {"path": ", ".join(paths)}, call_id), "output": "\n".join(f"{c.get('kind', 'change')}: {c.get('path', '?')}" for c in item.get("changes", []))}]
+    if kind == "item.completed" and what == "mcp_tool_call":
+        step = tool_step(f"mcp__{item.get('server', '')}__{item.get('tool', '')}", item.get("arguments") or {}, call_id)
+        return [{**step, "output": _cut(_text((item.get("result") or {}).get("content")))}]
+    if kind == "item.completed" and what == "web_search":
+        return [tool_step("web search", {"query": item.get("query", "")}, call_id)]
+    if kind == "item.completed" and what == "agent_message" and item.get("text", "").strip():
+        return [{"kind": "say", "title": " ".join(item["text"].split())[:200], "output": _cut(item["text"])}]
+    if kind in {"turn.failed", "error"}:
+        return [{"kind": "error", "title": "failed", "output": _cut(str(event.get("error") or event.get("message", "")))}]
+    if kind == "turn.completed":
+        return [{"kind": "result", "title": "finished"}]
+    return []
+
+
+def steps_cursor(event: dict[str, Any]) -> list[dict[str, Any]]:
+    kind = event.get("type")
+    if kind == "tool_call":
+        call = event.get("tool_call", {})
+        name = next((key for key in call if key.endswith("ToolCall")), "tool")
+        body = call.get(name, {}) if isinstance(call.get(name), dict) else {}
+        call_id = str(event.get("call_id", ""))
+        if event.get("subtype") == "started":
+            return [tool_step(name.removesuffix("ToolCall"), body.get("args", {}) or {}, call_id)]
+        if event.get("subtype") == "completed":
+            result = body.get("result", {})
+            return [{"kind": "output", "id": call_id, "output": _cut(json.dumps(result, ensure_ascii=False)[:TEXT_MAX] if not isinstance(result, str) else result)}]
+    if kind == "assistant" and message_text(event).strip():
+        return [{"kind": "say", "title": " ".join(message_text(event).split())[:200], "output": _cut(message_text(event))}]
+    if kind == "result":
+        return [{"kind": "error" if event.get("is_error") else "result", "title": "finished" if not event.get("is_error") else "failed"}]
+    return []
+
+
+STEPS = {"claude": steps_claude, "codex": steps_codex, "cursor": steps_cursor}
+
+
+def steps(cli: str, line: str) -> list[dict[str, Any]]:
+    event = _load(line)
+    return STEPS[cli](event) if event is not None else []

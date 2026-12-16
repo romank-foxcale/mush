@@ -238,6 +238,7 @@ roman = { github = "romank-foxcale" }
 - **Who am I:** `MUSH_ME`, else the musher whose `github` matches `gh` login, else whose name matches `git config user.name`.
 - **Where a change belongs:** the most specific area whose repo and paths match the file, as in `CODEOWNERS`. A file in `backend/db/` belongs to `db`; a file in `backend/api/` belongs to `backend`.
 - **Hierarchy:** an area named with `in` sits under that area. An area with only `repo` sits under the workspace. The workspace lead is `[workspace] lead`, or the only musher.
+- **No lead:** `lead` is optional. An area with no `lead` takes the lead of its parent area, and at the top the workspace lead. When a musher is deleted in `mush ui`, the `lead` of each area they led is removed, and `[workspace] lead` is removed when it names them.
 - **Escalation:** a decision that leaves your area goes to the lead of the parent area. A change to `db` that also touches `backend/api/` needs `a`.
 
 ### What uses it

@@ -47,6 +47,80 @@ def repo_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
             "flows": nodes}
 
 
+def repo_detach(text: str, name: str, users: dict[str, list[str]], base: Path = HERE) -> Result:
+    """Before a forced delete: every block that names the repo goes back to its default. A GitHub start node becomes a
+    manual start, another node and a hook lose `repo`, the repo leaves the `after` of other repos, its gate goes, and its areas (with the areas inside them) go."""
+    from mush.tomledit import HERE, Result, parse_text
+    from mush.ui.forms import run_op
+    from mush.ui.gates import gate_run
+
+    def step(result: Result) -> Result | None:
+        nonlocal text
+        if not result.ok or result.text is None:
+            return result
+        text = result.text
+        return None
+
+    data = parse_text(text).data
+    flows = {f for f, v in data.get("flows", {}).items() if isinstance(v, dict) and isinstance(v.get("nodes"), list)
+             and any(isinstance(n, dict) and n.get("repo") == name for n in v["nodes"])}
+    for flow in sorted(flows):
+        parsed = parse_text(text)
+        spec = copy.deepcopy(parsed.data["flows"][flow])
+        spec["nodes"] = [{k: v for k, v in n.items() if k not in ("on", "repo", "event", "label")}  # the default: manual
+                         if n.get("repo") == name and n.get("on") == "github"
+                         else {k: v for k, v in n.items() if not (k == "repo" and v == name)} for n in spec["nodes"]]
+        if (stop := step(run_op(text, "flows", "edit", flow, {"spec": spec, "comment": parsed.blocks["flows"][flow].comment}, base))):
+            return stop
+    for hook in users["hooks"]:
+        parsed = parse_text(text)
+        spec = {k: v for k, v in parsed.data["hooks"][hook].items() if k != "repo"}
+        if (stop := step(run_op(text, "hooks", "edit", hook, {"spec": spec, "comment": parsed.blocks["hooks"][hook].comment}, base))):
+            return stop
+    if users["gates"] and (stop := step(gate_run(text, "delete", name, {}, base))):
+        return stop
+    for other in users["repos"]:
+        spec = dict(parse_text(text).data["repos"][other])
+        spec["after"] = [a for a in spec.get("after", []) if a != name]
+        if (stop := step(repo_run(text, "edit", other, {"spec": spec}, base))):
+            return stop
+    if users["areas"] and (stop := step(areas_drop(text, users["areas"], base))):
+        return stop
+    return Result(True, 200, [], text, target=name)
+
+
+def areas_drop(text: str, names: list[str], base: Path = HERE) -> Result:
+    """Remove these areas of `[areas]` and the areas inside them (`in`). Nothing is written here."""
+    from mush.tomledit import HERE, _err, parse_text, refuse
+    parsed = parse_text(text)
+    span, found, problem = inline_table(parsed, "areas", "area")
+    if problem:
+        return refuse(422, _err("file", f"the areas cannot be removed here: {problem}"))
+    lines, data = list(parsed.lines), parsed.data
+    areas = data["areas"]
+    gone = set(names)
+    while True:
+        more = {a for a, v in areas.items() if isinstance(v, dict) and v.get("in") in gone} - gone
+        if not more:
+            break
+        gone |= more
+    expected = copy.deepcopy(data)
+    for i in sorted((found[a] for a in gone), reverse=True):
+        del lines[i]
+    for a in gone:
+        del expected["areas"][a]
+    start, end = span
+    end -= len(gone)
+    if not expected["areas"] and all(not l.strip() for l in lines[start + 1:end]):  # no area, no comment: the table goes
+        if end < len(lines) and not lines[end].strip():
+            end += 1
+        elif end == len(lines) and start > 0 and not lines[start - 1].strip():
+            start -= 1
+        del lines[start:end]
+        del expected["areas"]
+    return repo_finish(text, "".join(lines), data, expected, "", base)
+
+
 def repo_table(parsed: EditParsed) -> tuple[tuple[int, int] | None, dict[str, int], str | None]:
     """((header line, line after the table), {repo: its line}, None); or a reason the page cannot edit [repos]."""
     from mush.tomledit import EditParsed
@@ -206,7 +280,12 @@ def repo_run(text: str, op: str, name: str | None, payload: dict[str, Any], base
     if op == "delete":
         users = repo_users(data, name)
         if any(users.values()):
-            return refuse(409, _err(f"repos.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+            if not payload.get("force"):
+                return refuse(409, _err(f"repos.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+            detached = repo_detach(text, name, users, base)
+            if not detached.ok or detached.text is None:
+                return detached
+            return repo_run(detached.text, op, name, {**payload, "force": False}, base)
         i = found[name]
         del lines[i]
         del expected["repos"][name]
@@ -570,9 +649,17 @@ def musher_change(text: str, op: str, name: str, payload: dict[str, Any], base: 
     expected = copy.deepcopy(data)
     i = found[name]
     if op == "delete":
-        blocking = {**users, "workspace": []}  # `[workspace] lead` falls back to the default; it does not block
-        if any(blocking.values()):
-            return refuse(409, _err(f"mushers.{name}", "cannot delete: " + describe_users(blocking), name), users=blocking, target=name)
+        # the leads they hold fall back to the default: an area takes its parent's lead, the workspace its default
+        if any(users.values()) and not payload.get("force"):
+            return refuse(409, _err(f"mushers.{name}", "cannot delete: " + describe_users(users), name), users=users, target=name)
+        if users["flows"]:  # `reviewers` is a list this page does not edit: the user removes the id by hand
+            return refuse(409, _err(f"mushers.{name}", f"cannot delete: remove '{name}' from [flows.pr] reviewers in mush.toml first", name),
+                          users=users, target=name)
+        if users["areas"]:
+            cleared = areas_drop_lead(text, users["areas"], base)
+            if not cleared.ok or cleared.text is None:
+                return cleared
+            return musher_change(cleared.text, op, name, payload, base)
         if users["workspace"]:
             cleared = workspace_change(text, {"lead": ""}, base)
             if not cleared.ok or cleared.text is None:
@@ -623,6 +710,29 @@ def musher_change(text: str, op: str, name: str, payload: dict[str, Any], base: 
     del expected["mushers"][name]
     expected["mushers"][target] = spec
     return repo_finish(text, "".join(lines), data, expected, target, base)
+
+
+def areas_drop_lead(text: str, names: list[str], base: Path = HERE) -> Result:
+    """Remove `lead` from these areas of `[areas]` (one line each). Nothing is written here."""
+    from mush.tomledit import HERE, Result, _err, eol_of, parse_text, refuse, render_inline, split_comment, with_comment
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    span, found, problem = inline_table(parsed, "areas", "area")
+    if problem:
+        return refuse(422, _err("file", f"the area leads cannot be removed here: {problem}"))
+    lines, data = list(parsed.lines), parsed.data
+    expected = copy.deepcopy(data)
+    for area in names:
+        i = found[area]
+        code, comment = split_comment(lines[i].rstrip("\r\n"))
+        m = REPO_LINE.match(code)
+        new = {k: v for k, v in data["areas"][area].items() if k != "lead"}
+        new_code = f"{m['indent']}{area}{m['gap']}={m['gap2']}{render_inline(new, AREA_ORDER)}"
+        trail = code[len(code.rstrip()):]
+        lines[i] = (with_comment(new_code, (len(code), comment)) if comment else new_code + trail) + eol_of(lines[i])
+        expected["areas"][area] = new
+    return repo_finish(text, "".join(lines), data, expected, "", base)
 
 
 LEAD_LINE = re.compile(r'^(?P<pre>[ \t]*lead[ \t]*=[ \t]*)(?P<val>"(?:[^"\\]|\\.)*")(?P<tail>[ \t]*)$')
