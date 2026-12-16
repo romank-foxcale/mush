@@ -383,21 +383,23 @@ def test_back_to_builtin_refusals(live):
     assert path.read_bytes() == before
 
 
-def test_page_has_sources_tab_with_github_sections(live):
+def test_page_menu_splits_setup_into_pages(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
-    assert 'data-tab="gates"' not in page and '>Connections</a>' in page
+    assert 'data-tab="gates"' not in page and '>Connections<' not in page
+    for tab in ('accounts', 'repos', 'sources', 'team', 'hooks'):
+        assert f'data-tab="{tab}"' in page and f'id="tab-{tab}"' in page
     for section in ('sec-github', 'sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
         assert section in page
     assert page.count('id="m-add"') == 1   # one id: the Models button only
 
 
-def test_prompts_and_style_share_a_tab(live):
+def test_reply_style_has_its_own_page(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
-    assert 'data-tab="prompts">Prompts</a>' in page
-    assert 'id="sec-prompts"' in page and 'id="sec-style"' in page
-    assert 'data-tab="style"' not in page
+    assert 'data-tab="prompts"' in page and 'data-tab="style"' in page
+    assert page.index('id="tab-style"') < page.index('id="sec-style"') < page.index('id="tab-accounts"')
+    assert 'id="sec-prompts"' in page
     assert '#p-list { overflow-y:auto;' in page
 
 

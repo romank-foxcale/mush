@@ -93,10 +93,33 @@
   .model-picker select { display:none; position:absolute; z-index:20; top:100%; left:0; width:100%; background:white; }
   .model-picker.open select { display:block; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#eef2ff; color:var(--accent); white-space:nowrap; }
-  nav.tabs { display:flex; gap:2px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); }
-  nav.tabs a { padding:9px 16px; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; margin-bottom:-1px; }
-  nav.tabs a:hover { color:#1d2433; }
-  nav.tabs a.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  /* Left menu in 3 groups; « folds it to icons (kept across reloads). */
+  body { display:grid; grid-template-columns:var(--navw, 210px) minmax(0, 1fr); grid-template-rows:auto 1fr; min-height:100vh; }
+  body.navc { --navw:52px; }
+  header { grid-column:1 / -1; }
+  nav.side { position:sticky; top:0; align-self:start; height:100vh; overflow:auto; background:#fff; border-right:1px solid var(--line); padding:10px 8px; }
+  nav.side .navhead { display:flex; align-items:center; justify-content:space-between; padding:0 4px 8px; border-bottom:1px solid var(--line); margin-bottom:4px; }
+  nav.side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:12px 8px 4px; }
+  nav.side a { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px; color:inherit; text-decoration:none; white-space:nowrap; }
+  nav.side a:hover { background:#f2f4f7; }
+  nav.side a.active { background:#eef2ff; color:var(--accent); font-weight:600; }
+  nav.side a .ic { width:20px; flex:none; text-align:center; color:var(--muted); }
+  nav.side a.active .ic { color:var(--accent); }
+  body.navc nav.side .grp, body.navc nav.side .lbl, body.navc nav.side .navhead .hint { display:none; }
+  body.navc nav.side .navhead { justify-content:center; }
+  body.navc nav.side a { justify-content:center; padding:7px 0; }
+  main { min-width:0; max-width:none; }
+  .phead { display:flex; align-items:baseline; gap:10px; margin:0 0 12px; flex-wrap:wrap; }
+  .phead h2 { margin:0; font-size:18px; }
+  .pvstrip { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .pvs { display:inline-flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:13px; }
+  .pvs > span { display:inline-flex; gap:4px; flex-wrap:wrap; }
+  /* "What is …?" help: a small link that opens a popover. */
+  details.gatehelp { position:relative; display:inline-block; border:0; background:none; padding:0; margin:0 0 8px !important; }
+  details.gatehelp > summary { list-style:none; font-size:12.5px; font-weight:400; color:var(--accent); margin:0; }
+  details.gatehelp > summary::-webkit-details-marker { display:none; }
+  details.gatehelp > summary::before { content:"?"; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-right:6px; border-radius:50%; border:1px solid currentColor; font-size:11px; font-weight:700; }
+  details.gatehelp > .pop { position:absolute; z-index:30; top:24px; left:0; width:min(640px, 80vw); background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.14); padding:10px 14px; }
   .cards2 { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
   .cards2 .card { padding:10px 14px 14px; background:#fff; }
   .cards2 .card h3 { margin:0 0 4px; font-size:14px; }
@@ -373,29 +396,32 @@
     <button type="button" class="devonly" id="dev-pick" title="Select a part of the page and say what must change (Alt+D)">Change UI…</button>
   </span>
 </header>
-<nav class="tabs" id="tabs">
-  <a href="#models" data-tab="models">Models</a>
-  <a href="#agents" data-tab="agents">Agents</a>
-  <a href="#prompts" data-tab="prompts">Prompts</a>
-  <a href="#skills" data-tab="skills">Skills</a>
-  <a href="#repos" data-tab="repos">Connections</a>
-  <a href="#hooks" data-tab="hooks">Hooks</a>
-  <a href="#flow" data-tab="flow">Flow</a>
-  <a href="#activity" data-tab="activity">Activity</a>
+<nav class="side" id="tabs">
+  <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
+  <div class="grp">Work</div>
+  <a href="#activity" data-tab="activity" title="Activity"><span class="ic">▶</span><span class="lbl">Activity</span></a>
+  <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
+  <div class="grp">Library</div>
+  <a href="#agents" data-tab="agents" title="Agents"><span class="ic">✦</span><span class="lbl">Agents</span></a>
+  <a href="#prompts" data-tab="prompts" title="Prompts"><span class="ic">✎</span><span class="lbl">Prompts</span></a>
+  <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
+  <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
+  <a href="#models" data-tab="models" title="Models"><span class="ic">◆</span><span class="lbl">Models</span></a>
+  <div class="grp">Setup</div>
+  <a href="#accounts" data-tab="accounts" title="Accounts"><span class="ic">⚿</span><span class="lbl">Accounts</span></a>
+  <a href="#repos" data-tab="repos" title="Repos and gates"><span class="ic">⎇</span><span class="lbl">Repos and gates</span></a>
+  <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
+  <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
+  <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
 </nav>
 <main>
   <div id="banner"></div>
 
-  <section class="tab" id="tab-models">
-    <div class="cards2" id="provider-cards">
-      <div class="card">
-        <div class="top"><h3>Subscriptions</h3><button type="button" class="small" data-goto="subs">Add</button></div>
-        <div id="pv-subs-short" class="hint">Checking…</div>
-      </div>
-      <div class="card">
-        <div class="top"><h3>API</h3><button type="button" class="small" data-goto="apis">Add</button></div>
-        <div id="pv-apis-short" class="hint">Checking…</div>
-      </div>
+  <section class="tab hidden" id="tab-models">
+    <div class="phead"><h2>Models</h2><span class="hint">The models the agents use</span></div>
+    <div class="pvstrip" id="provider-cards">
+      <span class="pvs"><b>Subscriptions</b> <span id="pv-subs-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="subs">Add</button></span>
+      <span class="pvs"><b>API</b> <span id="pv-apis-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="apis">Add</button></span>
     </div>
     <div class="bar">
       <span class="hint" id="m-count"></span>
@@ -415,6 +441,7 @@
   </section>
 
   <section class="tab hidden" id="tab-agents">
+    <div class="phead"><h2>Agents</h2><span class="hint">Prompt, skills, tools and default model of each agent</span></div>
     <div class="bar">
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
@@ -432,20 +459,8 @@
   </section>
 
   <section class="tab hidden" id="tab-prompts">
-    <details class="sec" id="sec-style" data-key="sec-style">
-      <summary>Reply Style</summary>
-      <div class="bar">
-        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
-        <button class="primary" id="s-save">Save style</button>
-      </div>
-      <div class="cards2" id="s-cards"></div>
-      <details class="pv" data-key="s-saved">
-        <summary>[style] as saved</summary>
-        <pre id="s-saved"></pre>
-      </details>
-    </details>
-    <details class="sec" id="sec-prompts" data-key="sec-prompts" open>
-      <summary>Prompts</summary>
+    <div class="phead"><h2>Prompts</h2></div>
+    <div id="sec-prompts">
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
       <button type="button" id="p-guide">Prompt-writing guide</button>
@@ -462,10 +477,11 @@
         <div class="panel" id="p-main"><div class="hint">Select a prompt.</div></div>
       </div>
     </div>
-    </details>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-skills">
+    <div class="phead"><h2>Skills</h2><span class="hint">The skills this project uses</span></div>
     <div class="bar">
       <span class="row" style="margin:0"><input type="text" id="k-filter" placeholder="Filter skills…" style="width:220px"><select id="k-use" title="Show skills by use in this project" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used in project</option><option value="unused">Not used</option></select> <span class="hint" id="k-count"></span></span>
       <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button><button class="devonly" id="k-newdev" title="Dev mode: a new built-in skill in mush/roles/skills/">+ New built-in skill (dev)</button></span>
@@ -479,46 +495,21 @@
   </section>
 
   <section class="tab hidden" id="tab-repos">
-    <details class="sec" id="sec-providers" data-key="sec-providers" open><summary>Providers</summary>
-      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
-        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
-        <table>
-          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
-          <tbody id="pv-subs"></tbody>
-        </table>
-        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
-      </details>
-      <details class="sec" id="sec-apis" open><summary>APIs</summary>
-        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
-        <table>
-          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
-          <tbody id="pv-apis"></tbody>
-        </table>
-        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
-      </details>
-    </details>
-    <details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
-      <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
-    </details>
-    <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
-      <div id="sources-slack"></div>
-    </details>
-    <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
-      <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
-    </details>
-    <details class="sec" id="sec-github" data-key="sec-github" open>
-      <summary>GitHub</summary>
+    <div class="phead"><h2>Repos and gates</h2><span class="hint">The code mush works on, and the checks that prove it works</span></div>
+    <div id="sec-github">
     <details class="sec" id="sec-repos" data-key="sec-repos" open>
       <summary>Repos</summary>
         <details class="panel gatehelp" style="margin-bottom:12px">
           <summary>What is a repo here?</summary>
+<div class="pop">
           <ul class="help">
             <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
             <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
             <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
             <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
             <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
-          </ul>
+          </ul></div>
+
         </details>
         <div class="bar">
           <span class="hint" id="r-count"></span>
@@ -541,6 +532,7 @@
       <summary>Gates</summary>
         <details class="panel gatehelp" style="margin-bottom:12px">
           <summary>What is a gate?</summary>
+<div class="pop">
           <svg class="gdiagram" viewBox="0 0 610 150" role="img" aria-label="Agent writes code, the gate runs the checks. A pass gets a stamp and then a push. A fail goes back to the writer.">
             <defs>
               <marker id="gar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z"/></marker>
@@ -570,7 +562,8 @@
             <li>A pass is cached. mush does not run the same gate again on the same tree (except env none).</li>
             <li>In a flow, connect a Gate node after the writer. A failure stops the flow.</li>
             <li><code>mush check</code> runs the gates. This tab only sets them up.</li>
-          </ul>
+          </ul></div>
+
         </details>
         <div class="bar">
           <span class="hint" id="g-count"></span>
@@ -592,18 +585,73 @@
         </details>
   
     </details>
+    </div>
+      </section>
+
+  <section class="tab hidden" id="tab-style">
+    <div class="phead"><h2>Reply style</h2><span class="hint">How the agents write their replies</span></div>
+<div id="sec-style">
+      <div class="bar">
+        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
+        <button class="primary" id="s-save">Save style</button>
+      </div>
+      <div class="cards2" id="s-cards"></div>
+      <details class="pv" data-key="s-saved">
+        <summary>[style] as saved</summary>
+        <pre id="s-saved"></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-accounts">
+    <div class="phead"><h2>Accounts</h2><span class="hint">How mush signs in to the model providers</span></div>
+<div id="sec-providers">
+      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
+        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
+        <table>
+          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
+          <tbody id="pv-subs"></tbody>
+        </table>
+        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
+      </details>
+      <details class="sec" id="sec-apis" open><summary>APIs</summary>
+        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
+        <table>
+          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
+          <tbody id="pv-apis"></tbody>
+        </table>
+        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-sources">
+    <div class="phead"><h2>Sources</h2><span class="hint">Where tasks come from</span></div>
+<details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
+      <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
     </details>
-    <details class="sec" id="sec-mushers" data-key="sec-mushers">
-      <summary>Mushers</summary>
+    <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
+      <div id="sources-slack"></div>
+    </details>
+    <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
+      <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
+    </details>
+      </section>
+
+  <section class="tab hidden" id="tab-team">
+    <div class="phead"><h2>Team</h2><span class="hint">The people on the team</span></div>
+<div id="sec-mushers">
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is a musher?</summary>
+<div class="pop">
       <ul class="help">
         <li>A musher is a person on the team. The id is the name other blocks use: <code>[areas]</code> leads and <code>[workspace] lead</code>.</li>
         <li>The GitHub login matches PR authors and reviewers to the musher. It is optional.</li>
         <li>The lead of an area approves plans and reviews for it. A repo takes its lead from its whole-repo area (set it in the Repos section).</li>
         <li>The workspace lead decides for any area that has no lead of its own. With one musher and no setting, that musher is the workspace lead.</li>
         <li>A musher cannot be deleted or renamed while an area, <code>[workspace]</code> or the PR reviewers name them.</li>
-      </ul>
+      </ul></div>
+
     </details>
     <div class="bar">
       <span class="hint" id="mu-count"></span>
@@ -630,12 +678,14 @@
       <summary>[workspace] and [mushers] as saved</summary>
       <pre id="mu-saved"></pre>
     </details>
-    </details>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-hooks">
+    <div class="phead"><h2>Hooks</h2><span class="hint">Commands mush runs at a point in a flow</span></div>
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is a hook?</summary>
+<div class="pop">
       <ul class="help">
         <li>A hook is a command that mush runs at a point you choose in a flow.</li>
         <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
@@ -644,7 +694,8 @@
         <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
         <li>Hooks run on your machine with your permissions: only add commands you trust.</li>
         <li>This tab only sets hooks up. mush does not run them yet.</li>
-      </ul>
+      </ul></div>
+
     </details>
     <div class="bar">
       <span class="hint" id="h-count"></span>
@@ -663,6 +714,7 @@
   </section>
 
   <section class="tab hidden" id="tab-activity">
+    <div class="phead"><h2>Activity</h2><span class="hint">The runs of this workspace</span></div>
     <div class="act-mock hidden" id="act-old">This run is older than the Activity feed: it shows the mush steps only, not each agent step.</div>
     <div class="act-wrap" id="act-wrap">
       <div class="act-panel act-runs-panel">
@@ -689,6 +741,7 @@
 
 
   <section class="tab hidden" id="tab-flow">
+    <div class="phead"><h2>Flows</h2><span class="hint">The steps of each flow</span></div>
     <div class="bar">
       <span>
         <select id="f-select" style="width:auto"></select>
@@ -2118,7 +2171,7 @@ function entryView(init, onchange) {
   const wLogin = field("login", login, "login", "(optional: path to the CLI's login file)");
   const wEffort = field("Effort", effort, "effort");
   const root = el("div", {},
-    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Connections)"),
+    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Accounts)"),
     field("Model", el("div", {}, model, names), "model"), example,
     field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
     field("Timeout", timeout, "timeout", "(seconds; default 900)"));
@@ -5685,16 +5738,18 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {gates: "repos", mushers: "repos", providers: "repos", style: "prompts"};
+const TAB_OF = {gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
+let CUR_TAB = "";
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : links[0].dataset.tab;
+  CUR_TAB = tab;
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
-  if (target && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
+  if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
@@ -5983,14 +6038,27 @@ $("#act-runs-toggle").addEventListener("click", () => {
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
 let actLoaded = false;
 function activityShown() {   // load when the tab opens; refresh the run list each 10 s while it is open
-  if (location.hash !== "#activity") return;
-  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (location.hash === "#activity") loadRuns(); }, 10000); }
+  if (CUR_TAB !== "activity") return;
+  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (CUR_TAB === "activity") loadRuns(); }, 10000); }
 }
+window.addEventListener("hashchange", showTab);
+showTab();
 window.addEventListener("hashchange", activityShown);
 activityShown();
 
-window.addEventListener("hashchange", showTab);
-showTab();
+// The left menu folds to icons; the choice is kept across reloads.
+function foldNav(closed) {
+  document.body.classList.toggle("navc", closed);
+  $("#nav-toggle").textContent = closed ? "»" : "«";
+  $("#nav-toggle").title = closed ? "Open the menu" : "Fold the menu";
+  localStorage.setItem("nav-closed", closed ? "1" : "");
+}
+$("#nav-toggle").addEventListener("click", () => foldNav(!document.body.classList.contains("navc")));
+foldNav(!!localStorage.getItem("nav-closed"));
+// A "What is …?" popover closes on a click outside it.
+document.addEventListener("click", (ev) => {
+  for (const d of document.querySelectorAll("details.gatehelp[open]")) if (!d.contains(ev.target)) d.open = false;
+});
 
 // Live reload: when server.py or index.html changes, the page loads again.
 let shownVersion = null;
@@ -6122,7 +6190,7 @@ const textOf = (n, k) => ((n.innerText || n.textContent || "") + "").replace(/\s
 function placeOf(n) {    // where the element sits: the tab, the dialog, the section and the card around it
   const dlg = n.closest("dialog"), sec = n.closest("details.sec"), card = n.closest(".card, .panel");
   return {
-    tab: location.hash || "#models",
+    tab: "#" + CUR_TAB,
     dialog: dlg ? {id: dlg.id, title: textOf(dlg.querySelector("h3") || dlg, 80)} : undefined,
     section: sec ? textOf(sec.querySelector("summary") || sec, 80) : undefined,
     card: card ? textOf(card.querySelector("h3, .ph, .nm") || card, 80) : undefined,
@@ -6198,7 +6266,7 @@ function devAsk(target) {
     if (!text.value.trim()) return;
     localStorage.setItem("mush-dev-agent", agent.value);
     const res = await api("POST", "/api/dev/change", {comment: text.value, agent: agent.value, target,
-      page: location.hash || "#models", viewport: {width: innerWidth, height: innerHeight}});
+      page: "#" + CUR_TAB, viewport: {width: innerWidth, height: innerHeight}});
     if (!res.ok) { err.textContent = (res.errors || []).map(message).join("; "); return; }
     DEV = res; devStop(); devPanel(true);
   };
