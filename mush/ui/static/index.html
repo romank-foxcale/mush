@@ -114,6 +114,21 @@
   .pvstrip { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
   .pvs { display:inline-flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 10px; font-size:13px; }
   .pvs > span { display:inline-flex; gap:4px; flex-wrap:wrap; }
+  /* List + detail: the agent and skill windows sit next to their list, not over the page. */
+  .split { display:grid; grid-template-columns:minmax(360px, 40%) minmax(0, 1fr); gap:14px; align-items:start; }
+  .splitl { min-width:0; overflow-x:auto; }
+  #a-list td.actions { white-space:normal; }
+  #a-list td.actions button { padding:1px 8px; margin:1px 0; }
+  .dock { position:sticky; top:12px; min-width:0; max-height:calc(100vh - 24px); overflow:auto; }
+  .dock:has(dialog[open]) > .dock-empty { display:none; }
+  .dock-empty { padding:18px; text-align:center; }
+  dialog.docked { position:static; display:none; width:auto !important; max-width:none; max-height:none; margin:0; border:1px solid var(--line); border-radius:8px; }
+  dialog.docked[open] { display:block; }
+  dialog.docked .dlg > div > div { max-height:none !important; }
+  table.dlist tr.sel td { background:#eef2ff; }
+  table.dlist tbody tr:not(:has(th)) { cursor:pointer; }
+  #a-list th:nth-child(n+4):nth-child(-n+7), #a-list td:nth-child(n+4):nth-child(-n+7) { display:none; }
+  #k-list th:nth-child(3), #k-list td:nth-child(3) { display:none; }
   /* "What is …?" help: a small link that opens a popover. */
   details.gatehelp { position:relative; display:inline-block; border:0; background:none; padding:0; margin:0 0 8px !important; }
   details.gatehelp > summary { list-style:none; font-size:12.5px; font-weight:400; color:var(--accent); margin:0; }
@@ -446,7 +461,9 @@
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
     </div>
-    <table>
+    <div class="split">
+    <div class="splitl">
+    <table class="dlist" id="a-list">
       <thead><tr>
         <th>Name</th><th>Prompt</th><th>Skills</th><th>Jobs</th><th>Tools</th><th>Reply style</th><th>Comment</th><th></th>
       </tr></thead>
@@ -456,6 +473,9 @@
       <summary>[agents] as saved</summary>
       <pre id="a-saved"></pre>
     </details>
+    </div>
+    <div class="dock" id="a-dock"><div class="panel dock-empty hint">Select an agent to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-prompts">
@@ -488,10 +508,15 @@
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
-    <table id="k-list">
+    <div class="split">
+    <div class="splitl">
+    <table id="k-list" class="dlist">
       <thead><tr><th scope="col">Use</th><th scope="col">Skill</th><th scope="col">Description</th><th scope="col">Agents</th><th scope="col"></th></tr></thead>
       <tbody id="k-rows"></tbody>
     </table>
+    </div>
+    <div class="dock" id="k-dock"><div class="panel dock-empty hint">Select a skill to see it here.</div></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-repos">
@@ -1869,6 +1894,17 @@ function setViewMode(dlg, on, reason = "") {
   line.classList.toggle("hidden", !(on && reason));
 }
 const isEditing = (dlg) => !dlg.querySelector(".eonly").classList.contains("hidden");
+// A docked dialog shows inside the page (non-modal) next to its list. showModal() opens it in place.
+function dockDialog(dlg, host) {
+  host.append(dlg);
+  dlg.classList.add("docked");
+  dlg.showModal = () => { const y = scrollY; dlg.show(); scrollTo(scrollX, y); host.scrollTop = 0; };
+}
+// Before another row opens in a docked window: ask if the open one has unsaved edits.
+function leaveDock(dlg, dirty) {
+  return !(dlg.open && isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost."));
+}
+let aSel = "", kSel = "";
 function guardClose(dlg, dirty) {   // Esc in edit mode with unsaved edits: ask first
   dlg.addEventListener("cancel", (ev) => {
     if (isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost.")) ev.preventDefault();
@@ -2434,7 +2470,9 @@ function renderAgents() {
     if (!group.length) groupRows.push(el("tr", {}, el("td", {colspan: "8", class: "hint", text: "No agents."})));
     for (const a of group) {
     const s = a.spec;
-    groupRows.push(el("tr", {},
+    const openRow = () => { if (!leaveDock($("#adlg"), () => JSON.stringify(acollect()) !== asnap)) return; aSel = a.name; markSel("#a-rows", a.name); openAgent("edit", a.name, true, !!a.builtin); };
+    groupRows.push(el("tr", {"data-name": a.name, class: a.name === aSel ? "sel" : "",
+      onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
       el("td", {class: "mono", text: a.name},
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
@@ -2445,7 +2483,6 @@ function renderAgents() {
       el("td", {class: "mono", text: s.style === "user" ? "agent to person" : "agent to agent"}),
       el("td", {class: "muted", text: a.comment}),
       el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openAgent("edit", a.name, true, !!a.builtin)}), " ",
         el("button", {text: "Diagnostics", onclick: () => openAgentDesign(a, "agent-review")}), " ",
         el("button", {text: "Test", onclick: () => openAgentDesign(a, "agent-evaluate")}), " ",
         a.builtin ? "" : el("button", {class: "danger", text: "Delete", onclick: () => remove("agents", a.name, "agent")}))));
@@ -2940,15 +2977,23 @@ function kRow(k) {
   const label = k.hidden_by ? "Hidden by " + k.hidden_by : (location || k.ref);
   const actions = el("td", {class: "actions"});
   if (!k.hidden_by) {
-    actions.append(el("button", {type: "button", text: "View", onclick: () => openSkill(k.ref)}));
+    actions.append(el("button", {type: "button", text: "View", onclick: () => openSkillRow(k.ref)}));
     if (k.source === "project") actions.append(" ", el("button", {type: "button", class: "danger", text: "Delete", onclick: () => deleteSkill(k)}));
   }
-  return el("tr", {}, el("td", {}, box),
+  return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "",
+      onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
     el("td", {class: "mono"}, el("div", {text: k.name}), el("div", {class: "hint", text: label, title: k.ref})),
     el("td", {text: k.description || ""}),
     el("td", {class: "muted", text: k.users.length ? k.users.join(", ") : "Not used"}), actions);
 }
 
+function markSel(tbody, name) {
+  for (const tr of document.querySelectorAll(tbody + " tr[data-name]")) tr.classList.toggle("sel", tr.dataset.name === name);
+}
+function openSkillRow(ref) {
+  if (!leaveDock($("#skdlg"), skDirty)) return;
+  kSel = ref; markSel("#k-rows", ref); openSkill(ref);
+}
 let skcur = null;
 // View first: the text is read-only. Edit makes it editable. A project skill is saved in place; a Mush or Global skill
 // is saved as a project copy (<skill>-<project>-adapted) and the original stays unchanged.
@@ -6045,6 +6090,10 @@ window.addEventListener("hashchange", showTab);
 showTab();
 window.addEventListener("hashchange", activityShown);
 activityShown();
+
+dockDialog($("#adlg"), $("#a-dock"));
+dockDialog($("#skdlg"), $("#k-dock"));
+for (const d of [$("#adlg"), $("#skdlg")]) d.addEventListener("close", () => { if (d.id === "adlg") { aSel = ""; markSel("#a-rows", ""); } else { kSel = ""; markSel("#k-rows", ""); } });
 
 // The left menu folds to icons; the choice is kept across reloads.
 function foldNav(closed) {
