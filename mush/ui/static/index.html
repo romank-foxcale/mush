@@ -315,6 +315,7 @@
   .act-detail h3 { font-size:16px; margin:0 0 10px; }
   .act-detail pre { font-size:13px; line-height:1.5; white-space:pre-wrap; word-break:break-word; max-height:none; padding:10px 12px; }
   .act-detail .sect { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin:14px 0 4px; }
+  .act-detail .md { max-height:none; }
   .act-detail .diff-add { color:var(--ok); display:block; }
   .act-detail .diff-del { color:var(--bad); display:block; }
   .act-kv { display:grid; grid-template-columns: 70px 1fr; gap:4px 10px; font-size:13px; margin-bottom:4px; }
@@ -5926,13 +5927,30 @@ function renderStep() {
     ...(diffText ? [el("div", {class: "sect", text: "Change"}), el("pre", {}, ...diffText.split("\n").map((l) =>
       el("span", {class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "", text: l || " "})))] : []),
     ...(input && !diffText ? [el("div", {class: "sect", text: "Input"}), el("pre", {text: JSON.stringify(input, null, 2)})] : []),
-    ...(s.output ? [el("div", {class: "sect", text: s.failed ? "Result (failed)" : "Result"}), el("pre", {text: s.output})] :
+    ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
       s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
     el("div", {class: "row", style: "margin-top:12px"},
       el("button", {type: "button", class: "primary", text: "🌿 Branch from here", disabled: true,
         title: "Coming next: start a new run from this step"}),
       el("button", {type: "button", text: drift ? "Unmark drift" : "Mark as drift", onclick: () => markDrift(s.n, !drift)})));
 }
+
+// Result as Markdown or as plain text. Agent text opens as Markdown; tool output (files, command logs) as text.
+const actMd = {say: localStorage.getItem("act-md-say") !== "0", tool: localStorage.getItem("act-md-tool") === "1"};
+const actMdKey = (s) => (s.kind === "tool" ? "tool" : "say");
+function actResult(s) {
+  if (!actMd[actMdKey(s)]) return el("pre", {text: s.output});
+  const box = el("div", {class: "md"});
+  box.innerHTML = mdRender(s.output);
+  return box;
+}
+function actShowBar(s) {
+  const key = actMdKey(s), set = (on) => { actMd[key] = on; localStorage.setItem("act-md-" + key, on ? "1" : "0"); renderStep(); };
+  return el("span", {class: "seg", style: "margin-left:10px; text-transform:none; letter-spacing:0; font-weight:400"},
+    el("button", {type: "button", class: "small" + (actMd[key] ? " on" : ""), text: "Preview", onclick: () => set(true)}),
+    el("button", {type: "button", class: "small" + (actMd[key] ? "" : " on"), text: "Text", onclick: () => set(false)}));
+}
+$("#act-detail").addEventListener("click", (e) => { if (e.target.closest(".md a[data-file]")) e.preventDefault(); });
 
 async function markDrift(n, drift) {
   const res = await api("POST", "/api/runs/" + encodeURIComponent(ACT.open) + "/mark", {n, drift});
