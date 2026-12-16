@@ -453,6 +453,7 @@
     <div class="pgrid">
       <div class="panel plist">
         <div class="row"><input type="text" id="p-newname" placeholder="new-prompt-name"><button class="primary" id="p-new">+ New</button></div>
+        <div class="row devonly"><button id="p-newdev" title="Dev mode: a new built-in prompt in mush/roles/">+ New built-in (dev)</button></div>
         <div class="row"><input type="text" id="p-filter" placeholder="Filter prompts…" style="flex:1"><select id="p-used" title="Show prompts by use" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used</option><option value="unused">Not used</option></select></div>
         <div id="p-list"></div>
       </div>
@@ -467,7 +468,7 @@
   <section class="tab hidden" id="tab-skills">
     <div class="bar">
       <span class="row" style="margin:0"><input type="text" id="k-filter" placeholder="Filter skills…" style="width:220px"><select id="k-use" title="Show skills by use in this project" style="width:auto;flex:none"><option value="all">All</option><option value="used">Used in project</option><option value="unused">Not used</option></select> <span class="hint" id="k-count"></span></span>
-      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button></span>
+      <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button><button class="devonly" id="k-newdev" title="Dev mode: a new built-in skill in mush/roles/skills/">+ New built-in skill (dev)</button></span>
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
     <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
@@ -692,6 +693,7 @@
       <span>
         <select id="f-select" style="width:auto"></select>
         <button id="f-new">New flow</button>
+        <button id="f-newdev" class="devonly" title="Dev mode: a new built-in flow in mush/flows/builtin/; it runs as `mush <name>`">New built-in flow (dev)</button>
         <button class="danger" id="f-delete">Delete flow</button>
         <button id="f-customize" class="primary hidden">Edit</button>
         <button id="f-dev" class="devonly hidden" title="Dev mode: edit mush/flows/builtin/<flow>.toml itself">Edit source (dev)</button>
@@ -1253,6 +1255,7 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 let S = null;            // the state from the server
+let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 const OTHER = "__other__";
 
 async function api(method, url, body) {
@@ -4529,21 +4532,26 @@ function openFlow(name) {
   drawFlow(); flowChanged(false);
 }
 
+// A built-in flow is read-only, except in dev mode: then the canvas saves mush/flows/builtin/<name>.toml itself.
+const fro = () => !!(F && F.builtin && !(DEV && DEV.on));
+const fdev = () => !!(F && F.builtin && DEV && DEV.on);
 // The mode bar above the canvas: read-only built-in, customized built-in, or nothing (a flow of your own).
 function paintMode() {
-  const ro = !!(F && F.builtin), custom = !!(F && F.customized && !F.isNew);
+  const ro = fro(), custom = !!(F && F.customized && !F.isNew);
   $("#f-mode").classList.toggle("hidden", !custom);
   $("#f-mode").classList.toggle("custom", custom);
-  $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "." : "";
+  $("#f-mode").classList.toggle("hidden", !custom && !fdev());
+  $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "."
+    : fdev() ? "Dev mode: Save writes mush/flows/builtin/" + F.name + ".toml in the mush source." : "";
   $("#f-customize").classList.toggle("hidden", !ro);
-  $("#f-dev").classList.toggle("hidden", !ro);
+  $("#f-dev").classList.toggle("hidden", !(F && F.builtin));
   $("#f-cancel-edit").classList.toggle("hidden", !(F && F.adaptedFrom));
   $("#f-save").classList.toggle("hidden", ro);
   $("#f-back").classList.toggle("hidden", !custom);
   const running = custom ? (S.active_runs || []).filter((r) => r.flow === F.name) : [];
   $("#f-back").disabled = running.length > 0;
   $("#f-back").title = running.length ? "A run of this flow is " + running[0].status + ". Finish or stop it first." : "Remove the changes and use the built-in flow again.";
-  $("#f-delete").disabled = !F || ro || custom;
+  $("#f-delete").disabled = !F || ro || custom || !!F.builtin;
   $("#f-delete").title = custom ? "Use Back to built-in" : "";
   $("#f-palette").style.pointerEvents = ro ? "none" : "";
   $("#f-palette").style.opacity = ro ? ".5" : "";
@@ -4555,7 +4563,7 @@ function renderPalette() {
   pal.replaceChildren();
   const item = (label, payload) => {
     const d = el("div", {class: "pal", draggable: "true", text: label});
-    d.addEventListener("dragstart", (e) => { if (F && F.builtin) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
+    d.addEventListener("dragstart", (e) => { if (fro()) { e.preventDefault(); return; } e.dataTransfer.setData("text/plain", JSON.stringify(payload)); });
     return d;
   };
   // A collapsible section; its open/closed state is kept across reloads.
@@ -4671,7 +4679,7 @@ function freeSpot(n, x, y) {
 
 canvas.addEventListener("drop", (e) => {
   e.preventDefault();
-  if (!F || F.builtin) return;
+  if (!F || fro()) return;
   let p; try { p = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
   if (p.kind === "start" && F.nodes.some((n) => "start" in n)) { flowMessage("The flow has a Start node already."); return; }
   const at = pt(e), x = clampX(snap(at.x - NW / 2)), y = clampY(snap(at.y - NH / 2));
@@ -4700,7 +4708,7 @@ function edgePath(a, b, e) {
 
 // The yes/no of an edge from an If node flips on a click. With two arrows out, the other one takes the old value.
 function flipWhen(e) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   const old = e.when, now = old === "yes" ? "no" : "yes";
   if (F.edges.filter((x) => x.from === e.from).length === 2)
     for (const x of F.edges) if (x !== e && x.from === e.from && x.when === now) x.when = old;
@@ -4865,7 +4873,7 @@ function drawFlow() {
 canvas.addEventListener("pointerdown", () => { if (fsel) { fsel = null; drawFlow(); } clearSettings(); });
 
 function nodeDown(ev, n) {
-  if (F && F.builtin) { ev.stopPropagation(); openSettings(n.id); return; }
+  if (fro()) { ev.stopPropagation(); openSettings(n.id); return; }
   ev.stopPropagation();
   ev.preventDefault();
   const start = pt(ev);
@@ -4930,7 +4938,7 @@ function keepReason(id) {
   return "";
 }
 function removeNode(id) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   if (!F) return;
   const why = keepReason(id);
   if (why) { flowMessage(why); return; }
@@ -4945,7 +4953,7 @@ function removeNode(id) {
 // Pull an arrow: its end leaves the node and follows the mouse. Let go on another node: the arrow
 // now ends there. Let go anywhere else: the arrow is ripped off and removed. A click only selects it.
 function edgeDown(ev, e, i) {
-  if (F && F.builtin) return;
+  if (fro()) return;
   ev.stopPropagation(); ev.preventDefault();
   const start = pt(ev);
   let moved = false;
@@ -4971,13 +4979,13 @@ function edgeDown(ev, e, i) {
   drawFlow();
 }
 function removeEdge(i) {
-  if (!F || F.builtin) return;
+  if (!F || fro()) return;
   F.edges.splice(i, 1);
   fsel = null;
   flowChanged(true); drawFlow();
 }
 function removeSelected() {
-  if (F && F.builtin) return;
+  if (fro()) return;
   if (!F || !fsel) return;
   if (fsel.type === "node") { removeNode(fsel.id); return; }
   F.edges.splice(fsel.index, 1);
@@ -5470,9 +5478,9 @@ function openSettings(id) {
   }
   $("#npanel").classList.remove("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
-  if (F.builtin) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
-  $("#n-apply").disabled = !!F.builtin;
-  $("#n-delete").disabled = !!F.builtin;
+  if (fro()) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
+  $("#n-apply").disabled = fro();
+  $("#n-delete").disabled = fro();
 }
 
 // The check errors of the flow that name this node (the last dry run), plus a message of the window itself.
@@ -5487,7 +5495,7 @@ function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#
 
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
-  if (!NS || F.builtin) return;
+  if (!NS || fro()) return;
   const n = nodeById(NS.id), got = NS.collect();
   if (typeof got === "string") { showNodeErrors(got); return; }
   if (got.__fix) {   // the arrows of an Ask node follow its options; ask first when an arrow would go
@@ -5517,12 +5525,12 @@ function flowChanged(dirty) {
   clearTimeout(ftimer);
   fok = false; $("#f-save").disabled = true;
   if (!F) { $("#flow-errors").replaceChildren(); return; }
-  if (F.builtin) { $("#flow-errors").replaceChildren(); return; }
+  if (fro()) { $("#flow-errors").replaceChildren(); return; }
   ftimer = setTimeout(flowDry, 250);
 }
 async function flowDry() {
   const mine = ++fseq;
-  const res = await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), comment: F.comment || "", base: S.base});
+  const res = fdev() ? await api("PUT", "/api/dev/flow", {name: F.name, spec: flowSpec(), dry: true}) : await api(F.isNew ? "POST" : "PUT", ftarget() + "?dry=1", {name: F.name, new_name: F.name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (mine !== fseq) return;
   const errs = res.errors || [];
   ferrs = errs;
@@ -5580,6 +5588,13 @@ $("#f-delete").addEventListener("click", async () => {
 });
 $("#f-save").addEventListener("click", async () => {
   if (!fok) return;
+  if (fdev()) {
+    const name = F.name, res = await api("PUT", "/api/dev/flow", {name, spec: flowSpec()});
+    if (!res.ok) { $("#flow-errors").replaceChildren(el("div", {class: "banner bad"}, el("ul", {}, ...(res.errors || []).map((e) => el("li", {text: message(e)}))))); return; }
+    fdirty = false; F = null; await load(); $("#f-select").value = name; openFlow(name);
+    banner("ok", "Saved " + res.file + " in the mush source.");
+    return;
+  }
   const name = F.name, res = await api(F.isNew ? "POST" : "PUT", ftarget(), {name, new_name: name, spec: flowSpec(), comment: F.comment || "", base: S.base});
   if (res.ok) {
     S = res.state; fdirty = false; F = null; render(); $("#f-select").value = name; openFlow(name);
@@ -5992,7 +6007,6 @@ setInterval(async () => {
 // save the built-in skills, prompts, styles and flows in the mush source, and starts the picker: select an element or
 // an area of this page, write what must change, and a subscription CLI (claude or codex) changes the mush source.
 // =====================================================================================================
-let DEV = null;          // GET /api/dev
 let devcur = null;       // {kind, name, file, text, after} of the source dialog
 async function devInfo() {
   DEV = await (await fetch("/api/dev")).json().catch(() => null);
@@ -6004,6 +6018,7 @@ function devPaint() {
   $("#dev-on").checked = on;
   $("#devbar").classList.toggle("hidden", !(DEV && DEV.available));
   devPanel();
+  if (typeof F !== "undefined" && F && F.builtin) { paintMode(); drawFlow(); flowChanged(fdirty); }
 }
 async function devSet(on) {
   const res = await api("POST", "/api/dev/mode", {on});
@@ -6018,6 +6033,30 @@ $("#dev-on").addEventListener("change", (e) => devSet(e.target.checked));
   if (DEV && DEV.available && !DEV.on && localStorage.getItem("mush-dev") === "1") await devSet(true);
   else devPaint();
 })();
+
+// ---- new built-ins: a skill, a prompt or a flow in the mush package
+async function devNew(kind, name) {
+  name = (name || "").trim();
+  if (!name) return null;
+  const res = await api("POST", "/api/dev/new", {kind, name});
+  if (!res.ok) { banner("bad", "Not added:", (res.errors || []).map(message)); return null; }
+  await load();
+  banner("ok", "Added " + res.file + " to the mush source.");
+  return res;
+}
+$("#k-newdev").addEventListener("click", async () => {
+  const name = prompt("Name of the new built-in skill (lowercase letters, digits and -):", "");
+  if (await devNew("skill", name)) { drawSkillList(); openSkill(name.trim(), true); }
+});
+$("#p-newdev").addEventListener("click", async () => {
+  const name = $("#p-newname").value.trim() || prompt("Name of the new built-in prompt (letters, digits, - and _):", "");
+  if (await devNew("role", name)) { $("#p-newname").value = ""; await selectPrompt("builtin:" + name.trim()); devEdit("role", name.trim(), null, drawPrompt); }
+});
+$("#f-newdev").addEventListener("click", async () => {
+  if (fdirty && !confirm("Drop the changes that are not saved?")) return;
+  const name = prompt("Name of the new built-in flow. It runs as `mush <name>`:", "");
+  if (await devNew("flow", name)) { fdirty = false; F = null; render(); $("#f-select").value = name.trim(); openFlow(name.trim()); }
+});
 
 // ---- the source dialog
 async function devEdit(kind, name, file, after) {

@@ -570,6 +570,7 @@ def main(argv: list[str] | None = None) -> int:
         names = tuple(name for name, value in configured.items() if isinstance(value, dict) and 'nodes' in value)
     except (OSError, ValueError, AttributeError):
         names = ()
+    names = names + tuple(n for n in cfg.builtin_flows() if n not in FLOW_VERBS and n not in names)  # built-ins added in dev mode
     args = parser(names).parse_args(argv)
     if args.verb == "ui":
         from mush.ui.server import run
@@ -692,7 +693,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return plugin_command(config, "threads", args)
     if args.verb == "review":
         return review_command(config, args)
-    if args.verb not in VERBS and args.verb in config.data.get('flows', {}) and hasattr(args, 'resume'):
+    if args.verb not in VERBS and (args.verb in config.data.get('flows', {}) or args.verb in cfg.builtin_flows()) \
+            and hasattr(args, 'resume'):
         return flow_command(config, args)
     if args.verb not in VERBS:
         return plugin_command(config, args.verb, args)

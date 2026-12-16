@@ -110,6 +110,10 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if method == "POST" and parts == ["api", "dev", "mode"]:
                     return self.reply(*devmode.set_mode(payload))
+                if method == "PUT" and parts == ["api", "dev", "flow"]:
+                    return self.reply(*devmode.save_flow(payload))
+                if method == "POST" and parts == ["api", "dev", "new"]:
+                    return self.reply(*devmode.create(payload))
                 if method == "PUT" and parts == ["api", "dev", "source"]:
                     return self.reply(*devmode.save_source(payload))
                 if method == "POST" and parts == ["api", "dev", "change"]:

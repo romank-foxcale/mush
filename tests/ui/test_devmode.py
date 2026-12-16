@@ -101,3 +101,41 @@ def test_requests_survive_a_restart(pkg, monkeypatch):
     monkeypatch.setattr(devmode, "_restored", [])
     task = devmode.info()["tasks"][0]
     assert task["status"] == "failed" and "stopped" in task["error"]
+
+
+def test_create_adds_a_builtin_of_each_kind_only_in_dev_mode(pkg):
+    assert devmode.create({"kind": "skill", "name": "docs-only"})[0] == 403
+    devmode.set_mode({"on": True})
+    status, body = devmode.create({"kind": "skill", "name": "docs-only"})
+    assert status == 200 and body["file"] == "mush/roles/skills/docs-only/SKILL.md"
+    assert "name: docs-only" in (pkg / body["file"]).read_text(encoding="utf-8")
+    assert devmode.create({"kind": "skill", "name": "docs-only"})[0] == 409
+    assert devmode.create({"kind": "skill", "name": "Bad Name"})[0] == 422
+    assert devmode.create({"kind": "role", "name": "docs-writer"})[0] == 200
+    assert "role: docs-writer" in (pkg / "mush" / "roles" / "docs-writer.md").read_text(encoding="utf-8")
+    assert devmode.create({"kind": "flow", "name": "docs"})[0] == 200
+    assert devmode.create({"kind": "flow", "name": "check"})[0] == 422  # a mush verb
+    assert devmode.create({"kind": "flow", "name": "x", "text": "nodes = []\nedges = []\n"})[0] == 422
+
+
+def test_the_canvas_saves_a_builtin_flow_as_its_toml(pkg):
+    import tomllib
+    flow = pkg / "mush" / "flows" / "builtin" / "fix.toml"
+    spec = tomllib.loads(flow.read_text(encoding="utf-8"))
+    assert devmode.flow_toml(spec) == flow.read_text(encoding="utf-8")  # the same text back
+    spec["nodes"][-1]["x"] = 1200
+    assert devmode.save_flow({"name": "fix", "spec": spec, "dry": True})[0] == 200
+    assert devmode.save_flow({"name": "fix", "spec": spec})[0] == 403
+    devmode.set_mode({"on": True})
+    assert devmode.save_flow({"name": "fix", "spec": spec})[0] == 200
+    assert '{ id = "end", end = true, x = 1200, y = 120 }' in flow.read_text(encoding="utf-8")
+    bad = {"nodes": [{"id": "start", "start": True}], "edges": []}
+    assert devmode.save_flow({"name": "fix", "spec": bad})[0] == 422
+    assert devmode.save_flow({"name": "nope", "spec": spec})[0] == 404
+
+
+def test_builtin_flows_lists_the_core_first_then_new_files(tmp_path):
+    from mush.config import builtin_flows
+    for name in ("build", "docs", "a-flow", "plan"):
+        (tmp_path / f"{name}.toml").write_text("", encoding="utf-8")
+    assert builtin_flows(tmp_path) == ("plan", "build", "fix", "review", "a-flow", "docs")

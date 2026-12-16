@@ -178,6 +178,85 @@ def save_source(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "errors": [], "file": str(path.relative_to(ROOT)).replace("\\", "/")}
 
 
+def flow_toml(spec: dict[str, Any]) -> str:
+    """A flow spec from the canvas as the TOML of a built-in flow file: settings, then one node and one edge per line."""
+    from mush.tomledit import key_text, value_text
+    lines = [f"{key_text(k)} = {value_text(v)}" for k, v in spec.items() if k not in ("nodes", "edges") and v is not None]
+    for key in ("nodes", "edges"):
+        lines.append(f"{key} = [")
+        for item in spec.get(key) or []:
+            lines.append("  " + value_text({k: v for k, v in item.items() if v is not None}) + ",")
+        lines.append("]")
+    return "\n".join(lines) + "\n"
+
+
+def save_flow(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The canvas of a built-in flow in dev mode: check it (`dry`), or write mush/flows/builtin/<name>.toml."""
+    name, spec = str(payload.get("name", "")), payload.get("spec")
+    path = _file("flow", name, None)
+    if path is None:
+        return 404, {"ok": False, "errors": [_err("flow", f"no built-in flow '{name}'")]}
+    if not isinstance(spec, dict) or not isinstance(spec.get("nodes"), list) or not isinstance(spec.get("edges", []), list):
+        return 422, {"ok": False, "errors": [_err("spec", "nodes and edges are lists")]}
+    try:
+        text = flow_toml(spec)
+    except TypeError as error:
+        return 422, {"ok": False, "errors": [_err("spec", str(error))]}
+    problem = _problem("flow", path, text)
+    if problem:
+        return 422, {"ok": False, "errors": [_err("flow", p) for p in problem.split("; ")]}
+    if payload.get("dry"):
+        return 200, {"ok": True, "errors": []}
+    if not MODE["on"] or not available():
+        return 403, {"ok": False, "errors": [_err("dev", "turn on dev mode to change a built-in")]}
+    atomic_write(path, text.encode("utf-8"))
+    return 200, {"ok": True, "errors": [], "file": str(path.relative_to(ROOT)).replace("\\", "/")}
+
+
+def _template(kind: str, name: str) -> str:
+    title = name.replace("-", " ").replace("_", " ").capitalize()
+    if kind == "skill":
+        return (f"---\nname: {name}\ndescription: Use when ... (say in one line when an agent must read this skill)\n---\n\n"
+                f"# {title}\n\nWrite the steps here.\n")
+    if kind == "role":
+        return (f"---\nrole: {name}\naccess: read\nskills: []\nsummary: Say in one line what this role does.\n---\n\n"
+                f"# {title}\n\nYou ...\n\n## Inputs\n\n## Output\n")
+    if kind == "style":
+        return f"# {title}\n\nWrite the style rules here.\n"
+    return ('nodes = [\n  { id = "start", start = true, x = 0, y = 120 },\n  { id = "end", end = true, x = 400, y = 120 },\n]\n'
+            'edges = [\n  { from = "start", to = "end" },\n]\n')
+
+
+def create(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A new built-in skill, role prompt, style or flow in the mush package (dev mode only)."""
+    if not MODE["on"] or not available():
+        return 403, {"ok": False, "errors": [_err("dev", "turn on dev mode to add a built-in")]}
+    kind, name = str(payload.get("kind", "")), str(payload.get("name", ""))
+    target = _target(kind, name)
+    if target is None:
+        return 422, {"ok": False, "errors": [_err("name", "a name of letters, digits, - and _ (and a known kind)")]}
+    if kind == "flow":
+        from mush.cli import VERBS
+        if name in VERBS or name in ("doctor", "health"):
+            return 422, {"ok": False, "errors": [_err("name", f"'{name}' is a mush verb; a built-in flow runs as `mush {name}`")]}
+    if kind == "skill":
+        from mush.ui.skills import skill_name_ok
+        if not skill_name_ok(name):
+            return 422, {"ok": False, "errors": [_err("name", "a skill name: lowercase letters, digits and -")]}
+    path, folder = target
+    if path.exists():
+        return 409, {"ok": False, "errors": [_err("name", f"a built-in {kind} '{name}' exists")]}
+    text = payload.get("text") if isinstance(payload.get("text"), str) and payload["text"].strip() else _template(kind, name)
+    file = path / "SKILL.md" if folder else path
+    problem = _problem(kind, file, text.replace("\r\n", "\n"))
+    if problem:
+        return 422, {"ok": False, "errors": [_err("text", problem)]}
+    file.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(file, text.replace("\r\n", "\n").encode("utf-8"))
+    return 200, {"ok": True, "errors": [], "kind": kind, "name": name,
+                 "file": str(file.relative_to(ROOT)).replace("\\", "/")}
+
+
 # ---------------------------------------------------------------------------------------------- change requests
 
 _lock = threading.Lock()
