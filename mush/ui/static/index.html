@@ -421,6 +421,10 @@
   /* Dev mode: built-in sources are editable and the picker changes the page itself. */
   .devbar { margin-left:auto; display:flex; gap:8px; align-items:center; }
   body:not(.dev) .devonly { display:none !important; }
+  .ports { display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 6px; }
+  .ports .port { border:1px solid var(--line); border-radius:8px; padding:4px 10px; background:#fafbfc; min-width:90px; }
+  .ports .port b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
+  .ports .port span { font-size:12.5px; }
   body.dev header { border-bottom:3px solid #f79009; }
   /* Rendered Markdown (skill preview) */
   .md { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 16px; max-height:62vh; overflow:auto; line-height:1.55; }
@@ -479,7 +483,7 @@
   <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
   <a href="#agents" data-tab="agents" title="Agents"><span class="ic">✦</span><span class="lbl">Agents</span></a>
-  <a href="#prompts" data-tab="prompts" title="Prompts"><span class="ic">✎</span><span class="lbl">Prompts</span></a>
+  <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a node type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
   <a href="#models" data-tab="models" title="Models"><span class="ic">◆</span><span class="lbl">Models</span></a>
@@ -519,7 +523,7 @@
   </section>
 
   <section class="tab hidden" id="tab-agents">
-    <div class="phead"><h2>Agents</h2><span class="hint">Prompt, skills, tools and default model of each agent</span></div>
+    <div class="phead"><h2>Agents</h2><span class="hint">An agent is a container: model, skills, tools, reply style and a one-line role. The task is on the flow node.</span></div>
     <div class="bar">
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
@@ -540,7 +544,7 @@
   </section>
 
   <section class="tab hidden" id="tab-prompts">
-    <div class="phead"><h2>Prompts</h2></div>
+    <div class="phead"><h2>Contracts</h2><span class="hint">Dev mode. The role file of each node type: its inputs and its reply format. The method is in skills; the task is on the flow node.</span></div>
     <div id="sec-prompts">
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
@@ -940,15 +944,13 @@
         <fieldset class="vf">
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
+        <div class="ports" id="a-ports"></div>
+        <label for="a-role">Role <span class="hint">(one line: who this agent is)</span></label>
+        <input type="text" id="a-role" maxlength="300" placeholder="e.g. Checks every claim against the code before it chooses.">
         <label for="a-model">Default model</label>
         <input type="text" id="a-model" list="a-models" placeholder="Workspace default">
         <datalist id="a-models"></datalist>
         <div class="hint">Use one model name, comma-separated names for a council pool, or winner for a write agent. A node can override it.</div>
-        <label for="a-prompt">Prompt</label>
-        <select id="a-prompt"></select>
-        <textarea id="a-text" readonly style="margin-top:6px"></textarea>
-        <div class="hint" id="a-texthint"></div>
-        <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
         <label>Skills <span class="hint">(the skills chosen on the Skills tab; tick the ones this agent uses)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
@@ -957,14 +959,23 @@
         <div id="a-jobs" style="margin-top:6px"></div>
         <button type="button" class="small" id="a-addjob">+ Add job</button>
         <div class="err" id="a-jobs-err"></div>
-        <label for="a-output">Output <span class="hint">(optional: the fixed first line of the reply, e.g. PLAN:)</span></label>
-        <input type="text" id="a-output">
         <label for="a-tools">Tools</label>
         <select id="a-tools"></select>
         <div class="hint">Read only: reads files and runs read-only commands; cannot change files (planner, reviewer, judge). Read and write: also edits files (writer, debugger). Write always includes read.</div>
         <label for="a-style">Reply style</label>
         <select id="a-style"></select>
         <div class="hint">Picks the style from the Reply Style tab: Agent to Agent (e.g. caveman + STE) or Agent to Person (e.g. STE + ADHD). Use Agent to Person for agents whose reply you read: note, digest, the run report.</div>
+        <details class="pv" id="a-legacy">
+          <summary>Own prompt (the earlier shape)</summary>
+          <div class="hint">Leave this at None. A flow node's type gives the contract, and its task says what to do. An own prompt is for an agent of the earlier shape, kept until the file is migrated.</div>
+        <label for="a-prompt">Prompt</label>
+        <select id="a-prompt"></select>
+        <textarea id="a-text" readonly style="margin-top:6px"></textarea>
+        <div class="hint" id="a-texthint"></div>
+        <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
+        <label for="a-output">Output <span class="hint">(optional: the fixed first line of the reply, e.g. PLAN:)</span></label>
+        <input type="text" id="a-output">
+        </details>
         <label for="a-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="a-comment">
         <details class="pv" data-key="a-preview">
@@ -2538,6 +2549,7 @@ function renderAgents() {
     groupRows.push(el("tr", {"data-name": a.name, class: a.name === aSel ? "sel" : "",
       onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
       el("td", {class: "mono", text: a.name},
+        s.role ? el("div", {class: "hint", style: "font-family:system-ui", text: s.role}) : "",
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
       ));
@@ -2588,8 +2600,9 @@ function skillRow(k) {
 function drawSkills() {
   const q = $("#a-skfilter").value.trim().toLowerCase();
   const box = $("#a-skills");
-  // Only the skills chosen for the project; a skill the agent has already stays (with a warning) so nothing is lost silently.
-  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref)));
+  // The skills chosen for the project and every built-in skill (mush ships them; they need no [skills].use entry).
+  // A skill the agent has already stays (with a warning) so nothing is lost silently.
+  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref) || !k.ref.includes(":")));
   if (!items.length && !askills.size) {
     const link = el("a", {href: "#skills", text: "Skills tab"});
     link.addEventListener("click", (ev) => {
@@ -2675,9 +2688,13 @@ function fillPrompts(current) {
     el("optgroup", {label: title}, ...list.map((p) => el("option", {value: p.ref, text: p.name})))));
   if (current && !items.some((p) => p.ref === current))   // an old path outside roles/: it stays as it is
     sel.prepend(el("optgroup", {label: "Other path"}, el("option", {value: current, text: current})));
-  sel.value = current || (items[0] ? items[0].ref : "");
+  sel.prepend(el("option", {value: "", text: "None: the node type gives the contract"}));
+  sel.value = current || "";
 }
 async function showPrompt(value) {
+  $("#a-text").classList.toggle("hidden", !value);
+  $("#a-editprompt").classList.toggle("hidden", !value || !document.body.classList.contains("dev"));
+  if (!value) { $("#a-texthint").textContent = ""; return; }
   const item = (S.prompt_items || []).find((p) => p.ref === value);
   const info = await (await fetch("/api/prompt?path=" + encodeURIComponent(value))).json();
   $("#a-text").value = info.text || "";
@@ -2706,6 +2723,8 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
   $("#a-name").value = item ? (item.builtin && !view ? adaptedName(item.name, S.agents.map((a) => a.name)) : item.name) : "";
   fillPrompts(s.prompt || "");
+  $("#a-role").value = s.role || "";
+  $("#a-legacy").open = !!(s.prompt || s.output);
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
   ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
@@ -2719,13 +2738,14 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
   $("#a-acts").replaceChildren(...(item ? [
-    el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
-    el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")}),
+    ...(s.prompt ? [el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
+      el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")})] : []),
     item.builtin ? "" : el("button", {type: "button", class: "danger", text: "Delete",
       onclick: async () => { if (await remove("agents", item.name, "agent")) $("#adlg").close(); }}),
   ] : []), $("#a-edit"));
   setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   asnap = JSON.stringify(acollect());
+  drawPorts();
   if (!$("#adlg").open) $("#adlg").showModal();
   showAgentReview();
   drawJobs();
@@ -2734,7 +2754,7 @@ async function openAgent(mode, name, view = false, builtin = false) {
 }
 
 function acollect() {
-  const spec = {prompt: promptValue(), skills: [...askills],
+  const spec = {role: $("#a-role").value.trim(), prompt: promptValue(), skills: [...askills],
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
   const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
   if (models.length) spec.model = models.length === 1 ? models[0] : models;
@@ -2745,7 +2765,15 @@ function acollect() {
 $("#a-model").addEventListener("input", achanged);
 const atarget = () => (aedit.mode === "add" ? "/api/agents" : "/api/agents/" + encodeURIComponent(aedit.orig));
 
+function drawPorts() {   // the container at a glance: what plugs into this agent
+  const sp = acollect().spec, list = (v) => (v && v.length ? v : null);
+  const items = [["Model", sp.model ? [].concat(sp.model).join(", ") : "workspace default"],
+    ["Skills", (list(sp.skills) || ["none"]).join(", ")], ["Tools", sp.tools === "write" ? "read + write" : "read"],
+    ["Style", sp.style === "user" ? "to person" : "to agents"]];
+  $("#a-ports").replaceChildren(...items.map(([k, v]) => el("div", {class: "port"}, el("b", {text: k}), el("span", {text: v}))));
+}
 function achanged() {
+  drawPorts();
   if (!$("#adlg").open) return;
   clearTimeout(atimer);
   alastOk = false; $("#a-save").disabled = true;
@@ -2783,7 +2811,7 @@ $("#a-edit").addEventListener("click", () => {
 });
 guardClose($("#adlg"), () => JSON.stringify(acollect()) !== asnap);
 $("#a-save").addEventListener("click", asave);
-for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
+for (const id of ["#a-name", "#a-role", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
 for (const id of ["#a-tools", "#a-style"]) $(id).addEventListener("change", achanged);
 $("#a-prompt").addEventListener("change", async () => { await showPrompt(promptValue()); achanged(); });
 
@@ -5051,7 +5079,9 @@ function drawFlow() {
         }
       } else {
         const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"});
-        t.textContent = trim(n.id !== n.agent ? n.id : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only", 15); g.append(t);
+        // the node type (its contract) when set: "judge · diagnoses"; else the id or the tools
+        const typed = n.type ? n.type + (n.judges ? " · " + n.judges : "") : "";
+        t.textContent = trim(typed || (n.id !== n.agent ? n.id : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only"), 15); g.append(t);
       }
       if (hasSubs(n)) g.append(subNodes(n));
       if (isCouncil(n)) {
@@ -5280,6 +5310,11 @@ function taskFields(n) {
     ...(S.types || []).map((t) => el("option", {value: t, text: t})));
   if (n.type && !(S.types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (not found)"}));
   type.value = n.type || "";
+  const judges = el("select", {}, ...(S.judges || []).map((j) => el("option", {value: j, text: j})));
+  judges.value = n.judges || "proposals";
+  const judgesBox = el("div", {}, el("label", {text: "Judges (what the members wrote; mush adds the matching skill)"}), judges);
+  const syncType = () => judgesBox.classList.toggle("hidden", type.value !== "judge");
+  type.addEventListener("change", syncType); syncType();
   const task = el("textarea", {rows: "5", style: "min-height:90px", placeholder: "What the agent gets and what it returns. Name an input as {{name}}."});
   task.value = n.task || "";
   const skills = el("input", {type: "text", placeholder: "none", value: (n.skills || []).join(", ")});
@@ -5313,7 +5348,7 @@ function taskFields(n) {
   };
   task.addEventListener("input", check);
   draw();
-  box.append(el("label", {text: "Type (the contract: the reply format mush reads)"}), type,
+  box.append(el("label", {text: "Type (the contract: the reply format mush reads)"}), type, judgesBox,
     el("label", {text: "Task"}), task, chips,
     el("label", {text: "Inputs"}), table, warn,
     el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. Each input reaches the agent between BEGIN and END lines, as data."}),
@@ -5324,7 +5359,8 @@ function taskFields(n) {
     if (bad) return "Input name '" + bad.name + "': letters, digits, '-' and '_'.";
     if (new Set(named.map((r) => r.name.trim())).size !== named.length) return "Two inputs have the same name.";
     const list = skills.value.split(",").map((s) => s.trim()).filter(Boolean);
-    return {type: type.value || undefined, task: task.value.trim() ? task.value : undefined,
+    return {type: type.value || undefined, judges: type.value === "judge" && judges.value !== "proposals" ? judges.value : undefined,
+      task: task.value.trim() ? task.value : undefined,
       inputs: named.length ? Object.fromEntries(named.map((r) => [r.name.trim(), r.from])) : undefined,
       skills: list.length ? list : undefined};
   }};

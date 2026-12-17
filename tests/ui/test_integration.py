@@ -394,6 +394,20 @@ def test_page_menu_splits_setup_into_pages(live):
     assert page.count('id="m-add"') == 1   # one id: the Models button only
 
 
+def test_agents_are_containers_and_prompts_are_dev_only_contracts(live):
+    """Phase 4: no Prompts page in the menu (only Contracts in dev mode); the agent has a role line and its own prompt
+    sits in a fold for the earlier shape; the node panel has the type, its judges, the task and the inputs."""
+    call, _ = live
+    page = call('GET', '/')[1].decode('utf-8')
+    assert 'data-tab="prompts" class="devonly"' in page and '>Prompts<' not in page
+    assert 'id="a-role"' in page and 'id="a-legacy"' in page and 'id="a-ports"' in page
+    assert page.index('id="a-legacy"') < page.index('id="a-prompt"') < page.index('id="a-output"')
+    for part in ('function taskFields', 'Judges (what the members wrote', '+ Input'):
+        assert part in page
+    state = call('GET', '/api/state')[1]
+    assert state['types'][:2] == ['plan', 'draft'] and 'diagnoses' in state['judges']
+
+
 def test_reply_style_has_its_own_page(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
