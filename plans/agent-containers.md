@@ -1,0 +1,96 @@
+# Plan: agents as containers, the task on the node, memory and storage
+
+Status: draft 2026-12-17, for review. The built-in agents, prompts, skills and flows are rewritten, not migrated. The migration of the di and pv hubs is a separate task.
+
+## Why
+
+- **A prompt holds three things.** `mush/roles/judge.md` has the contract (input markers `BEGIN PROPOSAL`, output line `VERDICT: ...`, "the trail is read-only"), the method ("pick the root cause with the strongest verified evidence") and the task ("verify each proposal and pick one"). They change for different reasons, but they live in one file.
+- **One prompt, several modes.** `judge.md` judges proposals, diagnoses and security reviews. Every judge call loads all three modes.
+- **Inputs are hard-coded.** `engine.py` `ask()` picks a node's input by role (`if role == 'critique'` adds the plan). `self.latest('draft')` takes the newest draft of the run, not the output of a wired node. A node cannot get the user's text directly when an earlier agent drops it.
+- **Memory is hidden and fixed.** Every node gets Rules, Lessons, Task and Areas (`engine.base_sections`). There is no chat memory, no history of past plans or reviews, and no code map. The writer does not know that a function already exists in another file.
+- **Storage is not visible.** mush keeps about 38 kinds of state (see Storage). Almost nothing under `.mush/` is ever deleted, and the UI shows none of it.
+- **Other tools split it the same way.** n8n: the agent node is a root with model, memory and tools as sub-nodes. CrewAI: the agent has `role`, `goal`, `backstory`; the task has `description` and `expected_output`. Anthropic moved review and verification guidance from the Claude Code system prompt into skills.
+
+## Decisions
+
+| # | Decision | Rejected alternative |
+|---|---|---|
+| C1 | **Agent = container.** `[agents.<n>]` keys: `model`, `tools`, `skills`, `style`, `memory`, `role` (one line). No `prompt`, no `output`, no `jobs`. | Keep the prompt on the agent: the same agent cannot do a different task in another flow. |
+| C2 | **Node type = contract.** The old role (`propose`, `judge`, `write`, `review`, ...) becomes the node's `type`. A type is code (`mush/flows/types.py`): its input slots, the contract text (input markers, safety lines, the first-line pattern) and its reply handler. The person cannot edit the contract. | Contract in a free prompt: a changed heading breaks the parser with no clear error. |
+| C3 | **Task on the node.** `task` is free text on the node, 1-10 lines: what you get, what you return. It can use `{{name}}` placeholders. | A prompt library that nodes point to: a flow then depends on text in another place. |
+| C4 | **Named inputs.** `inputs = { plan = "draft", task = "user" }` maps a placeholder to a source: an earlier node's output (by id), `user` (the task text), an `ask` node's answer, `diff`, `pr`, or a memory source. Each type gives default inputs, so a plain node needs no mapping. Edges set the order; inputs carry the data and can reach any earlier node. | Data only along edges: an agent that drops the user text loses it for every later node. |
+| C5 | **Inputs are fenced.** Each input is sent as `BEGIN <NAME> ... END <NAME>`, as today. Text inside is data, never an instruction. | Raw substitution: an injection in a ticket becomes an instruction. |
+| C6 | **Method = skills.** The method parts of the role files become small skills, one job each (`judge-proposals`, `judge-diagnoses`, `judge-security`, `review-break`, ...). Skills named on the agent or the node are always loaded in full. | The model decides which skill to load: in an unattended run a missed skill is a silent quality drop. |
+| C7 | **No Prompts page.** The Prompts library goes. "Task templates" are optional snippets you insert into a node's task and then edit; a node never points to one. | Keep prompts as a required part: the heavy part the person wants to remove. |
+| C8 | **Memory sources.** Chat, Run, Project, History, Code map (see Memory). An agent's `memory` lists the sources it reads, filtered by the task's areas. Run memory is the inputs (C4). | One memory for all nodes: token cost on every call. |
+| C9 | **Chat is stored locally, for one run.** The raw chat goes into `.mush/runs/<id>/chat.md` (secrets masked), never committed, deleted with the run. A brief (decisions, constraints, open questions, rejected ideas) is made at the start and approved by the person. Nodes get the brief; the raw chat is opt-in per node. This changes the rule "never store full conversations" to "store a conversation locally for one run only". (approved 2026-12-17) | Only the task line: decisions from the chat get lost. |
+| C10 | **Code map.** Per repo, at the locked commit: functions and classes with file, line, signature and first doc line. Rebuilt only when the commit changes. The planner names the code to reuse with `path:line`; a `reuse` review job checks new functions in the diff against the map. (approved 2026-12-17) | Trust the writer to search: it searches for the name it expects. |
+| C11 | **Storage page.** One registry in code (`mush/storage.py`) lists every stored item: path, scope, format, writer, reader, retention, a placeholder sample. The UI shows it with sizes, and the settings that exist are editable there. | A doc page: it drifts from the code. |
+| C12 | **Hard switch.** The old agent keys are refused with a clear message. Built-ins are rewritten. Hubs are migrated later, by hand or by `mush migrate`. | A dual format. |
+
+## What changes
+
+### Config (`mush/config.py`, SPEC)
+
+1. `AGENT_KEYS` becomes `model, tools, skills, style, memory, role`. `prompt`, `output`, `jobs` are refused on an agent, with the new place in the message.
+2. `ROLE_AGENT`, `ONE_AGENTS`, `TEXT_ONLY_AGENTS`, `PLANNERS`, `WRITERS` move from agent names to node types. Today a renamed agent loses its rules.
+3. Node keys add `type`, `task`, `inputs`, `skills` (added to the agent's skills). `jobs` stays a node key (the council perspectives).
+4. Validation: an unknown type, a placeholder with no input, an input from a later or missing node, an input that no placeholder uses (a warning).
+
+### Engine (`mush/flows/`)
+
+1. New `types.py`: one entry per type with slots, contract text, the first-line pattern (today `prompts.HEADERS`) and the handler.
+2. `prompts.build` builds: contract + task (placeholders filled) + skills + memory + style.
+3. `engine.ask()` and the 39 `role ==` branches read inputs from the node mapping, not from the role.
+4. Calls outside a flow (`note`, `triage`, `digest`, `learn`, threads) use a type with a built-in task.
+
+### Built-ins (`mush/roles/`, `mush/flows/builtin/`)
+
+1. `mush/roles/*.md` (23 files, 1,238 lines) are removed. Contract text goes to `types.py`; method text to skills; task text to the built-in flow nodes.
+2. The built-in flows (`build`, `fix`, `plan`, `review`) get `type`, `task` and `inputs` on each node.
+3. Built-in agents are rewritten as containers: fewer agents, because one agent serves many types.
+
+### Memory
+
+1. Project: today's Rules and Lessons become opt-in sources.
+2. Chat: `mush ui` and the chat entry save the chat and make the brief (C9).
+3. History: past plans (`plans/`), PR rounds (`.mush/prs/`), review findings, by area.
+4. Code map: `.mush/codemap/<repo>-<commit>.jsonl`, built by a parser per language; Python first.
+
+### UI (`mush/ui/`)
+
+1. Remove the Prompts page. Add task templates inside the node panel.
+2. Agent editor: a container with ports for Model, Skills, Memory and Tools, and the one-line role.
+3. Node panel: Type, Task with placeholder chips, an Inputs table (name, from, description), warnings.
+4. New Storage page under Setup (C11).
+
+### Docs and tests
+
+1. SPEC: Agents, Flows, Memory and Storage sections; the `.mush/` table is completed.
+2. Tests: types and their contracts, input resolution, validation messages, prompt build, the storage registry and sizes. The full suite before the PR.
+
+## Storage today (the inventory)
+
+38 items: 27 in the workspace, 7 in the home folder, 4 elsewhere. Findings:
+
+1. `.mush/` has no retention except step logs (`[clean] steps_days`). Runs, snapshots (copied skill folders per run), gate cache, stamps, blocks, PR rounds and poll cursors grow forever.
+2. Pruning the step logs also deletes the drift marks that the person set in Activity.
+3. `~/.mush` is defined in three places (`health.py`, `sandbox/clean.py`, `ui/catalog.py`).
+4. Nothing writes `.mush/ui-{cursor,codex,claude}-models.json`; only a test does.
+5. A crash in `mush poll` leaves `.mush/poll/<flow>.lock`, and polling refuses until the file is deleted by hand.
+6. Step logs keep full prompts and replies (secrets masked), including diffs and PR text: the largest and most sensitive item.
+
+## Phases
+
+1. This plan, the storage mock and the agent/node mock. Review.
+2. Types and the node shape (C2-C5), engine and config, with the current roles kept as task text. Tests.
+3. Skills split and the rewrite of the built-ins (C6, C7).
+4. UI: agent container, node panel, no Prompts page.
+5. Storage registry and page (C11), retention settings.
+6. Memory sources: Project, History, then Chat, then Code map (C8-C10).
+
+## Open questions
+
+1. History search: by area only, or by text too (needs an index)?
+2. When is a decision final: after the person's approval, or after the PR merges?
+3. Code map languages after Python: which repos in di and pv need which languages?

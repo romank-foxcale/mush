@@ -1,0 +1,100 @@
+"""The task and the named inputs of an agent node.
+
+A node's `task` is free text. It can name inputs as `{{name}}`. `inputs` maps a name to its source: an earlier node
+(by id: its output), `user` (the task the person gave), `diff` or `pr`. The names `task`, `diff` and `pr` need no
+mapping. Edges set the order of the nodes; inputs carry the data, so a node can read any node before it, not only
+the one just before it. Each input goes into the prompt between BEGIN and END lines: it is data, never instructions.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_][\w-]*)\s*\}\}")
+NAME = re.compile(r"[A-Za-z_][\w-]*")
+SOURCES = ("user", "diff", "pr")
+DEFAULTS = {"task": "user", "diff": "diff", "pr": "pr"}
+TASK_MAX = 4000
+# the keys of a node result that hold its text, in order; the first one found wins
+TEXT_KEYS = ("text", "verdict", "draft", "instructions", "summary", "answer", "red", "evidence", "diff")
+
+
+def used(text: str) -> list[str]:
+    """The placeholder names in a task, in order, each once."""
+    return list(dict.fromkeys(m.group(1) for m in PLACEHOLDER.finditer(text or "")))
+
+
+def mapping(node: dict[str, Any]) -> dict[str, str]:
+    """name -> source: the node's `inputs`, then the default sources of the placeholders it does not map."""
+    given = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+    out = dict(given)
+    for name in used(node.get("task", "")):
+        if name not in out and name in DEFAULTS:
+            out[name] = DEFAULTS[name]
+    return out
+
+
+def problems(node: dict[str, Any], before: set[str], label: str) -> list[str]:
+    """The problems of a node's `task` and `inputs`. `before` holds the ids of the nodes that run before it."""
+    out = []
+    task = node.get("task")
+    if "task" in node and (not isinstance(task, str) or not task.strip()):
+        out.append(f"{label}: task is text: what the agent gets and what it returns")
+    elif isinstance(task, str) and len(task) > TASK_MAX:
+        out.append(f"{label}: task is at most {TASK_MAX} characters; put the method into a skill")
+    given = node.get("inputs")
+    if "inputs" in node and not isinstance(given, dict):
+        return out + [f"{label}: inputs is a table: name = \"<node id>\", \"user\", \"diff\" or \"pr\""]
+    for name, source in (given or {}).items():
+        if not NAME.fullmatch(name):
+            out.append(f"{label}: input '{name}': a name of letters, digits, '-' and '_'")
+        elif not isinstance(source, str) or not source:
+            out.append(f"{label}: input '{name}': the source is a node id, \"user\", \"diff\" or \"pr\"")
+        elif source == node.get("id"):
+            out.append(f"{label}: input '{name}' reads the node itself")
+        elif source not in SOURCES and source not in before:
+            out.append(f"{label}: input '{name}' = '{source}': no node with that id runs before this node "
+                       f"(or use \"user\", \"diff\", \"pr\")")
+    known = set(given or {}) | set(DEFAULTS)
+    for name in used(task if isinstance(task, str) else ""):
+        if name not in known:
+            out.append(f"{label}: the task uses {{{{{name}}}}}, but no input has that name")
+    return out
+
+
+def result_text(result: Any) -> str:
+    """The text a node produced, for a later node's input."""
+    if not isinstance(result, dict):
+        return "" if result is None else str(result)
+    for key in TEXT_KEYS:
+        value = result.get(key)
+        if isinstance(value, list):
+            value = ", ".join(map(str, value))
+        if isinstance(value, str) and value.strip():
+            return value
+    replies = result.get("replies")
+    if isinstance(replies, list):
+        return "\n\n".join(r.get("text", "") for r in replies if isinstance(r, dict))
+    return ""
+
+
+def label(name: str) -> str:
+    return name.upper().replace("-", "_")
+
+
+def sections(node: dict[str, Any], resolve) -> list[tuple[str, str]]:
+    """The prompt sections of a node: its task (placeholders become the label of their input) and one fenced block
+    per input. `resolve(source)` gives the text of a source."""
+    from mush.flows.prompts import block
+
+    task = node.get("task") or ""
+    pairs = mapping(node)
+    out: list[tuple[str, str]] = []
+    if task.strip():
+        filled = PLACEHOLDER.sub(lambda m: f"`{label(m.group(1))}` (below)" if m.group(1) in pairs else m.group(0),
+                                 task)
+        out.append(("Your task", filled.strip()))
+    for name, source in pairs.items():
+        out.append((f"Input: {name}", block(label(name), "", resolve(source) or "(empty)")))
+    return out

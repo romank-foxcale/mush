@@ -77,7 +77,8 @@ ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
-AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs"}
+AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs", "role"}
+ROLE_LINE_MAX = 300  # `role` of an agent: one line that says who it is; the task is on the node
 TOOLS = ("read", "write")
 STYLE_SLOTS = ("to_agents", "to_user")
 FLOW_KEYS = set(graph.FLOW_KEYS)
@@ -428,6 +429,15 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         if "nodes" in value:
             for message, field_ in graph.flow_problems(value, agent_defaults(agents), models, hooks, WRITING_CLIS):
                 bad(f"flows.{flow}", message, flow, field_)
+            for node in value["nodes"] if isinstance(value["nodes"], list) else []:
+                own = node.get("skills") if isinstance(node, dict) else None
+                for s in own if isinstance(own, list) else []:
+                    problem = skill_ref_problem(s) if isinstance(s, str) else None
+                    if problem:
+                        bad(f"flows.{flow}", f"node '{node.get('id')}': {problem}", flow, "skills")
+                    elif isinstance(s, str) and s not in use:
+                        bad(f"flows.{flow}", f"node '{node.get('id')}' uses skill '{s}', which is not in [skills].use",
+                            flow, "skills")
 
     for name, repo in repos.items():
         _repo(name, repo, repos, bad)
@@ -609,9 +619,10 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
                     elif not isinstance(text, str) or not text.strip():
                         bad(f"{where}.jobs", f"job '{jid}': the text is empty", name, "jobs")
         prompt = agent.get("prompt")
-        if not isinstance(prompt, str) or not prompt:
-            bad(f"{where}.prompt", "'prompt' is required: \"builtin:<name>\" or a file path", name, "prompt")
-        elif not prompt.startswith("builtin:") and not inside(prompt):
+        if "prompt" in agent and (not isinstance(prompt, str) or not prompt):
+            bad(f"{where}.prompt", "\"builtin:<name>\" or a file path; leave it out for an agent whose nodes set "
+                "their type", name, "prompt")
+        elif isinstance(prompt, str) and not prompt.startswith("builtin:") and not inside(prompt):
             bad(f"{where}.prompt", "a path inside the folder of the toml file (no '..', no absolute path)", name,
                 "prompt")
         if "skills" in agent:
@@ -627,6 +638,11 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
                     elif s not in use:
                         bad(f"{where}.skills", f"agent '{name}' uses skill '{s}', which is not in [skills].use",
                             name, "skills")
+        if "role" in agent:
+            line = agent["role"]
+            if not isinstance(line, str) or not line.strip() or "\n" in line.strip() or len(line) > ROLE_LINE_MAX:
+                bad(f"{where}.role", f"one line of text (at most {ROLE_LINE_MAX} characters): who the agent is",
+                    name, "role")
         if "output" in agent and (not isinstance(agent["output"], str) or not agent["output"]):
             bad(f"{where}.output", "text: the fixed first line of the reply", name, "output")
         if "tools" in agent and agent["tools"] not in TOOLS:

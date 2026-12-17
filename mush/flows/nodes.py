@@ -1,4 +1,5 @@
-"""Graph node handlers. Agent contracts come from prompt front matter, never from the agent's name."""
+"""Graph node handlers. A node's contract comes from its `type`, else from the front matter of its agent's prompt,
+never from the agent's name."""
 
 from collections import Counter
 from copy import copy, deepcopy
@@ -13,6 +14,12 @@ def bind(flow, node, name=None, model=None):
     name = name or node['agent']
     flow.config = deepcopy(flow.config)
     spec = deepcopy(flow.config.agents[name])
+    if node.get('type'):  # the node's type is the contract: its prompt, its reply format and its handler
+        spec['prompt'] = f"builtin:{node['type']}"
+    flow.config.agents[name] = spec
+    if node.get('skills'):
+        base = spec['skills'] if 'skills' in spec else prompts.front_skills(flow.config, name)
+        spec['skills'] = list(dict.fromkeys([*base, *node['skills']]))
     role = prompts.agent_role(flow.config, name)
     if model is not None or 'model' in node:
         spec['model'] = model if model is not None else node['model']
@@ -149,7 +156,7 @@ def minimum(flow, node, replies):
 def generic(flow, node, role):
     name = flow.agent_name
     spec = flow.config.agents[name]
-    prompt = prompts.build(role or name, flow.base_sections(), config=flow.config)
+    prompt = flow.build(role or name, flow.base_sections())
     asks = requests(flow, role or name, prompt)
     if node.get('jobs'):
         replies, _ = flow.gather_jobs(node['id'], role or name, asks)
@@ -174,8 +181,8 @@ def merge(flow, node, result):
             labelled = judge.labelled(replies)
             text = '\n\n'.join(prompts.block('REPLY', letter, r['text']) for letter, r in labelled)
             model = judge.agents_for(role or name)[0]
-            reply = judge.one_reply(node['id'], role or name, model, prompts.build(
-                role or name, [*judge.base_sections(), ('Replies', text)], config=judge.config))
+            reply = judge.one_reply(node['id'], role or name, model, judge.build(
+                role or name, [*judge.base_sections(), ('Replies', text)]))
             if not reply:
                 raise Stop('failed', f"node {node['id']}: the judge gave no valid reply")
             return result | {'text': reply['text'], 'verdict': reply['text'],

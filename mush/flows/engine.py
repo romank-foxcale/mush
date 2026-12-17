@@ -19,7 +19,7 @@ from pathlib import Path
 from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.config import ROLE_AGENT, WINNER, WRITING_CLIS
-from mush.flows import graph, prompts, runs, scan, snapshots
+from mush.flows import graph, inputs, prompts, runs, scan, snapshots
 from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
 from mush.team import Team
@@ -233,6 +233,32 @@ class Flow:
             if any(fnmatch.fnmatchcase(relative, p) or relative.startswith(p.rstrip('/') + '/') for p in patterns):
                 hits.append(path)
         return hits
+
+    def build(self, role: str, sections: list[tuple[str, str]], **kw) -> str:
+        """A prompt for a call of this node: the role's text and sections, then the node's own parts (the agent's
+        role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them."""
+        return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
+
+    def node_sections(self, role: str) -> list[tuple[str, str]]:
+        node = getattr(self, 'node', None) or {}
+        own = getattr(self, 'agent_name', None)
+        if not node.get('agent') or role not in (getattr(self, 'role', None), own):
+            return []
+        out = []
+        line = self.config.agents.get(own, {}).get('role') if own else None
+        if line:
+            out.append(("Your role", line.strip()))
+        return out + inputs.sections(node, self.source)
+
+    def source(self, name: str) -> str:
+        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output."""
+        if name == 'user':
+            return self.data.get('task', '')
+        if name == 'diff':
+            return self.latest('diff') or self.data.get('diff') or ''
+        if name == 'pr':
+            return self.data.get('pr', '')
+        return inputs.result_text(self.data.get('nodes', {}).get(name, {}).get('result'))
 
     def latest(self, key: str, default=None):
         if key in getattr(self, '_local_result', {}):
@@ -495,7 +521,7 @@ class Flow:
             sections += [("Pull request", prompts.block("PR", "", self.data.get("pr", ""))),
                          ("Diff", prompts.block("DIFF", "", diff or ""))]
             sections += self.known()
-        prompt = prompts.build(role, sections, config=self.config)
+        prompt = self.build(role, sections)
         from mush.flows.nodes import minimum, requests
 
         asks = requests(self, role, prompt)
@@ -594,8 +620,8 @@ class Flow:
     def summarize(self, i: str, judge_role: str, replies: list[dict], diff: str) -> str:
         labelled = self.labelled(replies)
         reviews = "\n\n".join(prompts.block("REVIEW", label, r["text"]) for label, r in labelled)
-        prompt = prompts.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
-                               first="# Security summary", config=self.config)
+        prompt = self.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
+                               first="# Security summary")
         agent = self.agents_for(judge_role)[0]
         _, reply = self.call(judge_role, agent, prompt, self.access(agent))
         if not reply.ok:
@@ -628,7 +654,7 @@ class Flow:
         sections.append((f"{word}s", data))
         agent = self.agents_for(role)[0]
         self.event(label, f"judging {len(labelled)} anonymous {word.lower()}(s)")
-        _, reply = self.call(role, agent, prompts.build(role, sections, config=self.config), self.access(agent))
+        _, reply = self.call(role, agent, self.build(role, sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the judge failed: {reply.error[:300]}")
         head = prompts.header(role, reply.text)
@@ -671,7 +697,7 @@ class Flow:
                         ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
                         ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
                          else "Available for up to 5 short questions.")]
-            text = self.planner_reply(label, agent, prompts.build("planner", sections, config=self.config))
+            text = self.planner_reply(label, agent, self.build("planner", sections))
             head = prompts.header("planner", text)
             if head == "PLAN: READY":
                 path = self.run.folder / "plan.md"
@@ -735,7 +761,7 @@ class Flow:
         """One planner writes the plan and its group; a different agent writes the code (`choose_writer`)."""
         label = f"{self.label(i)} draft"
         agent = self.planner()
-        reply = self.one_reply(label, "draft", agent, prompts.build("draft", self.base_sections(), config=self.config))
+        reply = self.one_reply(label, "draft", agent, self.build("draft", self.base_sections()))
         if reply is None:
             raise Stop("failed", f"the planner gave no plan; its replies are kept in {self.run.folder}")
         head, _, body = reply["text"].partition("\n")
@@ -753,7 +779,7 @@ class Flow:
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
                     ("Your job", CRITIC_JOB)]
         others = [a for a in self.agents_for("critique") if a != agent]
-        replies, missing = self.gather_jobs(label, "critique", [(agent, prompts.build("critique", sections, config=self.config),
+        replies, missing = self.gather_jobs(label, "critique", [(agent, self.build("critique", sections),
                                                                  CRITIC_JOB)], others)
         result = {"role": "critique", "replies": replies, "missing": missing}
         problems = [r for r in replies if prompts.header("critique", r["text"]) != "CRITIQUE: AGREE"]
@@ -783,7 +809,7 @@ class Flow:
                     ("Critiques", data)]
         agent = self.agents_for("plan-judge")[0]
         self.event(label, f"judging {len(labelled)} anonymous critique(s)")
-        _, reply = self.call("plan-judge", agent, prompts.build("plan-judge", sections, config=self.config), self.access(agent))
+        _, reply = self.call("plan-judge", agent, self.build("plan-judge", sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the plan judge failed: {reply.error[:300]}")
         head = prompts.header("plan-judge", reply.text)
@@ -866,7 +892,7 @@ class Flow:
                 self.switch(role, None, writer, stronger, f"stuck: the gate failed after {len(attempts)} attempt(s)")
                 writer = stronger
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
-            _, reply = self.call(role, writer, prompts.build(role, sections, config=self.config), Access.WRITE)
+            _, reply = self.call(role, writer, self.build(role, sections), Access.WRITE)
             writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
             diff = agents.diff(self.folder)
             own = agents.diff(self.folder, since=before)
@@ -1072,7 +1098,7 @@ class Flow:
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
-            (agent, prompts.build("check", [*prefix, *self.job_sections(job), ("Your job", job)], config=self.config), job)
+            (agent, self.build("check", [*prefix, *self.job_sections(job), ("Your job", job)]), job)
             for agent, job in pairs])
         if not replies:
             raise Stop("failed", f"no review job gave a usable reply at {tag}")
@@ -1091,7 +1117,7 @@ class Flow:
         sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
                     ("Areas", self.areas_text()), ("Findings of the last round", prompts.block("FINDINGS", "", text)),
                     ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", "RECHECK")]
-        prompt = prompts.build("check", sections, config=self.config)
+        prompt = self.build("check", sections)
         return self.gather(tag, "check", [(agent, prompt, "RECHECK") for agent in pairs])
 
     def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
@@ -1124,7 +1150,7 @@ class Flow:
                     *self.job_sections("TASK CHECK")[1:], ("Reviews", data)]
         agent = self.agents_for("check-judge")[0]
         self.event(tag, f"judging {len(labelled)} anonymous review(s)")
-        _, reply = self.call("check-judge", agent, prompts.build("check-judge", sections, config=self.config), self.access(agent))
+        _, reply = self.call("check-judge", agent, self.build("check-judge", sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the review judge failed: {reply.error[:300]}")
         head = prompts.header("check-judge", reply.text)

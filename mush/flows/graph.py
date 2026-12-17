@@ -17,7 +17,7 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "task", "inputs", "skills", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
               "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
@@ -224,7 +224,42 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
     cycle = _cycle(outgoing)
     if cycle:
         bad("a cycle: " + " -> ".join(cycle) + "; a flow has no back arrows (a repeat is the `loop` key of a node)")
+    else:
+        _tasks(nodes, kinds, outgoing, bad)
     return out
+
+
+def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[str, list[str]], bad: Any) -> None:
+    """The node keys of the task on the node: `type` (the contract), `task`, `inputs` and `skills`."""
+    from mush.flows import inputs, prompts
+
+    incoming: dict[str, list[str]] = {}
+    for a, targets in outgoing.items():
+        for b in targets:
+            incoming.setdefault(b, []).append(a)
+    types = prompts.types()
+    for n in nodes:
+        nid = n.get("id")
+        if nid not in kinds:
+            continue
+        label = f"node '{nid}'"
+        if kinds[nid] != "agent":
+            for key in ("type", "task", "inputs", "skills"):
+                if key in n:
+                    bad(f"{label}: '{key}' is only for an agent node")
+            continue
+        if "type" in n and n["type"] not in types:
+            bad(f"{label}: type is one of {', '.join(types)}")
+        if "skills" in n and (not isinstance(n["skills"], list) or not all(isinstance(s, str) and s for s in n["skills"])):
+            bad(f"{label}: skills is a list of skill names, added to the skills of the agent")
+        before, todo = set(), list(incoming.get(nid, []))
+        while todo:
+            up = todo.pop()
+            if up not in before:
+                before.add(up)
+                todo += incoming.get(up, [])
+        for problem in inputs.problems(n, before, label):
+            bad(problem)
 
 
 def _cycle(outgoing: dict[str, list[str]]) -> list[str]:

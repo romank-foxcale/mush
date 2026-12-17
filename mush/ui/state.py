@@ -102,6 +102,7 @@ def state(path: Path) -> dict[str, Any]:
                           for f, d in active_runs(path.parent)]
     out['adapt']['problem'] = container_problem(Config(path, parsed.data))
     out['default_agents'] = prompts.defaults(Config(path, parsed.data))
+    out['types'] = prompts.types()   # the node types: the contracts mush can parse
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
     return out

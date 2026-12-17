@@ -5265,6 +5265,71 @@ function chkRow(items, ticked) {
   return {box, ticked: () => inputs.filter(([, c]) => c.checked).map(([i]) => i)};
 }
 
+// The task on the node: its type (the contract), a free task text with {{placeholders}}, the named inputs and
+// the skills it adds. Mirrors mush/flows/inputs.py: task, diff and pr need no mapping.
+const INPUT_DEFAULTS = {task: "user", diff: "diff", pr: "pr"};
+const placeholders = (text) => [...new Set([...(text || "").matchAll(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g)].map((m) => m[1]))];
+function nodesBefore(id) {
+  const seen = new Set(), todo = F.edges.filter((e) => e.to === id).map((e) => e.from);
+  while (todo.length) { const up = todo.pop(); if (!seen.has(up)) { seen.add(up); todo.push(...F.edges.filter((e) => e.to === up).map((e) => e.from)); } }
+  return F.nodes.filter((x) => seen.has(x.id)).map((x) => x.id);
+}
+function taskFields(n) {
+  const box = el("div", {class: "fgroup wide", style: "margin-top:10px"});
+  const type = el("select", {}, el("option", {value: "", text: "From the agent's prompt"}),
+    ...(S.types || []).map((t) => el("option", {value: t, text: t})));
+  if (n.type && !(S.types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (not found)"}));
+  type.value = n.type || "";
+  const task = el("textarea", {rows: "5", style: "min-height:90px", placeholder: "What the agent gets and what it returns. Name an input as {{name}}."});
+  task.value = n.task || "";
+  const skills = el("input", {type: "text", placeholder: "none", value: (n.skills || []).join(", ")});
+  const rows = Object.entries(n.inputs || {}).map(([name, from]) => ({name, from}));
+  const sources = [["user", "user: the task you gave"], ["diff", "diff"], ["pr", "pr"], ...nodesBefore(n.id).map((id) => [id, "node: " + id])];
+  const table = el("div", {}), chips = el("div", {class: "hint"}), warn = el("div", {class: "hint", style: "color:#b54708"});
+  const check = () => {
+    const used = placeholders(task.value), names = rows.map((r) => r.name.trim()).filter(Boolean);
+    chips.textContent = used.length ? "Uses: " + used.map((u) => "{{" + u + "}}").join(" ") : "";
+    const w = used.filter((u) => !names.includes(u) && !(u in INPUT_DEFAULTS)).map((u) => "{{" + u + "}} has no input.");
+    names.filter((x) => !used.includes(x)).forEach((x) => w.push("Input " + x + " is not used in the task: it is added at the end."));
+    warn.textContent = w.join(" ");
+  };
+  const draw = () => {
+    table.replaceChildren();
+    rows.forEach((r, i) => {
+      const name = el("input", {type: "text", value: r.name, placeholder: "name", style: "width:120px"});
+      name.addEventListener("input", () => { r.name = name.value; check(); });
+      const from = el("select", {}, ...sources.map(([v, t]) => el("option", {value: v, text: t})));
+      if (r.from && !sources.some(([v]) => v === r.from)) from.append(el("option", {value: r.from, text: r.from + " (not before this node)"}));
+      from.value = r.from || "user";
+      from.addEventListener("change", () => { r.from = from.value; });
+      const rm = el("button", {class: "small", type: "button", text: "×", title: "Remove this input"});
+      rm.addEventListener("click", () => { rows.splice(i, 1); draw(); });
+      table.append(el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:4px"}, name, el("div", {style: "flex:1;min-width:0"}, from), rm));
+    });
+    const add = el("button", {class: "small", type: "button", text: "+ Input"});
+    add.addEventListener("click", () => { rows.push({name: "", from: sources[sources.length - 1][0]}); draw(); });
+    table.append(add);
+    check();
+  };
+  task.addEventListener("input", check);
+  draw();
+  box.append(el("label", {text: "Type (the contract: the reply format mush reads)"}), type,
+    el("label", {text: "Task"}), task, chips,
+    el("label", {text: "Inputs"}), table, warn,
+    el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. Each input reaches the agent between BEGIN and END lines, as data."}),
+    el("label", {text: "Skills this node adds (comma-separated)"}), skills);
+  return {box, collect: () => {
+    const named = rows.filter((r) => r.name.trim());
+    const bad = named.find((r) => !/^[A-Za-z_][\w-]*$/.test(r.name.trim()));
+    if (bad) return "Input name '" + bad.name + "': letters, digits, '-' and '_'.";
+    if (new Set(named.map((r) => r.name.trim())).size !== named.length) return "Two inputs have the same name.";
+    const list = skills.value.split(",").map((s) => s.trim()).filter(Boolean);
+    return {type: type.value || undefined, task: task.value.trim() ? task.value : undefined,
+      inputs: named.length ? Object.fromEntries(named.map((r) => [r.name.trim(), r.from])) : undefined,
+      skills: list.length ? list : undefined};
+  }};
+}
+
 function openSettings(id) {
   if (!F) return;
   const n = nodeById(id);
@@ -5429,10 +5494,15 @@ function openSettings(id) {
       body.append(el("label", {class: numeric ? "" : "inline"}, ...(numeric ? [label] : [input, label])));
       if (numeric) body.append(input);
     }
+    const task = taskFields(n);
+    body.append(task.box);
     const collectAgent = fields.collect;
     fields.collect = () => {
       const out = collectAgent();
       if (typeof out === "string") return out;
+      const t = task.collect();
+      if (typeof t === "string") return t;
+      Object.assign(out, t);
       for (const [key, [input, numeric]] of Object.entries(extras)) out[key] = numeric ? (input.value ? Number(input.value) : undefined) : (input.checked ? (key === "solo" ? "skip" : true) : undefined);
       return out;
     };
@@ -5751,6 +5821,7 @@ $("#n-apply").addEventListener("click", () => {
   }
   if (got.id !== n.id) {
     for (const e of F.edges) { if (e.from === n.id) e.from = got.id; if (e.to === n.id) e.to = got.id; }
+    for (const x of F.nodes) for (const [k, v] of Object.entries(x.inputs || {})) if (v === n.id) x.inputs[k] = got.id;   // inputs follow the rename
     if (fsel && fsel.type === "node") fsel.id = got.id;
   }
   for (const [key, value] of Object.entries(got)) { if (value === undefined) delete n[key]; else n[key] = value; }

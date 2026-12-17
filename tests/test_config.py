@@ -295,7 +295,8 @@ def test_a_prompt_is_a_builtin_name_or_a_path_inside_the_folder():
         text = f'[agents.x]\nprompt = "{prompt}"\n'
         assert any("a path inside the folder" in e for e in errors_of(text)), prompt
     assert errors_of('[agents.x]\nprompt = "roles/debugger.md"\n') == []
-    assert errors_of('[agents.x]\n') == ["agents.x.prompt: 'prompt' is required: \"builtin:<name>\" or a file path"]
+    assert errors_of('[agents.x]\n') == []  # a container agent: its nodes set their type
+    assert errors_of('[agents.x]\nprompt = ""\n')[0].startswith('agents.x.prompt: "builtin:<name>" or a file path')
 
 
 def test_a_judge_agent_takes_one_model():

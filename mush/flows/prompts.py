@@ -24,13 +24,28 @@ def defaults(config: Config) -> dict:
     return agent_defaults(config.agents)
 
 
-def agent_prompt(config: Config, name: str) -> Path:
-    ref = config.agents[name]['prompt']
+def agent_prompt(config: Config, name: str) -> Path | None:
+    """The prompt file of an agent, or None for a container agent: its nodes set their `type`."""
+    ref = config.agents[name].get('prompt')
+    if not ref:
+        return None
     return ROLES / f'{ref[8:]}.md' if ref.startswith('builtin:') else config.root / ref
 
 
 def agent_role(config: Config, name: str) -> str | None:
-    return skills.split(agent_prompt(config, name))[0].get('role')
+    path = agent_prompt(config, name)
+    return skills.split(path)[0].get('role') if path else None
+
+
+def front_skills(config: Config, name: str) -> list[str]:
+    """The skills the agent's prompt names in its front matter (used when the agent sets no `skills`)."""
+    path = agent_prompt(config, name)
+    return re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path else []
+
+
+def types() -> list[str]:
+    """The node types: the contracts mush can parse, one per built-in role file."""
+    return sorted(p.stem for p in ROLES.glob('*.md'))
 
 # role -> the pattern its reply's first line must match
 HEADERS = {
@@ -60,7 +75,7 @@ def role_text(role: str, config: Config | None = None) -> str:
     of the role file. The style comes last, from agents.call."""
     agent = config.agents.get(ROLE_AGENT.get(role, role)) if config is not None else None
     path = agent_prompt(config, ROLE_AGENT.get(role, role)) if agent else ROLES / f'{role}.md'
-    meta, body = skills.split(path)
+    meta, body = skills.split(path) if path else ({}, '')
     names = re.findall(r"[\w:./-]+", meta.get("skills", ""))
     if agent is not None and "skills" in agent:
         names = list(agent["skills"])
