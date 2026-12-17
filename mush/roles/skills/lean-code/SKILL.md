@@ -9,7 +9,7 @@ Lazy means efficient, not careless. The best code is the code never written; the
 
 ## Read first
 
-Never be lazy about understanding the problem. Before choosing a solution, read the task and every file the change touches, and trace the real flow end to end. The smallest change in the wrong place is not lean; it is a second bug.
+Before choosing a solution, read the task and every file the change touches, and trace the real flow end to end. The smallest change in the wrong place is not lean; it is a second bug.
 
 **Bug fix = root cause.** A report names a symptom. Before editing a function, find every caller. One guard in the shared function is a smaller diff than a guard in each caller, and patching only the path the report names leaves the sibling callers broken.
 

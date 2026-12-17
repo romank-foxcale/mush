@@ -5,7 +5,7 @@ description: Find the root cause of a bug, failing test, build or gate failure, 
 
 # Debug
 
-**No fix without a root cause.** A symptom fix is a failure, even when the error disappears. Investigating is faster than guess-and-check, also for "simple" bugs and also under time pressure.
+**No fix without a root cause.** A symptom fix is a failure, even when the error disappears.
 
 Work through the four phases in order. A later phase never starts before the earlier one is done. In the mush fix flow, investigators do phases 1 to 3; phase 4 belongs to the writers.
 
@@ -42,7 +42,7 @@ Work through the four phases in order. A later phase never starts before the ear
 
 ## Stop signals
 
-Return to phase 1 when you catch yourself thinking: "quick fix now, investigate later"; "just try X and see"; "change several things, then run the tests"; "skip the test, I'll check by hand"; "it's probably X"; "I don't fully understand, but this might work"; "one more attempt" after two failures; or when you list fixes before tracing the data flow. The same applies when the person asks "is that actually happening?", says "stop guessing", or sounds stuck: you assumed instead of verifying.
+Return to phase 1 when you are about to change code without a confirmed hypothesis, to change several things at once, or to try again after two failed fixes. Return also when the person questions whether the cause is real.
 
 ## No root cause found
 
