@@ -1,0 +1,15 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "comments", connect = "github", access = "read", read = ["merged PR comments"], x = 160, y = 120 },
+  { id = "learn", agent = "agent", type = "learn", task = "Group the accepted review comments in {{comments}} into candidate rules. Mark each comment that repeats a rule the notes already have.", inputs = { comments = "comments" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "save", connect = "memory", access = "write", write = ["notes", "memory log"], x = 640, y = 120 },
+  { id = "end", end = true, x = 800, y = 120 },
+]
+edges = [
+  { from = "start", to = "comments" },
+  { from = "comments", to = "learn" },
+  { from = "learn", to = "approve" },
+  { from = "approve", to = "save" },
+  { from = "save", to = "end" },
+]

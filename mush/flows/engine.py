@@ -18,8 +18,8 @@ from pathlib import Path
 
 from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
-from mush.config import ROLE_AGENT, WINNER, WRITING_CLIS
-from mush.flows import graph, prompts, runs, scan, snapshots
+from mush.config import WINNER, WRITING_CLIS, role_agent
+from mush.flows import graph, inputs, prompts, runs, scan, snapshots
 from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
 from mush.team import Team
@@ -97,6 +97,7 @@ class Options:
     from_node: str | None = None
     answer: list[str] = field(default_factory=list)
     new: bool = False
+    chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
 
 
 def diff_group(diff: str) -> str:
@@ -154,8 +155,32 @@ def slug(text: str) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower()))[:30].strip("-") or "task"
 
 
+def first_line(text: str) -> str:
+    return next((ln.strip("# ").strip() for ln in (text or "").splitlines() if ln.strip()), "")[:200]
+
+
+def ledger_reason(gate: str) -> str:
+    """One line on why an attempt failed: the first line of its gate output that names a failure."""
+    lines = [ln.strip() for ln in (gate or "").splitlines() if ln.strip() and ln.strip() != "..."]
+    hit = next((ln for ln in lines if re.search(r"FAIL|Error|error|failed|assert", ln)), lines[-1] if lines else "no output")
+    return hit[:200]
+
+
 def tail(text: str) -> str:
     return text if len(text) <= TAIL else "...\n" + text[-TAIL:]
+
+
+RECOMMENDED = "\nRecommended: "
+
+
+def interview_questions(text: str) -> list[str]:
+    """The questions of a `QUESTIONS: n` reply: each `Q<k>:` line with its `R<k>:` recommended answer, if any."""
+    asked, recommended = {}, {}
+    for line in text.splitlines()[1:]:
+        match = re.match(r"\s*([QR])(\d+):\s*(.*)", line)
+        if match and match.group(3).strip():
+            (asked if match.group(1) == "Q" else recommended)[match.group(2)] = match.group(3).strip()
+    return [q + (RECOMMENDED + recommended[k] if k in recommended else "") for k, q in asked.items()]
 
 
 def file_hash(path: Path) -> str | None:
@@ -234,6 +259,57 @@ class Flow:
                 hits.append(path)
         return hits
 
+    def build(self, role: str, sections: list[tuple[str, str]], **kw) -> str:
+        """A prompt for a call of this node: the role's text and sections, then the node's own parts (the agent's
+        role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them."""
+        return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
+
+    def node_sections(self, role: str) -> list[tuple[str, str]]:
+        node = getattr(self, 'node', None) or {}
+        own = getattr(self, 'agent_name', None)
+        if not node.get('agent') or role not in (getattr(self, 'role', None), own):
+            return []
+        out = []
+        line = self.config.agents.get(own, {}).get('role') if own else None
+        if line:
+            out.append(("Your role", line.strip()))
+        return out + inputs.sections(node, self.source)
+
+    def source(self, name) -> str:
+        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output. For a list,
+        the first source that ran (a node that was skipped or did not run is passed over)."""
+        if isinstance(name, list):
+            nodes = self.data.get('nodes', {})
+            ran = [s for s in name if s in inputs.SOURCES or nodes.get(s, {}).get('status') == 'done'
+                   and not (nodes[s].get('result') or {}).get('skipped')]  # solo = skip also counts as not run
+            return self.source(ran[0]) if ran else ''
+        if name == 'user':
+            return self.data.get('task', '')
+        if name == 'diff':
+            return self.latest('diff') or self.data.get('diff') or ''
+        if name == 'pr':
+            return self.data.get('pr', '')
+        text = inputs.result_text(self.data.get('nodes', {}).get(name, {}).get('result'))
+        return self.note_and_file(name, text)
+
+    def note_and_file(self, name: str, text: str) -> str:
+        """C16: a short output goes inline; a long one becomes its first line and its handoff section, and the full
+        text goes to a file in the trail (`.mush-context/<node>.md`, ignored by git) that the agent reads when needed."""
+        if len(text) <= inputs.INLINE_MAX:
+            return text
+        folder = getattr(self, 'folder', None)
+        if not folder or not Path(folder).is_dir():
+            return text
+        target = Path(folder) / ".mush-context" / f"{name}.md"
+        try:
+            target.parent.mkdir(exist_ok=True)
+            target.write_text(text, encoding="utf-8", newline="\n")
+            inputs.ignore(Path(folder))
+        except OSError:
+            return text
+        return inputs.note(text) + (f"\n\nThe full text ({len(text)} characters) is in the file "
+                                    f"`.mush-context/{name}.md` at the root of your working folder. Read it when you need more.")
+
     def latest(self, key: str, default=None):
         if key in getattr(self, '_local_result', {}):
             return self._local_result[key]
@@ -267,7 +343,7 @@ class Flow:
     def agents_for(self, role: str) -> list[str]:
         if not self.council:
             return [self.data['agent']]
-        value = self.config.model_of(ROLE_AGENT.get(role, role), *(['judge'] if role.endswith('judge') else []))
+        value = self.config.model_of(role_agent(self.config.agents, role), *(['judge'] if role.endswith('judge') else []))
         if value is None:
             value = [name for name, spec in self.config.data.get('models', {}).items() if 'cli' in spec]
             if role == 'critique':
@@ -408,7 +484,7 @@ class Flow:
 
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             reply = self.rt.call(agent, Request(prompt, trail, access, on_step=on_step,
-                                                style=self.config.style_slot(ROLE_AGENT.get(role, role))))
+                                                style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
         try:
@@ -421,7 +497,7 @@ class Flow:
             self.data["calls"].append({"id": invocation, "role": role, "agent": agent, "ok": reply.ok,
                                        "node": self.node["id"],
                                        "as": (self.agent_name if role == getattr(self, 'role', None) or role == self.agent_name
-                                              else getattr(self, 'judge_name', ROLE_AGENT.get(role, role))),
+                                              else getattr(self, 'judge_name', role_agent(self.config.agents, role))),
                                        "error": reply.error[:500], "seconds": reply.seconds,
                                        "tool_calls": reply.tool_calls,
                                        "tokens": asdict(reply.tokens) if reply.tokens else None,
@@ -456,8 +532,25 @@ class Flow:
         return napkin.render(napkin.load(self.ws)) or "None yet."
 
     def base_sections(self, diff: str | None = None) -> list[tuple[str, str]]:
-        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()), ("Task", self.data["task"]),
-                ("Areas", self.areas_text())]
+        """The task and the areas, and the memory the node reads (its `memory`; rules and lessons by default)."""
+        from mush import memory
+        node = getattr(self, 'node', None) or {}
+        chosen = memory.chosen(node) if node.get('agent') else memory.DEFAULT
+        out = []
+        if "rules" in chosen:
+            out.append(("Rules", self.rules(diff)))
+        if "lessons" in chosen:
+            out.append(("Lessons (the napkin)", self.lessons()))
+        out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        if "history" in chosen:
+            out.append(("History (past plans and kept results)", memory.history(self.ws.root, set(self.data["areas"]))))
+        if "codemap" in chosen:
+            paths = [p for a in self.data["areas"] for p in self.config.data.get("areas", {}).get(a, {}).get("paths", [])]
+            out.append(("Code map (existing functions and classes: reuse them)",
+                        prompts.block("CODEMAP", "", memory.codemap(self.ws.root, self.ws.repos(), paths or None))))
+        if "chat" in chosen:
+            out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
+        return out
 
     def learn(self, items: list[str], source: str) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
@@ -495,7 +588,7 @@ class Flow:
             sections += [("Pull request", prompts.block("PR", "", self.data.get("pr", ""))),
                          ("Diff", prompts.block("DIFF", "", diff or ""))]
             sections += self.known()
-        prompt = prompts.build(role, sections, config=self.config)
+        prompt = self.build(role, sections)
         from mush.flows.nodes import minimum, requests
 
         asks = requests(self, role, prompt)
@@ -594,8 +687,8 @@ class Flow:
     def summarize(self, i: str, judge_role: str, replies: list[dict], diff: str) -> str:
         labelled = self.labelled(replies)
         reviews = "\n\n".join(prompts.block("REVIEW", label, r["text"]) for label, r in labelled)
-        prompt = prompts.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
-                               first="# Security summary", config=self.config)
+        prompt = self.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
+                               first="# Security summary", skills_extra=("security-review",))
         agent = self.agents_for(judge_role)[0]
         _, reply = self.call(judge_role, agent, prompt, self.access(agent))
         if not reply.ok:
@@ -628,7 +721,7 @@ class Flow:
         sections.append((f"{word}s", data))
         agent = self.agents_for(role)[0]
         self.event(label, f"judging {len(labelled)} anonymous {word.lower()}(s)")
-        _, reply = self.call(role, agent, prompts.build(role, sections, config=self.config), self.access(agent))
+        _, reply = self.call(role, agent, self.build(role, sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the judge failed: {reply.error[:300]}")
         head = prompts.header(role, reply.text)
@@ -670,8 +763,9 @@ class Flow:
             sections = [*self.base_sections(), ("Risk register", self.latest("verdict") or "None"),
                         ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
                         ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
-                         else "Available for up to 5 short questions.")]
-            text = self.planner_reply(label, agent, prompts.build("planner", sections, config=self.config))
+                         else "Available. Ask the whole frontier of open decisions in this round, each with your "
+                              "recommended answer.")]
+            text = self.planner_reply(label, agent, self.build("planner", sections))
             head = prompts.header("planner", text)
             if head == "PLAN: READY":
                 path = self.run.folder / "plan.md"
@@ -681,8 +775,7 @@ class Flow:
                 return {"instructions": path.read_text(encoding="utf-8"), "output": str(path)}
             if alone:
                 raise Stop("failed", "the planner gave no plan")
-            questions = [line.split(":", 1)[1].strip() for line in text.splitlines()[1:]
-                         if re.match(r"Q\d+:", line.strip())][:5]
+            questions = interview_questions(text)
             self.event(label, f"{len(questions)} question(s) for the person")
             pending[:] = questions
             self.answer(pending, qa, i)
@@ -713,19 +806,24 @@ class Flow:
         from mush.flows.nodes import ask
 
         while pending:
-            node = {'id': f'{nid}-q{len(qa)}', 'ask': pending[0], 'answer': 'text',
-                    'default': '(no answer: decide yourself)'}
+            question, _, recommended = pending[0].partition(RECOMMENDED)
+            node = {'id': f'{nid}-q{len(qa)}', 'answer': 'text',
+                    'ask': question + (f"{RECOMMENDED}{recommended} (answer yes to accept)" if recommended else ''),
+                    'default': recommended or '(no answer: decide yourself)'}
             try:
                 answer = ask(self, node, None)['answer']
             except Stop as stop:
                 raise Stop(stop.status, 'the planner has questions; ' + stop.reason) from None
-            qa.append({"q": pending.pop(0), "a": answer})
+            if recommended and answer.strip().lower() in ('y', 'yes'):
+                answer = f"yes: {recommended}"
+            pending.pop(0)
+            qa.append({"q": question, "a": answer})
             self.run.save()
 
     def planner(self, role: str = "draft") -> str:
         if not self.council:
             return self.data["agent"]
-        value = self.config.model_of(ROLE_AGENT.get(role, role), "judge")
+        value = self.config.model_of(role_agent(self.config.agents, role), "judge")
         names = [value] if isinstance(value, str) else list(value or [])
         return names[0] if names else next(n for n, a in self.config.data.get("models", {}).items() if "cli" in a)
 
@@ -735,7 +833,7 @@ class Flow:
         """One planner writes the plan and its group; a different agent writes the code (`choose_writer`)."""
         label = f"{self.label(i)} draft"
         agent = self.planner()
-        reply = self.one_reply(label, "draft", agent, prompts.build("draft", self.base_sections(), config=self.config))
+        reply = self.one_reply(label, "draft", agent, self.build("draft", self.base_sections()))
         if reply is None:
             raise Stop("failed", f"the planner gave no plan; its replies are kept in {self.run.folder}")
         head, _, body = reply["text"].partition("\n")
@@ -753,7 +851,7 @@ class Flow:
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
                     ("Your job", CRITIC_JOB)]
         others = [a for a in self.agents_for("critique") if a != agent]
-        replies, missing = self.gather_jobs(label, "critique", [(agent, prompts.build("critique", sections, config=self.config),
+        replies, missing = self.gather_jobs(label, "critique", [(agent, self.build("critique", sections),
                                                                  CRITIC_JOB)], others)
         result = {"role": "critique", "replies": replies, "missing": missing}
         problems = [r for r in replies if prompts.header("critique", r["text"]) != "CRITIQUE: AGREE"]
@@ -783,7 +881,7 @@ class Flow:
                     ("Critiques", data)]
         agent = self.agents_for("plan-judge")[0]
         self.event(label, f"judging {len(labelled)} anonymous critique(s)")
-        _, reply = self.call("plan-judge", agent, prompts.build("plan-judge", sections, config=self.config), self.access(agent))
+        _, reply = self.call("plan-judge", agent, self.build("plan-judge", sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the plan judge failed: {reply.error[:300]}")
         head = prompts.header("plan-judge", reply.text)
@@ -856,17 +954,19 @@ class Flow:
         while len(attempts) <= retries:
             sections = [*self.base_sections(),
                         ("Instructions for the writer", instructions or self.latest("instructions") or "")]
-            if attempts:
-                sections.append(("Earlier attempts", "\n\n".join(
-                    f"### Attempt {a['n']}\n\nResult: {a['result']}\n\nGate output:\n\n```\n{a['gate']}\n```"
-                    for a in attempts)))
+            if attempts:   # C17: a ledger line per earlier attempt, the last attempt in full (never all in full)
+                last = attempts[-1]
+                ledger = "\n".join(f"- Attempt {a['n']}: {a['result']} — {ledger_reason(a['gate'])}" for a in attempts[:-1])
+                sections.append(("Earlier attempts", (f"Ledger of the earlier attempts:\n{ledger}\n\n" if ledger else "")
+                                 + f"### Attempt {last['n']} (the last one)\n\nResult: {last['result']}\n\n"
+                                 f"Gate output:\n\n```\n{last['gate']}\n```"))
             self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
             stronger = self.stronger(role, writer, Access.WRITE) if attempts and len(attempts) == retries else None
             if stronger:  # the last attempt: the gate failed each time, so a stronger writer tries
                 self.switch(role, None, writer, stronger, f"stuck: the gate failed after {len(attempts)} attempt(s)")
                 writer = stronger
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
-            _, reply = self.call(role, writer, prompts.build(role, sections, config=self.config), Access.WRITE)
+            _, reply = self.call(role, writer, self.build(role, sections), Access.WRITE)
             writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
             diff = agents.diff(self.folder)
             own = agents.diff(self.folder, since=before)
@@ -999,7 +1099,7 @@ class Flow:
         distances = self.graph.upstream_distances(i)
         writes = [(distances[nid], -state.get('seq', 0), nid) for nid, state in self.data['nodes'].items()
                   if nid in distances and state.get('status') == 'done' and 'writer' in state.get('result', {})
-                  and self.config.agents.get(self.graph.nodes[nid].get('agent'), {}).get('tools') == 'write']
+                  and graph.node_tools(self.graph.nodes[nid], self.config.agents) == 'write']
         write_id = min(writes)[2] if writes else None
         writer = self.data['nodes'][write_id]['result']['writer'] if write_id else None
         if writer is None:
@@ -1012,7 +1112,7 @@ class Flow:
             diff = agents.diff(self.folder)
             tag = f"{label} round {n + 1}"
             replies = self.first_checks(tag, group, diff) if n == 0 else \
-                self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""))
+                self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""), state["rounds"][:-1])
             verdict = self.check_verdict(tag, replies, diff)
             state["rounds"].append({"replies": replies, **verdict})
             self.report(state["rounds"])
@@ -1072,7 +1172,7 @@ class Flow:
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
-            (agent, prompts.build("check", [*prefix, *self.job_sections(job), ("Your job", job)], config=self.config), job)
+            (agent, self.build("check", [*prefix, *self.job_sections(job), ("Your job", job)]), job)
             for agent, job in pairs])
         if not replies:
             raise Stop("failed", f"no review job gave a usable reply at {tag}")
@@ -1081,17 +1181,22 @@ class Flow:
         minimum(self, self.node, replies)
         return replies
 
-    def recheck(self, tag: str, findings: list[dict], fix_diff: str) -> list[dict]:
+    def recheck(self, tag: str, findings: list[dict], fix_diff: str, earlier: list[dict] | None = None) -> list[dict]:
         """Later rounds: the first finder checks the fix diff only. A second rechecker cost a full call per round
-        and the judge still verifies every finding it reports."""
+        and the judge still verifies every finding it reports. C17: the findings of the rounds before the last one
+        come as a ledger, one line each, so a fix that brings an old finding back is recognised."""
         who = self.reviewers()
         finders = [a for f in findings for a in f["finders"] if a in who]
         pairs = [finders[0] if finders else who[0]]
         text = "\n\n".join(f["text"] for f in findings)
         sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
-                    ("Areas", self.areas_text()), ("Findings of the last round", prompts.block("FINDINGS", "", text)),
+                    ("Areas", self.areas_text()),
+                    *([("Ledger of the earlier rounds (fixed: check that none comes back)", "\n".join(
+                        f"- round {k}: {f['id']} {first_line(f['text'])}" for k, r in enumerate(earlier, 1)
+                        for f in r.get("findings", [])))] if earlier and any(r.get("findings") for r in earlier) else []),
+                    ("Findings of the last round", prompts.block("FINDINGS", "", text)),
                     ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", "RECHECK")]
-        prompt = prompts.build("check", sections, config=self.config)
+        prompt = self.build("check", sections)
         return self.gather(tag, "check", [(agent, prompt, "RECHECK") for agent in pairs])
 
     def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
@@ -1124,7 +1229,7 @@ class Flow:
                     *self.job_sections("TASK CHECK")[1:], ("Reviews", data)]
         agent = self.agents_for("check-judge")[0]
         self.event(tag, f"judging {len(labelled)} anonymous review(s)")
-        _, reply = self.call("check-judge", agent, prompts.build("check-judge", sections, config=self.config), self.access(agent))
+        _, reply = self.call("check-judge", agent, self.build("check-judge", sections), self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the review judge failed: {reply.error[:300]}")
         head = prompts.header("check-judge", reply.text)
@@ -1325,7 +1430,7 @@ class Flow:
             kind = graph.kind(worker.node)
             result = NODES[kind](worker, worker.node, upstream)
             spec = worker.config.agents.get(worker.node.get('agent'), {})
-            if kind == 'agent' and spec.get('tools') != 'write' and worker.node.get('after'):
+            if kind == 'agent' and graph.node_tools(worker.node, worker.config.agents) != 'write' and worker.node.get('after'):
                 ok, output = hooks.run(worker, worker.node['after'])
                 if not ok:
                     raise Stop('failed', output)
@@ -1381,7 +1486,7 @@ def solo_agent(workspace: Workspace, flow: str, definition: dict, opts: Options)
     agent = opts.model or config.data.get("flows", {}).get(flow, {}).get("solo_model")
     if agent is None:
         role = next((prompts.agent_role(workspace.config, n["agent"]) for n in definition["nodes"] if "agent" in n and n["agent"] in workspace.config.agents), "propose")
-        value = config.model_of(ROLE_AGENT.get(role, role))
+        value = config.model_of(role_agent(config.agents, role))
         names = [value] if isinstance(value, str) else list(value or [])
         agent = names[0] if names else next((n for n, a in config.data.get("models", {}).items() if "cli" in a), None)
     if agent is None or agent not in config.models:
@@ -1443,6 +1548,22 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     run = runs.new(ws, flow, task, trail, {
         "council": council, "agent": agent, "areas": list(opts.areas), "folder": str(folder), "repos": repos,
         "inputs": runs.inputs(ws, task, heads(repos)), **extra})
+    if opts.chat:   # C18: the chat is kept as a file; the agents read the brief the person approved
+        from mush import memory
+        memory.save_chat(run.folder, opts.chat)
+        model = ws.config.default_model("note", "judge")
+        if model:
+            try:
+                brief = memory.make_brief(rt.call, model, run.folder)
+                rt.say("Chat brief:\n\n" + brief)
+                ok = True if opts.yes else rt.confirm("use this brief for the run?")
+                if ok is False:
+                    run.finish("stopped", f"the chat brief was not approved; edit {run.folder / 'brief.md'} and run again")
+                    return run
+                if ok:
+                    (run.folder / "brief.approved").write_text("", encoding="utf-8")
+            except ValueError as error:
+                rt.say(f"no chat brief: {error}")
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"
@@ -1501,6 +1622,6 @@ def describe(workspace: Workspace, flow: str, opts: Options) -> list[str]:
     probe.graph = graph.Graph(definition)
     lines = [f"{flow}: {'council' if council else f'solo ({agent})'}"]
     for n, node in enumerate(visible(definition), 1):
-        probe.node = node
+        probe.node, probe.config = node, config   # each node starts from the same settings, as a run's worker does
         lines.append(f"{n}. " + DESCRIBE[graph.kind(node)](probe, node))
     return lines

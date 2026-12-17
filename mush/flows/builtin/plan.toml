@@ -1,8 +1,8 @@
 nodes = [
   { id = "start", start = true, x = 0, y = 120 },
-  { id = "assess", agent = "assess", merge = "all", x = 160, y = 120 },
-  { id = "assess-judge", agent = "assess-judge", x = 320, y = 120 },
-  { id = "interview", agent = "planner", interview = 2, x = 480, y = 120 },
+  { id = "assess", agent = "agent", type = "assess", skills = ["lean-code"], task = "List the risks of {{task}}.", merge = "all", x = 160, y = 120 },
+  { id = "assess-judge", agent = "agent", type = "judge", skills = ["lean-code"], judges = "risks", task = "Merge the risk lists in {{risks}} into one register, ranked, with a go or no-go verdict.", inputs = { risks = "assess" }, x = 320, y = 120 },
+  { id = "interview", agent = "agent", type = "plan", skills = ["lean-code", "plan-steps"], task = "Plan {{task}} with {{register}}. Ask only what the code and the register cannot answer.", inputs = { register = "assess-judge" }, interview = 3, x = 480, y = 120 },
   { id = "approve", approve = true, x = 640, y = 120 },
   { id = "end", end = true, x = 800, y = 120 },
 ]

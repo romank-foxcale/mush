@@ -129,11 +129,12 @@ def publish(space, message):
     git(space.root, "fetch", "--quiet")
 
 
-def runtime(space, agents, gate=None, answers=None, said=None, install=None, replies=None):
-    """replies: free-text answers for the plan interview; None means nobody is there to ask."""
+def runtime(space, agents, gate=None, answers=None, said=None, install=None, replies=None, asked=None):
+    """replies: free-text answers for the plan interview; None means nobody is there to ask. asked: gets each question."""
     answers = list(answers or [])
     said = said if said is not None else []
-    ask = None if replies is None else (lambda q, r=list(replies): r.pop(0) if r else None)
+    asked = asked if asked is not None else []
+    ask = None if replies is None else (lambda q, r=list(replies): (asked.append(q), r.pop(0) if r else None)[1])
     return Runtime(space, agents, gate or gate_on(feature_done),
                    lambda q: answers.pop(0) if answers else None, said.append, install, ask)
 
@@ -505,7 +506,25 @@ def test_the_interview_asks_the_person_and_passes_the_answers_back(space):
     second = agents.calls[-1][2].prompt
     assert "Q: Which database version runs in production?\nA: Postgres 16" in second
     assert "Q: May the move take downtime?\nA: no" in second
-    assert "Available for up to 5 short questions." in agents.calls[-2][2].prompt
+    assert "Ask the whole frontier of open decisions in this round" in agents.calls[-2][2].prompt
+
+
+def test_each_question_has_a_recommended_answer_and_yes_accepts_it_and_the_whole_frontier_is_asked(space):
+    """plan-steps (grilling): one round asks every open decision, each with a recommendation."""
+    many = "QUESTIONS: 6\n" + "\n".join(f"Q{k}: T{k}: Question {k}?\nR{k}: Answer {k}" for k in range(1, 7))
+
+    def planner(agent, request, n):
+        return PLAN if "A: yes: Answer 1" in request.prompt else many
+    agents = plan_agents(planner)
+    asked = []
+    run = engine.start(runtime(space, agents, answers=[True], replies=["yes", "no", "yes", "y", "other", "yes"],
+                               asked=asked), "plan", "move the db", Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    assert len(run.data["interview"]["interview"]) == 6  # no cap of 5 per round
+    assert "Recommended: Answer 1 (answer yes to accept)" in asked[0]
+    second = agents.calls[-1][2].prompt
+    assert "Q: T1: Question 1?\nA: yes: Answer 1" in second and "Q: T2: Question 2?\nA: no" in second
+    assert "A: yes: Answer 4" in second and "A: other" in second
 
 
 def test_the_interview_waits_without_a_terminal_and_resumes_without_asking_again(space):
@@ -524,7 +543,7 @@ def test_a_planner_that_keeps_asking_must_decide_in_the_last_round(space):
         return PLAN if "Not available" in request.prompt else "QUESTIONS: 1\nQ1: Why?"
     agents = plan_agents(stubborn)
     run = engine.start(runtime(space, agents, answers=[True], replies=["x"] * 5), "plan", "t", Options())
-    assert run.data["status"] == "done" and agents.roles().count("planner") == 3  # rounds = 2, then decide
+    assert run.data["status"] == "done" and agents.roles().count("planner") == 4  # rounds = 3, then decide
     agents = plan_agents("QUESTIONS: 1\nQ1: Why?")
     run = engine.start(runtime(space, agents, replies=["x"] * 5), "plan", "t2", Options(yes=True))
     assert run.data["status"] == "failed" and run.data["reason"] == "the planner gave no plan"
@@ -545,7 +564,7 @@ def test_a_planner_reply_without_the_format_is_asked_once_more_and_kept(space):
     run = engine.start(runtime(space, agents, answers=[True]), "plan", "move db", Options())
     assert run.data["status"] == "done", run.data["reason"]
     retry = [r for role, _, r in agents.calls if role == "planner"]
-    assert len(retry) == 2 and "`QUESTIONS: [1-5]|PLAN: READY`" in retry[1].prompt
+    assert len(retry) == 2 and "`QUESTIONS: [1-9]\\d*|PLAN: READY`" in retry[1].prompt
     kept = list(run.folder.glob("dropped-planner-*.md"))
     assert len(kept) == 1 and "Here is the plan" in kept[0].read_text(encoding="utf-8")
 

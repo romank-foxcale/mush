@@ -21,14 +21,11 @@ def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
     used = {n[k] for n in graph['nodes'] for k in ('agent', 'judge') if k in n}
     for node in graph['nodes']:
         if node.get('agent') and 'loop' in node:
-            if prompts.agent_role(Config(config.path, data), node['agent']) == 'check':
+            if (node.get('type') or prompts.agent_role(Config(config.path, data), node['agent'])) == 'check':
                 used.add('check-judge')
     refs = {}
-    for name in sorted(used):
-        agent = data['agents'][name]
-        path = prompts.agent_prompt(Config(config.path, data), name)
-        meta, _ = skills.split(path)
-        own = agent.get('skills', re.findall(r'[\w:./-]+', meta.get('skills', '')))
+
+    def frozen_refs(own: list[str]) -> list[str]:
         for ref in own:
             if ref not in refs:
                 base = skills.slug(ref)
@@ -37,11 +34,22 @@ def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
                     count += 1
                     target = f'{base}-{count}'
                 refs[ref] = target
-        agent['skills'] = [f'project:{refs[ref]}' for ref in own]
-        target = folder / 'prompts' / f'{name}.md'
-        target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(path, target)
-        agent['prompt'] = f'prompts/{name}.md'
+        return [f'project:{refs[ref]}' for ref in own]
+
+    for name in sorted(used):
+        agent = data['agents'][name]
+        path = prompts.agent_prompt(Config(config.path, data), name)
+        meta, _ = skills.split(path) if path else ({}, '')
+        agent['skills'] = frozen_refs(agent.get('skills', re.findall(r'[\w:./-]+', meta.get('skills', ''))))
+        if path:
+            target = folder / 'prompts' / f'{name}.md'
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(path, target)
+            agent['prompt'] = f'prompts/{name}.md'
+    graph = deepcopy(graph)
+    for node in graph['nodes']:
+        if node.get('skills'):
+            node['skills'] = frozen_refs(node['skills'])
     for ref, target in refs.items():
         shutil.copytree(skills.folder_of(ref, workspace.root), folder / 'skills' / target)
     data['style'] = {}

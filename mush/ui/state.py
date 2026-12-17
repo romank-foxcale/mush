@@ -102,6 +102,19 @@ def state(path: Path) -> dict[str, Any]:
                           for f, d in active_runs(path.parent)]
     out['adapt']['problem'] = container_problem(Config(path, parsed.data))
     out['default_agents'] = prompts.defaults(Config(path, parsed.data))
+    out['types'] = prompts.types()   # the node types: the contracts mush can parse
+    out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
+    from mush.flows.system import SYSTEM
+    out['system_types'] = list(SYSTEM)   # note, triage, digest, learn: only in their own flows
+    # an old agent's role -> [node type, judges]: Detach turns the agent's contract into the node's type
+    out['role_types'] = {**{r: [t, None] for t, r in prompts.TYPES.items() if r},
+                         'check': ['review', None], 'review': ['review', None],
+                         **{r: ['judge', j] for j, r in reversed([(j, r if isinstance(r, str) else r[0]) for j, r in prompts.JUDGES.items() if j != 'security'])},
+                         'review-judge': ['judge', 'findings']}
+    # the skills each node type brings (a judge: per what it judges; a review: of a change and of a pull request)
+    out['type_skills'] = {**{t: prompts.type_skills(t) for t in prompts.types()},
+                          **{f'judge:{j}': prompts.type_skills('judge', j) for j in prompts.JUDGES},
+                          **{f'{t}:pr': prompts.type_skills(t, None, True) for t in ('review',)}}
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
     return out

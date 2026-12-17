@@ -69,9 +69,10 @@ def prompt(workspace, chosen: list[tuple[github.PullRequest, github.Conversation
         hunk = f"\nDiff hunk:\n```diff\n{conversation.hunk}\n```" if conversation.hunk else ""
         blocks.append(f"key: {conversation.key}\nlocation: {github.location(conversation)}{hunk}\n"
                       + prompts.block("COMMENT", "", talk))
-    return prompts.build("learn", [("Areas", "\n".join(area_lines) or "- (the whole workspace only)"),
-                                   ("Rules", "\n".join(rule_lines) or "- (none)"),
-                                   ("Comments", "\n\n".join(blocks))])
+    from mush.flows import system   # the learn flow's agent node: its task, role, skills
+    return system.prompt(workspace.config, "learn", [("Areas", "\n".join(area_lines) or "- (the whole workspace only)"),
+                                                     ("Rules", "\n".join(rule_lines) or "- (none)"),
+                                                     ("Comments", "\n\n".join(blocks))])
 
 
 def check(data: dict, keys: dict[str, str], workspace, all_notes) -> tuple[list[Candidate], list[str], int]:
@@ -134,7 +135,8 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
         rt.say("no accepted comments; nothing to learn")
         return []
     all_notes = notes.load(workspace)
-    agent = workspace.config.default_model("learn", "judge")
+    from mush.flows import system
+    agent = system.model(workspace.config, "learn", "judge")
     if agent is None:
         raise WorkspaceError("no model: set agents.learn.model")
     run = runs.new(workspace, "learn", f"learn from {len(prs)} merged PR(s)", None, {})
@@ -185,6 +187,10 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
         written.append(target)
         rt.say(f"wrote {target}; run `mush sync` to spread it")
     run.data["written"] = [str(p) for p in written]
+    from mush.flows import system
+    if written and "memory log" in system.steps(workspace.config, "learn", "memory"):
+        system.remember(workspace.root, "learn", f"{len(written)} rule note(s) from merged PR comments",
+                        {"notes": [str(p) for p in written]})
     run.finish("done")
     return written
 

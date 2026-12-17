@@ -17,7 +17,7 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
               "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
@@ -34,7 +34,7 @@ OUTCOMES = ("done", "failed", "person")
 ACCESS = ("read", "write")
 ON_WAIT_KEYS = ("hook", "remind_every")
 REMIND_RANGE = (1, 1440)
-INTERVIEW_RANGE = (1, 5)
+INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan-steps)
 WINNER = "winner"  # the model of a write agent: the council winner, else the least-used writer
 BUILTIN_JOBS = {'builtin:check': {'break': 'BREAK CHECK', 'task': 'TASK CHECK'},
                 'builtin:critique': {'plan': 'PLAN CHECK'}}
@@ -109,6 +109,14 @@ class Graph:
                     distances[source] = distance + 1
                     todo.append((source, distance + 1))
         return distances
+
+
+def node_tools(n: dict[str, Any], agents: dict[str, Any]) -> str | None:
+    """The tools of an agent node: its own `tools`, else those of its agent (the preset)."""
+    if n.get("tools") in ACCESS:
+        return n["tools"]
+    agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
+    return agent.get("tools") if isinstance(agent, dict) else None
 
 
 def _whole(value: Any) -> bool:
@@ -224,7 +232,55 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
     cycle = _cycle(outgoing)
     if cycle:
         bad("a cycle: " + " -> ".join(cycle) + "; a flow has no back arrows (a repeat is the `loop` key of a node)")
+    else:
+        _tasks(nodes, kinds, outgoing, bad)
     return out
+
+
+def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[str, list[str]], bad: Any) -> None:
+    """The node keys of the task on the node: `type` (the contract), `task`, `inputs` and `skills`."""
+    from mush.flows import inputs, prompts
+
+    incoming: dict[str, list[str]] = {}
+    for a, targets in outgoing.items():
+        for b in targets:
+            incoming.setdefault(b, []).append(a)
+    from mush.flows.system import SYSTEM
+    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, triage, digest, learn)
+    for n in nodes:
+        nid = n.get("id")
+        if nid not in kinds:
+            continue
+        label = f"node '{nid}'"
+        if kinds[nid] != "agent":
+            for key in ("type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style"):
+                if key in n:
+                    bad(f"{label}: '{key}' is only for an agent node")
+            continue
+        if "type" in n and n["type"] not in types:
+            bad(f"{label}: type is one of {', '.join(types)}")
+        if "tools" in n and n["tools"] not in ACCESS:
+            bad(f"{label}: tools is \"read\" or \"write\"")
+        if "style" in n and n["style"] not in ("agents", "user"):
+            bad(f"{label}: style is \"agents\" or \"user\"")
+        if "role" in n and (not isinstance(n["role"], str) or not n["role"].strip() or "\n" in n["role"].strip()
+                            or len(n["role"]) > 300):
+            bad(f"{label}: role is one line of text (at most 300 characters): who this agent is")
+        if "judges" in n and (n.get("type") != "judge" or n["judges"] not in prompts.JUDGES):
+            bad(f"{label}: judges is for a node of type judge: one of {', '.join(prompts.JUDGES)}")
+        if "skills" in n and (not isinstance(n["skills"], list) or not all(isinstance(s, str) and s for s in n["skills"])):
+            bad(f"{label}: skills is a list of skill names, added to the skills of the agent")
+        before, todo = set(), list(incoming.get(nid, []))
+        while todo:
+            up = todo.pop()
+            if up not in before:
+                before.add(up)
+                todo += incoming.get(up, [])
+        for problem in inputs.problems(n, before, label):
+            bad(problem)
+        from mush import memory
+        for problem in memory.problems(n, label):
+            bad(problem)
 
 
 def _cycle(outgoing: dict[str, list[str]]) -> list[str]:
@@ -322,8 +378,7 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
             bad(f"{label}: interview is the number of question rounds, from {low} to {high}")
     if "solo" in n and n["solo"] != "skip":
         bad(f"{label}: solo is \"skip\" (the node is skipped in a solo run)")
-    agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
-    writes = isinstance(agent, dict) and agent.get("tools") == "write"
+    writes = node_tools(n, agents) == "write"
     for key in ("red", "keep_test"):
         if n.get(key) is True and not writes:
             bad(f"{label}: '{key}' is only for a node of a Read and write agent")
@@ -407,7 +462,7 @@ def _agent_node(n: dict[str, Any], label: str, agents: dict[str, Any], models: d
     council."""
     model = n.get("model")
     agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
-    writes = isinstance(agent, dict) and agent.get("tools") == "write"
+    writes = node_tools(n, agents) == "write"
     if model is None or not isinstance(model, list):
         if isinstance(model, str) and model:
             for key in COUNCIL_KEYS:
@@ -456,7 +511,10 @@ def _council_rest(n: dict[str, Any], label: str, agent: Any, agents: dict[str, A
             bad(f"{label}: 'jobs' is a list of text" + (f", one per member ({members})" if members else "")
                 + "; \"\" means no job")
         else:
-            own = agent.get('jobs', BUILTIN_JOBS.get(agent.get('prompt'), {})) if isinstance(agent, dict) else {}
+            from mush.flows import prompts
+            typed = f"builtin:{prompts.type_role(n['type'], n.get('judges'))}" if n.get('type') in prompts.TYPES else None
+            prompt = typed or (agent.get('prompt') if isinstance(agent, dict) else None)
+            own = (agent.get('jobs') if isinstance(agent, dict) and 'jobs' in agent else None) or BUILTIN_JOBS.get(prompt, {})
             own = own if isinstance(own, dict) else {}
             for j in given:
                 if j and j not in own:

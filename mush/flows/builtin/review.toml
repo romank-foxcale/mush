@@ -1,7 +1,7 @@
 nodes = [
   { id = "start", start = true, x = 0, y = 120 },
-  { id = "review", agent = "review", merge = "all", x = 160, y = 120 },
-  { id = "review-judge", agent = "review-judge", x = 320, y = 120 },
+  { id = "review", agent = "agent", type = "review", task = "Review {{pr}} at its head.", merge = "all", x = 160, y = 120 },
+  { id = "review-judge", agent = "agent", type = "judge", skills = ["lean-code"], judges = "findings", task = "Keep only the findings in {{findings}} that the code supports; write one review.", inputs = { findings = "review" }, x = 320, y = 120 },
   { id = "end", end = true, x = 480, y = 120 },
 ]
 edges = [

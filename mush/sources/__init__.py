@@ -248,13 +248,16 @@ def from_item(item: Item, spec: dict, team: Team) -> Task:
                 unresolved, [item.id])
 
 
-def triage_prompt(team_json: dict, items: list[Item], known: list[Task]) -> str:
+def triage_prompt(team_json: dict, items: list[Item], known: list[Task], config=None) -> str:
     blocks = "\n\n".join(f"id: {i.id}\nsource: {i.source}\nlink: {i.link}\n"
                          + prompts.block("ITEM", i.id, i.text or i.title) for i in items)
     known_lines = "\n".join(f"- id: {t.id}; title: {t.title}; links: {', '.join(t.links)}" for t in known)
     sections = [("Team", json.dumps(team_json, indent=1, ensure_ascii=False)), ("Items", blocks)]
     if known:
         sections.append(("Known tasks", known_lines))
+    if config is not None:   # the triage flow's agent node: its task, role and skills
+        from mush.flows import system
+        return system.prompt(config, "triage", sections, heading="#")
     return prompts.build("triage", sections, heading="#")
 
 
@@ -305,10 +308,11 @@ def triage(workspace: Workspace, call: Caller, items: list[Item], known: list[Ta
     if agent is None:
         return [Task(i.id, i.title, i.source, i.status, [i.link], i.area, [], i.due,
                      ["not triaged: set agents.triage.model"], [i.id]) for i in items], []
-    prompt = triage_prompt(team.as_json(me), items, known)
+    from mush.flows import system
+    prompt = triage_prompt(team.as_json(me), items, known, workspace.config)
     try:
         reply = call(agent, Request(prompt, None, Access.TEXT, timeout=600,
-                                    style=workspace.config.style_slot("triage")))
+                                    style=system.style(workspace.config, "triage")))
         if not reply.ok:
             raise SourceError(reply.error[:300])
         return check_tasks(parse_json(reply.text), items, known, team)
@@ -458,7 +462,8 @@ def next_tasks(workspace: Workspace, call: Caller, me: Identity, area: str | Non
                 known.append(from_item(item, spec, team))
             else:
                 unstructured.setdefault(c.source, []).append(item)
-    agent = workspace.config.default_model("triage")
+    from mush.flows import system
+    agent = system.model(workspace.config, "triage")
     tasks = list(known)
     by_id = {t.id: t for t in known}
     for name, items in unstructured.items():

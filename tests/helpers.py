@@ -49,16 +49,26 @@ def write_config(folder: Path, models: dict[str, dict[str, Any]] | None = None, 
     return path
 
 
+def legacy_agent(name: str) -> dict[str, Any]:
+    """An agent of the earlier shape, named by its role (`security`, `check`): its built-in prompt and its access."""
+    role = migrate.PROMPT_OF.get(name, name)
+    meta, _ = skills.split(prompts.ROLES / f"{role}.md")
+    return {"prompt": f"builtin:{role}", "tools": "write" if meta.get("access") == "write" else "read"}
+
+
 def set_flow(space, name: str, definition: dict):
     """Put a test graph into the only runtime override location: mush.toml."""
     parsed = te.parse(space.config.path.read_text(encoding='utf-8'))
     blocks = [b for b in parsed.blocks if b.path != ('flows', name)]
     settings = space.config.data.get('flows', {}).get(name, {}) | definition
     defaults = prompts.defaults(space.config)
+    added = set()
     for node in definition['nodes']:
         agent = node.get('agent')
-        if agent and agent not in space.config.agents:
-            blocks.append(te.new_block(('agents', agent), list(defaults[agent].items())))
+        if agent and agent not in space.config.agents and agent not in added:
+            added.add(agent)
+            spec = legacy_agent(agent) if (prompts.ROLES / f"{migrate.PROMPT_OF.get(agent, agent)}.md").is_file() else defaults[agent]
+            blocks.append(te.new_block(('agents', agent), list(spec.items())))
     blocks.append(te.new_block(('flows', name), list(settings.items())))
     parsed.blocks = te.spaced(blocks)
     space.config.path.write_text(parsed.render(), encoding='utf-8', newline='\n')

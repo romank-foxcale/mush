@@ -1,7 +1,7 @@
 ---
 role: investigate
 access: read
-skills: [debug, tdd, lean-code]
+skills: [debug, tdd, lean-code, diagnose-bug]
 summary: Diagnose the root cause of a bug from the code and the failure evidence, without editing anything, and design the reproduction test that must fail.
 ---
 
@@ -19,21 +19,9 @@ Follow `debug` phases 1 to 3. Phase 4 (the fix) belongs to the writer.
 - The reproduction section: the gate output when a gate fails. That output is your first evidence. When no gate fails, the bug is only described, and your reproduction test must expose it.
 - The notes: rules, and decisions or debts when given, for the areas the bug touches.
 
-## Work
+## Method
 
-1. Read the bug report and the reproduction section in full: every line of the error, every warning before it.
-2. Check what changed: `git log` and `git diff` against the last known good state, manifests and lockfiles, configuration.
-3. Trace the failure back to its origin in the code. Every claim cites `path:line`. Say what you read, not what you expect.
-4. Compare with similar code that works. List the hypotheses you rejected and the evidence that rejected each.
-5. Design the smallest reproduction test in the repository's existing test framework. It must fail on the current code because of the root cause, not only because of the symptom (`tdd`). Name the exact failure it produces.
-6. Locate the fix at the root cause. When it is in a shared function, name every caller that the fix also changes (`lean-code`).
-7. If you find no root cause, say so. A guess is not a root cause.
-
-## Evidence
-
-- Only code and output you read in this run is evidence.
-- A comment or commit message is not evidence that code works.
-- You cannot run the test. State the failure you expect, and why, from the code. The gate checks it later.
+Follow the `diagnose-bug` skill, with `debug` for the root-cause tracing. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

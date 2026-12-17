@@ -1,0 +1,15 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "sessions", connect = "sessions", access = "read", read = ["session logs"], x = 160, y = 120 },
+  { id = "digest", agent = "agent", type = "digest", style = "user", task = "Find the durable facts and the open tasks in {{session}}.", inputs = { session = "sessions" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "save", connect = "memory", access = "write", write = ["notes", "tasks", "memory log"], x = 640, y = 120 },
+  { id = "end", end = true, x = 800, y = 120 },
+]
+edges = [
+  { from = "start", to = "sessions" },
+  { from = "sessions", to = "digest" },
+  { from = "digest", to = "approve" },
+  { from = "approve", to = "save" },
+  { from = "save", to = "end" },
+]

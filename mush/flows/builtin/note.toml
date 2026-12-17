@@ -1,0 +1,13 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "note", agent = "agent", type = "note", style = "user", task = "Draft one note (a rule, a decision or a debt) from {{task}}.", x = 160, y = 120 },
+  { id = "approve", approve = true, x = 320, y = 120 },
+  { id = "save", connect = "memory", access = "write", write = ["notes", "memory log"], x = 480, y = 120 },
+  { id = "end", end = true, x = 640, y = 120 },
+]
+edges = [
+  { from = "start", to = "note" },
+  { from = "note", to = "approve" },
+  { from = "approve", to = "save" },
+  { from = "save", to = "end" },
+]

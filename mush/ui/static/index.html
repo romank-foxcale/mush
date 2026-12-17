@@ -208,6 +208,38 @@
   svg .node .subs .hooks text.sglyph { fill:#667085; }
   svg .node .subs text.slabel { font-size:9px; fill:#475467; }
   svg .node .subs .scount circle { fill:#475467; stroke:none; }
+  svg .node .subs .sub { cursor:pointer; }
+  svg .node .subs .sub:hover circle { stroke:var(--accent); fill:#eef2ff; }
+  svg .dataarc { stroke:#7c3aed; stroke-width:1.4; stroke-dasharray:5 4; fill:none; opacity:.75; pointer-events:none; }
+  svg .datalbl { font-size:10.5px; fill:#7c3aed; pointer-events:none; }
+  .subpop { position:fixed; z-index:50; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(16,24,40,.16); padding:10px 12px; width:290px; font-size:12.5px; }
+  .subpop h5 { margin:0 0 6px; font-size:12.5px; } .subpop ul { margin:0; padding-left:16px; } .subpop li { margin:3px 0; }
+  .subpop .src { font-size:10.5px; border-radius:8px; padding:0 6px; margin-left:5px; background:#f2f4f7; color:#475467; }
+  .subpop .src.type { background:#f4f3ff; color:#5925dc; } .subpop .src.node { background:#ecfdf3; color:#067647; } .subpop .src.preset { background:#eef2ff; color:var(--accent); }
+  #n-body .hidden { display:none !important; }
+  #n-body > .ntabs, #n-body > .npane { grid-column:1 / -1; }
+  #n-body .npane > .wide { grid-column:1 / -1; }
+  .st-usage { display:flex; height:22px; border-radius:6px; overflow:hidden; border:1px solid var(--line); margin:8px 0 6px; background:#f2f4f7; }
+  .st-usage div { height:100%; cursor:pointer; min-width:2px; }
+  .st-legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; }
+  .st-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .st-gh { position:sticky; top:0; background:#fafbfc; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:5px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .st-row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:6px 10px; border-bottom:1px solid #eef0f3; cursor:pointer; }
+  .st-row:hover { background:#f8f9fb; } .st-row.sel { background:#eef2ff; }
+  .st-row .nm { font-weight:600; font-size:13px; } .st-row .sz { font:12px ui-monospace, Consolas, monospace; text-align:right; }
+  .st-row .mini { grid-column:1 / -1; height:3px; background:#eef0f3; border-radius:2px; } .st-row .mini b { display:block; height:100%; border-radius:2px; }
+  .sbadge { font-size:11px; padding:0 7px; border-radius:9px; background:#f2f4f7; color:#475467; white-space:nowrap; margin-right:4px; }
+  .sbadge.local { background:#eef2ff; color:var(--accent); } .sbadge.committed { background:#ecfdf3; color:var(--ok); }
+  .sbadge.home { background:#fdf2fa; color:#c11574; } .sbadge.forever { background:#fffaeb; color:#b54708; } .sbadge.planned { background:#f4f3ff; color:#5925dc; }
+  .st-kv { display:grid; grid-template-columns:110px 1fr; gap:5px 10px; font-size:13px; margin-top:10px; } .st-kv dt { color:var(--muted); } .st-kv dd { margin:0; }
+  .st-tree .t { display:grid; grid-template-columns:1fr 90px 160px; gap:10px; align-items:center; padding:0 8px; font:12.5px/1.8 ui-monospace, Consolas, monospace; cursor:pointer; border-radius:4px; }
+  .st-tree .t:hover { background:#f8f9fb; } .st-tree .root { font-weight:700; margin-top:8px; cursor:default; }
+  .st-tree .bar2 { height:6px; background:#eef0f3; border-radius:3px; } .st-tree .bar2 b { display:block; height:100%; border-radius:3px; }
+  button.small.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); }
+  .ntabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin:6px 0 4px; flex-wrap:wrap; }
+  .ntabs button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:6px 11px; background:none; color:var(--muted); }
+  .ntabs button.on { border-bottom-color:var(--accent); color:var(--accent); }
+  .sugbox { margin-top:6px; padding:7px 10px; background:#f4f3ff; border:1px solid #d9d6fe; border-radius:6px; font-size:12.5px; display:flex; gap:8px; align-items:center; justify-content:space-between; }
   svg .node .subs .scount text { font:bold 7.5px system-ui, sans-serif; fill:#fff; }
   svg .node .subs .sub.empty text.slabel { fill:#98a2b3; }
   svg .node.check .shape, svg .node.approve .shape { fill:#fff; stroke:#98a2b3; }
@@ -421,6 +453,10 @@
   /* Dev mode: built-in sources are editable and the picker changes the page itself. */
   .devbar { margin-left:auto; display:flex; gap:8px; align-items:center; }
   body:not(.dev) .devonly { display:none !important; }
+  .ports { display:flex; gap:8px; flex-wrap:wrap; margin:2px 0 6px; }
+  .ports .port { border:1px solid var(--line); border-radius:8px; padding:4px 10px; background:#fafbfc; min-width:90px; }
+  .ports .port b { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
+  .ports .port span { font-size:12.5px; }
   body.dev header { border-bottom:3px solid #f79009; }
   /* Rendered Markdown (skill preview) */
   .md { background:#fff; border:1px solid var(--line); border-radius:6px; padding:10px 16px; max-height:62vh; overflow:auto; line-height:1.55; }
@@ -479,7 +515,7 @@
   <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
   <a href="#agents" data-tab="agents" title="Agents"><span class="ic">✦</span><span class="lbl">Agents</span></a>
-  <a href="#prompts" data-tab="prompts" title="Prompts"><span class="ic">✎</span><span class="lbl">Prompts</span></a>
+  <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a node type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
   <a href="#models" data-tab="models" title="Models"><span class="ic">◆</span><span class="lbl">Models</span></a>
@@ -489,6 +525,7 @@
   <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
   <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
+  <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
   <div id="banner"></div>
@@ -519,7 +556,7 @@
   </section>
 
   <section class="tab hidden" id="tab-agents">
-    <div class="phead"><h2>Agents</h2><span class="hint">Prompt, skills, tools and default model of each agent</span></div>
+    <div class="phead"><h2>Agents</h2><span class="hint">An agent is a container: model, skills, tools, reply style and a one-line role. The task is on the flow node.</span></div>
     <div class="bar">
       <span class="hint" id="a-count"></span>
       <button class="primary" id="a-add">+ Add agent</button>
@@ -540,7 +577,7 @@
   </section>
 
   <section class="tab hidden" id="tab-prompts">
-    <div class="phead"><h2>Prompts</h2></div>
+    <div class="phead"><h2>Contracts</h2><span class="hint">Dev mode. The role file of each node type: its inputs and its reply format. The method is in skills; the task is on the flow node.</span></div>
     <div id="sec-prompts">
     <div class="bar">
       <span class="hint">Built-in prompts (mush/roles) are read-only. Project prompts are the .md files in roles/ next to the toml.</span>
@@ -767,6 +804,28 @@
     </div>
   </section>
 
+  <section class="tab hidden" id="tab-storage">
+    <div class="phead"><h2>Storage</h2><span class="hint">Everything mush keeps: where, in what format, how big, and for how long.</span></div>
+    <div class="panel" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
+        <div><b id="st-total">…</b> <span class="hint">in this workspace (the home folder not counted)</span></div>
+        <div class="row" style="margin:0" id="st-scope"><button type="button" class="small on" data-scope="all">All</button><button type="button" class="small" data-scope="committed">Committed</button><button type="button" class="small" data-scope="local">Local</button><button type="button" class="small" data-scope="home">Home folder</button></div>
+      </div>
+      <div class="st-usage" id="st-usage"></div>
+      <div class="st-legend" id="st-legend"></div>
+    </div>
+    <div class="bar">
+      <span class="row" style="margin:0"><button type="button" class="small on" id="st-bykind">By kind</button><button type="button" class="small" id="st-bymap">Folder map</button></span>
+      <span class="row" style="margin:0"><span class="hint" id="st-plan"></span><button type="button" id="st-preview">Preview cleanup</button><button type="button" class="primary" id="st-clean">Clean now</button></span>
+    </div>
+    <div id="st-planlist" class="panel hidden" style="margin-bottom:10px"></div>
+    <div class="split fit" id="st-kind">
+      <div class="splitl act-panel"><div class="act-runs-head"><h3>Stored items</h3></div><div id="st-list"></div></div>
+      <div class="dock" id="st-dock"><div class="panel dock-empty hint">Select an item to see it here.</div></div>
+    </div>
+    <div class="panel hidden" id="st-map"></div>
+  </section>
+
   <section class="tab hidden" id="tab-hooks">
     <div class="phead"><h2>Hooks</h2><span class="hint">Commands mush runs at a point in a flow</span></div>
     <details class="panel gatehelp" style="margin-bottom:12px">
@@ -854,6 +913,7 @@
         <div class="canvaswrap">
           <div class="canvasbox" id="f-canvasbox"><svg class="canvas" id="f-canvas" width="1480" height="780" viewBox="-40 -40 1480 780"></svg></div>
           <span class="zoom">
+            <label class="inline" style="margin:0 6px 0 0" title="Dashed purple arcs: which node feeds which input"><input type="checkbox" id="f-showinputs"> Inputs</label>
             <button id="z-out" title="Zoom out (Ctrl + wheel)">−</button>
             <button id="z-reset" title="Back to 100%">100%</button>
             <button id="z-in" title="Zoom in (Ctrl + wheel)">+</button>
@@ -866,7 +926,8 @@
             <div id="n-errs" class="err"></div>
             <div id="n-body"></div>
             <div class="foot">
-              <button type="button" class="danger" id="n-delete" style="margin-right:auto">Delete node</button>
+              <button type="button" class="danger" id="n-delete">Delete node</button>
+              <button type="button" id="n-dup" style="margin-right:auto" title="A copy of this node next to it, with the same settings">Duplicate</button>
               <button type="button" id="n-cancel">Cancel</button>
               <button type="button" class="primary" id="n-apply">Apply</button>
             </div>
@@ -940,15 +1001,13 @@
         <fieldset class="vf">
         <label for="a-name">Name</label>
         <input type="text" id="a-name">
+        <div class="ports" id="a-ports"></div>
+        <label for="a-role">Role <span class="hint">(one line: who this agent is)</span></label>
+        <input type="text" id="a-role" maxlength="300" placeholder="e.g. Checks every claim against the code before it chooses.">
         <label for="a-model">Default model</label>
         <input type="text" id="a-model" list="a-models" placeholder="Workspace default">
         <datalist id="a-models"></datalist>
         <div class="hint">Use one model name, comma-separated names for a council pool, or winner for a write agent. A node can override it.</div>
-        <label for="a-prompt">Prompt</label>
-        <select id="a-prompt"></select>
-        <textarea id="a-text" readonly style="margin-top:6px"></textarea>
-        <div class="hint" id="a-texthint"></div>
-        <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
         <label>Skills <span class="hint">(the skills chosen on the Skills tab; tick the ones this agent uses)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
@@ -957,14 +1016,23 @@
         <div id="a-jobs" style="margin-top:6px"></div>
         <button type="button" class="small" id="a-addjob">+ Add job</button>
         <div class="err" id="a-jobs-err"></div>
-        <label for="a-output">Output <span class="hint">(optional: the fixed first line of the reply, e.g. PLAN:)</span></label>
-        <input type="text" id="a-output">
         <label for="a-tools">Tools</label>
         <select id="a-tools"></select>
         <div class="hint">Read only: reads files and runs read-only commands; cannot change files (planner, reviewer, judge). Read and write: also edits files (writer, debugger). Write always includes read.</div>
         <label for="a-style">Reply style</label>
         <select id="a-style"></select>
         <div class="hint">Picks the style from the Reply Style tab: Agent to Agent (e.g. caveman + STE) or Agent to Person (e.g. STE + ADHD). Use Agent to Person for agents whose reply you read: note, digest, the run report.</div>
+        <details class="pv" id="a-legacy">
+          <summary>Own prompt (the earlier shape)</summary>
+          <div class="hint">Leave this at None. A flow node's type gives the contract, and its task says what to do. An own prompt is for an agent of the earlier shape, kept until the file is migrated.</div>
+        <label for="a-prompt">Prompt</label>
+        <select id="a-prompt"></select>
+        <textarea id="a-text" readonly style="margin-top:6px"></textarea>
+        <div class="hint" id="a-texthint"></div>
+        <button type="button" id="a-editprompt" style="margin-top:4px">Edit in Prompts tab</button>
+        <label for="a-output">Output <span class="hint">(optional: the fixed first line of the reply, e.g. PLAN:)</span></label>
+        <input type="text" id="a-output">
+        </details>
         <label for="a-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="a-comment">
         <details class="pv" data-key="a-preview">
@@ -2538,6 +2606,7 @@ function renderAgents() {
     groupRows.push(el("tr", {"data-name": a.name, class: a.name === aSel ? "sel" : "",
       onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
       el("td", {class: "mono", text: a.name},
+        s.role ? el("div", {class: "hint", style: "font-family:system-ui", text: s.role}) : "",
         "model" in s ? el("div", {class: "hint", text: "Default model: " + (Array.isArray(s.model) ? s.model.join(", ") : s.model)}) : "",
         ...(S.errors || []).filter((e) => e.item === a.name && e.field === "skills").map((e) => el("div", {class: "err", text: e.message}))),
       ));
@@ -2588,8 +2657,9 @@ function skillRow(k) {
 function drawSkills() {
   const q = $("#a-skfilter").value.trim().toLowerCase();
   const box = $("#a-skills");
-  // Only the skills chosen for the project; a skill the agent has already stays (with a warning) so nothing is lost silently.
-  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref)));
+  // The skills chosen for the project and every built-in skill (mush ships them; they need no [skills].use entry).
+  // A skill the agent has already stays (with a warning) so nothing is lost silently.
+  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref) || !k.ref.includes(":")));
   if (!items.length && !askills.size) {
     const link = el("a", {href: "#skills", text: "Skills tab"});
     link.addEventListener("click", (ev) => {
@@ -2675,9 +2745,13 @@ function fillPrompts(current) {
     el("optgroup", {label: title}, ...list.map((p) => el("option", {value: p.ref, text: p.name})))));
   if (current && !items.some((p) => p.ref === current))   // an old path outside roles/: it stays as it is
     sel.prepend(el("optgroup", {label: "Other path"}, el("option", {value: current, text: current})));
-  sel.value = current || (items[0] ? items[0].ref : "");
+  sel.prepend(el("option", {value: "", text: "None: the node type gives the contract"}));
+  sel.value = current || "";
 }
 async function showPrompt(value) {
+  $("#a-text").classList.toggle("hidden", !value);
+  $("#a-editprompt").classList.toggle("hidden", !value || !document.body.classList.contains("dev"));
+  if (!value) { $("#a-texthint").textContent = ""; return; }
   const item = (S.prompt_items || []).find((p) => p.ref === value);
   const info = await (await fetch("/api/prompt?path=" + encodeURIComponent(value))).json();
   $("#a-text").value = info.text || "";
@@ -2706,6 +2780,8 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
   $("#a-name").value = item ? (item.builtin && !view ? adaptedName(item.name, S.agents.map((a) => a.name)) : item.name) : "";
   fillPrompts(s.prompt || "");
+  $("#a-role").value = s.role || "";
+  $("#a-legacy").open = !!(s.prompt || s.output);
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
   ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
@@ -2719,13 +2795,14 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-style").value = s.style === "user" ? "user" : $("#a-style").options[0].value;
   $("#a-comment").value = item ? item.comment : "";
   $("#a-acts").replaceChildren(...(item ? [
-    el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
-    el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")}),
+    ...(s.prompt ? [el("button", {type: "button", text: "Diagnostics", onclick: () => openAgentDesign(item, "agent-review")}),
+      el("button", {type: "button", text: "Test", onclick: () => openAgentDesign(item, "agent-evaluate")})] : []),
     item.builtin ? "" : el("button", {type: "button", class: "danger", text: "Delete",
       onclick: async () => { if (await remove("agents", item.name, "agent")) $("#adlg").close(); }}),
   ] : []), $("#a-edit"));
   setViewMode($("#adlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   asnap = JSON.stringify(acollect());
+  drawPorts();
   if (!$("#adlg").open) $("#adlg").showModal();
   showAgentReview();
   drawJobs();
@@ -2734,7 +2811,7 @@ async function openAgent(mode, name, view = false, builtin = false) {
 }
 
 function acollect() {
-  const spec = {prompt: promptValue(), skills: [...askills],
+  const spec = {role: $("#a-role").value.trim(), prompt: promptValue(), skills: [...askills],
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
   const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
   if (models.length) spec.model = models.length === 1 ? models[0] : models;
@@ -2745,7 +2822,15 @@ function acollect() {
 $("#a-model").addEventListener("input", achanged);
 const atarget = () => (aedit.mode === "add" ? "/api/agents" : "/api/agents/" + encodeURIComponent(aedit.orig));
 
+function drawPorts() {   // the container at a glance: what plugs into this agent
+  const sp = acollect().spec, list = (v) => (v && v.length ? v : null);
+  const items = [["Model", sp.model ? [].concat(sp.model).join(", ") : "workspace default"],
+    ["Skills", (list(sp.skills) || ["none"]).join(", ")], ["Tools", sp.tools === "write" ? "read + write" : "read"],
+    ["Style", sp.style === "user" ? "to person" : "to agents"]];
+  $("#a-ports").replaceChildren(...items.map(([k, v]) => el("div", {class: "port"}, el("b", {text: k}), el("span", {text: v}))));
+}
 function achanged() {
+  drawPorts();
   if (!$("#adlg").open) return;
   clearTimeout(atimer);
   alastOk = false; $("#a-save").disabled = true;
@@ -2783,7 +2868,7 @@ $("#a-edit").addEventListener("click", () => {
 });
 guardClose($("#adlg"), () => JSON.stringify(acollect()) !== asnap);
 $("#a-save").addEventListener("click", asave);
-for (const id of ["#a-name", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
+for (const id of ["#a-name", "#a-role", "#a-output", "#a-comment"]) $(id).addEventListener("input", achanged);
 for (const id of ["#a-tools", "#a-style"]) $(id).addEventListener("change", achanged);
 $("#a-prompt").addEventListener("change", async () => { await showPrompt(promptValue()); achanged(); });
 
@@ -4737,8 +4822,11 @@ function renderPalette() {
     d.append(el("summary", {class: "palh", text: t + " (" + items.length + ")"}), ...items);
     pal.append(d);
   };
-  group("Agents", Object.keys(S.default_agents || {}).map((name) => item(name, {kind: "agent", name})));
-  group("Logic", [item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("End", {kind: "end"})]);
+  // One blank Agent: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
+  const blank = item("Agent", {kind: "agent", name: "agent"});
+  blank.querySelector("small").textContent = "Blank: set it up on the node";
+  group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
+  // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
 }
@@ -4798,6 +4886,8 @@ canvas.parentElement.addEventListener("wheel", (e) => {
   setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
 }, {passive: false});
 setZoom(zoom);
+$("#f-showinputs").checked = localStorage.getItem("flow-inputs") !== "0";
+$("#f-showinputs").addEventListener("change", () => { localStorage.setItem("flow-inputs", $("#f-showinputs").checked ? "1" : "0"); drawFlow(); });
 canvas.addEventListener("dragover", (e) => e.preventDefault());
 // No overlap: between two nodes there is at least one grid square (GRID px) of empty space.
 function boxOf(n, x = n.x, y = n.y) {
@@ -4944,15 +5034,50 @@ function judgeNode(n) {
 
 // Model, Skills and Hooks under an agent card: a diamond port on the bottom edge, a dashed line, and a small round node
 // with a short label. An empty one shows a dashed +. A click selects the agent (its settings change them).
+const MEM_NAME = {rules: "Rules, decisions, debts (of the task's areas)", lessons: "Lessons (the napkin)",
+  history: "History: past plans and kept results", codemap: "Code map: existing functions and classes", chat: "Chat that led to the run"};
+// The skills of an agent node with where each comes from: its type (the method of the contract), its preset, itself.
+function readsPr() { return (F?.nodes || []).some((x) => placeholders(x.task).includes("pr") || Object.values(x.inputs || {}).flat().includes("pr")); }
+function nodeSkills(n) {
+  const key = n.type === "judge" ? "judge:" + (n.judges || "proposals") : n.type === "review" && readsPr() ? "review:pr" : n.type;
+  const out = new Map();
+  for (const s of (n.type && (S.type_skills || {})[key]) || []) out.set(s, "type");
+  if (n.agent !== "agent") for (const s of (agentSpec(n.agent) || {}).skills || []) if (!out.has(s)) out.set(s, "preset");   // an old node: from its agent
+  for (const s of n.skills || []) if (!out.has(s)) out.set(s, "node");
+  return out;
+}
+function subPop(ev, n, kind) {
+  document.querySelector(".subpop")?.remove();
+  const SRC = {type: "from type", preset: "from old agent " + n.agent, node: "this node"};
+  const models = isCouncil(n) ? modelOf(n) : [modelOf(n) || agentSpec(n.agent)?.model].flat().filter(Boolean);
+  const body = kind === "model"
+    ? (models.length ? "<ul>" + models.map((m) => "<li><b>" + esc(m) + "</b> " + esc(short((S.models.find((x) => x.name === m) || {}).spec || "")) + "</li>").join("") + "</ul>" : "<div class='hint'>Workspace default</div>")
+    : kind === "skills"
+      ? "<ul>" + ([...nodeSkills(n)].map(([s, src]) => "<li>" + esc(s) + "<span class='src " + src + "'>" + esc(SRC[src]) + "</span></li>").join("") || "<li>none</li>") + "</ul>"
+      : kind === "memory" ? "<ul>" + (Array.isArray(n.memory) ? n.memory : ["rules", "lessons"]).map((m) => "<li>" + esc(MEM_NAME[m] || m) + "</li>").join("") + "</ul>"
+      + (Array.isArray(n.memory) ? "" : "<div class='hint'>The default. Set it on the Memory tab.</div>")
+      : "<ul>" + ((n.after || []).map((h) => "<li>" + esc(h) + "</li>").join("") || "<li>none</li>") + "</ul>";
+  const pop = el("div", {class: "subpop"});
+  pop.innerHTML = "<h5>" + {model: "Model", skills: "Skills", memory: "Memory", hooks: "Hooks after"}[kind] + " · " + esc(n.id) + "</h5>" + body;
+  const edit = el("a", {href: "#", text: "Edit in the node panel →", style: "display:inline-block;margin-top:8px"});
+  edit.addEventListener("click", (e) => { e.preventDefault(); pop.remove(); fsel = {type: "node", id: n.id}; openSettings(n.id, {model: "model", skills: "skills", memory: "memory", hooks: "more"}[kind]); drawFlow(); });
+  pop.append(edit);
+  document.body.append(pop);
+  pop.style.left = Math.min(ev.clientX - 20, innerWidth - 310) + "px"; pop.style.top = (ev.clientY + 16) + "px";
+}
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".subpop") && !e.target.closest(".subs .sub")) document.querySelector(".subpop")?.remove(); });
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
 function subNodes(n) {
-  const g = sv("g", {class: "subs"}), spec = agentSpec(n.agent) || {};
+  const g = sv("g", {class: "subs"});
   const ports = [];
   if (!isCouncil(n)) ports.push(["model", modelOf(n) ? [modelOf(n)] : [], "Model"]);
-  ports.push(["skills", spec.skills || [], "Skills"], ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
-  const step = ports.length === 3 ? 46 : 56;
+  ports.push(["skills", [...nodeSkills(n).keys()], "Skills"], ["memory", Array.isArray(n.memory) ? n.memory : ["rules", "lessons"], "Memory"],
+    ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
+  const step = ports.length >= 4 ? 36 : ports.length === 3 ? 46 : 56;
   ports.forEach(([kind, items, name], i) => {
     const px = n.x + NW / 2 + (i - (ports.length - 1) / 2) * step, py = n.y + NH + (isCouncil(n) ? STACK : 0), sy = py + 17;
-    const tip = sv("title", {}); tip.textContent = name + ": " + (items.length ? items.join(", ") : "none") + (kind === "skills" ? " (set on the agent)" : "");
+    const tip = sv("title", {}); tip.textContent = name + ": " + (items.length ? items.join(", ") : "none") + " (click to see)";
     const s = sv("g", {class: "sub " + kind + (items.length ? "" : " empty")}, tip,
       sv("path", {class: "sline", d: `M${px},${py + 4} V${sy - 8}`}),
       sv("path", {class: "sport", d: `M${px},${py - 4} l4,4 l-4,4 l-4,-4 z`}),
@@ -4961,7 +5086,7 @@ function subNodes(n) {
     else if (kind === "model") s.append(provIcon(items[0], px - 6, sy - 6, 12));
     else {
       const gl = sv("text", {x: px, y: sy + 3.5, "text-anchor": "middle", class: "sglyph"});
-      gl.textContent = kind === "skills" ? "★" : "⚓"; s.append(gl);
+      gl.textContent = kind === "skills" ? "★" : kind === "memory" ? "▤" : "⚓"; s.append(gl);
     }
     const lab = sv("text", {x: px, y: sy + 19, "text-anchor": "middle", class: "slabel"});
     lab.textContent = items.length ? trim(items[0], 8) : name.toLowerCase();
@@ -4970,11 +5095,25 @@ function subNodes(n) {
       const c = sv("g", {class: "scount", transform: `translate(${px + 7},${sy - 7})`}, sv("circle", {r: 5.5}));
       const ct = sv("text", {x: 0, y: 3, "text-anchor": "middle"}); ct.textContent = items.length; c.append(ct); s.append(c);
     }
+    s.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); subPop(ev, n, kind); });
     g.append(s);
   });
   return g;
 }
 
+// Inputs as dashed purple arcs over the nodes: from the node that makes the text to the node that reads it.
+function drawInputs() {
+  for (const n of F.nodes) {
+    if (nkind(n) !== "agent") continue;
+    for (const [name, value] of Object.entries(n.inputs || {})) for (const from of [value].flat()) {
+      const a = nodeById(from);
+      if (!a) continue;
+      const x1 = a.x + NW / 2, x2 = n.x + NW / 2, top = Math.min(a.y, n.y) - 26 - Math.abs(x2 - x1) * 0.05;
+      canvas.append(sv("path", {class: "dataarc", d: `M${x1},${a.y} C${x1},${top} ${x2},${top} ${x2},${n.y}`}));
+      const t = sv("text", {class: "datalbl", x: (x1 + x2) / 2, y: top + 9, "text-anchor": "middle"}); t.textContent = "{{" + name + "}}"; canvas.append(t);
+    }
+  }
+}
 function drawFlow() {
   canvas.replaceChildren();
   if (NS && !(F && nodeById(NS.id))) clearSettings();
@@ -5011,6 +5150,7 @@ function drawFlow() {
       canvas.append(tog);
     }
   });
+  if (canvas.id === "f-canvas" && $("#f-showinputs").checked) drawInputs();
   for (const n of F.nodes) {
     const k = nkind(n), on = fsel && fsel.type === "node" && fsel.id === n.id;
     const g = sv("g", {class: "node " + k + (k === "end" ? " out-" + outcomeOf(n) : "") + (on ? " sel" : ""), "data-id": n.id});
@@ -5033,13 +5173,13 @@ function drawFlow() {
     const line = (txt, dy, cls, x) => { const t = sv("text", {x: x === undefined ? cx : x, y: cy + dy, "text-anchor": "middle", class: cls || ""}); t.textContent = txt; g.append(t); };
     if (k === "agent") {
       // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
-      const tk = toolsOf(n.agent), tip = sv("title", {});
-      tip.textContent = n.agent + (n.id !== n.agent ? " (" + n.id + ")" : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
+      const tk = n.tools || toolsOf(n.agent), tip = sv("title", {});
+      tip.textContent = n.id + (n.agent !== "agent" ? " · preset " + n.agent : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
       const tile = sv("g", {class: "ntile", transform: `translate(${n.x + 8},${n.y + 8})`}, tip, sv("rect", {width: 24, height: 24, rx: 6}));
       if (tk) tile.append(toolIcon(tk, 6.5, 6.5));
       else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
       g.append(tile);
-      const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.agent, 13); g.append(nmt);
+      const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.id, 13); g.append(nmt);   // the id is the name
       if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
         const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
         if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
@@ -5051,7 +5191,9 @@ function drawFlow() {
         }
       } else {
         const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"});
-        t.textContent = trim(n.id !== n.agent ? n.id : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only", 15); g.append(t);
+        // the node type (its contract) when set: "judge · diagnoses"; else the id or the tools
+        const typed = n.type ? n.type + (n.judges ? " · " + n.judges : "") : "";
+        t.textContent = trim(typed || (n.agent !== "agent" && n.agent !== n.id ? n.agent : tk === "write" ? "reads + writes" : tk === "read" ? "reads only" : "text only"), 17); g.append(t);
       }
       if (hasSubs(n)) g.append(subNodes(n));
       if (isCouncil(n)) {
@@ -5265,7 +5407,139 @@ function chkRow(items, ticked) {
   return {box, ticked: () => inputs.filter(([, c]) => c.checked).map(([i]) => i)};
 }
 
-function openSettings(id) {
+// The task on the node: its type (the contract), a free task text with {{placeholders}}, the named inputs and
+// the skills it adds. Mirrors mush/flows/inputs.py: task, diff and pr need no mapping.
+const INPUT_DEFAULTS = {task: "user", diff: "diff", pr: "pr"};
+const placeholders = (text) => [...new Set([...(text || "").matchAll(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g)].map((m) => m[1]))];
+function nodesBefore(id) {
+  const seen = new Set(), todo = F.edges.filter((e) => e.to === id).map((e) => e.from);
+  while (todo.length) { const up = todo.pop(); if (!seen.has(up)) { seen.add(up); todo.push(...F.edges.filter((e) => e.to === up).map((e) => e.from)); } }
+  return F.nodes.filter((x) => seen.has(x.id)).map((x) => x.id);
+}
+// The suggested task of a judge, per what it judges: it follows the Judges select while you have not edited it.
+const JUDGE_TASK = {
+  proposals: "Compare the proposals in {{proposals}} for {{task}}. Pick the one the code supports, or build a hybrid.",
+  diagnoses: "Pick the diagnosis in {{diagnoses}} with the strongest evidence, or reject all. {{evidence}} is the failing gate output.",
+  critiques: "Check the critiques in {{critiques}} of {{plan}}. Keep the problems that hold and write the final plan.",
+  risks: "Merge the risk lists in {{risks}} into one register, ranked, with a go or no-go verdict.",
+  findings: "Keep only the findings in {{findings}} that the code supports; write one review.",
+  security: "Check each finding in {{reviews}} against {{diff}}. Keep the confirmed ones with their severity.",
+};
+function taskFields(n) {
+  const type = el("select", {}, el("option", {value: "", text: (agentSpec(n.agent) || {}).prompt ? "From the preset's prompt" : "None: a free reply (no contract)"}),
+    ...(S.types || []).map((t) => el("option", {value: t, text: t})));
+  if (n.type && (S.system_types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (system flow)"}));
+  else if (n.type && !(S.types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (not found)"}));
+  type.value = n.type || "";
+  const judges = el("select", {}, ...(S.judges || []).map((j) => el("option", {value: j, text: j})));
+  judges.value = n.judges || "proposals";
+  const judgesBox = el("div", {}, el("label", {text: "Judges (what the members wrote; mush adds the matching skill)"}), judges);
+  const syncType = () => judgesBox.classList.toggle("hidden", type.value !== "judge");
+  const task = el("textarea", {rows: "5", style: "min-height:90px", placeholder: "What the agent gets and what it returns. Name an input as {{name}}."});
+  task.value = n.task || "";
+  // the suggestion: replace a task that is empty or still the last suggestion; else offer it
+  let suggested = Object.values(JUDGE_TASK).includes(task.value) ? task.value : null;
+  const sugText = el("span"), sugBox = el("div", {class: "sugbox hidden"}), use = el("button", {type: "button", class: "small primary", text: "Use it"}), keep = el("button", {type: "button", class: "small", text: "Keep mine"});
+  sugBox.append(sugText, el("span", {}, use, " ", keep));
+  const suggest = () => {
+    if (type.value !== "judge") return;
+    const next = JUDGE_TASK[judges.value];
+    if (!task.value.trim() || task.value === suggested) { task.value = next; suggested = next; sugBox.classList.add("hidden"); check(); }
+    else { sugText.textContent = "Suggested task for " + judges.value + ": " + next; sugBox.classList.remove("hidden"); }
+  };
+  use.addEventListener("click", () => { task.value = JUDGE_TASK[judges.value]; suggested = task.value; sugBox.classList.add("hidden"); check(); });
+  keep.addEventListener("click", () => sugBox.classList.add("hidden"));
+  judges.addEventListener("change", suggest);
+  type.addEventListener("change", () => { syncType(); suggest(); });
+  syncType();
+  const rows = Object.entries(n.inputs || {}).map(([name, from]) => ({name, from}));
+  const sources = [["user", "user: the task you gave"], ["diff", "diff"], ["pr", "pr"], ...nodesBefore(n.id).map((id) => [id, "node: " + id])];
+  const table = el("div", {}), chips = el("div", {class: "hint"}), warn = el("div", {class: "hint", style: "color:#b54708"});
+  const check = () => {
+    const used = placeholders(task.value), names = rows.map((r) => r.name.trim()).filter(Boolean);
+    chips.textContent = used.length ? "Uses: " + used.map((u) => "{{" + u + "}}").join(" ") : "";
+    const w = used.filter((u) => !names.includes(u) && !(u in INPUT_DEFAULTS)).map((u) => "{{" + u + "}} has no input: add it on the Inputs tab.");
+    names.filter((x) => !used.includes(x)).forEach((x) => w.push("Input " + x + " is not used in the task: it is added at the end."));
+    warn.textContent = w.join(" ");
+  };
+  const draw = () => {
+    table.replaceChildren();
+    rows.forEach((r, i) => {
+      const name = el("input", {type: "text", value: r.name, placeholder: "name", style: "width:140px;flex:none"});
+      name.addEventListener("input", () => { r.name = name.value; check(); });
+      const list = Array.isArray(r.from);   // a fallback list: the first node that ran wins
+      const from = el("select", {}, ...sources.map(([v, t]) => el("option", {value: v, text: t})));
+      if (list) from.append(el("option", {value: "__list", text: "first that ran: " + r.from.join(", ")}));
+      else if (r.from && !sources.some(([v]) => v === r.from)) from.append(el("option", {value: r.from, text: r.from + " (not before this node)"}));
+      from.value = list ? "__list" : r.from || "user";
+      from.addEventListener("change", () => { if (from.value !== "__list") r.from = from.value; });
+      const rm = el("button", {class: "small", type: "button", text: "×", title: "Remove this input"});
+      rm.addEventListener("click", () => { rows.splice(i, 1); draw(); });
+      table.append(el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:4px"}, name, el("div", {style: "flex:1;min-width:0"}, from), rm));
+    });
+    const add = el("button", {class: "small", type: "button", text: "+ Input"});
+    add.addEventListener("click", () => { rows.push({name: "", from: sources[sources.length - 1][0]}); draw(); });
+    table.append(add);
+    check();
+  };
+  task.addEventListener("input", () => { check(); if (task.value !== suggested) sugBox.classList.add("hidden"); });
+  draw();
+  // skills: the type's and the preset's come with them (shown, not removable here); the node adds its own
+  const own = [...(n.skills || [])], skillBox = el("div", {});
+  let agentNow = n.agent;
+  const drawSkills = (agentName) => {
+    if (agentName) agentNow = agentName;
+    skillBox.replaceChildren();
+    const eff = nodeSkills({...n, type: type.value || undefined, judges: judges.value, agent: agentNow, skills: own});
+    for (const [name, src] of eff) {
+      const chip = el("span", {class: "chip" + (src === "node" ? "" : " type"), title: {type: "from the type", preset: "from the old agent", node: "this node"}[src]},
+        name + (src === "node" ? "" : " · " + (src === "type" ? "type" : "old agent")));
+      if (src === "node") { const x = el("button", {type: "button", class: "small", text: "×", style: "padding:0 4px;margin-left:3px"}); x.addEventListener("click", () => { own.splice(own.indexOf(name), 1); drawSkills(agentName); }); chip.append(x); }
+      skillBox.append(chip, " ");
+    }
+    const pick = el("select", {style: "width:auto"}, el("option", {value: "", text: "+ Skill"}),
+      ...(S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || !k.ref.includes(":")) && !eff.has(k.ref)).map((k) => el("option", {value: k.ref, text: k.name || k.ref})));
+    pick.addEventListener("change", () => { if (pick.value) { own.push(pick.value); drawSkills(agentName); } });
+    skillBox.append(pick);
+  };
+  judges.addEventListener("change", () => drawSkills());
+  type.addEventListener("change", () => drawSkills());
+  drawSkills();
+  return {
+    typeParts: [el("label", {text: "Type (the contract: the reply format mush reads)"}), type, judgesBox],
+    taskParts: [el("label", {text: "Task"}), task, sugBox, chips, warn],
+    inputParts: [el("label", {text: "Inputs"}), table,
+      el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. A node is named by its id, as on the canvas. Each input reaches the agent between BEGIN and END lines, as data."})],
+    skillParts: [el("label", {text: "Skills"}), skillBox, el("div", {class: "hint", text: "The type adds its method skill on its own. Add this node's skills here."})],
+    setType: (t, j) => { if (!type.value) { type.value = t; if (j) judges.value = j; syncType(); drawSkills(); } },
+    addSkills: (list) => { for (const x of list) if (!own.includes(x)) own.push(x); drawSkills("agent"); },
+    redrawSkills: drawSkills,
+    collect: () => {
+      const named = rows.filter((r) => r.name.trim());
+      const bad = named.find((r) => !/^[A-Za-z_][\w-]*$/.test(r.name.trim()));
+      if (bad) return "Input name '" + bad.name + "': letters, digits, '-' and '_'.";
+      if (new Set(named.map((r) => r.name.trim())).size !== named.length) return "Two inputs have the same name.";
+      return {type: type.value || undefined, judges: type.value === "judge" && judges.value !== "proposals" ? judges.value : undefined,
+        task: task.value.trim() ? task.value : undefined,
+        inputs: named.length ? Object.fromEntries(named.map((r) => [r.name.trim(), r.from])) : undefined,
+        skills: own.length ? [...own] : undefined};
+    }};
+}
+// A tab of the node panel: its own grid, with each label kept together with the controls after it.
+function fieldGrid(children) {
+  const box = el("div", {style: "display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:0 16px;align-content:start"});
+  let grp = null;
+  for (const c of children) {
+    if (!c) continue;
+    if (c.classList && c.classList.contains("wide")) { box.append(c); grp = null; continue; }
+    if (!grp || (c.tagName === "LABEL" && !c.classList.contains("inline"))) { grp = el("div", {class: "fgroup"}); box.append(grp); }
+    grp.append(c);
+  }
+  return box;
+}
+let NTAB = "task";   // the open tab of an agent node's panel
+
+function openSettings(id, openTab) {
   if (!F) return;
   const n = nodeById(id);
   if (!n) return;
@@ -5273,7 +5547,8 @@ function openSettings(id) {
   body.replaceChildren();
   $("#n-title").textContent = KIND_NAME[k] + " · " + n.id;
   const idIn = el("input", {type: "text"}); idIn.value = n.id;
-  body.append(el("label", {text: "Id"}), idIn);
+  const idLabel = el("label", {text: k === "agent" ? "Id (the name on the canvas)" : "Id"});
+  body.append(idLabel, idIn);
   const fields = {};   // what each kind adds to collect()
   if (k === "agent") {
     const sel = el("select");
@@ -5286,7 +5561,7 @@ function openSettings(id) {
       members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
-      s.append(el("option", {value: "", text: "Agent default"}), el("option", {value: "winner", text: "winner"}));
+      s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "winner", text: "winner"}));
       for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
       if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
       s.value = value || "";
@@ -5396,16 +5671,12 @@ function openSettings(id) {
     const loop = el("input", {type: "checkbox"}), rounds = el("input", {type: "number", min: "1", max: "100", style: "width:80px"});
     loop.checked = !!n.loop; rounds.value = n.loop || 3; rounds.disabled = !loop.checked;
     loop.addEventListener("change", () => { rounds.disabled = !loop.checked; });
-    body.append(el("label", {text: "Agent"}), sel, el("div", {class: "hint", text: "✎ writes code · 👁 reads only"}), area,
-      ...(n.gate ? [el("div", {class: "hint", text: "This older flow runs a gate inside this step. Its retry behavior is preserved."})] : []),
-      el("div", {style: "margin-top:8px"}, el("label", {text: "Run these hooks after this step"}), hookBox,
-        el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
-        el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"})),
-      el("div", {}, el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds"));
     fields.collect = () => {
       const r = Number(rounds.value);
       if (loop.checked && !(Number.isInteger(r) && r >= 1 && r <= 100)) return "Rounds: a whole number from 1 to 100.";
-      const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: n.gate || undefined, loop: loop.checked ? r : undefined};
+      const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: n.gate || undefined, loop: loop.checked ? r : undefined,
+        role: role.value.trim() || undefined, tools: tools.value || undefined, style: style.value || undefined,
+        memory: [...memOn].sort().join() === "lessons,rules" ? undefined : Object.keys(MEM_NAME).filter((k) => memOn.has(k))};
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return {...out, model: undefined};
@@ -5421,18 +5692,81 @@ function openSettings(id) {
         min_ok: min === "" ? undefined : Number(min), merge: cur.merge === "judge" ? undefined : cur.merge,
         judge: cur.merge === "judge" ? cur.judge : undefined, judge_model: cur.merge === "judge" ? cur.jm : undefined};
     };
-    const extras = {};
+    const extras = {}, interviewParts = [];
     for (const [key, label, numeric] of [["interview", "Interview rounds (empty: none)", true]]) {
-      const input = el("input", {type: numeric ? "number" : "checkbox", min: "1", max: "5"});
+      const input = el("input", {type: numeric ? "number" : "checkbox", min: "1", max: "10"});
       if (numeric) input.value = n[key] || ""; else input.checked = key === "solo" ? n.solo === "skip" : !!n[key];
       extras[key] = [input, numeric];
-      body.append(el("label", {class: numeric ? "" : "inline"}, ...(numeric ? [label] : [input, label])));
-      if (numeric) body.append(input);
+      interviewParts.push(el("label", {class: numeric ? "" : "inline"}, ...(numeric ? [label] : [input, label])));
+      if (numeric) interviewParts.push(input);
     }
+    const task = taskFields(n);
+    // The node's own role, tools and style; empty means "from the preset".
+    const preset = () => (sel.value === "agent" ? {} : agentSpec(sel.value) || {});
+    const role = el("input", {type: "text", maxlength: "300"}); role.value = n.role || "";
+    const tools = el("select", {}, el("option", {value: ""}), el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
+    tools.value = n.tools || "";
+    const style = el("select", {}, el("option", {value: ""}), el("option", {value: "agents", text: "To agents"}), el("option", {value: "user", text: "To a person"}));
+    style.value = n.style || "";
+    const syncPreset = () => {
+      const old = sel.value !== "agent", from = old ? "From the old agent" : "Default";
+      role.placeholder = preset().role ? "From the old agent: " + preset().role : "Optional: one line, who this agent is";
+      tools.options[0].text = from + " (" + (preset().tools === "write" ? "read and write" : "read only") + ")";
+      style.options[0].text = from + " (" + (preset().style === "user" ? "to a person" : "to agents") + ")";
+      oldBox.classList.toggle("hidden", !old);
+      oldText.textContent = "This node uses the old agent '" + sel.value + "'. Each setting this node leaves empty comes from it.";
+      task.redrawSkills(sel.value);
+    };
+    // An old node points to an agent of the earlier shape. Detach copies its values into the node, so the node holds them.
+    const oldText = el("span"), detach = el("button", {type: "button", class: "small", text: "Detach: copy its settings into this node"});
+    const oldBox = el("div", {class: "warn wide", style: "padding:6px 8px;margin:6px 0"}, oldText, " ", detach);
+    detach.addEventListener("click", () => {
+      const p = preset();
+      if (!role.value && p.role) role.value = p.role;
+      if (!tools.value && p.tools) tools.value = p.tools;
+      if (!style.value && p.style) style.value = p.style;
+      if (p.skills) task.addSkills(p.skills);
+      const role0 = (p.prompt || "").startsWith("builtin:") ? p.prompt.slice(8) : "";
+      const typed = (S.role_types || {})[role0];   // the old agent's contract becomes the node's type
+      if (typed) task.setType(typed[0], typed[1]);
+      if (p.model && !cur.council && !cur.members[0].model && typeof p.model === "string") { cur.members[0].model = p.model; draw(); }
+      if (!sel.querySelector('option[value="agent"]')) sel.append(el("option", {value: "agent", text: "agent"}));
+      sel.value = "agent"; syncPreset();
+    });
+    sel.addEventListener("change", syncPreset); syncPreset();
+    // the tabs
+    const TABS = [["task", "Task"], ["inputs", "Inputs"], ["model", "Model"], ["skills", "Skills"], ["memory", "Memory"], ["more", "Hooks and repeat"]];
+    const memOn = new Set(Array.isArray(n.memory) ? n.memory : ["rules", "lessons"]);
+    const memBox = el("div", {class: "wide"}, ...Object.entries(MEM_NAME).map(([k, label]) => {
+      const c = el("input", {type: "checkbox"}); c.checked = memOn.has(k);
+      c.addEventListener("change", () => { c.checked ? memOn.add(k) : memOn.delete(k); });
+      return el("label", {class: "inline", style: "display:flex"}, c, label);
+    }), el("div", {class: "hint", text: "What this agent reads besides its inputs. Each source is an item on the Storage page. The chat is there only when the run was started with --chat."}));
+    const panes = {
+      task: fieldGrid([idLabel, idIn, el("label", {text: "Role (one line: who this agent is)"}), role, ...task.typeParts, el("div", {class: "wide"}, ...task.taskParts)]),
+      inputs: fieldGrid([el("div", {class: "wide"}, ...task.inputParts)]),
+      model: fieldGrid([oldBox, el("label", {text: "Tools"}), tools, el("label", {text: "Reply style"}), style, area]),
+      skills: fieldGrid([el("div", {class: "wide"}, ...task.skillParts)]),
+      memory: fieldGrid([el("label", {text: "Memory"}), memBox]),
+      more: fieldGrid([el("label", {text: "Run these hooks after this step"}), hookBox,
+        el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
+        el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"}),
+        el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds", ...interviewParts,
+        ...(n.gate ? [el("div", {class: "hint", text: "This older flow runs a gate inside this step. Its retry behavior is preserved."})] : [])]),
+    };
+    if (openTab) NTAB = openTab;
+    const bar = el("div", {class: "ntabs fgroup wide"});
+    const show = (t) => { NTAB = t; for (const [k2, b] of Object.entries(btns)) b.classList.toggle("on", k2 === t); for (const [k2, pn] of Object.entries(panes)) pn.classList.toggle("hidden", k2 !== t); };
+    const btns = Object.fromEntries(TABS.map(([t, label]) => { const b = el("button", {type: "button", text: label}); b.addEventListener("click", () => show(t)); bar.append(b); return [t, b]; }));
+    body.replaceChildren(bar, ...Object.values(panes).map((pn) => { pn.classList.add("fgroup", "wide", "npane"); return pn; }));
+    show(panes[NTAB] ? NTAB : "task");
     const collectAgent = fields.collect;
     fields.collect = () => {
       const out = collectAgent();
       if (typeof out === "string") return out;
+      const t = task.collect();
+      if (typeof t === "string") return t;
+      Object.assign(out, t);
       for (const [key, [input, numeric]] of Object.entries(extras)) out[key] = numeric ? (input.value ? Number(input.value) : undefined) : (input.checked ? (key === "solo" ? "skip" : true) : undefined);
       return out;
     };
@@ -5725,7 +6059,7 @@ function openSettings(id) {
   }
   $("#npanel").classList.remove("hidden"); $("#n-form").classList.remove("hidden");
   showNodeErrors("");
-  if (fro()) body.querySelectorAll("input, select, textarea, button").forEach((input) => { input.disabled = true; });
+  if (fro()) body.querySelectorAll("input, select, textarea, button").forEach((input) => { if (!input.closest(".ntabs")) input.disabled = true; });
   $("#n-apply").disabled = fro();
   $("#n-delete").disabled = fro();
 }
@@ -5751,12 +6085,26 @@ $("#n-apply").addEventListener("click", () => {
   }
   if (got.id !== n.id) {
     for (const e of F.edges) { if (e.from === n.id) e.from = got.id; if (e.to === n.id) e.to = got.id; }
+    for (const x of F.nodes) for (const [k, v] of Object.entries(x.inputs || {})) if (v === n.id) x.inputs[k] = got.id;   // inputs follow the rename
     if (fsel && fsel.type === "node") fsel.id = got.id;
   }
   for (const [key, value] of Object.entries(got)) { if (value === undefined) delete n[key]; else n[key] = value; }
   if (nkind(n) === "conn" && n.access !== "write") delete n.write;
   flowChanged(true); drawFlow();
   openSettings(n.id);
+});
+$("#n-dup").addEventListener("click", () => {
+  if (!NS || fro()) return;
+  const n = nodeById(NS.id);
+  if (!n || ["start", "end"].includes(nkind(n))) return;
+  const copy = structuredClone(n);
+  copy.id = uniqueId(n.id + "-copy");
+  const spot = freeSpot(copy, n.x, n.y + NH + 2 * GRID + (hasSubs(n) ? SUBH : 0));
+  if (!spot) { flowMessage("No free place on the canvas for the copy."); return; }
+  copy.x = spot.x; copy.y = spot.y;
+  F.nodes.push(copy);
+  fsel = {type: "node", id: copy.id};
+  flowChanged(true); drawFlow(); openSettings(copy.id);
 });
 $("#n-delete").addEventListener("click", () => {
   if (!NS) return;
@@ -5934,6 +6282,130 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
 const TAB_OF = {gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
 let CUR_TAB = "";
+// =====================================================================================================
+// Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
+// =====================================================================================================
+const ST = {data: null, sel: "runs", scope: "all", mode: "kind"};
+const ST_GROUP = {memory: ["Memory", "#7c3aed"], runs: ["Runs and logs", "#2457d6"], repos: ["Clones and trails", "#0e9384"],
+  cache: ["Caches", "#f79009"], config: ["Settings and notes", "#12b76a"], home: ["Home folder", "#ee46bc"]};
+const stSize = (b) => b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+const stRules = (r) => !Object.keys(r || {}).length ? "kept until you delete it" :
+  [r.keep_days && "older than " + r.keep_days + " days", r.keep_last && "more than the last " + r.keep_last].filter(Boolean).join(" or ") +
+  (r.archive ? " → archived" + (r.summarize ? " with a summary" : "") : " → deleted");
+async function loadStorage() {
+  const res = await api("GET", "/api/storage");
+  if (!res.ok) { $("#st-total").textContent = "could not read"; return; }
+  ST.data = res; drawStorage();
+}
+function stShown() { return (ST.data?.items || []).filter((i) => ST.scope === "all" || i.scope === ST.scope); }
+function drawStorage() {
+  const items = stShown(), total = items.reduce((t, i) => t + i.bytes, 0) || 1;
+  $("#st-total").textContent = stSize(ST.data.total);
+  const by = {}; for (const i of items) by[i.group] = (by[i.group] || 0) + i.bytes;
+  $("#st-usage").replaceChildren(...Object.entries(by).filter(([, b]) => b).map(([g, b]) => {
+    const d = el("div", {title: ST_GROUP[g][0] + ": " + stSize(b), style: `width:${b / total * 100}%;background:${ST_GROUP[g][1]}`});
+    d.addEventListener("click", () => { const f = items.find((i) => i.group === g && i.bytes); if (f) { ST.sel = f.id; stMode("kind"); } });
+    return d;
+  }));
+  $("#st-legend").replaceChildren(...Object.entries(by).map(([g, b]) => el("span", {}, el("i", {style: "background:" + ST_GROUP[g][1]}), ST_GROUP[g][0] + " ", el("b", {text: stSize(b)}))));
+  const plan = ST.data.plan || [];
+  $("#st-plan").textContent = plan.length ? "Cleanup by the rules: " + plan.length + " item(s), " + stSize(plan.reduce((t, a) => t + a.bytes, 0)) : "Everything is inside its rules.";
+  $("#st-clean").disabled = !plan.length;
+  ST.mode === "map" ? drawStMap() : (drawStList(), drawStDetail());
+}
+function drawStList() {
+  const items = stShown(), max = Math.max(1, ...items.map((i) => i.bytes)), box = $("#st-list");
+  box.replaceChildren();
+  for (const g of Object.keys(ST_GROUP)) {
+    const its = items.filter((i) => i.group === g); if (!its.length) continue;
+    box.append(el("div", {class: "st-gh"}, el("span", {text: ST_GROUP[g][0]}), el("span", {text: stSize(its.reduce((t, i) => t + i.bytes, 0))})));
+    for (const i of its) {
+      const row = el("div", {class: "st-row" + (i.id === ST.sel ? " sel" : "")},
+        el("div", {}, el("div", {class: "nm", text: i.name}), el("div", {},
+          el("span", {class: "sbadge " + i.scope, text: i.scope}),
+          el("span", {class: "sbadge" + (Object.keys(i.rules_now).length ? "" : " forever"), text: Object.keys(i.rules_now).length ? (i.rules_now.keep_days ? i.rules_now.keep_days + " days" : "last " + i.rules_now.keep_last) : "kept"}),
+          i.planned ? el("span", {class: "sbadge planned", text: "planned"}) : "")),
+        el("div", {class: "sz", text: i.planned && !i.exists ? "—" : stSize(i.bytes)}),
+        el("div", {class: "mini"}, el("b", {style: `width:${Math.max(1, Math.sqrt(i.bytes / max) * 100)}%;background:${ST_GROUP[g][1]}`})));
+      row.addEventListener("click", () => { ST.sel = i.id; drawStList(); drawStDetail(); });
+      box.append(row);
+    }
+  }
+}
+function drawStDetail() {
+  const i = (ST.data?.items || []).find((x) => x.id === ST.sel), dock = $("#st-dock");
+  if (!i) return;
+  const r = i.rules_now, form = el("div", {});
+  const kv = (k, v) => [el("dt", {text: k}), el("dd", {}, v)];
+  const where = i.paths.map((p) => p.startsWith("~/") ? ST.data.home.replace(/\\/g, "/") + "/" + p.slice(2) : p).join(", ");
+  if (i.rules.length) {
+    const days = el("input", {type: "number", min: "1", style: "width:110px", placeholder: "keep"}); days.value = r.keep_days || "";
+    const last = el("input", {type: "number", min: "1", style: "width:110px", placeholder: "no limit"}); last.value = r.keep_last || "";
+    const arch = el("input", {type: "checkbox"}); arch.checked = !!r.archive;
+    const summ = el("input", {type: "checkbox"}); summ.checked = !!r.summarize;
+    const msg = el("div", {class: "hint"});
+    const save = el("button", {type: "button", class: "primary small", text: "Save rules"});
+    save.addEventListener("click", async () => {
+      const rules = {keep_days: days.value ? Number(days.value) : null, keep_last: last.value ? Number(last.value) : null,
+        archive: i.rules.includes("archive") ? arch.checked : null, summarize: i.rules.includes("summarize") ? summ.checked : null};
+      const res = await api("PUT", "/api/storage/" + i.id, {rules, base: S.base});
+      if (res.ok) { S = res.state; msg.textContent = "Saved to [storage." + i.id + "] in mush.toml."; await loadStorage(); }
+      else msg.textContent = (res.errors || []).map((e) => e.message).join(" ");
+    });
+    form.append(el("h4", {text: "Rules", style: "margin:14px 0 4px"}),
+      ...(i.rules.includes("keep_days") ? [el("label", {text: "Archive or delete what is older than (days)"}), days] : []),
+      ...(i.rules.includes("keep_last") ? [el("label", {text: "Keep only the last N " + (i.unit || "item") + "s"}), last] : []),
+      ...(i.rules.includes("archive") ? [el("label", {class: "inline"}, arch, "Archive (zip into .mush/archive/" + i.id + "/) instead of deleting")] : []),
+      ...(i.rules.includes("summarize") ? [el("label", {class: "inline"}, summ, "Summarize first: one line in .mush/archive/index.jsonl, so an agent can still find it")] : []),
+      el("div", {style: "margin-top:8px"}, save), msg,
+      el("div", {class: "hint", text: "Empty fields use the built-in default. A running or waiting run is never touched."}));
+  } else form.append(el("div", {class: "hint", style: "margin-top:12px", text: "mush has no clean rule for this item. " + (i.note || "")}));
+  dock.replaceChildren(el("div", {class: "panel"},
+    el("div", {style: "display:flex;justify-content:space-between;gap:10px"},
+      el("div", {}, el("h3", {text: i.name, style: "margin:0"}), el("div", {class: "hint", text: i.what})),
+      el("div", {style: "text-align:right"}, el("div", {class: "mono", style: "font-size:17px", text: i.planned && !i.exists ? "not built yet" : stSize(i.bytes)}),
+        el("div", {class: "hint", text: i.count + " file(s) or folder(s)"}))),
+    i.note && i.rules.length ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px", text: i.note}) : "",
+    el("dl", {class: "st-kv"}, ...kv("Where", el("span", {class: "mono", text: where})),
+      ...kv("Scope", {local: "local: in .mush/, git ignores it", committed: "committed: in git, shared with the team", home: "home folder: this computer, every workspace"}[i.scope]),
+      ...kv("Format", i.format), ...kv("Written by", i.writer), ...kv("Read by", i.reader), ...kv("Rule now", stRules(r))),
+    form,
+    i.sample ? el("div", {}, el("h4", {text: "What it looks like (an example, not your data)", style: "margin:14px 0 4px"}), el("pre", {text: i.sample, style: "white-space:pre-wrap"})) : ""));
+}
+function drawStMap() {
+  const items = ST.data.items, max = Math.max(1, ...items.map((i) => i.bytes)), box = $("#st-map");
+  box.replaceChildren(el("div", {class: "st-tree"}, ...[["Workspace: committed (in git)", "committed"], ["Workspace: .mush/ (local, git ignores it)", "local"], ["Home folder: " + ST.data.home, "home"]].flatMap(([title, scope]) => {
+    const its = items.filter((i) => i.scope === scope).sort((a, b) => a.paths[0].localeCompare(b.paths[0]));
+    return [el("div", {class: "t root"}, el("span", {text: title}), el("span", {text: stSize(its.reduce((t, i) => t + i.bytes, 0))}), el("span")),
+      ...its.map((i, n) => { const row = el("div", {class: "t"}, el("span", {text: (n === its.length - 1 ? "└─ " : "├─ ") + i.paths.join(", ") + "  · " + i.format}),
+        el("span", {text: i.planned && !i.exists ? "planned" : stSize(i.bytes), style: "text-align:right"}),
+        el("span", {class: "bar2"}, el("b", {style: `width:${Math.max(1, Math.sqrt(i.bytes / max) * 100)}%;background:${ST_GROUP[i.group][1]}`})));
+        row.addEventListener("click", () => { ST.sel = i.id; stMode("kind"); }); return row; })];
+  })));
+}
+function stMode(m) {
+  ST.mode = m; $("#st-bykind").classList.toggle("on", m === "kind"); $("#st-bymap").classList.toggle("on", m === "map");
+  $("#st-kind").style.display = m === "kind" ? "" : "none"; $("#st-map").style.display = m === "map" ? "" : "none";
+  $("#st-map").classList.remove("hidden");
+  drawStorage();
+}
+$("#st-bykind").addEventListener("click", () => stMode("kind"));
+$("#st-bymap").addEventListener("click", () => stMode("map"));
+document.querySelectorAll("#st-scope button").forEach((b) => b.addEventListener("click", () => {
+  ST.scope = b.dataset.scope; document.querySelectorAll("#st-scope button").forEach((x) => x.classList.toggle("on", x === b)); drawStorage(); }));
+$("#st-preview").addEventListener("click", () => {
+  const box = $("#st-planlist"), plan = ST.data?.plan || [];
+  box.classList.toggle("hidden");
+  box.replaceChildren(plan.length ? el("table", {class: "dlist"}, ...plan.map((a) => el("tr", {}, el("td", {text: a.what}), el("td", {class: "mono", text: a.path}), el("td", {text: stSize(a.bytes)}), el("td", {class: "hint", text: a.reason}))))
+    : el("div", {class: "hint", text: "Nothing to clean: everything is inside its rules."}));
+});
+$("#st-clean").addEventListener("click", async () => {
+  const plan = ST.data?.plan || [];
+  if (!plan.length || !confirm("Archive or delete " + plan.length + " item(s) now? A deleted item cannot come back; an archived one stays as a zip.")) return;
+  const res = await api("POST", "/api/storage/clean", {});
+  if (res.ok) { banner("ok", "Cleaned " + res.done.length + " item(s), " + stSize(res.freed) + " freed."); await loadStorage(); }
+});
+
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
@@ -5946,6 +6418,7 @@ function showTab() {
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
+  if (tab === "storage" && typeof loadStorage === "function") loadStorage();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.

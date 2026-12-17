@@ -227,8 +227,9 @@ def digest_prompt(workspace: Workspace, text: str) -> str:
 
     known = [f"- {n.path}: {n.get('kind')}, {n.area or 'workspace'}: {n.get('summary')}"
              for n in notes.load(workspace) if n.get("status") == "active"]
-    return prompts.build("digest", [("Existing notes", "\n".join(known) or "None"),
-                                    ("Session", f"BEGIN SESSION\n{text}\nEND SESSION")])
+    from mush.flows import system
+    return system.prompt(workspace.config, "digest", [("Existing notes", "\n".join(known) or "None"),
+                                                      ("Session", f"BEGIN SESSION\n{text}\nEND SESSION")])
 
 
 def parse(reply: str) -> list[tuple[str, str]] | None:
@@ -246,7 +247,8 @@ def parse(reply: str) -> list[tuple[str, str]] | None:
 
 
 def agent_for(workspace: Workspace) -> str | None:
-    return workspace.config.default_model("digest", "note", "judge")
+    from mush.flows import system
+    return system.model(workspace.config, "digest", "note", "judge")   # the digest flow's agent node
 
 
 def reminder(workspace: Workspace) -> str | None:
@@ -300,13 +302,15 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
     if agent is None:
         print("no model: add one to [models]", file=sys.stderr)
         return 1
+    from mush.flows import system
+    digest_style = system.style(space.config, "digest")
     runtime = ctx.runtime()
     run_ = runs.new(space, "sessions", f"digest {len(waiting)} session(s)", None, {})
     record = Recorder(run_)
 
     def call(role: str, prompt: str) -> str:
         reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=600,
-                                            style=space.config.style_slot("digest")))
+                                            style=digest_style))
         record(role, reply)
         if not reply.ok:
             raise CallFailed(f"the {role} call failed: {reply.error[:300]}")
@@ -340,6 +344,8 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
                     continue
                 for path in written:
                     print(f"wrote {path}")
+                if written and "memory log" in system.steps(space.config, "digest", "memory"):
+                    system.remember(space.root, "digest", text, {"session": s.path.stem, "notes": [str(p) for p in written]})
         except CallFailed as error:
             failed += 1
             run_.event("digest", f"{s.tool} {s.path.stem}: {error}")

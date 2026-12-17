@@ -393,3 +393,20 @@ def test_api_base_is_the_hash_of_the_file_only(live):
     assert call("GET", "/api/base")[1] == {"ok": True, "base": base}
     path.write_text(path.read_text(encoding="utf-8") + "\n# changed outside the page\n", encoding="utf-8")
     assert call("GET", "/api/base")[1]["base"] == call("GET", "/api/state")[1]["base"] != base
+
+
+def test_storage_page_reports_sizes_and_saves_rules_into_the_file(live):
+    call, toml_file = live
+    status, body = call("GET", "/api/storage")
+    assert status == 200 and body["ok"] and {i["id"] for i in body["items"]} >= {"runs", "steps", "notes", "clones"}
+    assert body["plan"] == [] and "total" in body
+    base = call("GET", "/api/base")[1]["base"]
+    status, body = call("PUT", "/api/storage/runs?dry=1", {"rules": {"keep_days": 30, "archive": False}, "base": base})
+    assert status == 200 and "+[storage.runs]" in body["diff"] and "[storage.runs]" not in toml_file.read_text(encoding="utf-8")
+    status, body = call("PUT", "/api/storage/runs", {"rules": {"keep_days": 30, "archive": False}, "base": base})
+    assert status == 200 and "keep_days = 30" in toml_file.read_text(encoding="utf-8")
+    base = call("GET", "/api/base")[1]["base"]
+    status, body = call("PUT", "/api/storage/runs", {"rules": {"keep_days": 0}, "base": base})
+    assert status == 422 and "a whole number" in body["errors"][0]["message"]
+    status, body = call("PUT", "/api/storage/clones", {"rules": {"keep_days": 3}, "base": base})
+    assert status == 404
