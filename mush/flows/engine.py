@@ -155,6 +155,17 @@ def slug(text: str) -> str:
     return "-".join(re.findall(r"[a-z0-9]+", text.lower()))[:30].strip("-") or "task"
 
 
+def first_line(text: str) -> str:
+    return next((ln.strip("# ").strip() for ln in (text or "").splitlines() if ln.strip()), "")[:200]
+
+
+def ledger_reason(gate: str) -> str:
+    """One line on why an attempt failed: the first line of its gate output that names a failure."""
+    lines = [ln.strip() for ln in (gate or "").splitlines() if ln.strip() and ln.strip() != "..."]
+    hit = next((ln for ln in lines if re.search(r"FAIL|Error|error|failed|assert", ln)), lines[-1] if lines else "no output")
+    return hit[:200]
+
+
 def tail(text: str) -> str:
     return text if len(text) <= TAIL else "...\n" + text[-TAIL:]
 
@@ -278,7 +289,26 @@ class Flow:
             return self.latest('diff') or self.data.get('diff') or ''
         if name == 'pr':
             return self.data.get('pr', '')
-        return inputs.result_text(self.data.get('nodes', {}).get(name, {}).get('result'))
+        text = inputs.result_text(self.data.get('nodes', {}).get(name, {}).get('result'))
+        return self.note_and_file(name, text)
+
+    def note_and_file(self, name: str, text: str) -> str:
+        """C16: a short output goes inline; a long one becomes its first line and its handoff section, and the full
+        text goes to a file in the trail (`.mush-context/<node>.md`, ignored by git) that the agent reads when needed."""
+        if len(text) <= inputs.INLINE_MAX:
+            return text
+        folder = getattr(self, 'folder', None)
+        if not folder or not Path(folder).is_dir():
+            return text
+        target = Path(folder) / ".mush-context" / f"{name}.md"
+        try:
+            target.parent.mkdir(exist_ok=True)
+            target.write_text(text, encoding="utf-8", newline="\n")
+            inputs.ignore(Path(folder))
+        except OSError:
+            return text
+        return inputs.note(text) + (f"\n\nThe full text ({len(text)} characters) is in the file "
+                                    f"`.mush-context/{name}.md` at the root of your working folder. Read it when you need more.")
 
     def latest(self, key: str, default=None):
         if key in getattr(self, '_local_result', {}):
@@ -924,10 +954,12 @@ class Flow:
         while len(attempts) <= retries:
             sections = [*self.base_sections(),
                         ("Instructions for the writer", instructions or self.latest("instructions") or "")]
-            if attempts:
-                sections.append(("Earlier attempts", "\n\n".join(
-                    f"### Attempt {a['n']}\n\nResult: {a['result']}\n\nGate output:\n\n```\n{a['gate']}\n```"
-                    for a in attempts)))
+            if attempts:   # C17: a ledger line per earlier attempt, the last attempt in full (never all in full)
+                last = attempts[-1]
+                ledger = "\n".join(f"- Attempt {a['n']}: {a['result']} — {ledger_reason(a['gate'])}" for a in attempts[:-1])
+                sections.append(("Earlier attempts", (f"Ledger of the earlier attempts:\n{ledger}\n\n" if ledger else "")
+                                 + f"### Attempt {last['n']} (the last one)\n\nResult: {last['result']}\n\n"
+                                 f"Gate output:\n\n```\n{last['gate']}\n```"))
             self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
             stronger = self.stronger(role, writer, Access.WRITE) if attempts and len(attempts) == retries else None
             if stronger:  # the last attempt: the gate failed each time, so a stronger writer tries
@@ -1080,7 +1112,7 @@ class Flow:
             diff = agents.diff(self.folder)
             tag = f"{label} round {n + 1}"
             replies = self.first_checks(tag, group, diff) if n == 0 else \
-                self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""))
+                self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""), state["rounds"][:-1])
             verdict = self.check_verdict(tag, replies, diff)
             state["rounds"].append({"replies": replies, **verdict})
             self.report(state["rounds"])
@@ -1149,15 +1181,20 @@ class Flow:
         minimum(self, self.node, replies)
         return replies
 
-    def recheck(self, tag: str, findings: list[dict], fix_diff: str) -> list[dict]:
+    def recheck(self, tag: str, findings: list[dict], fix_diff: str, earlier: list[dict] | None = None) -> list[dict]:
         """Later rounds: the first finder checks the fix diff only. A second rechecker cost a full call per round
-        and the judge still verifies every finding it reports."""
+        and the judge still verifies every finding it reports. C17: the findings of the rounds before the last one
+        come as a ledger, one line each, so a fix that brings an old finding back is recognised."""
         who = self.reviewers()
         finders = [a for f in findings for a in f["finders"] if a in who]
         pairs = [finders[0] if finders else who[0]]
         text = "\n\n".join(f["text"] for f in findings)
         sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
-                    ("Areas", self.areas_text()), ("Findings of the last round", prompts.block("FINDINGS", "", text)),
+                    ("Areas", self.areas_text()),
+                    *([("Ledger of the earlier rounds (fixed: check that none comes back)", "\n".join(
+                        f"- round {k}: {f['id']} {first_line(f['text'])}" for k, r in enumerate(earlier, 1)
+                        for f in r.get("findings", [])))] if earlier and any(r.get("findings") for r in earlier) else []),
+                    ("Findings of the last round", prompts.block("FINDINGS", "", text)),
                     ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", "RECHECK")]
         prompt = self.build("check", sections)
         return self.gather(tag, "check", [(agent, prompt, "RECHECK") for agent in pairs])
@@ -1511,9 +1548,22 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     run = runs.new(ws, flow, task, trail, {
         "council": council, "agent": agent, "areas": list(opts.areas), "folder": str(folder), "repos": repos,
         "inputs": runs.inputs(ws, task, heads(repos)), **extra})
-    if opts.chat:
+    if opts.chat:   # C18: the chat is kept as a file; the agents read the brief the person approved
         from mush import memory
         memory.save_chat(run.folder, opts.chat)
+        model = ws.config.default_model("note", "judge")
+        if model:
+            try:
+                brief = memory.make_brief(rt.call, model, run.folder)
+                rt.say("Chat brief:\n\n" + brief)
+                ok = True if opts.yes else rt.confirm("use this brief for the run?")
+                if ok is False:
+                    run.finish("stopped", f"the chat brief was not approved; edit {run.folder / 'brief.md'} and run again")
+                    return run
+                if ok:
+                    (run.folder / "brief.approved").write_text("", encoding="utf-8")
+            except ValueError as error:
+                rt.say(f"no chat brief: {error}")
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"

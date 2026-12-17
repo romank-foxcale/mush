@@ -46,10 +46,19 @@ def test_the_code_map_lists_functions_and_classes_and_is_kept_per_repo(tmp_path)
     assert memory.codemap(tmp_path, {"app": repo}, ["lib/"]).startswith("No Python code found")
 
 
-def test_the_chat_is_kept_masked_in_the_run_folder(tmp_path):
+def test_the_chat_is_kept_masked_and_the_agents_read_the_brief_not_the_chat(tmp_path):
+    from mush.agents import Reply
     memory.save_chat(tmp_path, "## user\nUse key sk-ant-api03-" + "a" * 40 + " and keep the 3 s limit.\n")
+    assert "a" * 40 not in (tmp_path / "chat.md").read_text(encoding="utf-8")
+    assert memory.chat(tmp_path) == "The chat was saved, but no brief was made for it."
+    sent = []
+    brief = memory.make_brief(lambda m, r: (sent.append(r.prompt), Reply(m, "## Decisions\n- Keep the 3 s limit.", "", None, 0, 0, []))[1],
+                              "m", tmp_path)
+    assert "BEGIN CHAT" in sent[0] and "keep the 3 s limit" in sent[0] and brief.startswith("## Decisions")
     text = memory.chat(tmp_path)
-    assert "keep the 3 s limit" in text and "a" * 40 not in text
+    assert "- Keep the 3 s limit." in text and "has not approved" in text and "Use key" not in text
+    (tmp_path / "brief.approved").write_text("", encoding="utf-8")
+    assert "has not approved" not in memory.chat(tmp_path)
     assert memory.chat(tmp_path / "none").startswith("No chat was saved")
 
 
@@ -65,10 +74,28 @@ def test_a_node_reads_only_the_memory_it_names_and_the_chat_of_its_run(tmp_path)
 
     def call(model, request):
         seen.append(request.prompt)
+        if request.prompt.startswith("# Chat brief"):
+            return Reply(model, "## Decisions\n- Retry in the queue, not the client.", "", None, 0, 0, [])
         return Reply(model, "ANSWER: ok", "", None, 0, 0, [])
-    run = engine.start(runtime(workspace, call), "plan", "x", Options(chat="## user\nRetry in the queue, not the client.\n"))
+    run = engine.start(runtime(workspace, call, confirm=lambda q: True), "plan", "x",
+                       Options(chat="## user\nLet us retry in the queue, not the client.\n"))
     assert run.data["status"] == "done", run.data.get("reason")
-    first = next(p for p in seen if "BEGIN CHAT" in p)
-    assert "Retry in the queue, not the client." in first and "## Rules" not in first and "## History" in first
+    first = next(p for p in seen if "BEGIN CHAT\n## Decisions" in p)   # node a gets the brief, not the raw chat
+    assert "- Retry in the queue, not the client." in first and "Let us retry" not in first
+    assert "## Rules" not in first and "## History" in first
     assert any("## Rules" in p and "BEGIN CHAT" not in p for p in seen)   # node b: the default memory
-    assert (run.folder / "chat.md").is_file()
+    assert (run.folder / "chat.md").is_file() and (run.folder / "brief.approved").is_file()
+
+
+def test_a_refused_brief_stops_the_run_before_any_node(tmp_path):
+    from mush.agents import Reply
+    from mush.flows import engine
+    from mush.flows.engine import Options
+    from test_graph_engine import runtime, space
+
+    workspace = space(tmp_path, line({"id": "a", "agent": "reader", "memory": ["chat"]}))
+    calls = []
+    run = engine.start(runtime(workspace, lambda m, r: (calls.append(r.prompt), Reply(m, "## Decisions\n- x", "", None, 0, 0, []))[1],
+                               confirm=lambda q: False), "plan", "x", Options(chat="hi"))
+    assert run.data["status"] == "stopped" and "brief was not approved" in run.data["reason"]
+    assert len(calls) == 1   # only the brief call

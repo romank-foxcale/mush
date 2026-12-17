@@ -421,7 +421,16 @@ The prompt is built in this order: the type's contract, the input sections, the 
 | lessons | `notes/napkin.md` | |
 | history | `plans/`, `.mush/memory/*.jsonl`, `.mush/archive/index.jsonl` | filtered by the areas, newest first |
 | codemap | `.mush/codemap/<repo>-<commit>.jsonl` | functions and classes, Python for now; built once per commit |
-| chat | `.mush/runs/<id>/chat.md` | `--chat <file>` on a flow verb; secrets masked; deleted with the run |
+| chat | `.mush/runs/<id>/brief.md` | `--chat <file>` keeps the chat (`chat.md`, secrets masked) and one call makes the brief (decisions, constraints, open questions, rejected ideas); the person approves it; nodes read the brief, never the raw chat |
+
+### Context rules
+
+Every call starts empty; state lives on disk. No summary is made at a token threshold.
+
+- **Input = note + file (C16).** A node output longer than 6,000 characters reaches the next node as its first line and its handoff section; the full text is in `.mush-context/<node>.md` in the working folder (ignored by git). The diff and the PR text stay inline.
+- **Loops keep a ledger (C17).** A write retry gets the last attempt in full and one line per earlier attempt; a recheck gets one line per finding of the earlier rounds.
+- **Chat = the brief (C18).** See Memory.
+- **Real limits (C19).** Every prompt states the tool-call cap (100) and the timeout (900 s).
 
 ### Storage
 

@@ -131,7 +131,11 @@ def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", he
           config: Config | None = None, skills_extra: tuple[str, ...] = ()) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
     inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
-    lines = [role_text(role, config, skills_extra), "", "---"] + ([] if heading == "#" else ["", first])
+    from mush.agents import DEFAULT_TOOL_CAP, Request
+    limits = (f"{'#' if heading == '#' else '##'} Limits\n\nThis call has at most {DEFAULT_TOOL_CAP} tool calls and "
+              f"{int(Request.__dataclass_fields__['timeout'].default)} seconds. Plan your work to finish inside them; "
+              "when you cannot, stop and say what is left.")   # C19: the agent knows its limits before it starts
+    lines = [role_text(role, config, skills_extra), "", limits, "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:
         lines += ["", f"{heading} {title}", "", body.rstrip()]
     return "\n".join(lines) + "\n"

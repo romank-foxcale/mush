@@ -10,6 +10,7 @@ the one just before it. Each input goes into the prompt between BEGIN and END li
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_][\w-]*)\s*\}\}")
@@ -82,6 +83,40 @@ def result_text(result: Any) -> str:
     if isinstance(replies, list):
         return "\n\n".join(r.get("text", "") for r in replies if isinstance(r, dict))
     return ""
+
+
+INLINE_MAX = 6000   # C16: a longer node output reaches the next node as a note and a file
+NOTE_SECTIONS = ("Instructions for the writer", "Decisions", "Handoff", "Findings", "Summary", "Risk register", "Goal",
+                 "Root cause", "Reasoning")
+NOTE_MAX = 3000
+
+
+def note(text: str) -> str:
+    """The short handoff of a long output: its first line and the first of its handoff or decision sections."""
+    import re
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    first = lines[0].strip() if lines else ""
+    for title in NOTE_SECTIONS:
+        m = re.search(rf"^##+ {re.escape(title)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        if m and m.group(1).strip():
+            body = m.group(1).strip()
+            return f"{first}\n\n## {title}\n\n" + (body if len(body) <= NOTE_MAX else body[:NOTE_MAX] + "\n…")
+    return first + "\n\n" + text[:NOTE_MAX].strip() + "\n…"
+
+
+def ignore(folder: Path) -> None:
+    """Keep `.mush-context/` out of git in this working folder (its info/exclude), so it is never in a diff."""
+    import subprocess
+    try:
+        rel = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=folder, capture_output=True,
+                             text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return
+    path = (folder / rel) if not Path(rel).is_absolute() else Path(rel)
+    have = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if ".mush-context/" not in have.splitlines():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(have + ("" if have.endswith("\n") or not have else "\n") + ".mush-context/\n", encoding="utf-8")
 
 
 def label(name: str) -> str:
