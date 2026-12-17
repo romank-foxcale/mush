@@ -69,6 +69,15 @@ def types() -> list[str]:
     return list(TYPES)
 
 
+def type_skills(kind: str, judges: str | None = None, pr: bool = False) -> list[str]:
+    """The skills a node type brings: its role file's front matter, and for a judge the skill of what it judges."""
+    role = type_role(kind, judges, pr)
+    path = ROLES / f'{role}.md'
+    names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
+    extra = JUDGE_SKILL.get(judges or 'proposals') if kind == 'judge' else None
+    return list(dict.fromkeys([*names, *([extra] if extra else [])]))
+
+
 def type_role(kind: str, judges: str | None = None, pr: bool = False) -> str:
     """The role of a node type. A `review` reviews the change in the trail (check) or a pull request (review)."""
     if kind == 'review':

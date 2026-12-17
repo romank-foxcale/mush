@@ -40,6 +40,7 @@ BUILTIN_SKILLS = frozenset(p.name for p in (Path(__file__).parent / "roles" / "s
 # The built-in agents: containers (model, tools, skills, memory, style, a role line). The task and the contract are
 # on the flow node (`type`, `task`); a call outside a flow uses the agent of its role (ROLE_AGENT).
 BUILTIN_AGENTS = {
+    "agent": {"tools": "read"},   # the blank agent: a flow node sets its model, skills, role and task itself
     "planner": {"tools": "read", "skills": ["lean-code", "plan-steps"],
                 "role": "Plans changes that another agent builds; asks only what the code cannot answer."},
     "thinker": {"tools": "read", "skills": ["lean-code"],

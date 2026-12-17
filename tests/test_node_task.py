@@ -92,3 +92,28 @@ def test_a_typed_container_node_gets_the_type_skill_the_agent_skills_and_its_own
         role = nodes.bind(flow, node)
         marker = skills.MARKER.search(prompts.role_text(role, flow.config))
         assert marker and sorted(marker.group(1).split(', ')) == sorted(expected), (flow_name, marker and marker.group(1))
+
+
+def test_a_blank_agent_node_carries_its_own_role_tools_and_style_and_they_win_over_the_preset():
+    from types import SimpleNamespace
+    from mush.config import Config
+    from mush.flows import nodes, prompts
+
+    agents = prompts.agent_defaults({})
+    assert agents['agent'] == {'tools': 'read'}  # the blank agent of the palette
+    node = {'id': 'scan', 'agent': 'thinker', 'type': 'diagnose', 'role': 'A careful bug hunter.', 'tools': 'write',
+            'style': 'user'}
+    definition = line(node)
+    assert problems(definition, agents) == []
+    flow = SimpleNamespace(config=Config(None, {'agents': agents}), data={}, graph=graph.Graph(definition))
+    nodes.bind(flow, node)
+    spec = flow.config.agents['thinker']
+    assert (spec['role'], spec['tools'], spec['style']) == ('A careful bug hunter.', 'write', 'user')
+    bad = line({'id': 'x', 'agent': 'agent', 'tools': 'admin', 'style': 'loud', 'role': 'two\nlines'}, {'id': 'g', 'check': True, 'role': 'r'})
+    found = problems(bad, agents)
+    assert "node 'x': tools is \"read\" or \"write\"" in found and "node 'x': style is \"agents\" or \"user\"" in found
+    assert any(m.startswith("node 'x': role is one line") for m in found)
+    assert "node 'g': 'role' is only for an agent node" in found
+    writer_only = line({'id': 'w', 'agent': 'agent', 'red': True})
+    assert any("only for a node of a Read and write agent" in m for m in problems(writer_only, agents))
+    assert problems(line({'id': 'w', 'agent': 'agent', 'tools': 'write', 'red': True}), agents) == []

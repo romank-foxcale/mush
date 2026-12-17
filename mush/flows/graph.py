@@ -17,7 +17,7 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "role", "tools", "style", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
               "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
@@ -109,6 +109,14 @@ class Graph:
                     distances[source] = distance + 1
                     todo.append((source, distance + 1))
         return distances
+
+
+def node_tools(n: dict[str, Any], agents: dict[str, Any]) -> str | None:
+    """The tools of an agent node: its own `tools`, else those of its agent (the preset)."""
+    if n.get("tools") in ACCESS:
+        return n["tools"]
+    agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
+    return agent.get("tools") if isinstance(agent, dict) else None
 
 
 def _whole(value: Any) -> bool:
@@ -244,12 +252,19 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
             continue
         label = f"node '{nid}'"
         if kinds[nid] != "agent":
-            for key in ("type", "judges", "task", "inputs", "skills"):
+            for key in ("type", "judges", "task", "inputs", "skills", "role", "tools", "style"):
                 if key in n:
                     bad(f"{label}: '{key}' is only for an agent node")
             continue
         if "type" in n and n["type"] not in types:
             bad(f"{label}: type is one of {', '.join(types)}")
+        if "tools" in n and n["tools"] not in ACCESS:
+            bad(f"{label}: tools is \"read\" or \"write\"")
+        if "style" in n and n["style"] not in ("agents", "user"):
+            bad(f"{label}: style is \"agents\" or \"user\"")
+        if "role" in n and (not isinstance(n["role"], str) or not n["role"].strip() or "\n" in n["role"].strip()
+                            or len(n["role"]) > 300):
+            bad(f"{label}: role is one line of text (at most 300 characters): who this agent is")
         if "judges" in n and (n.get("type") != "judge" or n["judges"] not in prompts.JUDGES):
             bad(f"{label}: judges is for a node of type judge: one of {', '.join(prompts.JUDGES)}")
         if "skills" in n and (not isinstance(n["skills"], list) or not all(isinstance(s, str) and s for s in n["skills"])):
@@ -359,8 +374,7 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
             bad(f"{label}: interview is the number of question rounds, from {low} to {high}")
     if "solo" in n and n["solo"] != "skip":
         bad(f"{label}: solo is \"skip\" (the node is skipped in a solo run)")
-    agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
-    writes = isinstance(agent, dict) and agent.get("tools") == "write"
+    writes = node_tools(n, agents) == "write"
     for key in ("red", "keep_test"):
         if n.get(key) is True and not writes:
             bad(f"{label}: '{key}' is only for a node of a Read and write agent")
@@ -444,7 +458,7 @@ def _agent_node(n: dict[str, Any], label: str, agents: dict[str, Any], models: d
     council."""
     model = n.get("model")
     agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
-    writes = isinstance(agent, dict) and agent.get("tools") == "write"
+    writes = node_tools(n, agents) == "write"
     if model is None or not isinstance(model, list):
         if isinstance(model, str) and model:
             for key in COUNCIL_KEYS:

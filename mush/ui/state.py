@@ -104,6 +104,10 @@ def state(path: Path) -> dict[str, Any]:
     out['default_agents'] = prompts.defaults(Config(path, parsed.data))
     out['types'] = prompts.types()   # the node types: the contracts mush can parse
     out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
+    # the skills each node type brings (a judge: per what it judges; a review: of a change and of a pull request)
+    out['type_skills'] = {**{t: prompts.type_skills(t) for t in prompts.types()},
+                          **{f'judge:{j}': prompts.type_skills('judge', j) for j in prompts.JUDGES},
+                          **{f'{t}:pr': prompts.type_skills(t, None, True) for t in ('review',)}}
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
     return out

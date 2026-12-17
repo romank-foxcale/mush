@@ -2,7 +2,7 @@ nodes = [
   { id = "start", start = true, x = 0, y = 120 },
   { id = "evidence", check = true, evidence = true, x = 160, y = 120 },
   { id = "investigate", agent = "thinker", type = "diagnose", task = "Find the root cause of {{task}}. {{evidence}} is the failing gate output.", inputs = { evidence = "evidence" }, skills = ["debug", "tdd"], merge = "all", x = 320, y = 120 },
-  { id = "judge", agent = "judge", type = "judge", judges = "diagnoses", task = "Pick the diagnosis in {{diagnoses}} with the strongest evidence, or reject all.", inputs = { diagnoses = "investigate", evidence = "evidence" }, skills = ["tdd"], x = 480, y = 120 },
+  { id = "judge", agent = "judge", type = "judge", judges = "diagnoses", task = "Pick the diagnosis in {{diagnoses}} with the strongest evidence, or reject all. {{evidence}} is the failing gate output.", inputs = { diagnoses = "investigate", evidence = "evidence" }, skills = ["tdd"], x = 480, y = 120 },
   { id = "approve", approve = true, x = 640, y = 120 },
   { id = "test-first", agent = "writer", type = "write-test", task = "Add only the reproduction test from {{diagnosis}}.", inputs = { diagnosis = "judge" }, skills = ["debug"], red = true, x = 800, y = 120 },
   { id = "write", agent = "writer", type = "write", task = "Fix the root cause in {{diagnosis}} so the new test passes. Do not change the test.", inputs = { diagnosis = "judge" }, loop = 3, gate = true, keep_test = true, x = 960, y = 120 },

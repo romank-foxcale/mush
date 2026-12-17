@@ -37,6 +37,9 @@ def bind(flow, node, name=None, model=None):
         spec = deepcopy(flow.config.agents[legacy]) if legacy else spec
         if not legacy or 'prompt' not in spec:
             spec['prompt'], spec[prompts.TYPED] = f"builtin:{role}", 'prompt' not in flow.config.agents[name]
+    for key in ('role', 'tools', 'style'):   # the node's own settings win over its agent (the preset)
+        if node.get(key):
+            spec[key] = node[key]
     flow.config.agents[name] = spec
     added = list(node.get('skills') or [])
     if node.get('type') == 'judge' and prompts.JUDGE_SKILL.get(node.get('judges', 'proposals')):
