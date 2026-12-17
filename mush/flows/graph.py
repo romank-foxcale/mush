@@ -17,7 +17,7 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "role", "tools", "style", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
               "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
@@ -245,14 +245,15 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
     for a, targets in outgoing.items():
         for b in targets:
             incoming.setdefault(b, []).append(a)
-    types = prompts.types()
+    from mush.flows.system import SYSTEM
+    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, triage, digest, learn)
     for n in nodes:
         nid = n.get("id")
         if nid not in kinds:
             continue
         label = f"node '{nid}'"
         if kinds[nid] != "agent":
-            for key in ("type", "judges", "task", "inputs", "skills", "role", "tools", "style"):
+            for key in ("type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style"):
                 if key in n:
                     bad(f"{label}: '{key}' is only for an agent node")
             continue
@@ -276,6 +277,9 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
                 before.add(up)
                 todo += incoming.get(up, [])
         for problem in inputs.problems(n, before, label):
+            bad(problem)
+        from mush import memory
+        for problem in memory.problems(n, label):
             bad(problem)
 
 

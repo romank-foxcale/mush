@@ -389,38 +389,43 @@ Set `timeout` on a model or fallback entry to its time limit in seconds. The def
 
 A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
 
-### Agents (jobs)
+### Agents (the agent node)
 
-An agent is a job with a prompt, skills, a reply format, tools and a default model. The built-in agents are:
+An agent is a node in a flow: a container that holds everything about one step (plan: `plans/agent-containers.md`). There are no presets: a new Agent node starts empty, with safe defaults (the workspace default model, read only, no skills, reply style to agents, no type). Reuse is Duplicate node, or copy and paste.
 
-| Agent | Job | Built-in prompt |
-|---|---|---|
-| `propose`, `investigate` | propose an approach, diagnose a bug | `propose`, `investigate` |
-| `assess` | audit the risks of a plan | `assess` |
-| `draft`, `planner` | write the build plan; plan with questions | `draft`, `planner` |
-| `critique` | check the build plan | `critique` |
-| `writer`, `test-first` | write the change; write the failing test | `write`, `test-first` |
-| `review`, `check` | review a PR; review a change | `review`, `check` |
-| `judge`, `assess-judge`, `plan-judge`, `review-judge`, `check-judge` | verify the replies of a council; each has its own reply format | the same names |
-| `triage`, `note`, `digest`, `learn` | tasks from messages; a note; a session digest; rules from merged PRs | the same names |
-
-Keys of an agent:
-
-| Key | Meaning |
+| Node key | Meaning |
 |---|---|
-| `prompt` | Required. `"builtin:<name>"` (`mush/roles/<name>.md`) or a path next to `mush.toml`, e.g. `"roles/debugger.md"`. |
-| `skills` | A list of skill references (see Skills). Each one must be in `[skills].use`. With no `skills`, the skills in the front matter of a built-in prompt apply. |
-| `output` | The first line of the reply. A built-in prompt keeps its exact pattern (for example `PLAN: GROUP (NC\|C)`). For a custom prompt, `output` is a prefix: the first line must start with it. |
-| `tools` | `read` or `write`. Write includes read. Only a claude or codex model may write. |
-| `style` | `agents` (default) or `user`: which `[style]` slot ends the prompt. Use `user` for a reply the person reads. |
-| `model` | The default model: one model name, a list (a pool; the members of a council), or `"winner"` (a write agent only). A flow node may name another model. |
-| `jobs` | A table `[agents.<name>.jobs]`: `id = "text"`. A job is a perspective that a council member takes; its text is added to the prompt. |
+| `type` | The contract: what mush parses from the reply. `plan`, `draft`, `propose`, `diagnose`, `assess`, `critique`, `judge`, `write`, `write-test`, `review`, `security`; the system flows use `note`, `triage`, `digest`, `learn`. Each type is a role file in `mush/roles/` (contract only; the Contracts page in dev mode). No type: a free reply. |
+| `judges` | For `type = "judge"`: `proposals`, `diagnoses`, `critiques`, `risks`, `findings` or `security`. It picks the reply format and adds the matching skill (`judge-proposals`, ...). |
+| `task` | Free text, what to do in this step. `{{name}}` names an input. |
+| `inputs` | `name = "<node id>"`, `"user"`, `"diff"` or `"pr"`, or a list (the first node that ran wins). `{{task}}`, `{{diff}}`, `{{pr}}` need no row. Each input reaches the agent between BEGIN and END lines, as data. |
+| `skills` | The node's skills, added to the type's skills. Built-in skills need no `[skills].use` entry. |
+| `memory` | What it reads besides its inputs: `rules`, `lessons`, `history`, `codemap`, `chat`. Default: rules and lessons. |
+| `model` | One model, a council list, or `"winner"` (a write node). |
+| `tools`, `style`, `role` | Read or read and write; the reply style (`agents`, `user`); one optional line on who it is. |
+| `after`, `loop`, `jobs`, council keys | As before: hooks after the step, repeat rounds, council perspectives. |
 
-- The reply handler comes from the `role:` line in the front matter of the prompt file. A copy of a built-in prompt keeps that line, so it keeps its reply contract. A custom prompt with no `role:` gets the generic handler.
-- A call outside a flow (`mush note`, `triage`, `digest`, `learn`, threads) uses the default `model` of its agent. With none set, it uses the first model of the file.
-- An agent with no `model` and no node model uses every CLI model, as before. The `critique` agent skips the planner's model. A judge agent with no `model` uses the model of `judge`.
-- An api model may be the model of a text-only agent only: `judge`, the other judges, `triage`, `note`, `digest`, `learn`.
-- The planner (`draft`, `planner`) and the writer (`writer`, `test-first`) must not have the same model.
+The prompt is built in this order: the type's contract, the input sections, the memory, the role line, the task with its inputs, the skills, the style.
+
+`[agents.<name>]` is the earlier shape: a node that names such an agent takes each setting it leaves empty from it, and can Detach (the UI copies the agent's settings and contract into the node). The six built-in containers (`planner`, `thinker`, `judge`, `writer`, `reviewer`, `helper`) and the blank `agent` stay for files that still use them; the built-in flows use blank `agent` nodes.
+
+### System flows
+
+`note`, `triage`, `digest` and `learn` are built-in flows (`mush/flows/builtin/<name>.toml`), customizable like build and fix: a fetch node (GitHub merged PR comments, task sources, agent sessions), the agent node, Approve, and a save node (`memory`: notes, tasks, memory log). Their commands (`mush note`, `mush next`, `mush sessions`, `mush learn`) fetch the data in code and take the agent's type, task, role, skills, model and style from the flow. The memory log (`.mush/memory/<kind>.jsonl`) keeps one summary line per saved result.
+
+### Memory
+
+| Source | Where | Note |
+|---|---|---|
+| rules | `notes/` | of the task's areas |
+| lessons | `notes/napkin.md` | |
+| history | `plans/`, `.mush/memory/*.jsonl`, `.mush/archive/index.jsonl` | filtered by the areas, newest first |
+| codemap | `.mush/codemap/<repo>-<commit>.jsonl` | functions and classes, Python for now; built once per commit |
+| chat | `.mush/runs/<id>/chat.md` | `--chat <file>` on a flow verb; secrets masked; deleted with the run |
+
+### Storage
+
+`mush/storage.py` lists every kind of stored data (path, scope, format, writer, reader). The Storage page and `mush storage` show the real sizes. `[storage.<item>]` sets `keep_days`, `keep_last`, `archive` and `summarize` where the item supports them. `mush storage clean` (or Clean now) archives into `.mush/archive/<item>/` as zips, with one summary line per archived thing in `.mush/archive/index.jsonl`, or deletes. `mush storage find <words>` searches the index and the memory log. A running or waiting run is never touched; pruning keeps the drift marks.
 
 ### Writing prompts
 
@@ -700,7 +705,7 @@ What a workspace keeps (in the hub for N repos, in the repo for 0 or 1):
 | `notes/` | rules, decisions, debts | committed |
 | `plans/active/`, `plans/completed/` | plans: a `mush plan` run that the leads approve is copied here with its risk register | committed |
 | `docs/` | the project's own documents, research, specs | committed |
-| `.mush/` | clones, trails, runs, gate cache, local tasks, data sets | local, git-ignored |
+| `.mush/` | clones, trails, runs, gate cache, stamps, PR rounds, memory log, code map, archive, local tasks, data sets (all of it on the Storage page) | local, git-ignored |
 
 One project is one workspace. Projects never share a `.mush/`, and an agent sees only one trail of one workspace, so the work of one project cannot reach another.
 

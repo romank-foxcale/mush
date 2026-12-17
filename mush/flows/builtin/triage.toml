@@ -1,0 +1,15 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "sources", connect = "sources", access = "read", read = ["Trello", "Slack", "Notion meetings", "pasted text"], x = 160, y = 120 },
+  { id = "triage", agent = "agent", type = "triage", style = "user", task = "Turn the items in {{items}} into tasks with an area and an owner. Link duplicates of the same task.", inputs = { items = "sources" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "save", connect = "memory", access = "write", write = ["tasks", "memory log"], x = 640, y = 120 },
+  { id = "end", end = true, x = 800, y = 120 },
+]
+edges = [
+  { from = "start", to = "sources" },
+  { from = "sources", to = "triage" },
+  { from = "triage", to = "approve" },
+  { from = "approve", to = "save" },
+  { from = "save", to = "end" },
+]

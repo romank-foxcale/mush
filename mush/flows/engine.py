@@ -97,6 +97,7 @@ class Options:
     from_node: str | None = None
     answer: list[str] = field(default_factory=list)
     new: bool = False
+    chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
 
 
 def diff_group(diff: str) -> str:
@@ -501,8 +502,25 @@ class Flow:
         return napkin.render(napkin.load(self.ws)) or "None yet."
 
     def base_sections(self, diff: str | None = None) -> list[tuple[str, str]]:
-        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()), ("Task", self.data["task"]),
-                ("Areas", self.areas_text())]
+        """The task and the areas, and the memory the node reads (its `memory`; rules and lessons by default)."""
+        from mush import memory
+        node = getattr(self, 'node', None) or {}
+        chosen = memory.chosen(node) if node.get('agent') else memory.DEFAULT
+        out = []
+        if "rules" in chosen:
+            out.append(("Rules", self.rules(diff)))
+        if "lessons" in chosen:
+            out.append(("Lessons (the napkin)", self.lessons()))
+        out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        if "history" in chosen:
+            out.append(("History (past plans and kept results)", memory.history(self.ws.root, set(self.data["areas"]))))
+        if "codemap" in chosen:
+            paths = [p for a in self.data["areas"] for p in self.config.data.get("areas", {}).get(a, {}).get("paths", [])]
+            out.append(("Code map (existing functions and classes: reuse them)",
+                        prompts.block("CODEMAP", "", memory.codemap(self.ws.root, self.ws.repos(), paths or None))))
+        if "chat" in chosen:
+            out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
+        return out
 
     def learn(self, items: list[str], source: str) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
@@ -1493,6 +1511,9 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     run = runs.new(ws, flow, task, trail, {
         "council": council, "agent": agent, "areas": list(opts.areas), "folder": str(folder), "repos": repos,
         "inputs": runs.inputs(ws, task, heads(repos)), **extra})
+    if opts.chat:
+        from mush import memory
+        memory.save_chat(run.folder, opts.chat)
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"

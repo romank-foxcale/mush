@@ -65,11 +65,18 @@ ITEMS = [
          "What was archived: a short summary and where the zip is, so an agent can still find old work.",
          "mush storage clean", "agents, the Storage page",
          '{"item":"runs","id":"20261201-fix-1a2b","when":"2026-12-01","status":"done","task":"add retry","summary":"...","zip":".mush/archive/runs/20261201-fix-1a2b.zip"}'),
-    Item("chat", "memory", "Chat", [".mush/runs/*/chat.md"], "local", "Markdown", "The chat that led to a run.",
-         "the chat entry", "the brief step", planned=True),
-    Item("codemap", "memory", "Code map", [".mush/codemap/*.jsonl"], "local", "JSONL",
-         "Each repo's functions and classes, so agents reuse code.", "mush lock", "planner, writer, reuse review",
-         planned=True),
+    Item("memory-log", "memory", "Memory log", [".mush/memory/*.jsonl"], "local", "JSONL, one line per kept result",
+         "What note, triage, digest and learn kept: a summary line each, so agents can find it later.",
+         "the system flows (their save step)", "agents, mush storage find",
+         '{"when":"2026-12-17T10:02:00","kind":"learn","summary":"2 rule note(s) from merged PR comments","notes":["notes/db/migrations.md"]}'),
+    Item("chat", "memory", "Chat", [".mush/runs/*/chat.md"], "local", "Markdown, secrets masked",
+         "The chat that led to a run, so no decision is lost between the chat and the flow. Deleted with the run.",
+         "mush build/fix/plan --chat <file>", "nodes with memory = [\"chat\"]", "## user\nAdd retry to uploads. Keep the 3 s limit.\n\n## assistant\n..."),
+    Item("codemap", "memory", "Code map", [".mush/codemap/*.jsonl"], "local", "JSONL, one line per function or class",
+         "Each repo's functions and classes at its commit (Python for now), so agents reuse code instead of writing it again.",
+         "the first node with memory = [\"codemap\"] at a new commit", "planner, writer, reuse review",
+         '{"path":"src/time.py","line":41,"kind":"function","name":"parse_date","sig":"(text: str)","doc":"Parse an ISO date."}',
+         note="One map per repo: the map of an older commit is replaced."),
 
     Item("runs", "runs", "Runs", [RUN], "local", "one folder per run: state.json, events.jsonl, plan.md, ...",
          "Each run of a flow: its state (to resume), its events and its outputs.", "the engine",
@@ -312,13 +319,12 @@ def apply(workspace: Workspace, actions: list[Action]) -> dict[str, Any]:
 
 
 def search(workspace: Workspace, words: str) -> list[dict[str, Any]]:
-    """The archive index lines that hold every word (any case): how an agent finds old work."""
-    index = workspace.root / ".mush" / INDEX
-    if not index.is_file():
-        return []
+    """The lines of the archive index and the memory log that hold every word (any case): how an agent finds old work."""
     want = [w.lower() for w in words.split() if w]
     out = []
-    for line in index.read_text(encoding="utf-8").splitlines():
+    logs = [workspace.root / ".mush" / INDEX, *sorted((workspace.root / ".mush" / "memory").glob("*.jsonl"))]
+    lines = [ln for f in logs if f.is_file() for ln in f.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
         if line.strip() and all(w in line.lower() for w in want):
             try:
                 out.append(json.loads(line))

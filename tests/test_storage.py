@@ -36,7 +36,7 @@ def test_the_report_has_every_item_with_its_real_size_and_rules(tmp_path):
     items = {i["id"]: i for i in report["items"]}
     assert items["runs"]["count"] == 1 and items["runs"]["bytes"] > 0
     assert items["runs"]["rules_now"] == {"keep_days": 90, "archive": True, "summarize": True}
-    assert items["chat"]["planned"] and items["notes"]["scope"] == "committed"
+    assert not items["chat"]["planned"] and items["memory-log"]["group"] == "memory" and items["notes"]["scope"] == "committed"
     assert report["total"] >= items["runs"]["bytes"]
 
 

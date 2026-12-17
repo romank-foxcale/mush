@@ -5034,6 +5034,8 @@ function judgeNode(n) {
 
 // Model, Skills and Hooks under an agent card: a diamond port on the bottom edge, a dashed line, and a small round node
 // with a short label. An empty one shows a dashed +. A click selects the agent (its settings change them).
+const MEM_NAME = {rules: "Rules, decisions, debts (of the task's areas)", lessons: "Lessons (the napkin)",
+  history: "History: past plans and kept results", codemap: "Code map: existing functions and classes", chat: "Chat that led to the run"};
 // The skills of an agent node with where each comes from: its type (the method of the contract), its preset, itself.
 function readsPr() { return (F?.nodes || []).some((x) => placeholders(x.task).includes("pr") || Object.values(x.inputs || {}).flat().includes("pr")); }
 function nodeSkills(n) {
@@ -5052,11 +5054,13 @@ function subPop(ev, n, kind) {
     ? (models.length ? "<ul>" + models.map((m) => "<li><b>" + esc(m) + "</b> " + esc(short((S.models.find((x) => x.name === m) || {}).spec || "")) + "</li>").join("") + "</ul>" : "<div class='hint'>Workspace default</div>")
     : kind === "skills"
       ? "<ul>" + ([...nodeSkills(n)].map(([s, src]) => "<li>" + esc(s) + "<span class='src " + src + "'>" + esc(SRC[src]) + "</span></li>").join("") || "<li>none</li>") + "</ul>"
+      : kind === "memory" ? "<ul>" + (Array.isArray(n.memory) ? n.memory : ["rules", "lessons"]).map((m) => "<li>" + esc(MEM_NAME[m] || m) + "</li>").join("") + "</ul>"
+      + (Array.isArray(n.memory) ? "" : "<div class='hint'>The default. Set it on the Memory tab.</div>")
       : "<ul>" + ((n.after || []).map((h) => "<li>" + esc(h) + "</li>").join("") || "<li>none</li>") + "</ul>";
   const pop = el("div", {class: "subpop"});
-  pop.innerHTML = "<h5>" + {model: "Model", skills: "Skills", hooks: "Hooks after"}[kind] + " · " + esc(n.id) + "</h5>" + body;
+  pop.innerHTML = "<h5>" + {model: "Model", skills: "Skills", memory: "Memory", hooks: "Hooks after"}[kind] + " · " + esc(n.id) + "</h5>" + body;
   const edit = el("a", {href: "#", text: "Edit in the node panel →", style: "display:inline-block;margin-top:8px"});
-  edit.addEventListener("click", (e) => { e.preventDefault(); pop.remove(); fsel = {type: "node", id: n.id}; openSettings(n.id, {model: "model", skills: "skills", hooks: "more"}[kind]); drawFlow(); });
+  edit.addEventListener("click", (e) => { e.preventDefault(); pop.remove(); fsel = {type: "node", id: n.id}; openSettings(n.id, {model: "model", skills: "skills", memory: "memory", hooks: "more"}[kind]); drawFlow(); });
   pop.append(edit);
   document.body.append(pop);
   pop.style.left = Math.min(ev.clientX - 20, innerWidth - 310) + "px"; pop.style.top = (ev.clientY + 16) + "px";
@@ -5068,8 +5072,9 @@ function subNodes(n) {
   const g = sv("g", {class: "subs"});
   const ports = [];
   if (!isCouncil(n)) ports.push(["model", modelOf(n) ? [modelOf(n)] : [], "Model"]);
-  ports.push(["skills", [...nodeSkills(n).keys()], "Skills"], ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
-  const step = ports.length === 3 ? 46 : 56;
+  ports.push(["skills", [...nodeSkills(n).keys()], "Skills"], ["memory", Array.isArray(n.memory) ? n.memory : ["rules", "lessons"], "Memory"],
+    ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
+  const step = ports.length >= 4 ? 36 : ports.length === 3 ? 46 : 56;
   ports.forEach(([kind, items, name], i) => {
     const px = n.x + NW / 2 + (i - (ports.length - 1) / 2) * step, py = n.y + NH + (isCouncil(n) ? STACK : 0), sy = py + 17;
     const tip = sv("title", {}); tip.textContent = name + ": " + (items.length ? items.join(", ") : "none") + " (click to see)";
@@ -5081,7 +5086,7 @@ function subNodes(n) {
     else if (kind === "model") s.append(provIcon(items[0], px - 6, sy - 6, 12));
     else {
       const gl = sv("text", {x: px, y: sy + 3.5, "text-anchor": "middle", class: "sglyph"});
-      gl.textContent = kind === "skills" ? "★" : "⚓"; s.append(gl);
+      gl.textContent = kind === "skills" ? "★" : kind === "memory" ? "▤" : "⚓"; s.append(gl);
     }
     const lab = sv("text", {x: px, y: sy + 19, "text-anchor": "middle", class: "slabel"});
     lab.textContent = items.length ? trim(items[0], 8) : name.toLowerCase();
@@ -5423,7 +5428,8 @@ const JUDGE_TASK = {
 function taskFields(n) {
   const type = el("select", {}, el("option", {value: "", text: (agentSpec(n.agent) || {}).prompt ? "From the preset's prompt" : "None: a free reply (no contract)"}),
     ...(S.types || []).map((t) => el("option", {value: t, text: t})));
-  if (n.type && !(S.types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (not found)"}));
+  if (n.type && (S.system_types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (system flow)"}));
+  else if (n.type && !(S.types || []).includes(n.type)) type.append(el("option", {value: n.type, text: n.type + " (not found)"}));
   type.value = n.type || "";
   const judges = el("select", {}, ...(S.judges || []).map((j) => el("option", {value: j, text: j})));
   judges.value = n.judges || "proposals";
@@ -5669,7 +5675,8 @@ function openSettings(id, openTab) {
       const r = Number(rounds.value);
       if (loop.checked && !(Number.isInteger(r) && r >= 1 && r <= 100)) return "Rounds: a whole number from 1 to 100.";
       const out = {agent: sel.value, after: order.length ? [...order] : undefined, gate: n.gate || undefined, loop: loop.checked ? r : undefined,
-        role: role.value.trim() || undefined, tools: tools.value || undefined, style: style.value || undefined};
+        role: role.value.trim() || undefined, tools: tools.value || undefined, style: style.value || undefined,
+        memory: [...memOn].sort().join() === "lessons,rules" ? undefined : Object.keys(MEM_NAME).filter((k) => memOn.has(k))};
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return {...out, model: undefined};
@@ -5728,12 +5735,19 @@ function openSettings(id, openTab) {
     });
     sel.addEventListener("change", syncPreset); syncPreset();
     // the tabs
-    const TABS = [["task", "Task"], ["inputs", "Inputs"], ["model", "Model"], ["skills", "Skills"], ["more", "Hooks and repeat"]];
+    const TABS = [["task", "Task"], ["inputs", "Inputs"], ["model", "Model"], ["skills", "Skills"], ["memory", "Memory"], ["more", "Hooks and repeat"]];
+    const memOn = new Set(Array.isArray(n.memory) ? n.memory : ["rules", "lessons"]);
+    const memBox = el("div", {class: "wide"}, ...Object.entries(MEM_NAME).map(([k, label]) => {
+      const c = el("input", {type: "checkbox"}); c.checked = memOn.has(k);
+      c.addEventListener("change", () => { c.checked ? memOn.add(k) : memOn.delete(k); });
+      return el("label", {class: "inline", style: "display:flex"}, c, label);
+    }), el("div", {class: "hint", text: "What this agent reads besides its inputs. Each source is an item on the Storage page. The chat is there only when the run was started with --chat."}));
     const panes = {
       task: fieldGrid([idLabel, idIn, el("label", {text: "Role (one line: who this agent is)"}), role, ...task.typeParts, el("div", {class: "wide"}, ...task.taskParts)]),
       inputs: fieldGrid([el("div", {class: "wide"}, ...task.inputParts)]),
       model: fieldGrid([oldBox, el("label", {text: "Tools"}), tools, el("label", {text: "Reply style"}), style, area]),
       skills: fieldGrid([el("div", {class: "wide"}, ...task.skillParts)]),
+      memory: fieldGrid([el("label", {text: "Memory"}), memBox]),
       more: fieldGrid([el("label", {text: "Run these hooks after this step"}), hookBox,
         el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
         el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"}),

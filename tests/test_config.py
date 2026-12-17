@@ -351,7 +351,7 @@ def test_repo_checks_protect_and_after_cycles():
 
 def test_a_flow_with_nodes_is_checked_and_a_flow_without_must_be_built_in():
     assert errors_of('[flows.mine]\ncouncil = true\n') == [
-        "flows.mine: unknown flow; flows are ['build', 'fix', 'plan', 'review'], or a flow with `nodes`"]
+        "flows.mine: unknown flow; flows are ['build', 'digest', 'fix', 'learn', 'note', 'plan', 'review', 'triage'], or a flow with `nodes`"]
     assert errors_of('[flows.build]\nsolo_model = "zz"\n') == ["flows.build.solo_model: unknown model 'zz'"]
 
 
