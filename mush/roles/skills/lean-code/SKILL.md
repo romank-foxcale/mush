@@ -13,6 +13,8 @@ Never be lazy about understanding the problem. Before choosing a solution, read 
 
 **Bug fix = root cause.** A report names a symptom. Before editing a function, find every caller. One guard in the shared function is a smaller diff than a guard in each caller, and patching only the path the report names leaves the sibling callers broken.
 
+**A workaround is not a fix.** A timer (`setTimeout(..., 0)`, a sleep), a retry, a broad `except` or a re-render that makes the symptom go away hides the cause. Agents copy a hidden workaround into other files, and it spreads. Fix the cause; if you cannot find it, say so and leave the code as it was.
+
 ## The ladder
 
 Then stop at the first rung that holds:
@@ -32,7 +34,8 @@ When two rungs work, take the higher one. When two standard options are the same
 - No unrequested abstractions: no interface with one implementation, no factory for one product, no configuration for a value that never changes, no layer with one caller.
 - No scaffolding "for later". Deletion over addition. Boring over clever.
 - Fewest files, shortest working diff, no reformatting or refactoring of code the task does not need.
-- A deliberate simplification with a known ceiling (global lock, O(n²) scan, naive heuristic) gets a comment `lean: <ceiling>; <upgrade path>`, in the file's comment syntax.
+- Comments are code that nobody tests, so each one is a cost. Match the surrounding code's comment density. Write a comment only for a "why" the code cannot say. Never write a comment that describes the change ("added X", "fixed Y") or that justifies a workaround ("in case it comes back"): a justified hack looks approved, and the next agent copies it.
+- A deliberate simplification with a known ceiling (global lock, O(n²) scan, naive heuristic) gets a comment `lean: <ceiling>; <upgrade path>`, in the file's comment syntax. This is for a design choice, not a workaround: a workaround is fixed, not labelled.
 - Non-trivial logic (a branch, a loop, a parser, a money or security path) leaves one check behind: the smallest test, in the repository's existing test framework, that fails when the logic breaks and runs in the gate. Trivial one-liners need no test.
 - Complex request: build the lean version and name in one line what was left out and when to add it. Do not stall on a question that has a safe default.
 
