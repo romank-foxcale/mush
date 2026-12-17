@@ -2,7 +2,7 @@ nodes = [
   { id = "start", start = true, x = 0, y = 120 },
   { id = "assess", agent = "assess", merge = "all", x = 160, y = 120 },
   { id = "assess-judge", agent = "assess-judge", x = 320, y = 120 },
-  { id = "interview", agent = "planner", interview = 2, x = 480, y = 120 },
+  { id = "interview", agent = "planner", interview = 3, x = 480, y = 120 },
   { id = "approve", approve = true, x = 640, y = 120 },
   { id = "end", end = true, x = 800, y = 120 },
 ]

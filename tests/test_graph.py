@@ -146,7 +146,7 @@ W = '  { id = "w", agent = "writer" },\n'
     (START + '  { id = "w", agent = "check", model = ["a", "b"], merge = "vote", judge = "check-judge" },\n' + END, LINE,
      "'judge' is only for merge = \"judge\""),
     (START + '  { id = "w", agent = "writer", solo = "yes" },\n' + END, LINE, "solo is \"skip\""),
-    (START + '  { id = "w", agent = "check", interview = 9 },\n' + END, LINE, "interview is the number of question rounds"),
+    (START + '  { id = "w", agent = "check", interview = 11 },\n' + END, LINE, "interview is the number of question rounds"),
     (START + '  { id = "w", agent = "check", red = true },\n' + END, LINE, "'red' is only for a node of a Read and write agent"),
     (START + '  { id = "w", approve = true, gate = true },\n' + END, LINE, "'gate' is only for an agent node"),
     (START + '  { id = "w", approve = true, evidence = true },\n' + END, LINE, "'evidence' is only for a check node"),

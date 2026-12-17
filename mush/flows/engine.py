@@ -158,6 +158,19 @@ def tail(text: str) -> str:
     return text if len(text) <= TAIL else "...\n" + text[-TAIL:]
 
 
+RECOMMENDED = "\nRecommended: "
+
+
+def interview_questions(text: str) -> list[str]:
+    """The questions of a `QUESTIONS: n` reply: each `Q<k>:` line with its `R<k>:` recommended answer, if any."""
+    asked, recommended = {}, {}
+    for line in text.splitlines()[1:]:
+        match = re.match(r"\s*([QR])(\d+):\s*(.*)", line)
+        if match and match.group(3).strip():
+            (asked if match.group(1) == "Q" else recommended)[match.group(2)] = match.group(3).strip()
+    return [q + (RECOMMENDED + recommended[k] if k in recommended else "") for k, q in asked.items()]
+
+
 def file_hash(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
@@ -696,7 +709,8 @@ class Flow:
             sections = [*self.base_sections(), ("Risk register", self.latest("verdict") or "None"),
                         ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
                         ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
-                         else "Available for up to 5 short questions.")]
+                         else "Available. Ask the whole frontier of open decisions in this round, each with your "
+                              "recommended answer.")]
             text = self.planner_reply(label, agent, self.build("planner", sections))
             head = prompts.header("planner", text)
             if head == "PLAN: READY":
@@ -707,8 +721,7 @@ class Flow:
                 return {"instructions": path.read_text(encoding="utf-8"), "output": str(path)}
             if alone:
                 raise Stop("failed", "the planner gave no plan")
-            questions = [line.split(":", 1)[1].strip() for line in text.splitlines()[1:]
-                         if re.match(r"Q\d+:", line.strip())][:5]
+            questions = interview_questions(text)
             self.event(label, f"{len(questions)} question(s) for the person")
             pending[:] = questions
             self.answer(pending, qa, i)
@@ -739,13 +752,18 @@ class Flow:
         from mush.flows.nodes import ask
 
         while pending:
-            node = {'id': f'{nid}-q{len(qa)}', 'ask': pending[0], 'answer': 'text',
-                    'default': '(no answer: decide yourself)'}
+            question, _, recommended = pending[0].partition(RECOMMENDED)
+            node = {'id': f'{nid}-q{len(qa)}', 'answer': 'text',
+                    'ask': question + (f"{RECOMMENDED}{recommended} (answer yes to accept)" if recommended else ''),
+                    'default': recommended or '(no answer: decide yourself)'}
             try:
                 answer = ask(self, node, None)['answer']
             except Stop as stop:
                 raise Stop(stop.status, 'the planner has questions; ' + stop.reason) from None
-            qa.append({"q": pending.pop(0), "a": answer})
+            if recommended and answer.strip().lower() in ('y', 'yes'):
+                answer = f"yes: {recommended}"
+            pending.pop(0)
+            qa.append({"q": question, "a": answer})
             self.run.save()
 
     def planner(self, role: str = "draft") -> str:

@@ -59,7 +59,7 @@ HEADERS = {
     "review-judge": r"VERDICT: (CLEAN|\d+ finding\(s\))",
     "assess": r"RISKS: \d+",
     "assess-judge": r"VERDICT: (GO|GO-WITH-CONDITIONS|NO-GO)",
-    "planner": r"QUESTIONS: [1-5]|PLAN: READY",
+    "planner": r"QUESTIONS: [1-9]\d*|PLAN: READY",
     "digest": r"DIGEST: \d+",
     "draft": r"PLAN: GROUP (NC|C)",
     "critique": r"CRITIQUE: (AGREE|CHANGES [1-9]\d*)",

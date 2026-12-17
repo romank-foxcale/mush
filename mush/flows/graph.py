@@ -34,7 +34,7 @@ OUTCOMES = ("done", "failed", "person")
 ACCESS = ("read", "write")
 ON_WAIT_KEYS = ("hook", "remind_every")
 REMIND_RANGE = (1, 1440)
-INTERVIEW_RANGE = (1, 5)
+INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan-steps)
 WINNER = "winner"  # the model of a write agent: the council winner, else the least-used writer
 BUILTIN_JOBS = {'builtin:check': {'break': 'BREAK CHECK', 'task': 'TASK CHECK'},
                 'builtin:critique': {'plan': 'PLAN CHECK'}}

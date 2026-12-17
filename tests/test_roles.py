@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 ROLES = Path(__file__).parents[1] / "mush" / "roles"
-SKILLS = {"lean-code": "LICENSE-ponytail", "tdd": "LICENSE-superpowers", "debug": "LICENSE-superpowers"}
+SKILLS = {"lean-code": "LICENSE-ponytail", "tdd": "LICENSE-superpowers", "debug": "LICENSE-superpowers",
+          "plan-steps": "LICENSE-grilling"}
 WRITERS = {"write", "test-first"}
 
 
