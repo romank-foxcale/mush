@@ -91,18 +91,16 @@ The next behaviour starts with the next failing test.
 
 ## Red flags: stop and start again from red
 
-Code before the test. A test that passes at once. A failure you cannot explain. Tests "later". "Just this once". "I already tested it by hand". A test that would still pass if the code returned a constant.
+A test that passes at once. A failure you cannot explain. A test that would still pass if the code returned a constant.
 
 ## Before you say done
 
 - [ ] Every new function or behaviour has a test.
 - [ ] You watched each test fail, for the expected reason.
 - [ ] You wrote the least code to pass each test.
-- [ ] The whole suite passes, and the output has no errors or warnings.
+- [ ] The whole suite passes, and the output has no errors or warnings (in mush, the gate checks this).
 - [ ] Tests use real code; mocks only where unavoidable.
 - [ ] Edge cases and error paths are covered.
-
-Cannot check every box? You skipped TDD. Go back to red.
 
 ## When stuck
 
