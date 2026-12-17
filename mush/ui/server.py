@@ -202,6 +202,18 @@ class Handler(BaseHTTPRequestHandler):
                 q = lambda key: query.get(key, [""])[0]  # noqa: E731
                 return self.reply(*skillfiles.route(method, parts[3] if len(parts) == 4 else "", q("ref"), q("file") or "SKILL.md",
                                                     payload, path.parent))
+            if parts[:2] == ["api", "storage"]:   # the Storage page: sizes, rules, clean
+                from mush.ui import storage_api
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*storage_api.report(path))
+                if method == "POST" and parts == ["api", "storage", "clean"]:
+                    return self.reply(*storage_api.clean(path))
+                if method == "PUT" and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    return self.reply(*storage_api.set_rules(path, parts[2], payload, dry))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):

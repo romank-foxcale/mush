@@ -32,6 +32,8 @@ VERBS = {
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
+    "storage": ("what mush keeps, where and how big; `clean` archives or deletes old data by the [storage] rules "
+                "(asks first); `find <words>` searches the archive index", "storage"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
@@ -73,7 +75,7 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--yes", action="store_true", help="write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
-        if verb == "clean":
+        if verb in ("clean", "storage"):
             sub.add_argument("--yes", action="store_true", help="remove without asking")
         if verb == "pr":
             sub.add_argument("--repo", help="in a hub: the repo, when the trail has commits in more than one")
@@ -622,12 +624,58 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.verb == "clean":
         return clean_command(config, args)
+    if args.verb == "storage":
+        return storage_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
         remind_sessions(config)
     code = run_verb(config, args)
     if not args.dry_run:
         clean_after(config)
     return code
+
+
+def human(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
+def storage_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush storage`: each stored item, its size and its rules; `clean` applies the rules; `find` searches the index."""
+    from mush import storage, workspace as mush_workspace
+    if config.root is None:
+        print("mush storage needs a workspace (a folder with mush.toml)")
+        return 1
+    workspace = mush_workspace.Workspace(config.root, config)
+    what = args.args[0] if args.args else "list"
+    if what == "find":
+        for line in storage.search(workspace, " ".join(args.args[1:])):
+            print(json.dumps(line, ensure_ascii=False))
+        return 0
+    if what == "clean":
+        actions = storage.plan(workspace)
+        if not actions:
+            print("Nothing to clean: everything is inside its rules.")
+            return 0
+        for a in actions:
+            print(f"{a.what:8} {human(a.bytes):>9}  {a.path}  ({a.reason})")
+        print(f"Frees {human(sum(a.bytes for a in actions))}.")
+        if args.dry_run:
+            return 0
+        if not args.yes and not flows.terminal_confirm("Archive or delete these now?"):
+            print("Nothing changed.")
+            return 0
+        done = storage.apply(workspace, actions)
+        print(f"Done: {len(done['done'])} item(s), {human(done['freed'])} freed.")
+        return 0
+    report = storage.report(workspace)
+    for item in report["items"]:
+        rules = ", ".join(f"{k} = {v}" for k, v in item["rules_now"].items()) or "kept"
+        print(f"{item['name']:28} {human(item['bytes']):>9}  {item['scope']:9} {rules}")
+    print(f"Workspace total: {human(report['total'])}")
+    return 0
 
 
 def clean_command(config: cfg.Config, args: argparse.Namespace) -> int:

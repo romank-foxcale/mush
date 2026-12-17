@@ -219,6 +219,23 @@
   #n-body .hidden { display:none !important; }
   #n-body > .ntabs, #n-body > .npane { grid-column:1 / -1; }
   #n-body .npane > .wide { grid-column:1 / -1; }
+  .st-usage { display:flex; height:22px; border-radius:6px; overflow:hidden; border:1px solid var(--line); margin:8px 0 6px; background:#f2f4f7; }
+  .st-usage div { height:100%; cursor:pointer; min-width:2px; }
+  .st-legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; }
+  .st-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .st-gh { position:sticky; top:0; background:#fafbfc; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:5px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .st-row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:6px 10px; border-bottom:1px solid #eef0f3; cursor:pointer; }
+  .st-row:hover { background:#f8f9fb; } .st-row.sel { background:#eef2ff; }
+  .st-row .nm { font-weight:600; font-size:13px; } .st-row .sz { font:12px ui-monospace, Consolas, monospace; text-align:right; }
+  .st-row .mini { grid-column:1 / -1; height:3px; background:#eef0f3; border-radius:2px; } .st-row .mini b { display:block; height:100%; border-radius:2px; }
+  .sbadge { font-size:11px; padding:0 7px; border-radius:9px; background:#f2f4f7; color:#475467; white-space:nowrap; margin-right:4px; }
+  .sbadge.local { background:#eef2ff; color:var(--accent); } .sbadge.committed { background:#ecfdf3; color:var(--ok); }
+  .sbadge.home { background:#fdf2fa; color:#c11574; } .sbadge.forever { background:#fffaeb; color:#b54708; } .sbadge.planned { background:#f4f3ff; color:#5925dc; }
+  .st-kv { display:grid; grid-template-columns:110px 1fr; gap:5px 10px; font-size:13px; margin-top:10px; } .st-kv dt { color:var(--muted); } .st-kv dd { margin:0; }
+  .st-tree .t { display:grid; grid-template-columns:1fr 90px 160px; gap:10px; align-items:center; padding:0 8px; font:12.5px/1.8 ui-monospace, Consolas, monospace; cursor:pointer; border-radius:4px; }
+  .st-tree .t:hover { background:#f8f9fb; } .st-tree .root { font-weight:700; margin-top:8px; cursor:default; }
+  .st-tree .bar2 { height:6px; background:#eef0f3; border-radius:3px; } .st-tree .bar2 b { display:block; height:100%; border-radius:3px; }
+  button.small.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); }
   .ntabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin:6px 0 4px; flex-wrap:wrap; }
   .ntabs button { border:0; border-bottom:2px solid transparent; border-radius:0; padding:6px 11px; background:none; color:var(--muted); }
   .ntabs button.on { border-bottom-color:var(--accent); color:var(--accent); }
@@ -508,6 +525,7 @@
   <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
   <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
+  <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
   <div id="banner"></div>
@@ -784,6 +802,28 @@
       <pre id="mu-saved"></pre>
     </details>
     </div>
+  </section>
+
+  <section class="tab hidden" id="tab-storage">
+    <div class="phead"><h2>Storage</h2><span class="hint">Everything mush keeps: where, in what format, how big, and for how long.</span></div>
+    <div class="panel" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
+        <div><b id="st-total">…</b> <span class="hint">in this workspace (the home folder not counted)</span></div>
+        <div class="row" style="margin:0" id="st-scope"><button type="button" class="small on" data-scope="all">All</button><button type="button" class="small" data-scope="committed">Committed</button><button type="button" class="small" data-scope="local">Local</button><button type="button" class="small" data-scope="home">Home folder</button></div>
+      </div>
+      <div class="st-usage" id="st-usage"></div>
+      <div class="st-legend" id="st-legend"></div>
+    </div>
+    <div class="bar">
+      <span class="row" style="margin:0"><button type="button" class="small on" id="st-bykind">By kind</button><button type="button" class="small" id="st-bymap">Folder map</button></span>
+      <span class="row" style="margin:0"><span class="hint" id="st-plan"></span><button type="button" id="st-preview">Preview cleanup</button><button type="button" class="primary" id="st-clean">Clean now</button></span>
+    </div>
+    <div id="st-planlist" class="panel hidden" style="margin-bottom:10px"></div>
+    <div class="split fit" id="st-kind">
+      <div class="splitl act-panel"><div class="act-runs-head"><h3>Stored items</h3></div><div id="st-list"></div></div>
+      <div class="dock" id="st-dock"><div class="panel dock-empty hint">Select an item to see it here.</div></div>
+    </div>
+    <div class="panel hidden" id="st-map"></div>
   </section>
 
   <section class="tab hidden" id="tab-hooks">
@@ -6228,6 +6268,130 @@ for (const d of document.querySelectorAll("details.pv")) {  // open or closed, k
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
 const TAB_OF = {gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
 let CUR_TAB = "";
+// =====================================================================================================
+// Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
+// =====================================================================================================
+const ST = {data: null, sel: "runs", scope: "all", mode: "kind"};
+const ST_GROUP = {memory: ["Memory", "#7c3aed"], runs: ["Runs and logs", "#2457d6"], repos: ["Clones and trails", "#0e9384"],
+  cache: ["Caches", "#f79009"], config: ["Settings and notes", "#12b76a"], home: ["Home folder", "#ee46bc"]};
+const stSize = (b) => b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
+const stRules = (r) => !Object.keys(r || {}).length ? "kept until you delete it" :
+  [r.keep_days && "older than " + r.keep_days + " days", r.keep_last && "more than the last " + r.keep_last].filter(Boolean).join(" or ") +
+  (r.archive ? " → archived" + (r.summarize ? " with a summary" : "") : " → deleted");
+async function loadStorage() {
+  const res = await api("GET", "/api/storage");
+  if (!res.ok) { $("#st-total").textContent = "could not read"; return; }
+  ST.data = res; drawStorage();
+}
+function stShown() { return (ST.data?.items || []).filter((i) => ST.scope === "all" || i.scope === ST.scope); }
+function drawStorage() {
+  const items = stShown(), total = items.reduce((t, i) => t + i.bytes, 0) || 1;
+  $("#st-total").textContent = stSize(ST.data.total);
+  const by = {}; for (const i of items) by[i.group] = (by[i.group] || 0) + i.bytes;
+  $("#st-usage").replaceChildren(...Object.entries(by).filter(([, b]) => b).map(([g, b]) => {
+    const d = el("div", {title: ST_GROUP[g][0] + ": " + stSize(b), style: `width:${b / total * 100}%;background:${ST_GROUP[g][1]}`});
+    d.addEventListener("click", () => { const f = items.find((i) => i.group === g && i.bytes); if (f) { ST.sel = f.id; stMode("kind"); } });
+    return d;
+  }));
+  $("#st-legend").replaceChildren(...Object.entries(by).map(([g, b]) => el("span", {}, el("i", {style: "background:" + ST_GROUP[g][1]}), ST_GROUP[g][0] + " ", el("b", {text: stSize(b)}))));
+  const plan = ST.data.plan || [];
+  $("#st-plan").textContent = plan.length ? "Cleanup by the rules: " + plan.length + " item(s), " + stSize(plan.reduce((t, a) => t + a.bytes, 0)) : "Everything is inside its rules.";
+  $("#st-clean").disabled = !plan.length;
+  ST.mode === "map" ? drawStMap() : (drawStList(), drawStDetail());
+}
+function drawStList() {
+  const items = stShown(), max = Math.max(1, ...items.map((i) => i.bytes)), box = $("#st-list");
+  box.replaceChildren();
+  for (const g of Object.keys(ST_GROUP)) {
+    const its = items.filter((i) => i.group === g); if (!its.length) continue;
+    box.append(el("div", {class: "st-gh"}, el("span", {text: ST_GROUP[g][0]}), el("span", {text: stSize(its.reduce((t, i) => t + i.bytes, 0))})));
+    for (const i of its) {
+      const row = el("div", {class: "st-row" + (i.id === ST.sel ? " sel" : "")},
+        el("div", {}, el("div", {class: "nm", text: i.name}), el("div", {},
+          el("span", {class: "sbadge " + i.scope, text: i.scope}),
+          el("span", {class: "sbadge" + (Object.keys(i.rules_now).length ? "" : " forever"), text: Object.keys(i.rules_now).length ? (i.rules_now.keep_days ? i.rules_now.keep_days + " days" : "last " + i.rules_now.keep_last) : "kept"}),
+          i.planned ? el("span", {class: "sbadge planned", text: "planned"}) : "")),
+        el("div", {class: "sz", text: i.planned && !i.exists ? "—" : stSize(i.bytes)}),
+        el("div", {class: "mini"}, el("b", {style: `width:${Math.max(1, Math.sqrt(i.bytes / max) * 100)}%;background:${ST_GROUP[g][1]}`})));
+      row.addEventListener("click", () => { ST.sel = i.id; drawStList(); drawStDetail(); });
+      box.append(row);
+    }
+  }
+}
+function drawStDetail() {
+  const i = (ST.data?.items || []).find((x) => x.id === ST.sel), dock = $("#st-dock");
+  if (!i) return;
+  const r = i.rules_now, form = el("div", {});
+  const kv = (k, v) => [el("dt", {text: k}), el("dd", {}, v)];
+  const where = i.paths.map((p) => p.startsWith("~/") ? ST.data.home.replace(/\\/g, "/") + "/" + p.slice(2) : p).join(", ");
+  if (i.rules.length) {
+    const days = el("input", {type: "number", min: "1", style: "width:110px", placeholder: "keep"}); days.value = r.keep_days || "";
+    const last = el("input", {type: "number", min: "1", style: "width:110px", placeholder: "no limit"}); last.value = r.keep_last || "";
+    const arch = el("input", {type: "checkbox"}); arch.checked = !!r.archive;
+    const summ = el("input", {type: "checkbox"}); summ.checked = !!r.summarize;
+    const msg = el("div", {class: "hint"});
+    const save = el("button", {type: "button", class: "primary small", text: "Save rules"});
+    save.addEventListener("click", async () => {
+      const rules = {keep_days: days.value ? Number(days.value) : null, keep_last: last.value ? Number(last.value) : null,
+        archive: i.rules.includes("archive") ? arch.checked : null, summarize: i.rules.includes("summarize") ? summ.checked : null};
+      const res = await api("PUT", "/api/storage/" + i.id, {rules, base: S.base});
+      if (res.ok) { S = res.state; msg.textContent = "Saved to [storage." + i.id + "] in mush.toml."; await loadStorage(); }
+      else msg.textContent = (res.errors || []).map((e) => e.message).join(" ");
+    });
+    form.append(el("h4", {text: "Rules", style: "margin:14px 0 4px"}),
+      ...(i.rules.includes("keep_days") ? [el("label", {text: "Archive or delete what is older than (days)"}), days] : []),
+      ...(i.rules.includes("keep_last") ? [el("label", {text: "Keep only the last N " + (i.unit || "item") + "s"}), last] : []),
+      ...(i.rules.includes("archive") ? [el("label", {class: "inline"}, arch, "Archive (zip into .mush/archive/" + i.id + "/) instead of deleting")] : []),
+      ...(i.rules.includes("summarize") ? [el("label", {class: "inline"}, summ, "Summarize first: one line in .mush/archive/index.jsonl, so an agent can still find it")] : []),
+      el("div", {style: "margin-top:8px"}, save), msg,
+      el("div", {class: "hint", text: "Empty fields use the built-in default. A running or waiting run is never touched."}));
+  } else form.append(el("div", {class: "hint", style: "margin-top:12px", text: "mush has no clean rule for this item. " + (i.note || "")}));
+  dock.replaceChildren(el("div", {class: "panel"},
+    el("div", {style: "display:flex;justify-content:space-between;gap:10px"},
+      el("div", {}, el("h3", {text: i.name, style: "margin:0"}), el("div", {class: "hint", text: i.what})),
+      el("div", {style: "text-align:right"}, el("div", {class: "mono", style: "font-size:17px", text: i.planned && !i.exists ? "not built yet" : stSize(i.bytes)}),
+        el("div", {class: "hint", text: i.count + " file(s) or folder(s)"}))),
+    i.note && i.rules.length ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px", text: i.note}) : "",
+    el("dl", {class: "st-kv"}, ...kv("Where", el("span", {class: "mono", text: where})),
+      ...kv("Scope", {local: "local: in .mush/, git ignores it", committed: "committed: in git, shared with the team", home: "home folder: this computer, every workspace"}[i.scope]),
+      ...kv("Format", i.format), ...kv("Written by", i.writer), ...kv("Read by", i.reader), ...kv("Rule now", stRules(r))),
+    form,
+    i.sample ? el("div", {}, el("h4", {text: "What it looks like (an example, not your data)", style: "margin:14px 0 4px"}), el("pre", {text: i.sample, style: "white-space:pre-wrap"})) : ""));
+}
+function drawStMap() {
+  const items = ST.data.items, max = Math.max(1, ...items.map((i) => i.bytes)), box = $("#st-map");
+  box.replaceChildren(el("div", {class: "st-tree"}, ...[["Workspace: committed (in git)", "committed"], ["Workspace: .mush/ (local, git ignores it)", "local"], ["Home folder: " + ST.data.home, "home"]].flatMap(([title, scope]) => {
+    const its = items.filter((i) => i.scope === scope).sort((a, b) => a.paths[0].localeCompare(b.paths[0]));
+    return [el("div", {class: "t root"}, el("span", {text: title}), el("span", {text: stSize(its.reduce((t, i) => t + i.bytes, 0))}), el("span")),
+      ...its.map((i, n) => { const row = el("div", {class: "t"}, el("span", {text: (n === its.length - 1 ? "└─ " : "├─ ") + i.paths.join(", ") + "  · " + i.format}),
+        el("span", {text: i.planned && !i.exists ? "planned" : stSize(i.bytes), style: "text-align:right"}),
+        el("span", {class: "bar2"}, el("b", {style: `width:${Math.max(1, Math.sqrt(i.bytes / max) * 100)}%;background:${ST_GROUP[i.group][1]}`})));
+        row.addEventListener("click", () => { ST.sel = i.id; stMode("kind"); }); return row; })];
+  })));
+}
+function stMode(m) {
+  ST.mode = m; $("#st-bykind").classList.toggle("on", m === "kind"); $("#st-bymap").classList.toggle("on", m === "map");
+  $("#st-kind").style.display = m === "kind" ? "" : "none"; $("#st-map").style.display = m === "map" ? "" : "none";
+  $("#st-map").classList.remove("hidden");
+  drawStorage();
+}
+$("#st-bykind").addEventListener("click", () => stMode("kind"));
+$("#st-bymap").addEventListener("click", () => stMode("map"));
+document.querySelectorAll("#st-scope button").forEach((b) => b.addEventListener("click", () => {
+  ST.scope = b.dataset.scope; document.querySelectorAll("#st-scope button").forEach((x) => x.classList.toggle("on", x === b)); drawStorage(); }));
+$("#st-preview").addEventListener("click", () => {
+  const box = $("#st-planlist"), plan = ST.data?.plan || [];
+  box.classList.toggle("hidden");
+  box.replaceChildren(plan.length ? el("table", {class: "dlist"}, ...plan.map((a) => el("tr", {}, el("td", {text: a.what}), el("td", {class: "mono", text: a.path}), el("td", {text: stSize(a.bytes)}), el("td", {class: "hint", text: a.reason}))))
+    : el("div", {class: "hint", text: "Nothing to clean: everything is inside its rules."}));
+});
+$("#st-clean").addEventListener("click", async () => {
+  const plan = ST.data?.plan || [];
+  if (!plan.length || !confirm("Archive or delete " + plan.length + " item(s) now? A deleted item cannot come back; an archived one stays as a zip.")) return;
+  const res = await api("POST", "/api/storage/clean", {});
+  if (res.ok) { banner("ok", "Cleaned " + res.done.length + " item(s), " + stSize(res.freed) + " freed."); await loadStorage(); }
+});
+
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
@@ -6240,6 +6404,7 @@ function showTab() {
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
+  if (tab === "storage" && typeof loadStorage === "function") loadStorage();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.

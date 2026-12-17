@@ -148,7 +148,7 @@ def preview(text: str) -> str:
     return text[:INLINE] + f"\n… ({len(text) - INLINE} more characters; open the step to see all)"
 
 
-STEP_FILES = ("steps.jsonl", "blobs", "marks.json")
+STEP_FILES = ("steps.jsonl", "blobs")   # the drift marks (marks.json) are the person's: pruning keeps them
 
 
 def prune_steps(workspace: Workspace, days: int, dry_run: bool = False) -> tuple[list[str], int]:

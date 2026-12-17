@@ -108,6 +108,7 @@ SECTIONS = {
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days", "steps_days"},
+    "storage": None,  # checked by mush.storage.problems
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
@@ -566,6 +567,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         out.extend(_located(m, f"gates.{name}") for m in _gate(f"gates.{name}", gate))
     if "data" in data:
         out.extend(_located(m, "data") for m in _data(data["data"]))
+    from mush import storage
+    for where, message in storage.problems(data):
+        bad(where, message, where.split(".")[1] if "." in where else "storage")
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1
     if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:
