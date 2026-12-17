@@ -507,7 +507,10 @@ def _council_rest(n: dict[str, Any], label: str, agent: Any, agents: dict[str, A
             bad(f"{label}: 'jobs' is a list of text" + (f", one per member ({members})" if members else "")
                 + "; \"\" means no job")
         else:
-            own = agent.get('jobs', BUILTIN_JOBS.get(agent.get('prompt'), {})) if isinstance(agent, dict) else {}
+            from mush.flows import prompts
+            typed = f"builtin:{prompts.type_role(n['type'], n.get('judges'))}" if n.get('type') in prompts.TYPES else None
+            prompt = typed or (agent.get('prompt') if isinstance(agent, dict) else None)
+            own = (agent.get('jobs') if isinstance(agent, dict) and 'jobs' in agent else None) or BUILTIN_JOBS.get(prompt, {})
             own = own if isinstance(own, dict) else {}
             for j in given:
                 if j and j not in own:

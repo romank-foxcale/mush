@@ -1049,7 +1049,7 @@ class Flow:
         distances = self.graph.upstream_distances(i)
         writes = [(distances[nid], -state.get('seq', 0), nid) for nid, state in self.data['nodes'].items()
                   if nid in distances and state.get('status') == 'done' and 'writer' in state.get('result', {})
-                  and self.config.agents.get(self.graph.nodes[nid].get('agent'), {}).get('tools') == 'write']
+                  and graph.node_tools(self.graph.nodes[nid], self.config.agents) == 'write']
         write_id = min(writes)[2] if writes else None
         writer = self.data['nodes'][write_id]['result']['writer'] if write_id else None
         if writer is None:
@@ -1375,7 +1375,7 @@ class Flow:
             kind = graph.kind(worker.node)
             result = NODES[kind](worker, worker.node, upstream)
             spec = worker.config.agents.get(worker.node.get('agent'), {})
-            if kind == 'agent' and spec.get('tools') != 'write' and worker.node.get('after'):
+            if kind == 'agent' and graph.node_tools(worker.node, worker.config.agents) != 'write' and worker.node.get('after'):
                 ok, output = hooks.run(worker, worker.node['after'])
                 if not ok:
                     raise Stop('failed', output)
@@ -1551,6 +1551,6 @@ def describe(workspace: Workspace, flow: str, opts: Options) -> list[str]:
     probe.graph = graph.Graph(definition)
     lines = [f"{flow}: {'council' if council else f'solo ({agent})'}"]
     for n, node in enumerate(visible(definition), 1):
-        probe.node = node
+        probe.node, probe.config = node, config   # each node starts from the same settings, as a run's worker does
         lines.append(f"{n}. " + DESCRIBE[graph.kind(node)](probe, node))
     return lines

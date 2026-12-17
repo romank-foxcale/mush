@@ -27,7 +27,7 @@ def test_compile_agent_includes_skills_models_style_and_flow(toml_file: Path):
     assert body["prompt_ref"] == "builtin:write"
     assert [s["ref"] for s in body["skills"]] == ["lean-code"]
     assert "claude" in body["models"] and body["style_slot"] == "to_agents"
-    assert {(u["flow"], u["node"]) for u in body["flow_uses"]} >= {("build", "write"), ("fix", "write")}
+    assert {(u["flow"], u["node"]) for u in body["flow_uses"]} >= {("build", "write")}  # built-in flows use blank agents now
     assert not any(i["where"] == "flows" for i in agent_design.diagnostics(body))
 
 

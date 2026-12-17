@@ -82,12 +82,22 @@ Status: draft 2026-12-17, for review. The built-in agents, prompts, skills and f
 
 ## Phases
 
-1. This plan, the storage mock and the agent/node mock. Review.
-2. Types and the node shape (C2-C5), engine and config, with the current roles kept as task text. Tests.
-3. Skills split and the rewrite of the built-ins (C6, C7).
-4. UI: agent container, node panel, no Prompts page.
-5. Storage registry and page (C11), retention settings.
-6. Memory sources: Project, History, then Chat, then Code map (C8-C10).
+1. Done: this plan, the storage mock and the agent/node mock.
+2. Done: types and the node shape (C2-C5), engine and config.
+3. Done: skills split and the rewrite of the built-ins (C6, C7).
+4. Done: UI: agent container, node panel in tabs, Contracts only in dev mode, the Flows tab (node id as the name, sub-node popovers, input arcs).
+5. **No presets (C13).** A new Agent node is empty, with safe defaults. Reuse is Duplicate node and copy and paste. An old node that points to an agent keeps working and can be detached (its values are copied into the node).
+6. **Storage page (C11, C15).** The registry in code, real sizes, retention and archive settings, the archive summary and index.
+7. **System work as built-in flows (C14).** note, triage, digest and learn become built-in flows with visible fetch nodes, and they save their results as memory notes.
+8. Memory sources: Project, History, then Chat, then Code map (C8-C10).
+
+## Decisions added 2026-12-17
+
+| # | Decision | Rejected alternative |
+|---|---|---|
+| C13 | **No presets.** An agent is the node: model, tools, skills, type, style, task, inputs, memory, hooks. The `[agents]` table stays only for the calls outside flows until C14 moves them into flows. | Presets as defaults: a change to a preset silently changes every flow that uses it. |
+| C14 | **note, triage, digest and learn are built-in flows**, editable like build and fix. The data fetch is a visible node: GitHub PR comments (learn), Trello, Slack and Notion (triage), session logs (digest). The conversation picks the flow; the fetch node gets outside data; the agent node processes it. Their results are saved as memory notes. | Hidden code paths: the person cannot change how mush learns. |
+| C15 | **Archive with a summary and an index.** Before data is archived or deleted, one call summarizes it and adds an index entry (what, when, area, where the full text was), so an agent can still find it. The Storage page shows and sets, per item: where, format, size, retention, archive rule, and summarize-before-archive. | Delete by age only: the knowledge is lost with the data. |
 
 ## Open questions
 

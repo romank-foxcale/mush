@@ -24,7 +24,12 @@ def holder(agents, name, role):
     if name not in BUILTIN_AGENTS or not role:
         return None
     found = role_agent(agents, role)
-    return found if found != ROLE_AGENT.get(role, role) and found in agents else None
+    # the blank agent takes the role's settings: an agent of the earlier shape named by this role, or a container that
+    # no earlier node of this run typed; never an old agent of another role (the writer for a test-first node)
+    if found == name or found not in agents or agents[found].get(prompts.TYPED):
+        return None
+    own = {'write': 'writer', 'security': 'review'}.get(role, role)
+    return found if found == own or not agents[found].get('prompt') else None
 
 
 def bind(flow, node, name=None, model=None):
@@ -37,6 +42,8 @@ def bind(flow, node, name=None, model=None):
         spec = deepcopy(flow.config.agents[legacy]) if legacy else spec
         if not legacy or 'prompt' not in spec:
             spec['prompt'], spec[prompts.TYPED] = f"builtin:{role}", 'prompt' not in flow.config.agents[name]
+    if 'jobs' not in spec and spec.get('prompt') in graph.BUILTIN_JOBS:   # the jobs of the type (break, task)
+        spec['jobs'] = deepcopy(graph.BUILTIN_JOBS[spec['prompt']])
     for key in ('role', 'tools', 'style'):   # the node's own settings win over its agent (the preset)
         if node.get(key):
             spec[key] = node[key]

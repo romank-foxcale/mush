@@ -886,7 +886,8 @@
             <div id="n-errs" class="err"></div>
             <div id="n-body"></div>
             <div class="foot">
-              <button type="button" class="danger" id="n-delete" style="margin-right:auto">Delete node</button>
+              <button type="button" class="danger" id="n-delete">Delete node</button>
+              <button type="button" id="n-dup" style="margin-right:auto" title="A copy of this node next to it, with the same settings">Duplicate</button>
               <button type="button" id="n-cancel">Cancel</button>
               <button type="button" class="primary" id="n-apply">Apply</button>
             </div>
@@ -4785,7 +4786,7 @@ function renderPalette() {
   const blank = item("Agent", {kind: "agent", name: "agent"});
   blank.querySelector("small").textContent = "Blank: set it up on the node";
   group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
-  group("Presets", Object.keys(S.default_agents || {}).filter((name) => name !== "agent").map((name) => item(name, {kind: "agent", name})));
+  // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
 }
@@ -4999,13 +5000,13 @@ function nodeSkills(n) {
   const key = n.type === "judge" ? "judge:" + (n.judges || "proposals") : n.type === "review" && readsPr() ? "review:pr" : n.type;
   const out = new Map();
   for (const s of (n.type && (S.type_skills || {})[key]) || []) out.set(s, "type");
-  for (const s of (agentSpec(n.agent) || {}).skills || []) if (!out.has(s)) out.set(s, "preset");
+  if (n.agent !== "agent") for (const s of (agentSpec(n.agent) || {}).skills || []) if (!out.has(s)) out.set(s, "preset");   // an old node: from its agent
   for (const s of n.skills || []) if (!out.has(s)) out.set(s, "node");
   return out;
 }
 function subPop(ev, n, kind) {
   document.querySelector(".subpop")?.remove();
-  const SRC = {type: "from type", preset: "from preset " + n.agent, node: "this node"};
+  const SRC = {type: "from type", preset: "from old agent " + n.agent, node: "this node"};
   const models = isCouncil(n) ? modelOf(n) : [modelOf(n) || agentSpec(n.agent)?.model].flat().filter(Boolean);
   const body = kind === "model"
     ? (models.length ? "<ul>" + models.map((m) => "<li><b>" + esc(m) + "</b> " + esc(short((S.models.find((x) => x.name === m) || {}).spec || "")) + "</li>").join("") + "</ul>" : "<div class='hint'>Workspace default</div>")
@@ -5445,8 +5446,8 @@ function taskFields(n) {
     skillBox.replaceChildren();
     const eff = nodeSkills({...n, type: type.value || undefined, judges: judges.value, agent: agentNow, skills: own});
     for (const [name, src] of eff) {
-      const chip = el("span", {class: "chip" + (src === "node" ? "" : " type"), title: {type: "from the type", preset: "from the preset", node: "this node"}[src]},
-        name + (src === "node" ? "" : " · " + (src === "type" ? "type" : "preset")));
+      const chip = el("span", {class: "chip" + (src === "node" ? "" : " type"), title: {type: "from the type", preset: "from the old agent", node: "this node"}[src]},
+        name + (src === "node" ? "" : " · " + (src === "type" ? "type" : "old agent")));
       if (src === "node") { const x = el("button", {type: "button", class: "small", text: "×", style: "padding:0 4px;margin-left:3px"}); x.addEventListener("click", () => { own.splice(own.indexOf(name), 1); drawSkills(agentName); }); chip.append(x); }
       skillBox.append(chip, " ");
     }
@@ -5463,7 +5464,9 @@ function taskFields(n) {
     taskParts: [el("label", {text: "Task"}), task, sugBox, chips, warn],
     inputParts: [el("label", {text: "Inputs"}), table,
       el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. A node is named by its id, as on the canvas. Each input reaches the agent between BEGIN and END lines, as data."})],
-    skillParts: [el("label", {text: "Skills"}), skillBox, el("div", {class: "hint", text: "The type adds its method skill and the preset adds its skills. Add this node's own skills here."})],
+    skillParts: [el("label", {text: "Skills"}), skillBox, el("div", {class: "hint", text: "The type adds its method skill on its own. Add this node's skills here."})],
+    setType: (t, j) => { if (!type.value) { type.value = t; if (j) judges.value = j; syncType(); drawSkills(); } },
+    addSkills: (list) => { for (const x of list) if (!own.includes(x)) own.push(x); drawSkills("agent"); },
     redrawSkills: drawSkills,
     collect: () => {
       const named = rows.filter((r) => r.name.trim());
@@ -5512,7 +5515,7 @@ function openSettings(id, openTab) {
       members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
-      s.append(el("option", {value: "", text: "Agent default"}), el("option", {value: "winner", text: "winner"}));
+      s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "winner", text: "winner"}));
       for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
       if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
       s.value = value || "";
@@ -5652,36 +5655,44 @@ function openSettings(id, openTab) {
     }
     const task = taskFields(n);
     // The node's own role, tools and style; empty means "from the preset".
-    const preset = () => agentSpec(sel.value) || {};
+    const preset = () => (sel.value === "agent" ? {} : agentSpec(sel.value) || {});
     const role = el("input", {type: "text", maxlength: "300"}); role.value = n.role || "";
     const tools = el("select", {}, el("option", {value: ""}), el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
     tools.value = n.tools || "";
     const style = el("select", {}, el("option", {value: ""}), el("option", {value: "agents", text: "To agents"}), el("option", {value: "user", text: "To a person"}));
     style.value = n.style || "";
     const syncPreset = () => {
-      role.placeholder = preset().role ? "From the preset: " + preset().role : "One line: who this agent is";
-      tools.options[0].text = "From the preset (" + (preset().tools === "write" ? "read and write" : "read only") + ")";
-      style.options[0].text = "From the preset (" + (preset().style === "user" ? "to a person" : "to agents") + ")";
+      const old = sel.value !== "agent", from = old ? "From the old agent" : "Default";
+      role.placeholder = preset().role ? "From the old agent: " + preset().role : "Optional: one line, who this agent is";
+      tools.options[0].text = from + " (" + (preset().tools === "write" ? "read and write" : "read only") + ")";
+      style.options[0].text = from + " (" + (preset().style === "user" ? "to a person" : "to agents") + ")";
+      oldBox.classList.toggle("hidden", !old);
+      oldText.textContent = "This node uses the old agent '" + sel.value + "'. Each setting this node leaves empty comes from it.";
       task.redrawSkills(sel.value);
     };
-    sel.addEventListener("change", syncPreset); syncPreset();
-    const savePreset = el("button", {type: "button", class: "small", text: "Save as preset", title: "Keep this node's model, skills, role, tools and style as a preset to reuse"});
-    savePreset.addEventListener("click", async () => {
-      const name = (prompt("Name of the new preset (an agent in mush.toml):", n.id) || "").trim();
-      if (!name) return;
-      const t = task.collect(), spec = {role: role.value.trim() || preset().role, tools: tools.value || preset().tools || "read",
-        style: style.value || preset().style, skills: [...new Set([...(preset().skills || []), ...((typeof t === "object" && t.skills) || [])])]};
-      if (cur.members[0].model && !cur.council) spec.model = cur.members[0].model;
-      const res = await api("POST", "/api/agents", {name, new_name: name, spec, comment: "preset from flow node " + n.id, base: S.base});
-      if (res.ok) { S = res.state; renderPalette(); flowMessage("Saved preset '" + name + "'."); } else flowMessage((res.errors || []).map((e) => e.message).join(" ") || "Could not save the preset.");
+    // An old node points to an agent of the earlier shape. Detach copies its values into the node, so the node holds them.
+    const oldText = el("span"), detach = el("button", {type: "button", class: "small", text: "Detach: copy its settings into this node"});
+    const oldBox = el("div", {class: "warn wide", style: "padding:6px 8px;margin:6px 0"}, oldText, " ", detach);
+    detach.addEventListener("click", () => {
+      const p = preset();
+      if (!role.value && p.role) role.value = p.role;
+      if (!tools.value && p.tools) tools.value = p.tools;
+      if (!style.value && p.style) style.value = p.style;
+      if (p.skills) task.addSkills(p.skills);
+      const role0 = (p.prompt || "").startsWith("builtin:") ? p.prompt.slice(8) : "";
+      const typed = (S.role_types || {})[role0];   // the old agent's contract becomes the node's type
+      if (typed) task.setType(typed[0], typed[1]);
+      if (p.model && !cur.council && !cur.members[0].model && typeof p.model === "string") { cur.members[0].model = p.model; draw(); }
+      if (!sel.querySelector('option[value="agent"]')) sel.append(el("option", {value: "agent", text: "agent"}));
+      sel.value = "agent"; syncPreset();
     });
+    sel.addEventListener("change", syncPreset); syncPreset();
     // the tabs
     const TABS = [["task", "Task"], ["inputs", "Inputs"], ["model", "Model"], ["skills", "Skills"], ["more", "Hooks and repeat"]];
     const panes = {
       task: fieldGrid([idLabel, idIn, el("label", {text: "Role (one line: who this agent is)"}), role, ...task.typeParts, el("div", {class: "wide"}, ...task.taskParts)]),
       inputs: fieldGrid([el("div", {class: "wide"}, ...task.inputParts)]),
-      model: fieldGrid([el("label", {text: "Preset (the defaults of this node)"}), sel, el("div", {class: "hint", text: "The node's own settings win over the preset."}), savePreset,
-        el("label", {text: "Tools"}), tools, el("label", {text: "Reply style"}), style, area]),
+      model: fieldGrid([oldBox, el("label", {text: "Tools"}), tools, el("label", {text: "Reply style"}), style, area]),
       skills: fieldGrid([el("div", {class: "wide"}, ...task.skillParts)]),
       more: fieldGrid([el("label", {text: "Run these hooks after this step"}), hookBox,
         el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
@@ -6027,6 +6038,19 @@ $("#n-apply").addEventListener("click", () => {
   if (nkind(n) === "conn" && n.access !== "write") delete n.write;
   flowChanged(true); drawFlow();
   openSettings(n.id);
+});
+$("#n-dup").addEventListener("click", () => {
+  if (!NS || fro()) return;
+  const n = nodeById(NS.id);
+  if (!n || ["start", "end"].includes(nkind(n))) return;
+  const copy = structuredClone(n);
+  copy.id = uniqueId(n.id + "-copy");
+  const spot = freeSpot(copy, n.x, n.y + NH + 2 * GRID + (hasSubs(n) ? SUBH : 0));
+  if (!spot) { flowMessage("No free place on the canvas for the copy."); return; }
+  copy.x = spot.x; copy.y = spot.y;
+  F.nodes.push(copy);
+  fsel = {type: "node", id: copy.id};
+  flowChanged(true); drawFlow(); openSettings(copy.id);
 });
 $("#n-delete").addEventListener("click", () => {
   if (!NS) return;
