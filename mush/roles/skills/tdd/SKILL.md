@@ -10,17 +10,11 @@ Write the test first. Watch it fail. Write the least code that passes.
 
 ## When
 
-**Always:** new features, bug fixes, refactoring, behaviour changes.
-**Exceptions, only with the person's agreement:** throwaway prototypes, generated code, configuration files.
-Thinking "skip TDD just this once"? Stop. That is a rationalization.
+Use it for new features, bug fixes, refactoring and behaviour changes. Throwaway prototypes, generated code and configuration files are exceptions only with the person's agreement.
 
-## The Iron Law
+## Test first
 
-```
-NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
-```
-
-Wrote code before its test? Delete it and start again from the test. Do not keep it as a "reference" and do not adapt it while you write the test: that is testing after.
+Write no production code before a failing test, because a test written after the code passes at once and proves nothing. Code written before its test is deleted and started again from the test.
 
 **One exception: code that already exists** (it was in the repository before your task, and has no test). Write the test, then prove it can fail: break the behaviour it names (revert the fix, flip the branch, return the default), watch the test go red, restore the code. A test that never went red proves nothing.
 
@@ -53,7 +47,7 @@ def test_retry_works():
 
 Before you write the body, **name the break**: the production change that should make this test fail. Check it is a bug, not a decision. Cannot name one: test an observable behaviour instead.
 
-### 2. Verify red: watch it fail (mandatory, never skip)
+### 2. Verify red: watch it fail
 
 Run just that test (the framework's filter is fine). Confirm:
 - it **fails**, it does not error;
@@ -68,7 +62,7 @@ The simplest code that makes the test pass (`lean-code`). No options, features o
 
 Bad: `retry(call, max_retries=None, backoff="linear", on_retry=None)` when the test asks for three tries. That is code no test asked for.
 
-### 4. Verify green: watch it pass (mandatory)
+### 4. Verify green: watch it pass
 
 Confirm:
 - the test passes;
@@ -94,22 +88,19 @@ The next behaviour starts with the next failing test.
 | "I already tested it by hand" | A manual test leaves no record and does not run again when the code changes. |
 | "Keep the code as a reference" | You will adapt it. That is testing after. Delete it. |
 | "I need to explore first" | Fine. Throw the exploration away, then start with a test. |
-| "This one is different because…" | It is not. Back to red. |
 
 ## Red flags: stop and start again from red
 
-Code before the test. A test that passes at once. A failure you cannot explain. Tests "later". "Just this once". "I already tested it by hand". A test that would still pass if the code returned a constant.
+A test that passes at once. A failure you cannot explain. A test that would still pass if the code returned a constant.
 
 ## Before you say done
 
 - [ ] Every new function or behaviour has a test.
 - [ ] You watched each test fail, for the expected reason.
 - [ ] You wrote the least code to pass each test.
-- [ ] The whole suite passes, and the output has no errors or warnings.
+- [ ] The whole suite passes, and the output has no errors or warnings (in mush, the gate checks this).
 - [ ] Tests use real code; mocks only where unavoidable.
 - [ ] Edge cases and error paths are covered.
-
-Cannot check every box? You skipped TDD. Go back to red.
 
 ## When stuck
 
