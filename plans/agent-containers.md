@@ -99,6 +99,19 @@ Status: draft 2026-12-17, for review. The built-in agents, prompts, skills and f
 | C14 | **note, triage, digest and learn are built-in flows**, editable like build and fix. The data fetch is a visible node: GitHub PR comments (learn), Trello, Slack and Notion (triage), session logs (digest). The conversation picks the flow; the fetch node gets outside data; the agent node processes it. Their results are saved as memory notes. | Hidden code paths: the person cannot change how mush learns. |
 | C15 | **Archive with a summary and an index.** Before data is archived or deleted, one call summarizes it and adds an index entry (what, when, area, where the full text was), so an agent can still find it. The Storage page shows and sets, per item: where, format, size, retention, archive rule, and summarize-before-archive. | Delete by age only: the knowledge is lost with the data. |
 
+## Context rules (approved 2026-12-17)
+
+A context strategy decides what an agent re-reads on each call. Measured on a 100-step task, four strategies compare like this: keep everything reads 10.1M tokens; keep the last 20 results reads 1.8M but drops the early clue and fails; summarise past 50k reads 2.8M because the summaries are re-read; write notes, then clear reads 0.9M and succeeds. mush already clears: every call is a fresh process, and state lives on disk. The leaks are where full text accumulates or a window drops old facts.
+
+| # | Decision | Rejected alternative |
+|---|---|---|
+| C16 | **Input = note + file.** A node input inlines the source node's short handoff (its first line and its handoff or decision section). The full output stays in the run folder as a file, and the input names the path, so the agent reads it only when it needs it. A type that needs the full text (the diff for review and security) keeps it inline. Today every input is the full text (`inputs.py:71-84`), and a `merge = "all"` council passes every reply. | Full text inline: each later node re-reads it, and the cost grows as a triangle. A cut to the first or last N characters: it drops the clue. |
+| C17 | **Loops keep a ledger, not a window or a pile.** A write retry gets the last attempt in full (result and gate tail) and one ledger line for each earlier attempt (the approach and why it failed). The review loop gets the same ledger of earlier rounds (finding, fixed or refuted), like "Known decisions" in PR rounds. Today write retries add every attempt's gate tail (`engine.py:157`), and the review loop sees only the last round (`engine.py:1134-1145`). | All attempts in full: the prompt grows with each retry. Only the last round: a finding that a later fix brings back is not recognised. |
+| C18 | **Chat input = the brief, never the tail.** C9 changes: a node gets the approved brief inline. The raw `chat.md` is opt-in as a file to search, never inlined. When the chat goes on during a run, new decisions are added to the brief as lines; the brief is not rewritten at a size threshold. | The last N messages: early decisions drop out. A summary at a threshold: it is re-read and loses detail at each pass. The whole chat inline: the most expensive option. |
+| C19 | **Show the real limits.** The contract tells each agent its tool-call cap (100) and its timeout (900 s), so it can plan its work. Today only the writer learns about the cap, after a failed attempt (`write.md:34`). | Hidden limits: the agent starts work it cannot finish. |
+
+No summary at a token threshold anywhere. The only summary is C15, made once before data is archived.
+
 ## Open questions
 
 1. History search: by area only, or by text too (needs an index)?
