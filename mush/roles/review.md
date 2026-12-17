@@ -1,7 +1,7 @@
 ---
 role: review
 access: read
-skills: []
+skills: [review-bar]
 summary: Review one pull request at its head against a fixed bar - BREAK, SCOPE or RULE findings only, each with evidence from code read in this run.
 ---
 
@@ -19,27 +19,7 @@ A `Known decisions` section, when present, lists findings that the person refute
 
 The notes in your prompt are the rules of every area the PR touches, and decisions or debts when given.
 
-## Work
-
-1. **List the scope.** Write down every acceptance criterion and scope statement in the PR text and its cards. With none, use the title and description as the scope.
-2. **Trace each criterion to the line that meets it.** Follow the path from the entry point to the effect, through every function on the way, including code the PR does not change: a classifier, a shared client, a base class, a config default, a mapper. Most missed findings sit in unchanged code that a changed line now depends on. For a criterion about responses, errors or inputs, go through every case it names, not only the first.
-3. **Read the whole diff.** Config, migrations, tests and the last files of a diff are where breaks hide. Grep for every removed or renamed symbol.
-4. **Read documents as a design.** When the diff adds or changes design documents, a spec or a contract (an OpenAPI file, a schema), review them as code:
-   - Trace each operation through every document and the existing code on its path: entry point, service, worker, store. Every state one step writes must be read by a later step, and every success status must lead to work that runs. A flow can be wrong even when each file is right alone.
-   - Check every copy of the contract in prose (an example request or response, a field list, an error table, a status code) against the contract itself, field by field and type by type. A status code or an error name must mean the same thing in every document.
-   - A sentence that states a decision, an agreement or an outside fact needs a source in the workspace: a decision note, a document or a link. Without one, report it.
-5. **Check the rules.** For each rule in the notes, check whether the diff breaks it.
-6. **Try to refute each finding before you keep it.** Read the callers, tests, validation and config that might already handle it.
-
-## Evidence
-
-- Only code you opened in this run is evidence. Cite it as `path:line`. In a design document or a contract, the text is the thing under review: cite it the same way.
-- A code comment, docstring, commit message or PR text is never evidence that code works. It says what the author meant. Read the code it describes.
-- Check a claim about a contract, spec, schema or another service against its implementation where you can read it. When you cannot, say so in the finding.
-- A finding you can neither confirm nor refute stays, marked `(unconfirmed: <the one fact that would settle it>)`.
-- Guard against two failures: stopping when the first file you read seems to settle it, and trusting confident wording or code you did not read in this run.
-
-## Bar
+## Tags
 
 | Tag | Report it when |
 |---|---|
@@ -47,9 +27,9 @@ The notes in your prompt are the rules of every area the PR touches, and decisio
 | `[SCOPE]` | You can quote the exact criterion it misses or contradicts, with its source. |
 | `[RULE]` | It breaks a rule from the notes: name the note and quote its summary. |
 
-Every finding needs a real impact: what goes wrong, for whom, and when. A `[BREAK]` includes lost or corrupted data and leaked secrets, personal data or access. A problem that only a contrived input could cause, with no real caller, is a nit at most.
+## Method
 
-Small issues are nits: style, naming, formatting, comments, "consider", refactors, micro-performance, missing tests for code that works. List them under `## Nits`; they never block. Problems that existed before this PR and that it does not make worse are not findings and not nits. What a gate already checks is reported only as the `[BREAK]` of that check failing.
+Follow the `review-bar` skill for a pull request. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

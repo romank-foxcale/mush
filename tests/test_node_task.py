@@ -50,21 +50,21 @@ def test_result_text_takes_the_first_text_a_node_made():
 def test_a_node_gets_its_task_inputs_role_line_and_type_and_the_user_text_skips_the_middle_node(tmp_path):
     definition = line({'id': 'scope', 'agent': 'reader'},
                       {'id': 'middle', 'agent': 'reader'},
-                      {'id': 'last', 'agent': 'helper', 'type': 'review',
+                      {'id': 'last', 'agent': 'aide', 'type': 'review',
                        'task': 'Use {{scope}} and the request {{task}}.', 'inputs': {'scope': 'scope'}})
-    workspace = space(tmp_path, definition, agents={'helper': {'role': 'A strict reviewer.', 'model': ['a']}})
+    workspace = space(tmp_path, definition, agents={'aide': {'role': 'A strict reviewer.', 'model': ['a']}})
     seen = []
 
     def call(model, request):
         seen.append(request.prompt)
         if '# Reader' in request.prompt:
             return Reply(model, 'ANSWER: scope is the upload job', '', None, 0, 0, [])
-        return Reply(model, 'FINDINGS: 0', '', None, 0, 0, [])
+        return Reply(model, 'CHECK: LGTM', '', None, 0, 0, [])
 
     result = engine.start(runtime(workspace, call), 'plan', 'Add retry to uploads', Options())
     assert result.data['status'] == 'done', result.data.get('reason')
-    last = [p for p in seen if 'FINDINGS' in p and '# Reader' not in p]
-    assert last, 'the node type gives the review contract'
+    last = [p for p in seen if 'CHECK: LGTM' in p and '# Reader' not in p]
+    assert last, 'the node type gives the review contract (a change in the trail: check)'
     prompt = last[-1]
     assert '## Your role\n\nA strict reviewer.' in prompt
     assert 'Use `SCOPE` (below) and the request `TASK` (below).' in prompt
@@ -72,3 +72,23 @@ def test_a_node_gets_its_task_inputs_role_line_and_type_and_the_user_text_skips_
     assert 'BEGIN TASK\nAdd retry to uploads\nEND TASK' in prompt
     readers = [p for p in seen if '# Reader' in p]
     assert readers and not any('## Your task' in p for p in readers)  # a node without a task gets none
+
+
+def test_a_typed_container_node_gets_the_type_skill_the_agent_skills_and_its_own(tmp_path):
+    """fix.judge: judge (lean-code) + type judge (diagnoses: judge-diagnoses) + node (tdd). build.review: review-bar."""
+    import tomllib
+    from types import SimpleNamespace
+    from mush.agents import skills
+    from mush.config import Config
+    from mush.flows import nodes, prompts
+
+    config = Config(tmp_path / 'mush.toml', {'agents': prompts.agent_defaults({})})
+    for flow_name, node_id, expected in (('fix', 'judge', ['lean-code', 'judge-diagnoses', 'tdd']),
+                                         ('build', 'review', ['review-bar']),
+                                         ('plan', 'interview', ['lean-code', 'plan-steps'])):
+        definition = tomllib.loads((prompts.ROLES.parent / 'flows' / 'builtin' / f'{flow_name}.toml').read_text())
+        node = next(n for n in definition['nodes'] if n['id'] == node_id)
+        flow = SimpleNamespace(config=config, data={}, graph=graph.Graph(definition))
+        role = nodes.bind(flow, node)
+        marker = skills.MARKER.search(prompts.role_text(role, flow.config))
+        assert marker and sorted(marker.group(1).split(', ')) == sorted(expected), (flow_name, marker and marker.group(1))

@@ -35,18 +35,53 @@ ENGINES = {"docker", "podman"}
 VIA_BUILTIN = {"mcp", "api", "paste"}
 WINNER = graph.WINNER
 
-# the role a call has (its prompt, `mush/roles/<role>.md`) -> the agent that holds its settings (SPEC: Agents)
+# the skills mush ships (`mush/roles/skills/<name>/`): always available, so they need no [skills].use entry
+BUILTIN_SKILLS = frozenset(p.name for p in (Path(__file__).parent / "roles" / "skills").iterdir() if p.is_dir())
+# The built-in agents: containers (model, tools, skills, memory, style, a role line). The task and the contract are
+# on the flow node (`type`, `task`); a call outside a flow uses the agent of its role (ROLE_AGENT).
+BUILTIN_AGENTS = {
+    "planner": {"tools": "read", "skills": ["lean-code", "plan-steps"],
+                "role": "Plans changes that another agent builds; asks only what the code cannot answer."},
+    "thinker": {"tools": "read", "skills": ["lean-code"],
+                "role": "Studies the code and proposes, diagnoses or finds risks, each claim with evidence."},
+    "judge": {"tools": "read", "skills": ["lean-code"],
+              "role": "Checks every claim against the code before it chooses; never prefers the longer answer."},
+    "writer": {"tools": "write", "skills": ["lean-code", "tdd"],
+               "role": "Makes the smallest change that reuses existing code; the gate decides."},
+    "reviewer": {"tools": "read", "jobs": {"break": "BREAK CHECK", "task": "TASK CHECK"},
+                 "role": "Finds only what must be fixed before merge, each with evidence."},
+    "helper": {"tools": "read", "style": "user",
+               "role": "Turns notes, chats and comments into tasks, notes and cards for the person to confirm."},
+}
+# the role a call has (its contract, `mush/roles/<role>.md`) -> the built-in agent that holds its settings
 ROLE_AGENT = {
-    "propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review", "security": "review",
-    "check": "check", "critique": "critique", "judge": "judge", "review-judge": "review-judge",
-    "assess-judge": "assess-judge", "plan-judge": "plan-judge", "check-judge": "check-judge", "planner": "planner",
-    "draft": "draft", "write": "writer", "test-first": "test-first", "triage": "triage", "learn": "learn",
-    "note": "note", "digest": "digest"}
+    "propose": "thinker", "investigate": "thinker", "assess": "thinker", "critique": "thinker",
+    "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "plan-judge": "judge", "check-judge": "judge",
+    "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer",
+    "check": "reviewer", "review": "reviewer", "security": "reviewer",
+    "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper"}
+# the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
+LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
+                 "check": "check", "critique": "critique", "review-judge": "review-judge",
+                 "assess-judge": "assess-judge", "plan-judge": "plan-judge", "check-judge": "check-judge",
+                 "draft": "draft", "test-first": "test-first", "triage": "triage", "learn": "learn", "note": "note",
+                 "digest": "digest"}
+
+
+def role_agent(agents: dict[str, Any], role: str) -> str:
+    """The agent that holds the settings of a role: an agent of the earlier shape named by the role, if the file
+    still has one, else the built-in agent of the role."""
+    old = {'write': 'writer', 'security': 'review'}.get(role, role)
+    if old in agents and isinstance(agents[old], dict):
+        return old
+    return ROLE_AGENT.get(role, role)
+
+
 # agents that take one model, not a pool
-ONE_AGENTS = {"judge", "review-judge", "assess-judge", "plan-judge", "check-judge", "planner", "draft", "triage",
-              "learn", "note", "digest"}
-TEXT_ONLY_AGENTS = {"judge", "review-judge", "assess-judge", "plan-judge", "check-judge", "triage", "learn", "note",
-                    "digest"}  # api models have no tools (plan D6)
+ONE_AGENTS = {"judge", "planner", "helper", "review-judge", "assess-judge", "plan-judge", "check-judge", "draft",
+              "triage", "learn", "note", "digest"}
+TEXT_ONLY_AGENTS = {"judge", "helper", "review-judge", "assess-judge", "plan-judge", "check-judge", "triage", "learn",
+                    "note", "digest"}  # api models have no tools (plan D6)
 PLANNERS, WRITERS = ("planner", "draft"), ("writer", "test-first")
 
 SECTIONS = {
@@ -236,17 +271,18 @@ def validate(data: dict[str, Any]) -> list[str]:
 def agent_defaults(agents: dict[str, Any]) -> dict[str, Any]:
     """The built-in agent contracts, with workspace overrides. This reads no files."""
     out = deepcopy(agents)
-    for role, named in ROLE_AGENT.items():
-        name = role if role == 'security' else named
-        base = {'prompt': f'builtin:{role}', 'tools': 'write' if name in WRITERS else 'read'}
+    for name, base in BUILTIN_AGENTS.items():
         configured = out.get(name, {})
-        if not isinstance(configured, dict):
-            continue
-        base.update(configured)
-        if role == 'security' and 'model' not in base and isinstance(out.get('review'), dict):
-            if 'model' in out['review']:
-                base['model'] = out['review']['model']
-        out[name] = base
+        if isinstance(configured, dict):
+            out[name] = {**deepcopy(base), **configured}
+    for name, role in LEGACY_AGENTS.items():
+        spec = out.get(name)
+        if isinstance(spec, dict) and 'prompt' not in spec:
+            spec['prompt'] = f'builtin:{role}'
+            spec.setdefault('tools', 'write' if name in WRITERS else 'read')
+    security, review = out.get('security'), out.get('review')
+    if isinstance(security, dict) and isinstance(review, dict) and 'model' in review and 'model' not in security:
+        security['model'] = review['model']  # the earlier shape: security reviews use the reviewers' models
     for spec in out.values():
         if isinstance(spec, dict) and spec.get('prompt') in graph.BUILTIN_JOBS:
             spec.setdefault('jobs', deepcopy(graph.BUILTIN_JOBS[spec['prompt']]))
@@ -435,7 +471,7 @@ def _check(data: dict[str, Any]) -> list[Problem]:
                     problem = skill_ref_problem(s) if isinstance(s, str) else None
                     if problem:
                         bad(f"flows.{flow}", f"node '{node.get('id')}': {problem}", flow, "skills")
-                    elif isinstance(s, str) and s not in use:
+                    elif isinstance(s, str) and s not in use and s not in BUILTIN_SKILLS:
                         bad(f"flows.{flow}", f"node '{node.get('id')}' uses skill '{s}', which is not in [skills].use",
                             flow, "skills")
 
@@ -635,7 +671,7 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
                     problem = skill_ref_problem(s)
                     if problem:
                         bad(f"{where}.skills", problem, name, "skills")
-                    elif s not in use:
+                    elif s not in use and s not in BUILTIN_SKILLS:
                         bad(f"{where}.skills", f"agent '{name}' uses skill '{s}', which is not in [skills].use",
                             name, "skills")
         if "role" in agent:

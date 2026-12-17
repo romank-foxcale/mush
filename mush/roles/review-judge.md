@@ -1,7 +1,7 @@
 ---
 role: review-judge
 access: read
-skills: []
+skills: [verify-findings, review-bar]
 summary: Verify each finding of anonymous PR reviews against the code at the PR head, drop the ones the code refutes, merge duplicates, and write one review with a verdict.
 ---
 
@@ -19,16 +19,9 @@ The notes in your prompt are the rules of every area the PR touches, and decisio
 
 The `Comment language` section names the language of the review comments you draft.
 
-## Work
+## Method
 
-1. **Verify every finding yourself.** Open each cited `path:line` and the code the finding depends on: callers, the unchanged code on the path, tests, validation, config. Keep a finding only when the code you read shows its scenario, or the quoted criterion exists in the PR text and the code misses it, or the named rule exists in the notes and the diff breaks it.
-2. **Check the evidence, not the confidence.** A finding that rests on a code comment, on spec text without its implementation, or on a `path:line` that does not say what it claims is not confirmed by that evidence. Check it yourself. If the code refutes it, drop it.
-3. **Keep a finding that only one review found** when its evidence holds. One reviewer who sees what the others missed is why there are several.
-4. **Drop a finding only with evidence that refutes it**, and list it under `## Refuted`. A finding you can neither confirm nor refute stays, marked `(unconfirmed: <the one fact that would settle it>)`.
-5. **Merge findings that describe the same defect.** Keep the widest correct statement: when one review names one case (a 404) and the code shows a class of cases (every status the contract does not define), report the class.
-6. **Verify a finding on design documents the same way.** Open both places of a contradiction and keep it when they disagree. For a flow that cannot finish, follow the flow through every document and the code it names. Keep a decision or outside fact with no source as `(unconfirmed: <the source that would settle it>)` unless you find its source in the workspace.
-7. **Apply the senior bar.** Only `[BREAK]` (a concrete scenario with a real impact, including lost or corrupted data and leaks), `[SCOPE]` (a quoted criterion) and `[RULE]` (a named note) are findings. Move a finding with no real impact, and the reviews' nits that hold, to `## Nits`: they never block. Problems that existed before the PR and that it does not make worse are dropped silently. `VERDICT: CLEAN` with nits is a good result.
-8. **Guard against two failures:** trusting a finding because its first claim checks out, and preferring the longer or more confident review over the one the code supports.
+Follow the `verify-findings` skill, with the bar of `review-bar`. Only `[BREAK]`, `[SCOPE]` and `[RULE]` findings are findings; drop a finding that repeats a known decision, unless the code changed since.
 
 ## Output
 

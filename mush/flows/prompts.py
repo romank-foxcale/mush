@@ -13,7 +13,7 @@ from pathlib import Path
 from copy import deepcopy
 
 from mush.agents import skills, strip_fence
-from mush.config import ROLE_AGENT, Config, agent_defaults
+from mush.config import Config, agent_defaults, role_agent
 from mush.flows.graph import BUILTIN_JOBS
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
@@ -43,9 +43,40 @@ def front_skills(config: Config, name: str) -> list[str]:
     return re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path else []
 
 
+TYPED = '_typed'  # set by the engine on an agent whose node type gave it its contract (never saved)
+# node type -> the role whose contract it uses (reply format, handler). `judge` and `review` depend on the node.
+TYPES = {'plan': 'planner', 'draft': 'draft', 'propose': 'propose', 'diagnose': 'investigate', 'assess': 'assess',
+         'critique': 'critique', 'judge': None, 'write': 'write', 'write-test': 'test-first', 'review': None,
+         'security': 'security'}
+# what a judge node judges -> its role; findings: of a change in the trail, or of a pull request
+JUDGES = {'proposals': 'judge', 'diagnoses': 'judge', 'critiques': 'plan-judge', 'risks': 'assess-judge',
+          'findings': ('check-judge', 'review-judge'), 'security': 'judge'}
+
+
+# the role of a council's judge, when the judge agent is a container: it judges what the members wrote
+JUDGE_OF = {'propose': 'judge', 'investigate': 'judge', 'critique': 'plan-judge', 'assess': 'assess-judge',
+            'check': 'check-judge', 'review': 'review-judge', 'security': 'judge'}
+
+
+# the skill of what a judge judges: its method (the role file has only the contract)
+JUDGE_SKILL = {'proposals': 'judge-proposals', 'diagnoses': 'judge-diagnoses', 'security': 'security-review'}
+# a council's members -> what their judge judges
+JUDGES_OF = {'propose': 'proposals', 'investigate': 'diagnoses', 'security': 'security'}
+
+
 def types() -> list[str]:
-    """The node types: the contracts mush can parse, one per built-in role file."""
-    return sorted(p.stem for p in ROLES.glob('*.md'))
+    """The node types a flow can use."""
+    return list(TYPES)
+
+
+def type_role(kind: str, judges: str | None = None, pr: bool = False) -> str:
+    """The role of a node type. A `review` reviews the change in the trail (check) or a pull request (review)."""
+    if kind == 'review':
+        return 'review' if pr else 'check'
+    if kind == 'judge':
+        role = JUDGES.get(judges or 'proposals', 'judge')
+        return role[1 if pr else 0] if isinstance(role, tuple) else role
+    return TYPES.get(kind) or kind
 
 # role -> the pattern its reply's first line must match
 HEADERS = {
@@ -69,24 +100,29 @@ HEADERS = {
 }
 
 
-def role_text(role: str, config: Config | None = None) -> str:
+def role_text(role: str, config: Config | None = None, extra: tuple[str, ...] = ()) -> str:
     """The role's instructions, then one marker line for the skills it names (`agents.skills` fills it in just
     before the call). The skills are the `skills` of the role's agent in mush.toml, else those in the front matter
-    of the role file. The style comes last, from agents.call."""
-    agent = config.agents.get(ROLE_AGENT.get(role, role)) if config is not None else None
-    path = agent_prompt(config, ROLE_AGENT.get(role, role)) if agent else ROLES / f'{role}.md'
+    of the role file. A container agent (no prompt of its own, or a node type gave it one) adds its skills to the
+    type's skills instead. The style comes last, from agents.call."""
+    agent = config.agents.get(role_agent(config.agents, role)) if config is not None else None
+    path = agent_prompt(config, role_agent(config.agents, role)) if agent else None
+    if path is None and (ROLES / f'{role}.md').is_file():  # a container agent: the role's own contract
+        path = ROLES / f'{role}.md'
     meta, body = skills.split(path) if path else ({}, '')
     names = re.findall(r"[\w:./-]+", meta.get("skills", ""))
     if agent is not None and "skills" in agent:
-        names = list(agent["skills"])
+        container = 'prompt' not in agent or agent.get(TYPED)
+        names = list(dict.fromkeys([*names, *agent["skills"]])) if container else list(agent["skills"])
+    names = list(dict.fromkeys([*names, *extra]))
     return "\n\n".join(part for part in (body, skills.marker(names)) if part)
 
 
 def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##",
-          config: Config | None = None) -> str:
+          config: Config | None = None, skills_extra: tuple[str, ...] = ()) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
     inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
-    lines = [role_text(role, config), "", "---"] + ([] if heading == "#" else ["", first])
+    lines = [role_text(role, config, skills_extra), "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:
         lines += ["", f"{heading} {title}", "", body.rstrip()]
     return "\n".join(lines) + "\n"

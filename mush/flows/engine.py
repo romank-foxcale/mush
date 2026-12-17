@@ -18,7 +18,7 @@ from pathlib import Path
 
 from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
-from mush.config import ROLE_AGENT, WINNER, WRITING_CLIS
+from mush.config import WINNER, WRITING_CLIS, role_agent
 from mush.flows import graph, inputs, prompts, runs, scan, snapshots
 from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
@@ -263,8 +263,14 @@ class Flow:
             out.append(("Your role", line.strip()))
         return out + inputs.sections(node, self.source)
 
-    def source(self, name: str) -> str:
-        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output."""
+    def source(self, name) -> str:
+        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output. For a list,
+        the first source that ran (a node that was skipped or did not run is passed over)."""
+        if isinstance(name, list):
+            nodes = self.data.get('nodes', {})
+            ran = [s for s in name if s in inputs.SOURCES or nodes.get(s, {}).get('status') == 'done'
+                   and not (nodes[s].get('result') or {}).get('skipped')]  # solo = skip also counts as not run
+            return self.source(ran[0]) if ran else ''
         if name == 'user':
             return self.data.get('task', '')
         if name == 'diff':
@@ -306,7 +312,7 @@ class Flow:
     def agents_for(self, role: str) -> list[str]:
         if not self.council:
             return [self.data['agent']]
-        value = self.config.model_of(ROLE_AGENT.get(role, role), *(['judge'] if role.endswith('judge') else []))
+        value = self.config.model_of(role_agent(self.config.agents, role), *(['judge'] if role.endswith('judge') else []))
         if value is None:
             value = [name for name, spec in self.config.data.get('models', {}).items() if 'cli' in spec]
             if role == 'critique':
@@ -447,7 +453,7 @@ class Flow:
 
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             reply = self.rt.call(agent, Request(prompt, trail, access, on_step=on_step,
-                                                style=self.config.style_slot(ROLE_AGENT.get(role, role))))
+                                                style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
         try:
@@ -460,7 +466,7 @@ class Flow:
             self.data["calls"].append({"id": invocation, "role": role, "agent": agent, "ok": reply.ok,
                                        "node": self.node["id"],
                                        "as": (self.agent_name if role == getattr(self, 'role', None) or role == self.agent_name
-                                              else getattr(self, 'judge_name', ROLE_AGENT.get(role, role))),
+                                              else getattr(self, 'judge_name', role_agent(self.config.agents, role))),
                                        "error": reply.error[:500], "seconds": reply.seconds,
                                        "tool_calls": reply.tool_calls,
                                        "tokens": asdict(reply.tokens) if reply.tokens else None,
@@ -634,7 +640,7 @@ class Flow:
         labelled = self.labelled(replies)
         reviews = "\n\n".join(prompts.block("REVIEW", label, r["text"]) for label, r in labelled)
         prompt = self.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
-                               first="# Security summary")
+                               first="# Security summary", skills_extra=("security-review",))
         agent = self.agents_for(judge_role)[0]
         _, reply = self.call(judge_role, agent, prompt, self.access(agent))
         if not reply.ok:
@@ -769,7 +775,7 @@ class Flow:
     def planner(self, role: str = "draft") -> str:
         if not self.council:
             return self.data["agent"]
-        value = self.config.model_of(ROLE_AGENT.get(role, role), "judge")
+        value = self.config.model_of(role_agent(self.config.agents, role), "judge")
         names = [value] if isinstance(value, str) else list(value or [])
         return names[0] if names else next(n for n, a in self.config.data.get("models", {}).items() if "cli" in a)
 
@@ -1425,7 +1431,7 @@ def solo_agent(workspace: Workspace, flow: str, definition: dict, opts: Options)
     agent = opts.model or config.data.get("flows", {}).get(flow, {}).get("solo_model")
     if agent is None:
         role = next((prompts.agent_role(workspace.config, n["agent"]) for n in definition["nodes"] if "agent" in n and n["agent"] in workspace.config.agents), "propose")
-        value = config.model_of(ROLE_AGENT.get(role, role))
+        value = config.model_of(role_agent(config.agents, role))
         names = [value] if isinstance(value, str) else list(value or [])
         agent = names[0] if names else next((n for n, a in config.data.get("models", {}).items() if "cli" in a), None)
     if agent is None or agent not in config.models:

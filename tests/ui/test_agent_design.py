@@ -191,10 +191,11 @@ def test_ui_exposes_builtin_agent_even_when_workspace_overrides_it(toml_file: Pa
     from mush.ui.state import state
 
     with toml_file.open("a", encoding="utf-8") as out:
-        out.write('\n[agents.check]\nprompt = "roles/custom.md"\ntools = "read"\n')
+        out.write('\n[agents.thinker]\nprompt = "roles/custom.md"\ntools = "read"\n')
     view = state(toml_file)
-    assert view["builtin_agents"]["check"]["prompt"] == "builtin:check"
-    assert view["default_agents"]["check"]["prompt"] == "roles/custom.md"
+    assert "prompt" not in view["builtin_agents"]["thinker"]  # a container: the node type gives the contract
+    assert view["builtin_agents"]["thinker"]["tools"] == "read"
+    assert view["default_agents"]["thinker"]["prompt"] == "roles/custom.md"
 
 
 def test_skill_copies_get_versioned_names(toml_file: Path):
@@ -237,7 +238,7 @@ def test_fix_validation_rejects_role_changes_and_nonunique_replacements():
 
 
 def test_diagnostics_report_unsupported_reply_header(toml_file: Path):
-    body = agent_design.compile_agent(toml_file, "check", None,
+    body = agent_design.compile_agent(toml_file, "check", {"prompt": "builtin:check", "tools": "read"},
         "---\nrole: check\n---\n\n# Output\nUse `CHECK: DEFERRED` when uncertain.\n")
     issues = agent_design.diagnostics(body)
     assert any("CHECK: DEFERRED" in item["problem"] and item["severity"] == "error" for item in issues)

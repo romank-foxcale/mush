@@ -5,9 +5,26 @@ from collections import Counter
 from copy import copy, deepcopy
 import re
 
-from mush.config import ROLE_AGENT
-from mush.flows import conditions, graph, prompts, scan
+from mush.config import BUILTIN_AGENTS, ROLE_AGENT, role_agent
+from mush.flows import conditions, graph, inputs, prompts, scan
 from mush.flows.engine import FlowError, GROUPS, Stop, diff_group, risky
+
+
+def reads_pr(flow):
+    """A flow about a pull request: the run has one, or a node reads `pr`. Its reviews are PR reviews."""
+    nodes = getattr(getattr(flow, 'graph', None), 'nodes', {}) or {}
+    return bool(flow.data.get('pr')) or any(
+        'pr' in [s for v in inputs.mapping(n).values() for s in (v if isinstance(v, list) else [v])]
+        for n in nodes.values())
+
+
+def holder(agents, name, role):
+    """An agent of the earlier shape that holds this role (`agents.check` for a review), when the node names a
+    built-in container: the file keeps its settings until it is migrated. None otherwise."""
+    if name not in BUILTIN_AGENTS or not role:
+        return None
+    found = role_agent(agents, role)
+    return found if found != ROLE_AGENT.get(role, role) and found in agents else None
 
 
 def bind(flow, node, name=None, model=None):
@@ -15,23 +32,31 @@ def bind(flow, node, name=None, model=None):
     flow.config = deepcopy(flow.config)
     spec = deepcopy(flow.config.agents[name])
     if node.get('type'):  # the node's type is the contract: its prompt, its reply format and its handler
-        spec['prompt'] = f"builtin:{node['type']}"
+        role = prompts.type_role(node['type'], node.get('judges'), reads_pr(flow))
+        legacy = holder(flow.config.agents, name, role)
+        spec = deepcopy(flow.config.agents[legacy]) if legacy else spec
+        if not legacy or 'prompt' not in spec:
+            spec['prompt'], spec[prompts.TYPED] = f"builtin:{role}", 'prompt' not in flow.config.agents[name]
     flow.config.agents[name] = spec
-    if node.get('skills'):
+    added = list(node.get('skills') or [])
+    if node.get('type') == 'judge' and prompts.JUDGE_SKILL.get(node.get('judges', 'proposals')):
+        added.append(prompts.JUDGE_SKILL[node.get('judges', 'proposals')])
+    if added:
         base = spec['skills'] if 'skills' in spec else prompts.front_skills(flow.config, name)
-        spec['skills'] = list(dict.fromkeys([*base, *node['skills']]))
+        spec['skills'] = list(dict.fromkeys([*base, *added]))
     role = prompts.agent_role(flow.config, name)
     if model is not None or 'model' in node:
         spec['model'] = model if model is not None else node['model']
-    flow.config.agents[ROLE_AGENT.get(role, role or name)] = spec
+    flow.config.agents[role_agent(flow.config.agents, role) if role else name] = spec
     flow.agent_name, flow.role = name, role
     if node.get('judge'):
         judge_name = node['judge']
-        judge_spec = deepcopy(flow.config.agents[judge_name])
+        judge_role = prompts.agent_role(flow.config, judge_name) or prompts.JUDGE_OF.get(role)
+        legacy = holder(flow.config.agents, judge_name, judge_role)
+        judge_spec = deepcopy(flow.config.agents[legacy or judge_name])
         if node.get('judge_model'):
             judge_spec['model'] = node['judge_model']
-        judge_role = prompts.agent_role(flow.config, judge_name)
-        flow.config.agents[ROLE_AGENT.get(judge_role, judge_role or judge_name)] = judge_spec
+        flow.config.agents[role_agent(flow.config.agents, judge_role) if judge_role else judge_name] = judge_spec
         flow.judge_name = judge_name
     return role
 
@@ -175,7 +200,9 @@ def merge(flow, node, result):
         if name:
             judge = copy(flow)
             judge._local_result = result
-            role = bind(judge, {}, name, node.get('judge_model'))
+            judged = prompts.JUDGE_SKILL.get(prompts.JUDGES_OF.get(flow.role, ''))
+            role = (bind(judge, {'skills': [judged]} if judged else {}, name, node.get('judge_model'))
+                    or prompts.JUDGE_OF.get(flow.role))
             if role in ('judge', 'plan-judge', 'assess-judge', 'review-judge', 'check-judge'):
                 return result | judge.judge(node['id'], {'judge': role})
             labelled = judge.labelled(replies)
@@ -251,7 +278,8 @@ NODES = {'start': start, 'agent': agent, 'if': branch, 'ask': ask, 'approve': ap
 
 
 def exclusive_reviews(g, first, second):
-    if first.get('agent') != 'check' or second.get('agent') != 'check' or first.get('loop') != second.get('loop'):
+    review = lambda n: n.get('type') == 'review' or n.get('agent') == 'check'
+    if not review(first) or not review(second) or first.get('loop') != second.get('loop'):
         return False
     return any(a['from'] == b['from'] and graph.kind(g.nodes[a['from']]) == 'if'
                and {a.get('when'), b.get('when')} == {'yes', 'no'}

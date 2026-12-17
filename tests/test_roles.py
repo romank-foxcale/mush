@@ -36,7 +36,7 @@ def test_role_frontmatter(path: Path):
     assert meta["access"] in {"read", "write", "none"}
     assert meta["summary"]
     skills = [s.strip() for s in meta["skills"].strip("[]").split(",") if s.strip()]
-    assert set(skills) <= set(SKILLS), skills
+    assert set(skills) <= {d.name for d in (ROLES / 'skills').iterdir() if d.is_dir()}, skills
 
 
 @pytest.mark.parametrize("skill,licence", SKILLS.items())

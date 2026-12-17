@@ -276,7 +276,7 @@ def agent_text(body: str, extra: str = "") -> str:
     ('tools = "admin"\n', "", "agents.x.tools: one of ['read', 'write']"),
     ('style = "me"\n', "", "agents.x.style: agents or user"),
     ('output = ""\n', "", "agents.x.output"),
-    ('skills = ["lean-code"]\n', "", "agent 'x' uses skill 'lean-code', which is not in [skills].use"),
+    ('skills = ["project:mine"]\n', "", "agent 'x' uses skill 'project:mine', which is not in [skills].use"),
     ('skills = ["a:b"]\n', "", "a skill reference is"),
     ('skills = ["global:../x"]\n', "", "no '..'"),
     ('colour = "red"\n', "", "agents.x.colour: unknown key 'colour'"),
@@ -296,6 +296,7 @@ def test_a_prompt_is_a_builtin_name_or_a_path_inside_the_folder():
         assert any("a path inside the folder" in e for e in errors_of(text)), prompt
     assert errors_of('[agents.x]\nprompt = "roles/debugger.md"\n') == []
     assert errors_of('[agents.x]\n') == []  # a container agent: its nodes set their type
+    assert errors_of('[agents.x]\nskills = ["lean-code"]\n') == []  # a built-in skill needs no [skills].use
     assert errors_of('[agents.x]\nprompt = ""\n')[0].startswith('agents.x.prompt: "builtin:<name>" or a file path')
 
 

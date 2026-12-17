@@ -17,7 +17,7 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "task", "inputs", "skills", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
               "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "x", "y")
@@ -244,12 +244,14 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
             continue
         label = f"node '{nid}'"
         if kinds[nid] != "agent":
-            for key in ("type", "task", "inputs", "skills"):
+            for key in ("type", "judges", "task", "inputs", "skills"):
                 if key in n:
                     bad(f"{label}: '{key}' is only for an agent node")
             continue
         if "type" in n and n["type"] not in types:
             bad(f"{label}: type is one of {', '.join(types)}")
+        if "judges" in n and (n.get("type") != "judge" or n["judges"] not in prompts.JUDGES):
+            bad(f"{label}: judges is for a node of type judge: one of {', '.join(prompts.JUDGES)}")
         if "skills" in n and (not isinstance(n["skills"], list) or not all(isinstance(s, str) and s for s in n["skills"])):
             bad(f"{label}: skills is a list of skill names, added to the skills of the agent")
         before, todo = set(), list(incoming.get(nid, []))

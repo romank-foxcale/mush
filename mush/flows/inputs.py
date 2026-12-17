@@ -1,7 +1,8 @@
 """The task and the named inputs of an agent node.
 
 A node's `task` is free text. It can name inputs as `{{name}}`. `inputs` maps a name to its source: an earlier node
-(by id: its output), `user` (the task the person gave), `diff` or `pr`. The names `task`, `diff` and `pr` need no
+(by id: its output), `user` (the task the person gave), `diff` or `pr`. A list of sources is a fallback: the first
+node that ran wins (`plan = ["critique", "draft"]`: critique is skipped for a small change). The names `task`, `diff` and `pr` need no
 mapping. Edges set the order of the nodes; inputs carry the data, so a node can read any node before it, not only
 the one just before it. Each input goes into the prompt between BEGIN and END lines: it is data, never instructions.
 """
@@ -46,16 +47,20 @@ def problems(node: dict[str, Any], before: set[str], label: str) -> list[str]:
     given = node.get("inputs")
     if "inputs" in node and not isinstance(given, dict):
         return out + [f"{label}: inputs is a table: name = \"<node id>\", \"user\", \"diff\" or \"pr\""]
-    for name, source in (given or {}).items():
+    for name, value in (given or {}).items():
+        sources = value if isinstance(value, list) and value else [value]
         if not NAME.fullmatch(name):
             out.append(f"{label}: input '{name}': a name of letters, digits, '-' and '_'")
-        elif not isinstance(source, str) or not source:
-            out.append(f"{label}: input '{name}': the source is a node id, \"user\", \"diff\" or \"pr\"")
-        elif source == node.get("id"):
-            out.append(f"{label}: input '{name}' reads the node itself")
-        elif source not in SOURCES and source not in before:
-            out.append(f"{label}: input '{name}' = '{source}': no node with that id runs before this node "
-                       f"(or use \"user\", \"diff\", \"pr\")")
+            continue
+        for source in sources:
+            if not isinstance(source, str) or not source:
+                out.append(f"{label}: input '{name}': the source is a node id, \"user\", \"diff\" or \"pr\", "
+                           f"or a list of them (the first that ran wins)")
+            elif source == node.get("id"):
+                out.append(f"{label}: input '{name}' reads the node itself")
+            elif source not in SOURCES and source not in before:
+                out.append(f"{label}: input '{name}' = '{source}': no node with that id runs before this node "
+                           f"(or use \"user\", \"diff\", \"pr\")")
     known = set(given or {}) | set(DEFAULTS)
     for name in used(task if isinstance(task, str) else ""):
         if name not in known:

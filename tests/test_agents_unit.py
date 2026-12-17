@@ -247,7 +247,7 @@ def test_a_cli_call_that_reads_files_gets_the_skill_list(tmp_path, monkeypatch, 
     from mush.agents import skills
 
     call = sent_calls(tmp_path, monkeypatch, "claude", access, role_prompt())
-    assert [n for n in STAGED[id(call)] if n.count("/") == 0] == ["lean-code", "tdd"]  # only the chosen skills
+    assert [n for n in STAGED[id(call)] if n.count("/") == 0] == ["lean-code", "plan-steps", "tdd"]  # only the chosen skills
     assert "lean-code/SKILL.md" in STAGED[id(call)] and "debug" not in STAGED[id(call)]
     assert "# Skills\n" in call.stdin and "- lean-code: Write the least code" in call.stdin
     assert "File: /mush/skills/tdd/SKILL.md" in call.stdin
