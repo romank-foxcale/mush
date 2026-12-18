@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Trail + gate and review"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Collect the friction"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Group mistake classes"},
+    {"id": "d1", "kind": "decision", "label": "Repeated or costly?", "detail": "A class counts at two occurrences; a single costly item counts as a one-off."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Pick the category"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Highest fix level"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Prove each new check"},
+    {"id": "d2", "kind": "decision", "step": 6, "label": "Durable and new?"},
+    {"id": "r1", "kind": "step", "side": true, "label": "Rejected with reason", "detail": "Does not hold in six months, does not change behaviour, or a note or skill already says it."},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Sort for the person"},
+    {"id": "e1", "kind": "end", "label": "Accepted / Rejected / Backlog", "detail": "Each accepted change with its level, the reason a higher level does not work, its proof and target, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "No change needed", "detail": "Give the one fact that would change that."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "d1"], ["d1", "s3", "yes"], ["d1", "e2", "no"],
+    ["s3", "s4"], ["s4", "s5"], ["s5", "d2"], ["d2", "s7", "yes"], ["d2", "r1", "no"], ["r1", "s7"],
+    ["s7", "e1"]
+  ]
+}

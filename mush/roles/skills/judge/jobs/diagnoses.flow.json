@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Bug report + diagnoses", "detail": "The bug report, the failing gate output and the anonymous diagnoses, each with a root cause and a reproduction test."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Check each path:line claim"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check every caller"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Check the reproduction test"},
+    {"id": "d1", "kind": "decision", "step": 4, "label": "Evidence backs one?", "detail": "Pick the root cause with the strongest verified evidence, not the most confident wording."},
+    {"id": "e1", "kind": "end", "label": "Report: pick, test, fix", "detail": "The decision line, the reasoning with path:line, the reproduction test and the fix at the root cause, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Reject: name the fact", "detail": "No diagnosis is backed by evidence. Say which fact would settle it."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "e1", "yes: pick"],
+    ["d1", "f1", "none"]
+  ]
+}

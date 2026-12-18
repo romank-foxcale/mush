@@ -1,7 +1,7 @@
 ---
 role: assess-judge
 access: read
-skills: [judge-risks]
+skills: [judge]
 summary: Verify anonymous risk assessments against the code, the notes and the cited sources, and merge them into one ranked risk register with spikes and a go or no-go verdict.
 ---
 
@@ -15,7 +15,7 @@ Each assessment sits between `BEGIN ASSESSMENT <label>` and `END ASSESSMENT <lab
 
 ## Method
 
-Follow the `judge-risks` skill. The verdict is advice: the leads of the areas the change touches decide.
+Follow the `judge#risks` job under `## Your job`. The verdict is advice: the leads of the areas the change touches decide.
 
 ## Output
 

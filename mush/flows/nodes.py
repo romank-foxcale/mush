@@ -42,15 +42,16 @@ def bind(flow, node, name=None, model=None):
         spec = deepcopy(flow.config.agents[legacy]) if legacy else spec
         if not legacy or 'prompt' not in spec:
             spec['prompt'], spec[prompts.TYPED] = f"builtin:{role}", 'prompt' not in flow.config.agents[name]
-    if 'jobs' not in spec and spec.get('prompt') in graph.BUILTIN_JOBS:   # the jobs of the type (break, task)
-        spec['jobs'] = deepcopy(graph.BUILTIN_JOBS[spec['prompt']])
     for key in ('role', 'tools', 'style'):   # the node's own settings win over its agent (the preset)
         if node.get(key):
             spec[key] = node[key]
     flow.config.agents[name] = spec
+    spec.pop(prompts.JOB, None)
+    job = node.get(prompts.JOB) or (prompts.JUDGE_JOB.get(node.get('judges', 'proposals'))
+                                    if node.get('type') == 'judge' else None)
+    if job:   # what a judge judges picks its job (`prompts.role_jobs`)
+        spec[prompts.JOB] = job
     added = list(node.get('skills') or [])
-    if node.get('type') == 'judge' and prompts.JUDGE_SKILL.get(node.get('judges', 'proposals')):
-        added.append(prompts.JUDGE_SKILL[node.get('judges', 'proposals')])
     if added:
         base = spec['skills'] if 'skills' in spec else prompts.front_skills(flow.config, name)
         spec['skills'] = list(dict.fromkeys([*base, *added]))
@@ -62,7 +63,8 @@ def bind(flow, node, name=None, model=None):
     if node.get('judge'):
         judge_name = node['judge']
         judge_role = prompts.agent_role(flow.config, judge_name) or prompts.JUDGE_OF.get(role)
-        legacy = holder(flow.config.agents, judge_name, judge_role)
+        # only the built-in judge gives way to an agent of the earlier shape; any other named agent keeps its settings
+        legacy = holder(flow.config.agents, judge_name, judge_role) if judge_name == ROLE_AGENT.get(judge_role) else None
         judge_spec = deepcopy(flow.config.agents[legacy or judge_name])
         if node.get('judge_model'):
             judge_spec['model'] = node['judge_model']
@@ -177,9 +179,9 @@ def requests(flow, role, prompt):
     if not flow.council:
         jobs = jobs[:1]
     offset = 0 if isinstance(flow.node.get('model'), list) else flow.offset()
-    spec = flow.config.agents[flow.agent_name]
-    return [(names[(offset + k) % len(names)], prompt + f"\n\n## Your job\n\n{spec.get('jobs', {}).get(j, '')}\n",
-             spec.get('jobs', {}).get(j) if j else None) for k, j in enumerate(jobs)]
+    full = [flow.find_job(j, prompt) if j else None for j in jobs]
+    return [(names[(offset + k) % len(names)], prompt + (f"\n\n## Your job\n\n{flow.job_text(j)}\n" if j else ""), j)
+            for k, j in enumerate(full)]
 
 
 def minimum(flow, node, replies):
@@ -210,8 +212,8 @@ def merge(flow, node, result):
         if name:
             judge = copy(flow)
             judge._local_result = result
-            judged = prompts.JUDGE_SKILL.get(prompts.JUDGES_OF.get(flow.role, ''))
-            role = (bind(judge, {'skills': [judged]} if judged else {}, name, node.get('judge_model'))
+            judged = prompts.JUDGE_JOB.get(prompts.JUDGES_OF.get(flow.role, ''))
+            role = (bind(judge, {prompts.JOB: judged} if judged else {}, name, node.get('judge_model'))
                     or prompts.JUDGE_OF.get(flow.role))
             if role in ('judge', 'plan-judge', 'assess-judge', 'review-judge', 'check-judge'):
                 return result | judge.judge(node['id'], {'judge': role})
@@ -239,7 +241,7 @@ def merge(flow, node, result):
 def agent(flow, node, upstream):
     role = bind(flow, node)
     if node.get('solo') == 'skip' and not flow.council:
-        return {'skipped': True}
+        return graph.skip(graph.SOLO_SKIP)
     nid = node['id']
     if role == 'draft':
         return flow.draft(nid, node)

@@ -48,6 +48,25 @@
   details.pv summary { cursor:pointer; font-size:12px; color:var(--muted); }
   details.pv[open] summary { margin-bottom:8px; }
   details.pv pre { max-height:220px; font-size:11.5px; }
+  details.lg .lg-wrap { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+  details.lg .lg-area { overflow-x:auto; flex:1 1 300px; min-width:0; }
+  details.lg .lg-side { flex:0 0 210px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; font-size:13px; position:sticky; top:0; }
+  details.lg .lg-side h4 { margin:2px 0 6px; font-size:14px; }
+  details.lg .lg-side .done { color:var(--ok); margin-top:8px; }
+  svg.lgraph { display:block; }
+  svg.lgraph .n rect, svg.lgraph .n polygon { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
+  svg.lgraph .n { cursor:pointer; outline:none; }
+  svg.lgraph .n:hover rect, svg.lgraph .n:hover polygon, svg.lgraph .n:focus-visible rect, svg.lgraph .n:focus-visible polygon { stroke:var(--accent); }
+  svg.lgraph .n.sel rect, svg.lgraph .n.sel polygon { stroke:var(--accent); stroke-width:2.5; }
+  svg.lgraph .n.input rect { fill:var(--bg); }
+  svg.lgraph .n.decision polygon { fill:#fffaeb; stroke:#dc6803; }
+  svg.lgraph .n.end rect { fill:#ecfdf3; stroke:var(--ok); }
+  svg.lgraph .n.fail rect { fill:var(--badbg); stroke:var(--bad); }
+  svg.lgraph .n text { font-size:13px; fill:#101828; text-anchor:middle; }
+  svg.lgraph .n text.num { font-size:11px; fill:var(--muted); text-anchor:start; }
+  svg.lgraph .e { fill:none; stroke:#98a2b3; stroke-width:1.5; }
+  svg.lgraph .e.loop { stroke-dasharray:5 4; }
+  svg.lgraph .el { font-size:12px; fill:var(--muted); paint-order:stroke; stroke:#fff; stroke-width:3px; }
   .dlg h3.small { font-size:12px; margin:0 0 4px; color:var(--muted); }
   .dlg h3 { margin:0 0 12px; font-size:16px; }
   label { display:block; font-size:12px; color:var(--muted); margin:10px 0 3px; }
@@ -413,6 +432,10 @@
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
+  .act-skipped { background:#f7f7f8; border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; font-size:13px; }
+  .act-skipped ul { margin:4px 0 0; padding-left:18px; }
+  .tt-grid { display:grid; grid-template-columns:110px 1fr; gap:4px 8px; margin:6px 0; align-items:start; }
+  .tt-grid textarea { min-height:0; }
   #act-map svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
   #act-map svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
   #act-map svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
@@ -833,7 +856,7 @@
 <div class="pop">
       <ul class="help">
         <li>A hook is a command that mush runs at a point you choose in a flow.</li>
-        <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
+        <li>After a step: for example, format the code after the writer. Set it on a step of the Flow tab.</li>
         <li>mush runs a hook the same way for every agent, because mush runs it, not the agent.</li>
         <li>A hook that fails after a step fails that step. A hook on wait or end only logs its failure.</li>
         <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
@@ -871,12 +894,14 @@
           <h3 id="act-title" style="margin:0"></h3>
           <span class="hint" id="act-sum"></span>
         </div>
+        <div id="act-task"></div>
         <div id="act-feed"></div>
       </div>
       <div class="act-right">
         <details class="act-panel act-map" id="act-map-box" open>
           <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
           <div id="act-map"></div>
+          <div class="hint" id="act-skips"></div>
           <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
         </details>
         <div class="act-panel act-detail" id="act-detail"></div>
@@ -1011,11 +1036,9 @@
         <label>Skills <span class="hint">(the skills chosen on the Skills tab; tick the ones this agent uses)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
-        <label>Jobs <span class="hint">(optional)</span></label>
-        <div class="hint">A job is one perspective a council member can take. Its text is added to the agent's prompt. Used by council nodes on the Flow tab.</div>
+        <label>Jobs from skills <span class="hint">(read only)</span></label>
+        <div class="hint">A job is a file jobs/&lt;job&gt;.md in a skill. A flow step picks a job for each of its models. Change the jobs on the Skills tab.</div>
         <div id="a-jobs" style="margin-top:6px"></div>
-        <button type="button" class="small" id="a-addjob">+ Add job</button>
-        <div class="err" id="a-jobs-err"></div>
         <label for="a-tools">Tools</label>
         <select id="a-tools"></select>
         <div class="hint">Read only: reads files and runs read-only commands; cannot change files (planner, reviewer, judge). Read and write: also edits files (writer, debugger). Write always includes read.</div>
@@ -1346,11 +1369,26 @@
     <div class="warn hidden" id="sk-copy"></div>
     <div class="warn hidden devonly" id="sk-devnote">Dev mode: Save writes the built-in skill in the mush source. Every workspace that runs this checkout uses the change.</div>
     <div id="sk-err" class="err"></div>
+    <details id="sk-map" class="pv" data-key="sk-map" style="margin-top:6px" open>
+      <summary id="sk-map-sum">Skill map</summary>
+      <div id="sk-tree"></div>
+    </details>
+    <details id="sk-checkres" class="pv" data-key="sk-checkres" style="margin-top:6px">
+      <summary id="sk-check-sum">Check</summary>
+      <ul id="sk-problems" style="margin:0; padding-left:18px"></ul>
+      <div class="row" style="margin:6px 0 0; gap:8px; align-items:center">
+        <button type="button" class="small" id="sk-review" title="Part 2 of the check: one model call with the job skill#check (the skill-check flow). It never edits the skill.">Run agent review</button>
+        <button type="button" class="small hidden" id="sk-review-stop">Cancel</button>
+        <span class="hint" id="sk-review-status"></span>
+      </div>
+      <div id="sk-review-out" class="md hidden" style="margin-top:6px"></div>
+    </details>
     <div class="skbar">
       <label class="inline" style="margin:0">File <select id="sk-file" style="width:auto; min-width:180px"></select></label>
       <span class="seg" id="sk-showbar"><button type="button" class="small" id="sk-show-md">Preview</button><button type="button" class="small" id="sk-show-text">Text</button></span>
       <span class="skops">
         <button type="button" class="small" id="sk-fnew" title="Add a document to this skill and link to it">Add document…</button>
+        <button type="button" class="small" id="sk-jnew" title="A new job file jobs/&lt;name&gt;.md from the job template, and its line in SKILL.md">New job…</button>
         <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
         <button type="button" class="small danger" id="sk-fdel" title="Delete this file">Delete file</button>
         <button type="button" class="small" id="sk-link" title="Insert a link to the chosen file at the cursor">Insert link</button>
@@ -1360,7 +1398,7 @@
     <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:360px"></textarea>
     <div id="sk-md" class="md hidden" style="margin-top:8px"></div>
     <div class="hint" id="sk-files" style="margin-top:6px">A file next to SKILL.md is read only when a text of the skill links to it by its name, for example: see `mocks.md`.</div>
-    <details id="sk-linked" class="pv" style="margin-top:8px" open>
+    <details id="sk-linked" class="pv" data-key="sk-linked" style="margin-top:8px" open>
       <summary id="sk-linked-sum">Linked to</summary>
       <ul id="sk-linked-list" style="margin:0; padding-left:18px"></ul>
     </details>
@@ -1368,6 +1406,7 @@
     <div class="foot">
       <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
       <button type="button" id="sk-back-review" class="hidden">Back to diagnostics</button>
+      <button type="button" id="sk-compare" title="The blind test: the saved version (git HEAD) and this version on saved steps of past runs">Compare…</button>
       <button type="button" class="vonly" id="sk-close">Close</button>
       <button type="button" class="eonly" id="sk-cancel">Cancel</button>
       <button type="button" class="eonly primary" id="sk-save">Save</button>
@@ -1400,6 +1439,31 @@
     <div class="foot">
       <button type="button" id="ska-cancel">Cancel</button>
       <button type="button" class="primary" id="ska-add">Add and link</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="skcmp" style="width:min(1100px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 style="margin:0 0 4px" id="cmp-title">Compare</h3>
+    <div class="hint">The blind test: each saved step runs twice with the same model, once with the saved version of the skill (git HEAD) and once with this version. The outputs get A and B in random order; a judge scores both. It costs model calls.</div>
+    <div id="cmp-pick">
+      <div class="warn hidden" id="cmp-problem" style="margin-top:6px"></div>
+      <label>Saved steps that used the skill (1-5; none ticked: the newest 5)</label>
+      <div id="cmp-list" style="max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:4px 8px"></div>
+      <label>Model</label>
+      <select id="cmp-model" style="width:auto"></select>
+    </div>
+    <div class="row" style="margin:8px 0 0; gap:8px; align-items:center"><span class="hint" id="cmp-status"></span></div>
+    <div id="cmp-err" class="err"></div>
+    <div id="cmp-out"></div>
+    <div class="foot">
+      <button type="button" class="hidden" id="cmp-reveal">Show which one is new</button>
+      <button type="button" class="hidden" id="cmp-keep">Keep the change</button>
+      <button type="button" class="danger hidden" id="cmp-revert">Revert…</button>
+      <button type="button" class="hidden" id="cmp-stop">Cancel</button>
+      <button type="button" id="cmp-close">Close</button>
+      <button type="button" class="primary" id="cmp-start">Start</button>
     </div>
   </div>
 </dialog>
@@ -1813,7 +1877,7 @@ async function showIssue(issue) {
   }
   await openAgent("edit", agentReview.agent, false);
   const field = where.includes("model") ? "#a-model" : where.includes("tool") || where.includes("access") ? "#a-tools" :
-    where.includes("output") ? "#a-output" : where.includes("style") ? "#a-style" : where.includes("skill") ? "#a-skills" : where.includes("job") ? "#a-jobs" : where.includes("prompt") ? "#a-text" : null;
+    where.includes("output") ? "#a-output" : where.includes("style") ? "#a-style" : where.includes("skill") ? "#a-skills" : where.includes("prompt") ? "#a-text" : null;
   if (field) markLocation($(field), issue);
   else $("#a-general").textContent = "Location: " + (issue.where || "agent") + ". Navigate to the relevant tab to make this change.";
 }
@@ -2649,7 +2713,7 @@ function skillGroups(box, items, q, row, open) {
 function skillRow(k) {
   const box = el("input", {type: "checkbox"});
   box.checked = askills.has(k.ref);
-  box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); });
+  box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); drawJobs(); });
   const row = el("div", {class: "skrow", title: k.ref}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}));
   if (!k.in_use) row.append(el("span", {class: "warn", title: "This skill is not chosen for the project. Choose it on the Skills tab.", text: "⚠ not in [skills].use"}));
   return row;
@@ -2678,7 +2742,7 @@ function drawSkills() {
   for (const r of [...askills].filter((r) => !known.has(r) && (!q || r.toLowerCase().includes(q)))) {
     const box2 = el("input", {type: "checkbox"});
     box2.checked = true;
-    box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); });
+    box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); drawJobs(); });
     box.append(el("div", {class: "skrow"}, box2, el("span", {class: "nm", text: r}),
       el("span", {class: "warn", text: "⚠ not found"})));
   }
@@ -2686,54 +2750,43 @@ function drawSkills() {
 }
 $("#a-skfilter").addEventListener("input", drawSkills);
 
-// --- jobs: one row per job {id, text, was}; `was` is the id the row had when the window opened ---------------
-let ajobs = [], ajerr = {};
-
-function jobUsers(agent, job) {   // ["flow 'build', node 'review'"]: the nodes of this agent that list the job
-  const out = [];
-  for (const f of S.flows || [])
-    for (const n of (f.spec.nodes || []))
-      if (n.agent === agent && Array.isArray(n.jobs) && n.jobs.includes(job)) out.push("flow '" + f.name + "', node '" + n.id + "'");
-  return out;
+// A job reference (`skill#job`) opens the job file on the Skills tab.
+async function openJob(full) {
+  const at = full.lastIndexOf("#");
+  if (at < 1) return;
+  location.hash = "#skills";
+  await openSkill(full.slice(0, at));
+  if (skcur && skcur.ref === full.slice(0, at)) await skOpenFile("jobs/" + full.slice(at + 1) + ".md");
 }
+// The job references under `## Your job` of a prompt (the last part): each job's text starts with its reference line.
+const JOB_REF = /^[\w:./-]+#[\w-]+$/;
+function jobRefs(text) {
+  const at = (text || "").search(/^#{1,3} Your job\s*$/m);
+  return at < 0 ? [] : [...new Set(text.slice(at).split("\n").slice(1).map((l) => l.trim()).filter((l) => JOB_REF.test(l)))];
+}
+// --- jobs: read only, the jobs of the skills the agent has ticked. A click opens the job on the Skills tab. -----
+const skillJobs = (ref) => ((S.skill_items || []).find((k) => k.ref === ref && !k.hidden_by) || {}).jobs || [];
 
 function drawJobs() {
   const box = $("#a-jobs");
-  box.replaceChildren();
-  ajobs.forEach((j, i) => {
-    const id = el("input", {type: "text", placeholder: "id", style: "width:130px;flex:none"});
-    id.value = j.id;
-    id.addEventListener("input", () => { j.id = id.value; achanged(); });
-    const ta = el("textarea", {rows: "2", placeholder: "The text added to the agent's prompt", style: "min-height:0;flex:1;resize:vertical"});
-    ta.value = j.text;
-    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.max(ta.scrollHeight + 2, 46) + "px"; };
-    ta.addEventListener("input", () => { j.text = ta.value; fit(); achanged(); });
-    const rm = el("button", {class: "small", type: "button", title: "Remove this job", text: "×"});
-    rm.addEventListener("click", () => {
-      const users = j.was && aedit.orig ? jobUsers(aedit.orig, j.was) : [];
-      if (users.length && !confirm("Job '" + j.was + "' is used by " + users.join("; ") + ". Remove it anyway? The save is refused until the flow no longer uses it.")) return;
-      ajobs.splice(i, 1); ajerr = {}; drawJobs(); achanged();
+  const rows = [...askills].flatMap((ref) => skillJobs(ref).map((j) => {
+    const link = el("a", {href: "#skills", text: j.ref});
+    link.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      if (JSON.stringify(acollect()) !== asnap && !confirm("Leave this window? Changes to the agent that are not saved are lost.")) return;
+      $("#adlg").close();
+      location.hash = "#skills";
+      await openSkill(ref);
+      await skOpenFile("jobs/" + j.name + ".md");
     });
-    box.append(el("div", {style: "display:flex;gap:6px;align-items:flex-start"}, id, ta, rm),
-      el("div", {class: "err", style: "margin-bottom:6px", text: ajerr[i] || ""}));
-    fit();
-  });
+    return el("div", {class: "skrow"}, el("span", {class: "nm"}, link), el("span", {class: "ds", text: j.when || "", title: j.when || ""}));
+  }));
+  box.replaceChildren(...(rows.length ? rows : [el("div", {class: "hint", style: "padding:4px 8px", text: "The skills of this agent have no jobs."})]));
 }
 
 function showAgentErrors(errors) {
-  ajerr = {};
-  const general = [], jobsOther = [];
-  for (const e of errors || []) {
-    if (e.field === "jobs" && e.fb !== null && e.fb !== undefined) ajerr[e.fb] = ajerr[e.fb] ? ajerr[e.fb] + "; " + e.message : e.message;
-    else if (e.field === "jobs") jobsOther.push(e);
-    else general.push(e);
-  }
-  $("#a-general").replaceChildren(...general.map((e) => el("div", {text: message(e)})));
-  $("#a-jobs-err").replaceChildren(...jobsOther.map((e) => el("div", {text: e.message})));
-  document.querySelectorAll("#a-jobs > .err").forEach((d, i) => { d.textContent = ajerr[i] || ""; });
+  $("#a-general").replaceChildren(...(errors || []).map((e) => el("div", {text: message(e)})));
 }
-
-$("#a-addjob").addEventListener("click", () => { ajobs.push({id: "", text: "", was: ""}); drawJobs(); achanged(); });
 
 // --- the prompt in the agent window: a select and a read-only preview. The Prompts tab edits prompts. ----------
 const promptValue = () => $("#a-prompt").value;
@@ -2785,8 +2838,6 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-legacy").open = !!(s.prompt || s.output);
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
-  ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
-  ajerr = {}; $("#a-jobs-err").replaceChildren();
   drawSkills();
   $("#a-output").value = s.output || "";
   $("#a-tools").replaceChildren(el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
@@ -2816,7 +2867,6 @@ function acollect() {
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
   const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
   if (models.length) spec.model = models.length === 1 ? models[0] : models;
-  if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
   for (const key of ["timeout", "tool_cap"]) if (aedit.limits?.[key] != null) spec[key] = aedit.limits[key];  // no field yet: keep them
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
   return body;
@@ -3124,9 +3174,19 @@ function kRow(k) {
   const tip = (k.hidden_by ? "Hidden by " + k.hidden_by + "\n" : "") + (k.description || k.ref);
   return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "", style: k.hidden_by ? "" : "cursor:pointer",
       onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
-    el("td", {class: "mono", text: k.name, title: tip}));
+    el("td", {class: "mono", title: tip}, k.name, ...skBadges(k)));
 }
 
+// The job count, the part 1 check state and "unused" of a skill (U6): from the state, no model call.
+const SKCHECK = {ok: ["st-ok", "✓ ok"], warnings: ["warn", "⚠ warnings"], errors: ["st-bad", "⛔ errors"]};
+function skBadges(k) {
+  if (k.hidden_by) return [];
+  const jobs = k.jobs || [], idle = jobs.filter((j) => !(j.used_by || []).length).length, out = [];
+  if (jobs.length) out.push(el("span", {class: "hint", text: " · " + jobs.length + (jobs.length === 1 ? " job" : " jobs") + (idle ? " (" + idle + " not in a step)" : "")}));
+  if (k.check) { const [cls, label] = SKCHECK[k.check.state]; out.push(el("span", {class: cls, style: "font-size:11px", title: "Script check: " + k.check.summary, text: " " + label})); }
+  if (!(k.used_by || []).length) out.push(el("span", {class: "hint", title: "No agent, step or built-in step uses this skill.", text: " · unused"}));
+  return out;
+}
 function markSel(tbody, name) {
   for (const tr of document.querySelectorAll(tbody + " tr[data-name]")) tr.classList.toggle("sel", tr.dataset.name === name);
 }
@@ -3140,7 +3200,7 @@ let skcur = null;
 async function openSkill(ref, edit = false) {
   const res = await api("GET", "/api/skill?ref=" + encodeURIComponent(ref));
   if (res.status !== 200) { banner("bad", "Cannot open skill '" + ref + "'", (res.errors || []).map(message)); return; }
-  skcur = res;
+  skcur = res; sklogicSel = null;
   $("#sk-back-review").classList.add("hidden");
   document.querySelectorAll("#skdlg .diagnostic-inline").forEach((n) => n.remove());
   const item = (S.skill_items || []).find((k) => k.ref === ref) || {};
@@ -3154,6 +3214,7 @@ async function openSkill(ref, edit = false) {
   skfile = "SKILL.md";
   $("#sk-text").value = res.text;
   $("#sk-delete").classList.toggle("hidden", !res.editable);
+  skPaintMap(); skPaintProblems(res.skill_check); skReviewPaint(null);
   skMode(!edit);
   if (!$("#skdlg").open) $("#skdlg").showModal();
 }
@@ -3331,7 +3392,7 @@ $("#sk-md").addEventListener("click", (e) => {   // a link to a file of the skil
   if (a.dataset.file in skbuf && (skcur.writable || !isEditing($("#skdlg")))) skOpenFile(a.dataset.file);
 });
 function skMode(view) {
-  skShowMd = view;
+  skShowMd = view; skChecked = null; skSaveLabel();
   const why = !skcur.writable && !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
   setViewMode($("#skdlg"), view, why);
   $("#sk-text").readOnly = view;
@@ -3345,7 +3406,7 @@ function skMode(view) {
 }
 const skDirty = () => { if (!skcur) return false; skKeep(); return skdel.size > 0 || Object.values(skbuf).some((b) => b && b.text !== b.saved); };
 $("#sk-file").addEventListener("change", (e) => skOpenFile(e.target.value));
-$("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); });
+$("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); if (skChecked !== null && skChecked !== skDraft()) { skChecked = null; skSaveLabel(); } });
 async function skRename(from) {
   if (from === "SKILL.md") return;
   if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a rename rewrites the links in the saved files."; return; }
@@ -3389,6 +3450,244 @@ function skUnlink(name) {   // remove the links to `name` from every open text; 
     if (skfile === name) { skfile = "SKILL.md"; $("#sk-text").value = skbuf["SKILL.md"].text; }
   }
   skPaintFiles();
+}
+// ---- The skill map (U4): SKILL.md -> jobs, each with when, input, returns and who uses it; then the check result.
+// The logic graph: a flowchart of how a job (or a skill with no jobs) works, from its flow file (jobs/<job>.flow.json,
+// SKILL.flow.json; SPEC: Skills). The flow file holds the shape and the short labels; a step node shows its full text
+// and its "Done when" check from the job file when clicked. Side nodes go right; a dashed edge goes back up (a loop).
+let sklogicSel = null;
+function skWrap(text, n, max) {
+  const words = String(text || "").split(/\s+/).filter(Boolean), lines = [];
+  let cur = "";
+  for (const w of words) { if ((cur + " " + w).trim().length > n && cur) { lines.push(cur); cur = w; } else cur = (cur + " " + w).trim(); }
+  if (cur) lines.push(cur);
+  if (lines.length > max) { lines.length = max; lines[max - 1] = lines[max - 1].replace(/.{0,2}$/, "") + "…"; }
+  return lines;
+}
+const LG = {W: 200, H: 40, DW: 94, DH: 64, SW: 164, GAP: 28, LANE: 14, LH: 15};
+function skLanes(list) {   // each edge {a, b} (a y span) gets the innermost lane whose spans it does not touch
+  const lanes = [];
+  for (const e of list.sort((p, q) => (p.b - p.a) - (q.b - q.a))) {
+    let i = lanes.findIndex((spans) => spans.every(([a, b]) => e.b < a - 6 || e.a > b + 6));
+    if (i < 0) { i = lanes.length; lanes.push([]); }
+    lanes[i].push([e.a, e.b]); e.lane = i;
+  }
+  return lanes.length;
+}
+function skFlowSvg(flow, pick) {
+  const nodes = (flow.nodes || []).filter((n) => n && typeof n.id === "string"), by = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const edges = (flow.edges || []).filter((e) => Array.isArray(e) && by[e[0]] && by[e[1]] && e[0] !== e[1]);
+  const lines = (n) => skWrap(n.label || n.id, n.kind === "decision" ? 15 : n.side ? 22 : Number.isInteger(n.step) ? 25 : 27, 2);
+  const tall = (n) => (n.kind === "decision" ? LG.DH : LG.H) + (lines(n).length - 1) * LG.LH;
+  const P = {};
+  let y = 12, sideEnd = 0;
+  nodes.filter((n) => !n.side).forEach((n, row) => { P[n.id] = {y, h: tall(n), row, side: false}; y += P[n.id].h + LG.GAP; });
+  const from = (n) => edges.find((e) => e[1] === n.id && P[e[0]] && !P[e[0]].side), at = (n) => from(n) ? P[from(n)[0]].y : Infinity;
+  const sides = nodes.filter((x) => x.side).sort((a, b) => at(a) - at(b));   // stable: side sources keep the file order
+  for (const n of sides) {   // next to the node that leads to it, below the side node before it
+    const src = edges.find((e) => e[1] === n.id && P[e[0]]), s = src && P[src[0]], h = tall(n);
+    let top = !s ? sideEnd + LG.GAP : s.side ? s.y + s.h + LG.GAP : s.y + s.h / 2 - h / 2;
+    top = Math.max(top, sideEnd ? sideEnd + 14 : 12);
+    P[n.id] = {y: top, h, side: true}; sideEnd = top + h;
+  }
+  const half = (n) => P[n.id].side ? LG.SW / 2 : n.kind === "decision" ? LG.DW : LG.W / 2, mid = (id) => P[id].y + P[id].h / 2;
+  const kinds = edges.map(([f, t]) => {   // down, skip (down past rows), loop (up), out (to a side node), back (from one)
+    const a = P[f], b = P[t];
+    if (!a.side && !b.side) return b.row === a.row + 1 ? "down" : b.row > a.row ? "skip" : "loop";
+    if (!a.side) return "out";
+    return b.side && b.y > a.y ? "down" : "back";
+  });
+  const left = [], right = [];
+  edges.forEach(([f, t], i) => {
+    const span = {a: Math.min(mid(f), mid(t)), b: Math.max(mid(f), mid(t)), i};
+    if (kinds[i] === "skip" || kinds[i] === "loop") left.push(span);
+    if (kinds[i] === "back") { span.a = Math.min(P[f].y, mid(t)); span.b = Math.max(P[f].y + P[f].h, mid(t)); right.push(span); }
+  });
+  const nl = skLanes(left), nr = skLanes(right), lane = {};
+  for (const s of left) lane[s.i] = s.lane; for (const s of right) lane[s.i] = s.lane;
+  const anyLabel = (list) => list.some((s) => edges[s.i][2]);
+  const CX = 10 + nl * LG.LANE + (anyLabel(left) ? 56 : 18) + LG.W / 2;
+  const laneR0 = CX + LG.DW + 50, SX = laneR0 + (nr ? nr * LG.LANE + 16 : 8) + LG.SW / 2;   // the side column's center
+  const hasSide = nodes.some((n) => n.side), width = (hasSide ? SX + LG.SW / 2 : CX + LG.W / 2 + nr * LG.LANE) + 12;
+  const height = Math.max(y - LG.GAP, sideEnd) + 14;
+  const cx = (id) => P[id].side ? SX : CX;
+  const out = [], labels = [];
+  const label = (x, ly, text, anchor) => labels.push(sv("text", {class: "el", x, y: ly, "text-anchor": anchor || "start"}, text));
+  edges.forEach(([f, t, text], i) => {
+    const a = P[f], b = P[t], fx = cx(f), tx = cx(t), k = kinds[i];
+    let d;
+    if (k === "down") { d = `M${fx} ${a.y + a.h} V${b.y - 2}`; if (text) label(fx + 8, (a.y + a.h + b.y) / 2 + 4, text); }
+    else if (k === "skip" || k === "loop") {
+      const lx = CX - LG.W / 2 - 18 - lane[i] * LG.LANE - (anyLabel(left) ? 38 : 0), sx = fx - half(by[f]);
+      d = `M${sx} ${mid(f)} H${lx} V${mid(t)} H${tx - half(by[t]) - 2}`;
+      if (text) label(sx - 4, mid(f) - 5, text, "end");
+    } else if (k === "out") {
+      const sx = fx + half(by[f]), ex = tx - half(by[t]) - 2;
+      const flat = Math.abs(mid(f) - mid(t)) < 1;   // a bend turns near the source; its label sits beside the bend
+      d = flat ? `M${sx} ${mid(f)} H${ex}` : `M${sx} ${mid(f)} H${sx + 14} V${mid(t)} H${ex}`;
+      if (text) label(sx + (flat ? 6 : 18), mid(f) + (flat || mid(t) < mid(f) ? -6 : 15), text);
+    } else {   // from a side node back into the main column, through a lane between the columns
+      const up = mid(t) < a.y, sy = up ? a.y : a.y + a.h, lx = laneR0 + lane[i] * LG.LANE;
+      d = `M${fx} ${sy} V${sy + (up ? -10 : 10)} H${lx} V${mid(t)} H${tx + half(by[t]) + 2}`;
+      if (text) label(fx + 6, sy + (up ? -14 : 22), text);
+    }
+    out.push(sv("path", {class: "e" + (k === "loop" || (k === "back" && mid(t) < a.y) ? " loop" : ""), d, "marker-end": "url(#lgarrow)"}));
+  });
+  const groups = nodes.map((n) => {
+    const p = P[n.id], x = cx(n.id), w = half(n), g = sv("g", {class: "n " + (n.kind || "step"), tabindex: "0", "data-id": n.id});
+    if (n.kind === "decision") g.append(sv("polygon", {points: `${x},${p.y} ${x + w},${p.y + p.h / 2} ${x},${p.y + p.h} ${x - w},${p.y + p.h / 2}`}));
+    else g.append(sv("rect", {x: x - w, y: p.y, width: w * 2, height: p.h, rx: ["input", "end", "fail"].includes(n.kind) ? Math.min(p.h / 2, 20) : 6}));
+    if (Number.isInteger(n.step)) g.append(sv("text", {class: "num", x: x - w + (n.kind === "decision" ? 22 : 13), y: p.y + p.h / 2 + 4}, String(n.step)));
+    const ls = lines(n);
+    const tx = x + (Number.isInteger(n.step) && n.kind !== "decision" ? 7 : 0);
+    ls.forEach((l, j) => g.append(sv("text", {x: tx, y: p.y + p.h / 2 + 4.5 + (j - (ls.length - 1) / 2) * LG.LH}, l)));
+    g.append(sv("title", {}, n.label || n.id));
+    const choose = () => { svg.querySelectorAll(".n.sel").forEach((s) => s.classList.remove("sel")); g.classList.add("sel"); pick(n); };
+    g.addEventListener("click", choose);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); } });
+    return g;
+  });
+  const svg = sv("svg", {class: "lgraph", width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "The logic of the job as a flowchart"},
+    sv("defs", {}, sv("marker", {id: "lgarrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"},
+      sv("path", {d: "M0 0L10 5L0 10z", fill: "#98a2b3"}))), ...out, ...groups, ...labels);
+  return svg;
+}
+function skFlowPanel(panel, n, file) {   // the full text of a clicked node: a step's text and its Done when check
+  const st = Number.isInteger(n.step) ? (file.steps || [])[n.step - 1] : null;
+  const body = st ? st.do : n.detail || (n.kind === "input" ? file.input : ["end", "fail"].includes(n.kind) ? file.returns : "") || "";
+  panel.replaceChildren(el("div", {class: "hint", text: ({input: "Input", step: "Step", decision: "Decision", end: "End", fail: "Ends with no result"}[n.kind] || "Node") + (st ? " " + n.step : "")}),
+    el("h4", {text: n.label || n.id}), el("div", {text: body || "No more text for this node."}),
+    ...(n.kind === "input" && file.input && body !== file.input ? [el("div", {class: "hint", style: "margin-top:6px", text: "Input: " + file.input})] : []),
+    ...(st && st.done ? [el("div", {class: "done", text: "✓ Done when " + st.done})] : []));
+}
+function skLogic(jobs) {
+  const pick = jobs.find((j) => j.name === sklogicSel) || jobs[0] || null;
+  const area = el("div", {class: "lg-area"}), panel = el("div", {class: "lg-side"});
+  const hint = () => panel.replaceChildren(el("h4", {text: "Click a node"}), el("div", {class: "hint", text: "Its full step text and its \"Done when\" check show here. A dashed arrow goes back to an earlier step."}));
+  const draw = (j) => {
+    const file = j || {steps: skcur.steps || [], input: "", returns: ""}, flow = j ? j.flow : skcur.flow;
+    hint();
+    if (flow) { area.replaceChildren(skFlowSvg(flow, (n) => skFlowPanel(panel, n, file))); panel.classList.remove("hidden"); return; }
+    panel.classList.add("hidden");
+    if (!j) { area.replaceChildren(el("div", {class: "hint", text: "No flow for SKILL.md."})); return; }
+    const status = el("span", {class: "hint"});
+    const btn = el("button", {type: "button", class: "small", text: "Draw flow", disabled: !skcur.writable,
+      title: skcur.writable ? "The skill#flow job reads " + j.name + ".md and writes jobs/" + j.name + ".flow.json" : "Save a project copy first: only a skill of this project gets a new file",
+      onclick: () => skDrawFlow(j.name, btn, status)});
+    area.replaceChildren(el("div", {class: "row", style: "gap:8px; align-items:center"}, el("span", {text: "No flow yet."}), btn, status));
+  };
+  const chips = el("div", {class: "row", style: "gap:6px; flex-wrap:wrap; margin:4px 0 8px"});
+  const paint = (cur) => {
+    chips.replaceChildren(el("span", {class: "hint", text: jobs.length ? "Which job? The step names it, and the agent gets its text:" : "No jobs: every step gets this method."}),
+      ...(jobs.length ? [...jobs.map((j) => el("button", {type: "button", class: "small" + (j === cur ? " primary" : ""), title: "when: " + (j.when || "-"), text: j.name,
+        onclick: () => { sklogicSel = j.name; paint(j); }})),
+        el("button", {type: "button", class: "small" + (cur ? "" : " primary"), title: "The rules every job gets", text: "SKILL.md",
+          onclick: () => { sklogicSel = "SKILL.md"; paint(null); }})] : []));
+    draw(cur);
+  };
+  paint(sklogicSel === "SKILL.md" ? null : pick);
+  const box = el("details", {class: "lg", style: "margin:4px 0 10px"}, el("summary", {class: "hint", style: "cursor:pointer", text: "Logic"}), chips,
+    el("div", {class: "lg-wrap"}, area, panel));
+  box.open = localStorage.getItem("pv-sk-graph") !== "0";   // open until the person closes it; kept across reloads
+  box.addEventListener("toggle", () => localStorage.setItem("pv-sk-graph", box.open ? "1" : "0"));
+  return box;
+}
+async function skDrawFlow(job, btn, status) {   // the skill#flow job writes jobs/<job>.flow.json (POST /api/skill/flow)
+  const ref = skcur.ref, res = await api("POST", "/api/skill/flow", {ref, job});
+  if (!res.ok) { status.textContent = (res.errors || []).map(message).join("; "); return; }
+  btn.disabled = true;
+  const poll = async () => {
+    const run = await api("GET", "/api/adapt/" + res.id);
+    if (!skcur || skcur.ref !== ref) return;
+    if (run.state === "running") { status.textContent = (run.phase || "Working") + "… " + run.seconds + "s"; setTimeout(poll, 1500); return; }
+    if (run.state !== "done") { btn.disabled = false; status.textContent = "Draw flow: " + (run.error || run.state); return; }
+    await openSkill(ref, isEditing($("#skdlg"))); sklogicSel = job; skPaintMap();
+    banner("ok", "Drew the flow of " + job + " with " + run.model + ": " + run.file + ".");
+  };
+  setTimeout(poll, 1000);
+}
+function skPaintMap() {
+  const item = (S.skill_items || []).find((k) => k.ref === skcur.ref) || {};
+  const jobs = skcur.jobs || [], used = (j) => ((item.jobs || []).find((x) => x.name === j.name) || {}).used_by || [];
+  const users = item.used_by || [];
+  $("#sk-map-sum").textContent = "Skill map: SKILL.md and " + jobs.length + (jobs.length === 1 ? " job" : " jobs");
+  const open = (rel) => el("a", {href: "#", class: "mono", text: rel, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(rel); }});
+  const kv = (k, v) => el("div", {}, el("span", {class: "hint", text: k + ": "}), el("span", {text: v || "(none)"}));
+  const usedBy = (list) => list.length ? kv("used by", list.join(", ")) : el("div", {class: "warn", style: "font-size:12px", text: "not picked by a step: an agent with file access can still open it from the job list"});
+  $("#sk-tree").replaceChildren(
+    skLogic(jobs),
+    el("div", {}, open("SKILL.md"), el("span", {class: "hint", text: " · used by: " + (users.join(", ") || "no agent or step (unused)")})),
+    el("ul", {style: "margin:4px 0 0; padding-left:18px"}, ...(jobs.length ? jobs.map((j) => el("li", {"data-job": j.name, style: "margin-bottom:4px"},
+      open("jobs/" + j.name + ".md"), el("span", {class: "hint", text: " " + j.ref}), kv("when", j.when), kv("input", j.input), kv("returns", j.returns), usedBy(used(j))))
+      : [el("li", {class: "hint", text: "No jobs. A step gets only SKILL.md."})])));
+}
+function skPaintProblems(view) {   // part 1 of the check (mush/skillcheck.py): errors first, then warnings
+  if (!view) return;
+  const [cls, label] = SKCHECK[view.state];
+  $("#sk-check-sum").replaceChildren("Check: ", el("span", {class: cls, text: label}), view.state === "ok" ? "" : " (" + view.summary + ")");
+  $("#sk-problems").replaceChildren(...(view.problems.length ? view.problems.map((x) => el("li", {class: x.level === "error" ? "err" : ""},
+    el("b", {text: x.level + ": "}), el("span", {class: "mono", text: x.file + (x.line ? ":" + x.line : "") + " "}), x.message))
+    : [el("li", {class: "hint", text: "The script check finds no problem."})]));
+  if (view.state === "errors") $("#sk-checkres").open = true;
+}
+// Part 2: the agent review (the skill-check flow, one model call). It shows findings; it never edits the skill.
+let skReview = null;
+function skReviewPaint(job) {
+  const running = job && job.state === "running";
+  $("#sk-review").disabled = !!running; $("#sk-review-stop").classList.toggle("hidden", !running);
+  $("#sk-review-status").textContent = !job ? "" : running ? (job.phase || "Working") + "… " + job.seconds + "s"
+    : job.state === "done" ? "Agent review by " + job.model + " in " + job.seconds + "s. It changed nothing." : job.state === "failed" ? "" : "Cancelled.";
+  $("#sk-review-out").classList.toggle("hidden", !job || job.state !== "done");
+  if (job && job.state === "done") $("#sk-review-out").innerHTML = mdRender(job.text || "");
+  if (job && job.state === "failed") $("#sk-err").textContent = "Agent review: " + (job.error || "failed");
+}
+$("#sk-review").addEventListener("click", async () => {
+  if (skDirty() && !confirm("The review reads the saved files, not your changes. Continue?")) return;
+  const ref = skcur.ref, res = await api("POST", "/api/skill/review", {ref});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  skReview = res.id; skReviewPaint({state: "running", seconds: 0, phase: "Starting"});
+  const poll = async () => {
+    if (skReview !== res.id) return;
+    const job = await api("GET", "/api/adapt/" + res.id);
+    if (skReview !== res.id || !skcur || skcur.ref !== ref) return;
+    skReviewPaint(job);
+    if (job.state === "running") setTimeout(poll, 1500); else skReview = null;
+  };
+  setTimeout(poll, 1000);
+});
+$("#sk-review-stop").addEventListener("click", () => { if (skReview) api("DELETE", "/api/adapt/" + skReview); });
+// New job (U5): jobs/<name>.md from the job template and its line in SKILL.md; then the editor opens it.
+$("#sk-jnew").addEventListener("click", async () => {
+  if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a new job also changes SKILL.md."; return; }
+  const name = (prompt("Job name (lowercase letters, digits and -), for example find-cause:") || "").trim();
+  if (!name) return;
+  const when = prompt("When does a step pick this job? It completes: \"use when ...\"", "") ;
+  if (when === null) return;
+  const returns = prompt("What does the job return? It completes: \"Returns ...\"", "");
+  if (returns === null) return;
+  const res = await api("POST", skUrl("SKILL.md", "/job"), {name, when, returns});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  await load();
+  await openSkill(skcur.ref, true); await skOpenFile(res.file);
+  banner("ok", "Made " + res.file + " from the job template and added its line to SKILL.md. Fill in the Goal, Steps, Stop and Report.");
+});
+// Save (U5): the script check runs on the draft first. Problems: they show, and a second click saves anyway.
+let skChecked = null;   // the draft that the person saw the problems of
+const skDraft = () => JSON.stringify([Object.entries(skbuf).filter(([, b]) => b && b.text !== b.saved).map(([n, b]) => [n, b.text]), [...skdel]]);
+function skSaveLabel(text) { $("#sk-save").textContent = text || "Save"; }
+async function skPreCheck() {
+  const draft = skDraft();
+  if (skChecked === draft) return true;   // seen: save anyway
+  const files = skcur.writable ? Object.fromEntries(Object.entries(skbuf).filter(([, b]) => b && b.text !== b.saved).map(([n, b]) => [n, b.text]))
+    : {"SKILL.md": skbuf["SKILL.md"].text};
+  const res = await api("POST", "/api/skill/check?ref=" + encodeURIComponent(skcur.ref), {files, deleted: skcur.writable ? [...skdel] : []});
+  if (!res.ok) return true;   // the check could not run: Save shows its own errors
+  skPaintProblems(res);
+  if (res.state === "ok") return true;
+  skChecked = draft; $("#sk-checkres").open = true; $("#sk-checkres").scrollIntoView({block: "nearest"});
+  skSaveLabel(res.state === "errors" ? "Save anyway" : "Save with warnings");
+  $("#sk-err").textContent = "The check finds " + res.summary + ". Fix them, or click \"" + $("#sk-save").textContent + "\".";
+  return false;
 }
 // ---- Add document: a new file, a copy of a workspace file, or a file from this computer; then link to it
 let skaText = null, skaTimer = null;
@@ -3609,6 +3908,8 @@ $("#sk-cancel").addEventListener("click", () => {
 guardClose($("#skdlg"), skDirty);
 $("#sk-save").addEventListener("click", async () => {
   skKeep();
+  if (!(await skPreCheck())) return;
+  skChecked = null; skSaveLabel();
   const text = skbuf["SKILL.md"].text;
   if (skcur.writable) {   // every changed file, SKILL.md first
     const saved = [];
@@ -3636,6 +3937,87 @@ $("#sk-save").addEventListener("click", async () => {
   kopen.project = true;
   await load();
   banner("ok", "Saved a project copy of " + k.ref + " as skills/" + res.name + "/. The original is unchanged. An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
+});
+// ---- Compare (U10): the blind test of a skill change. Pick saved steps, run, read A and B with the scores, then
+// see which one is new, then keep or revert. /api/skill-compare (mush/skilltest.py).
+let cmp = {ref: null, job: null, timer: null, shown: false};
+const cmpBtn = (id, on) => $(id).classList.toggle("hidden", !on);
+$("#sk-compare").addEventListener("click", async () => {
+  if (skDirty()) { $("#sk-err").textContent = "Save the changes first: the test compares the saved files with git HEAD."; return; }
+  cmp = {ref: skcur.ref, job: null, timer: null, shown: false};
+  $("#cmp-title").textContent = "Compare: " + skcur.ref;
+  $("#cmp-err").textContent = ""; $("#cmp-status").textContent = "Loading the saved steps…"; $("#cmp-out").replaceChildren();
+  $("#cmp-pick").classList.remove("hidden"); for (const id of ["#cmp-reveal", "#cmp-keep", "#cmp-revert", "#cmp-stop"]) cmpBtn(id, false);
+  cmpBtn("#cmp-start", true); $("#cmp-start").disabled = true;
+  $("#cmp-model").replaceChildren(el("option", {value: "", text: "The model of each step"}), ...(S.models || []).map((m) => el("option", {value: m.name, text: m.name})));
+  $("#skcmp").showModal();
+  const res = await api("GET", "/api/skill-compare?ref=" + encodeURIComponent(cmp.ref));
+  if (!res.ok) { $("#cmp-status").textContent = ""; $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#cmp-problem").textContent = res.problem || ""; $("#cmp-problem").classList.toggle("hidden", !res.problem);
+  const list = res.candidates || [];
+  $("#cmp-list").replaceChildren(...(list.length ? list.map((c) => el("label", {class: "inline", style: "display:block"},
+    el("input", {type: "checkbox", value: c.id}), " ", el("span", {class: "mono", text: c.id}),
+    el("span", {class: "hint", text: " · " + [c.node, c.job, c.model, (c.time || "").replace("T", " ").slice(0, 16), c.task].filter(Boolean).join(" · ")})))
+    : [el("div", {class: "hint", text: "No saved step of a past run used this skill."})]));
+  $("#cmp-list").onchange = (e) => {   // at most res.max ticks
+    if ($("#cmp-list").querySelectorAll("input:checked").length > res.max) { e.target.checked = false; $("#cmp-err").textContent = "At most " + res.max + " steps."; }
+  };
+  $("#cmp-status").textContent = list.length + " saved step(s).";
+  $("#cmp-start").disabled = !list.length || !!res.problem;
+});
+function cmpStop() { clearTimeout(cmp.timer); cmp.timer = null; }
+$("#cmp-start").addEventListener("click", async () => {
+  const runs = [...$("#cmp-list").querySelectorAll("input:checked")].map((x) => x.value);
+  $("#cmp-err").textContent = "";
+  const res = await api("POST", "/api/skill-compare", {ref: cmp.ref, runs, model: $("#cmp-model").value || null});
+  if (!res.ok) { $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  cmp.job = res.id; cmpBtn("#cmp-start", false); cmpBtn("#cmp-stop", true); $("#cmp-pick").classList.add("hidden");
+  $("#cmp-out").replaceChildren(el("div", {class: "hint", text: "Plan:"}), el("ul", {}, ...(res.plan || []).map((l) => el("li", {text: l}))));
+  const poll = async () => {
+    const id = cmp.job, job = await api("GET", "/api/skill-compare/" + id);
+    if (id !== cmp.job) return;
+    if (job.state === "running") { $("#cmp-status").textContent = (job.phase || "Working") + "… " + job.seconds + "s"; cmp.timer = setTimeout(poll, 1500); return; }
+    cmpStop(); cmpBtn("#cmp-stop", false);
+    if (job.state !== "done") { $("#cmp-status").textContent = ""; $("#cmp-err").textContent = job.error || "The test was " + job.state + "."; return; }
+    cmp.result = job; cmpPaint();
+  };
+  cmp.timer = setTimeout(poll, 1000);
+});
+$("#cmp-stop").addEventListener("click", () => { if (cmp.job) api("DELETE", "/api/adapt/" + cmp.job); });
+function cmpPaint() {   // A and B side by side, the scores and the judge text; which one is new only after "Show"
+  const job = cmp.result, rec = job.record, sum = rec.summary;
+  $("#cmp-status").textContent = "Done in " + job.seconds + "s. Judge: " + rec.judge + ". Saved to " + job.file + "." + (job.decision !== "undecided" ? " Decision: " + job.decision + "." : "");
+  const out = (text) => { const b = el("div", {class: "md", style: "max-height:320px; overflow:auto"}); b.innerHTML = mdRender(text || ""); return b; };
+  const who = (r, label) => cmp.shown ? " (" + r.labels[label] + ")" : "";
+  $("#cmp-out").replaceChildren(...rec.inputs.map((r) => el("details", {class: "pv", open: true},
+    el("summary", {text: r.id + (r.run ? " · run " + r.run : "") + " · " + r.model + " · winner: " + (r.winner || "unknown") + (r.winner && r.winner !== "TIE" ? who(r, r.winner) : "")}),
+    el("div", {style: "display:grid; grid-template-columns:1fr 1fr; gap:10px"}, ...["A", "B"].map((label) => el("div", {},
+      el("b", {text: label + who(r, label) + " · score " + ((r.totals || {})[label] ?? "?") + " (" + ((r.scores || {})[label] || []).join(", ") + ")"}), out((r.outputs || {})[label])))),
+    el("details", {}, el("summary", {class: "hint", text: "Judge text"}), out(r.judge_text)))),
+    ...(cmp.shown ? [el("div", {style: "margin-top:8px"}, el("b", {text: "The new version: " + sum.new_wins + " win(s), " + sum.old_wins + " loss(es), " + sum.ties + " tie(s). Score " + sum.new_total + " (new) vs " + sum.old_total + " (old)."}))] : []),
+    ...(rec.control ? [el("div", {class: rec.control.tie ? "hint" : "err", style: "margin-top:6px", text: "Negative control (" + rec.control.id + ", old vs old): " + (rec.control.tie ? "tie, the judge is reliable." : "winner " + (rec.control.winner || "unknown") + ": judge not reliable, do not trust these scores.")})] : []));
+  const open = job.decision === "undecided";
+  cmpBtn("#cmp-reveal", !cmp.shown); cmpBtn("#cmp-keep", cmp.shown && open); cmpBtn("#cmp-revert", cmp.shown && open);
+}
+$("#cmp-reveal").addEventListener("click", () => { cmp.shown = true; cmpPaint(); });
+async function cmpDecide(decision) {
+  const body = {decision};
+  if (decision === "revert") {
+    if (!confirm("Revert runs this command:\n\n" + cmp.result.revert + "\n\nIt puts back the files of the skill that git tracks, as they are at HEAD. Your changes to them are lost, and this cannot be undone. A new file stays. Run it?")) return;
+    body.confirm = true;
+  }
+  const res = await api("POST", "/api/skill-compare/" + cmp.job + "/decision", body);
+  if (!res.ok) { $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  cmp.result.decision = res.decision; cmpPaint();
+  banner("ok", decision === "revert" ? "Reverted " + cmp.ref + " to git HEAD." : "Kept the change to " + cmp.ref + ". The decision is in " + cmp.result.file + ".");
+  if (decision === "revert") { await load(); if ($("#skdlg").open && skcur && skcur.ref === cmp.ref) await openSkill(cmp.ref); }
+}
+$("#cmp-keep").addEventListener("click", () => cmpDecide("keep"));
+$("#cmp-revert").addEventListener("click", () => cmpDecide("revert"));
+$("#cmp-close").addEventListener("click", () => {
+  if (cmp.timer && !confirm("The test is running. Close and cancel it?")) return;
+  if (cmp.timer) { api("DELETE", "/api/adapt/" + cmp.job); cmpStop(); }
+  $("#skcmp").close();
 });
 $("#sk-delete").addEventListener("click", async () => {
   if (!confirm("Delete the folder of skill '" + skcur.ref + "'? This cannot be undone.")) return;
@@ -4678,7 +5060,8 @@ const hasSubs = (n) => canvas.id === "f-canvas" && nkind(n) === "agent" && !hasJ
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
-const agentJobs = (name) => (agentSpec(name) || {}).jobs || {};
+// The jobs a step can pick: those of the skills of the step (its type, its agent, its own), grouped by skill.
+const stepJobs = (n) => [...nodeSkills(n).keys()].map((ref) => [ref, skillJobs(ref)]).filter(([, js]) => js.length);
 const modelOf = (n) => n.model === undefined ? (agentSpec(n.agent) || {}).model : n.model;
 const isCouncil = (n) => Array.isArray(modelOf(n));
 // The tools of an agent: "write" (pencil), "read" (eye) or "" (text only: no icon).
@@ -4824,10 +5207,12 @@ function renderPalette() {
     d.append(el("summary", {class: "palh", text: t + " (" + items.length + ")"}), ...items);
     pal.append(d);
   };
-  // One blank Agent: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
-  const blank = item("Agent", {kind: "agent", name: "agent"});
+  // One blank Step: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
+  const blank = item("Step", {kind: "agent", name: "agent"});
   blank.querySelector("small").textContent = "Blank: set it up on the node";
   group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
+  // The agents of [agents.*]: dragging one makes a step that uses it.
+  group("Agents", (S.agents || []).map((a) => { const d = item(a.name, {kind: "agent", name: a.name}); d.querySelector("small").textContent = "A step that uses this agent"; return d; }));
   // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
@@ -5176,12 +5561,13 @@ function drawFlow() {
     if (k === "agent") {
       // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
       const tk = n.tools || toolsOf(n.agent), tip = sv("title", {});
-      tip.textContent = n.id + (n.agent !== "agent" ? " · preset " + n.agent : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
+      tip.textContent = n.id + (n.agent !== "agent" ? " · uses agent " + n.agent : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
       const tile = sv("g", {class: "ntile", transform: `translate(${n.x + 8},${n.y + 8})`}, tip, sv("rect", {width: 24, height: 24, rx: 6}));
       if (tk) tile.append(toolIcon(tk, 6.5, 6.5));
       else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
       g.append(tile);
       const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.id, 13); g.append(nmt);   // the id is the name
+      if (n.agent && n.agent !== "agent") { const ua = sv("text", {x: n.x + 4, y: n.y - 5, class: "sub"}); ua.textContent = trim("uses agent: " + n.agent, 26); g.append(ua); }
       if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
         const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
         if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
@@ -5390,7 +5776,7 @@ document.addEventListener("keydown", (e) => {
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
-const KIND_NAME = {start: "Start", agent: "Agent", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
+const KIND_NAME = {start: "Start", agent: "Step", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
 const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
 const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
 const FLOW_HINT = {
@@ -5407,6 +5793,63 @@ function chkRow(items, ticked) {
   }
   if (!items.length) box.append(el("span", {class: "hint", text: "(none for this service)"}));
   return {box, ticked: () => inputs.filter(([, c]) => c.checked).map(([i]) => i)};
+}
+
+// The task template (S10): Goal, Known, Constraints, Done when, Proof. Mirrors mush/flows/tasktemplate.py.
+const ttNames = () => (S.task_template || []).map((f) => f[0]);
+function ttParse(text) {
+  const names = ttNames(), out = Object.fromEntries(names.map((n) => [n, []])), alt = names.join("|");
+  const line = new RegExp("^\\s*[*_]*(" + alt + ")[*_]*\\s*:[*_]*\\s*(.*)$", "i"), head = new RegExp("^\\s*#{1,6}\\s+(" + alt + ")\\s*:?\\s*$", "i");
+  let cur = names[0];
+  for (let l of (text || "").split("\n")) {
+    const m = l.match(line) || l.match(head);
+    if (m) { cur = names.find((n) => n.toLowerCase() === m[1].toLowerCase()); l = m[2] || ""; }
+    out[cur].push(l);
+  }
+  return Object.fromEntries(names.map((n) => [n, out[n].join("\n").trim()]));
+}
+const ttRender = (f) => ttNames().filter((n) => (f[n] || "").trim()).map((n) => n + ": " + f[n].trim()).join("\n");
+const ttUsed = (text) => ttNames().slice(1).some((n) => ttParse(text)[n]);
+function ttNoDone(text) {
+  const v = (ttParse(text)["Done when"] || "").replace(/^[-*` \n]+|[-*` \n]+$/g, "").toLowerCase();
+  return !v || v === "none" || v === "none." || /^<[^>]*>$/.test(v);
+}
+const TT_WARN = "\"Done when\" is empty: write a check that can pass or fail. The run still starts, with a warning.";
+// The 5 fields of the template over a task textarea: they write the 5-part text into it. Free text stays the Goal.
+function taskTemplateParts(area, changed) {
+  const grid = el("div", {class: "tt-grid hidden"}), warn = el("div", {class: "hint", style: "color:#b54708"}), inputs = {};
+  const sync = () => { warn.textContent = (!grid.classList.contains("hidden") || ttUsed(area.value)) && ttNoDone(area.value) ? TT_WARN : ""; };
+  for (const [name, hint] of S.task_template || []) {
+    const f = el("textarea", {rows: name === "Goal" ? "2" : "1", placeholder: hint});
+    f.addEventListener("input", () => { area.value = ttRender(Object.fromEntries(Object.entries(inputs).map(([n, x]) => [n, x.value]))); sync(); if (changed) changed(); });
+    inputs[name] = f;
+    grid.append(el("label", {text: name}), f);
+  }
+  const toggle = el("button", {type: "button", class: "small"});
+  const show = (on) => {
+    if (on) { const v = ttParse(area.value); for (const n in inputs) inputs[n].value = v[n]; }
+    grid.classList.toggle("hidden", !on); area.classList.toggle("hidden", on);
+    toggle.textContent = on ? "Edit as free text" : "Task template (5 parts)"; sync();
+  };
+  toggle.addEventListener("click", () => show(grid.classList.contains("hidden")));
+  area.addEventListener("input", sync);
+  show(ttUsed(area.value));
+  return [toggle, grid, warn];
+}
+
+// The Skipped list at the end of a job report (S9). Mirrors prompts.skipped_list: null when there is none.
+function skippedList(text) {
+  const lines = (text || "").split("\n"), re = /^[*_`]*Skipped(?::[*_`]*|[*_`]+:)\s*(.*)$/;
+  let i = lines.length - 1;
+  while (i >= 0 && !re.test(lines[i].trim())) i--;
+  if (i < 0) return null;
+  const rest = lines[i].trim().match(re)[1].replace(/`/g, "").trim(), out = rest && !/^none\.?$/i.test(rest) ? [rest] : [];
+  for (const l of lines.slice(i + 1)) {
+    const m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+    if (!m) { if (l.trim()) break; continue; }
+    if (!/^none\.?$/i.test(m[1].trim())) out.push(m[1].trim());
+  }
+  return out;
 }
 
 // The task on the node: its type (the contract), a free task text with {{placeholders}}, the named inputs and
@@ -5509,7 +5952,7 @@ function taskFields(n) {
   drawSkills();
   return {
     typeParts: [el("label", {text: "Type (the contract: the reply format mush reads)"}), type, judgesBox],
-    taskParts: [el("label", {text: "Task"}), task, sugBox, chips, warn],
+    taskParts: [el("label", {text: "Task"}), ...taskTemplateParts(task, check), task, sugBox, chips, warn],
     inputParts: [el("label", {text: "Inputs"}), table,
       el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. A node is named by its id, as on the canvas. Each input reaches the agent between BEGIN and END lines, as data."})],
     skillParts: [el("label", {text: "Skills"}), skillBox, el("div", {class: "hint", text: "The type adds its method skill on its own. Add this node's skills here."})],
@@ -5560,7 +6003,7 @@ function openSettings(id, openTab) {
     // The model part: one Model select, or (Council on) a table of members and the council settings.
     const cur = {council: Array.isArray(n.model), merge: n.merge || "judge", judge: n.judge || "", jm: n.judge_model || "",
       min: n.min_ok === undefined ? "" : String(n.min_ok),
-      members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
+      members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: (n.jobs || [])[0] || ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
       s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "winner", text: "winner"}));
@@ -5579,11 +6022,25 @@ function openSettings(id, openTab) {
     };
     const area = el("div", {class: "fgroup wide"});
     const isWriter = () => ((S.agents.find((a) => a.name === sel.value) || {spec: {}}).spec || {}).tools === "write";
+    // A job is `skill#job`; a short `job` names the one job of that name in the skills of the step.
+    const jobFull = (v, flat) => { const hit = v && !v.includes("#") ? flat.filter((j) => j.name === v) : []; return hit.length === 1 ? hit[0].ref : v; };
     sel.addEventListener("change", () => {   // the lock depends on the agent's tools; a job the new agent lacks is cleared
-      const own = agentJobs(sel.value);
-      for (const m of cur.members) if (m.job && !(m.job in own)) m.job = "";
+      const flat = stepJobs({...n, agent: sel.value}).flatMap(([, js]) => js);
+      for (const m of cur.members) if (m.job && !flat.some((j) => j.ref === jobFull(m.job, flat))) m.job = "";
       draw();
     });
+    const jobSel = (m, groups) => {   // a select grouped by skill, and the `when` line of the chosen job under it
+      const flat = groups.flatMap(([, js]) => js), value = jobFull(m.job, flat);
+      const s = el("select", {}, el("option", {value: "", text: "—"}),
+        ...groups.map(([ref, js]) => el("optgroup", {label: ref}, ...js.map((j) => el("option", {value: j.ref, text: j.ref})))));
+      if (value && !flat.some((j) => j.ref === value)) s.append(el("option", {value, text: value + " (not found)"}));
+      s.value = value || "";
+      const when = el("div", {class: "hint"});
+      const show = () => { const j = flat.find((x) => x.ref === s.value); when.textContent = j && j.when ? "When: " + j.when : ""; };
+      s.addEventListener("change", () => { m.job = s.value; show(); });
+      show();
+      return el("div", {}, s, when);
+    };
     const draw = () => {
       area.replaceChildren();
       const cb = el("input", {type: "checkbox"}); cb.checked = cur.council;
@@ -5599,27 +6056,31 @@ function openSettings(id, openTab) {
       cb.disabled = locked;
       area.append(el("label", {class: "inline" + (locked ? " muted" : "")}, cb, "Council: several models take the same step"));
       if (locked) area.append(el("div", {class: "hint", text: "Not for a Read and write agent: only one writer may change the files, so this step always has one model."}));
+      const groups = stepJobs({...n, agent: sel.value});
+      const jobWarnings = () => (S.warnings || []).filter((w) => w.field === "jobs" && w.item === F.name && w.message.startsWith("node '" + n.id + "'"))
+        .map((w) => el("div", {class: "warn", text: "Warning: " + w.message}));
       if (!cur.council) {
-        area.append(el("label", {text: "Model"}), modelSel(cur.members[0].model, (v) => { cur.members[0].model = v; }));
+        area.append(el("label", {text: "Model"}), modelSel(cur.members[0].model, (v) => { cur.members[0].model = v; draw(); }));
+        if (cur.members[0].model && groups.length) area.append(el("label", {text: "Job (optional)"}), jobSel(cur.members[0], groups));
+        area.append(...jobWarnings());
         return;
       }
       if (isWriter()) area.append(el("div", {class: "hint", style: "color:var(--bad)", text: "A Read and write agent cannot be a council: only one writer changes files."}));
       area.append(el("label", {text: "Members"}));
-      const own = agentJobs(sel.value);
-      const jobItems = [["", "—"], ...Object.keys(own).map((id) => [id, id])];
       cur.members.forEach((m, i) => {
         const rm = el("button", {class: "small", type: "button", title: "Remove this member", text: "×"});
         rm.disabled = cur.members.length <= 2;
         rm.addEventListener("click", () => { cur.members.splice(i, 1); draw(); });
         area.append(el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:6px"},
           el("div", {style: "flex:1;min-width:0"}, modelSel(m.model, (v) => { m.model = v; })),
-          el("div", {style: "flex:1;min-width:0"}, plainSel(jobItems, m.job, (v) => { m.job = v; })), rm));
+          el("div", {style: "flex:1;min-width:0"}, jobSel(m, groups)), rm));
       });
       const add = el("button", {class: "small", type: "button", text: "+ Member"});
       add.disabled = cur.members.length >= 8;
       add.addEventListener("click", () => { cur.members.push({model: cur.members[cur.members.length - 1].model, job: ""}); draw(); });
-      area.append(add, el("div", {class: "hint", text: "Model and Job per member. The same model may repeat. A job adds a perspective of the agent to its prompt."}));
-      if (!Object.keys(own).length) area.append(el("div", {class: "hint", text: "This agent has no jobs. Add them on the Agents tab."}));
+      area.append(add, el("div", {class: "hint", text: "Model and Job per member. The same model may repeat. The text of the job goes into the member's prompt."}));
+      if (!groups.length) area.append(el("div", {class: "hint", text: "The skills of this agent have no jobs. Add a skill with jobs on the Agents tab."}));
+      area.append(...jobWarnings());
       const min = el("input", {type: "number", min: "1", max: String(cur.members.length), style: "width:80px", placeholder: "all"});
       min.value = cur.min;
       min.addEventListener("input", () => { cur.min = min.value; });
@@ -5682,7 +6143,7 @@ function openSettings(id, openTab) {
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return {...out, model: undefined};
-        return {...out, ...none, model: cur.members[0].model};
+        return {...out, ...none, model: cur.members[0].model, jobs: cur.members[0].job ? [cur.members[0].job] : undefined};
       }
       if (isWriter()) return "A Read and write agent cannot be a council: only one writer changes files.";
       if (cur.members.some((m) => !m.model)) return "Members: choose a model for every row.";
@@ -6276,8 +6737,9 @@ for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates
   if (saved !== null) d.open = saved === "1";
   d.addEventListener("toggle", () => localStorage.setItem("sec-" + d.dataset.key, d.open ? "1" : "0"));
 }
-for (const d of document.querySelectorAll("details.pv")) {  // open or closed, kept across reloads
-  d.open = localStorage.getItem("pv-" + d.dataset.key) === "1";
+for (const d of document.querySelectorAll("details.pv[data-key]")) {  // open or closed, kept across reloads; the HTML sets the first state
+  const kept = localStorage.getItem("pv-" + d.dataset.key);
+  if (kept !== null) d.open = kept === "1";
   d.addEventListener("toggle", () => localStorage.setItem("pv-" + d.dataset.key, d.open ? "1" : "0"));
 }
 
@@ -6494,6 +6956,12 @@ function renderFeed() {
   $("#act-old").classList.toggle("hidden", run.detailed);
   $("#act-title").textContent = run.task || run.id;
   $("#act-title").title = run.id;
+  const briefDone = run.brief && !ttNoDone(run.brief);
+  $("#act-task").replaceChildren(
+    ...(run.task && ttNoDone(run.task) && !briefDone ? [el("div", {class: "hint", style: "color:#b54708", text: "The task of this run has no \"Done when\": a check that can pass or fail."})] : []),
+    ...(run.brief ? [el("details", {class: "act-skipped"}, el("summary", {text: "Chat brief" + (run.brief_approved ? " (approved)" : " (not approved)")}),
+      run.brief && !briefDone ? el("div", {class: "hint", style: "color:#b54708", text: TT_WARN}) : "",
+      (() => { const b = el("div", {class: "md"}); b.innerHTML = mdRender(run.brief); return b; })())] : []));
   const outside = ACT.steps.filter((s) => s.outside).length;
   const tools = ACT.steps.filter((s) => s.kind === "tool").length;
   $("#act-sum").textContent = ACT.steps.length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
@@ -6516,7 +6984,8 @@ function renderFeed() {
       feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
           onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
         el("span", {class: "caret", text: folded ? "▸" : "▾"}), s.node || "run",
-        ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t}))));
+        ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t})),
+        ...(s.node_id && (run.skips || {})[s.node_id] ? [el("span", {class: "tag", text: "skipped: " + run.skips[s.node_id]})] : [])));
     }
     if (folded) continue;
     const drift = ACT.marks[String(s.n)] === "drift";
@@ -6589,7 +7058,12 @@ function renderMap() {
   const sel = ACT.steps.find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
   drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
-  for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+  const skips = ACT.run.skips || {};
+  for (const g of svg.querySelectorAll("g.node")) {
+    if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+    if (skips[g.dataset.id]) g.append(sv("title", {}, "skipped: " + skips[g.dataset.id]));
+  }
+  $("#act-skips").replaceChildren(...Object.entries(skips).map(([id, why]) => el("div", {text: "Skipped " + id + ": " + why})));
   const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
@@ -6680,6 +7154,12 @@ function renderStep() {
     ...(diffText ? [el("div", {class: "sect", text: "Change"}), el("pre", {}, ...diffText.split("\n").map((l) =>
       el("span", {class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "", text: l || " "})))] : []),
     ...(input && !diffText ? [el("div", {class: "sect", text: "Input"}), el("pre", {text: JSON.stringify(input, null, 2)})] : []),
+    ...(s.output && s.kind !== "tool" && skippedList(s.output) ? [(() => { const list = skippedList(s.output);
+      return el("div", {class: "act-skipped"}, el("strong", {text: "Skipped steps of the job"}),
+        list.length ? el("ul", {}, ...list.map((x) => el("li", {text: x}))) : el("span", {class: "hint", text: ": none"})); })()] : []),
+    ...(s.kind === "prompt" && jobRefs(s.output).length ? [el("div", {class: "act-kv"}, el("span", {text: "Job"}), el("span", {},
+      ...jobRefs(s.output).flatMap((r, i) => [i ? " · " : "", el("a", {href: "#skills", class: "mono", text: r, title: "Open the job on the Skills tab",
+        onclick: (e) => { e.preventDefault(); openJob(r); }})])))] : []),
     ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
       s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
     el("div", {class: "row", style: "margin-top:12px"},
@@ -6695,6 +7175,13 @@ function actResult(s) {
   if (!actMd[actMdKey(s)]) return el("pre", {text: s.output});
   const box = el("div", {class: "md"});
   box.innerHTML = mdRender(s.output);
+  if (s.kind === "prompt") {   // the reference line of a job under "## Your job" opens it on the Skills tab
+    const refs = new Set(jobRefs(s.output));
+    for (const p of box.querySelectorAll("p")) if (refs.has(p.textContent.trim())) {
+      const r = p.textContent.trim();
+      p.replaceChildren(el("a", {href: "#skills", class: "mono", text: r, title: "Open the job on the Skills tab", onclick: (e) => { e.preventDefault(); openJob(r); }}));
+    }
+  }
   return box;
 }
 function actShowBar(s) {

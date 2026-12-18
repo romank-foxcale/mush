@@ -18,7 +18,7 @@ def state(path: Path) -> dict[str, Any]:
     from mush.ui.adapt import ADAPT_WRITER, runnable
     from mush.ui.catalog import model_list, models_for, read_catalog, with_cursor_list, with_codex_list, with_claude_list
     from mush.ui.discovery import cached_claude_models, cached_codex_models, cached_cursor_models, login_status
-    from mush.ui.common import check, context, gate_warnings, skills_use
+    from mush.ui.common import check, context, gate_warnings, job_warnings, skills_use
     from mush.ui.forms import hook_users
     from mush.ui.gates import gate_state, gates_text
     from mush.ui.prompts import prompt_list, style_info
@@ -31,8 +31,7 @@ def state(path: Path) -> dict[str, Any]:
     out: dict[str, Any] = {"path": str(path), "project": project(path), "base": digest(raw), "problem": parsed.problem,
                            "errors": [] if parsed.problem else check(parsed.data, path.parent),
                            "warnings": [] if parsed.problem else [
-                               
-                               *gate_warnings(parsed.data)],
+                               *gate_warnings(parsed.data), *job_warnings(parsed.data, path.parent)],
                            "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
                            "models": [], "agents": [], "flows": [], "hooks": [], "style": {"values": {}, "info": {}, "comment": ""},
                            "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text),
@@ -104,8 +103,10 @@ def state(path: Path) -> dict[str, Any]:
     out['default_agents'] = prompts.defaults(Config(path, parsed.data))
     out['types'] = prompts.types()   # the node types: the contracts mush can parse
     out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
+    from mush.flows import tasktemplate
+    out['task_template'] = [list(f) for f in tasktemplate.FIELDS]   # S10: the 5 parts of a task, with their hints
     from mush.flows.system import SYSTEM
-    out['system_types'] = list(SYSTEM)   # note, triage, digest, learn: only in their own flows
+    out['system_types'] = list(SYSTEM)   # note, triage, digest, learn, skill-check: only in their own flows
     # an old agent's role -> [node type, judges]: Detach turns the agent's contract into the node's type
     out['role_types'] = {**{r: [t, None] for t, r in prompts.TYPES.items() if r},
                          'check': ['review', None], 'review': ['review', None],
@@ -117,6 +118,17 @@ def state(path: Path) -> dict[str, Any]:
                           **{f'{t}:pr': prompts.type_skills(t, None, True) for t in ('review',)}}
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
+    # the skill map (U4, U6): the part 1 check of each skill, and who uses each skill and job
+    from mush.ui.skills import check_view, skill_dir, skill_usage
+    usage = skill_usage(parsed.data, [(f["name"], f["spec"]) for f in out["flows"]], path.parent)
+    for item in out["skill_items"]:
+        folder = None if item.get("hidden_by") else skill_dir(item["ref"], path.parent)[0]
+        view = check_view(folder) if folder is not None else None
+        item["check"] = {"state": view["state"], "summary": view["summary"]} if view else None
+        used = usage.get(item["ref"], {"users": [], "jobs": {}})
+        item["used_by"] = used["users"]
+        for job in item["jobs"]:
+            job["used_by"] = used["jobs"].get(job["name"], [])
     return out
 
 

@@ -14,7 +14,6 @@ from copy import deepcopy
 
 from mush.agents import skills, strip_fence
 from mush.config import Config, agent_defaults, role_agent
-from mush.flows.graph import BUILTIN_JOBS
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
 
@@ -58,8 +57,17 @@ JUDGE_OF = {'propose': 'judge', 'investigate': 'judge', 'critique': 'plan-judge'
             'check': 'check-judge', 'review': 'review-judge', 'security': 'judge'}
 
 
-# the skill of what a judge judges: its method (the role file has only the contract)
-JUDGE_SKILL = {'proposals': 'judge-proposals', 'diagnoses': 'judge-diagnoses', 'security': 'security-review'}
+# the job a call of a role does when its caller gives none: its method, inline under `## Your job` (the role file
+# has the contract). The engine gives the critic and the reviewers their jobs itself.
+ROLE_JOB = {'planner': ('plan#interview', 'plan#steps'), 'draft': ('plan#steps',), 'assess': ('plan#risks',),
+            'investigate': ('debug#diagnose',), 'review': ('review#pr',), 'security': ('review#security',),
+            'judge': ('judge#proposals',), 'plan-judge': ('judge#critiques',), 'assess-judge': ('judge#risks',),
+            'check-judge': ('judge#findings',), 'review-judge': ('judge#findings',), 'skill-check': ('skill#check',),
+            'skill-compare': ('judge#compare',), 'skill-flow': ('skill#flow',),
+            'learn': ('learn#rules',)}   # digest and note: no job fits, their role files name the skill learn
+# what a judge of the `judge` role judges -> its job; the engine sets it on the agent (JOB) for the call
+JUDGE_JOB = {'proposals': 'judge#proposals', 'diagnoses': 'judge#diagnoses', 'security': 'judge#security'}
+JOB = '_job'  # set by the engine on the agent of a `judge` call: the JUDGE_JOB of what it judges (never saved)
 # a council's members -> what their judge judges
 JUDGES_OF = {'propose': 'proposals', 'investigate': 'diagnoses', 'security': 'security'}
 
@@ -70,12 +78,26 @@ def types() -> list[str]:
 
 
 def type_skills(kind: str, judges: str | None = None, pr: bool = False) -> list[str]:
-    """The skills a node type brings: its role file's front matter, and for a judge the skill of what it judges."""
-    role = type_role(kind, judges, pr)
-    path = ROLES / f'{role}.md'
-    names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
-    extra = JUDGE_SKILL.get(judges or 'proposals') if kind == 'judge' else None
-    return list(dict.fromkeys([*names, *([extra] if extra else [])]))
+    """The skills a node type brings: its role file's front matter."""
+    path = ROLES / f'{type_role(kind, judges, pr)}.md'
+    return re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
+
+
+def step_skills(node: dict, agents: dict, root: Path | None = None) -> list[str]:
+    """The skills a step has: those of its type (or of its agent's prompt, for a node with no type), of its agent
+    and its own. The jobs of the step are the jobs of these skills. `agents` has the built-in defaults."""
+    spec = agents.get(node.get('agent')) if isinstance(node.get('agent'), str) else None
+    spec = spec if isinstance(spec, dict) else {}
+    prompt = spec.get('prompt')
+    if node.get('type') in TYPES:
+        names = type_skills(node['type'], node.get('judges'))
+    elif isinstance(prompt, str) and (prompt.startswith('builtin:') or root is not None):
+        path = ROLES / f'{prompt[8:]}.md' if prompt.startswith('builtin:') else root / prompt
+        names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
+    else:
+        names = []
+    own = [s for src in (spec, node) if isinstance(src.get('skills'), list) for s in src['skills'] if isinstance(s, str)]
+    return list(dict.fromkeys([*names, *own]))
 
 
 def type_role(kind: str, judges: str | None = None, pr: bool = False) -> str:
@@ -101,6 +123,8 @@ HEADERS = {
     "assess-judge": r"VERDICT: (GO|GO-WITH-CONDITIONS|NO-GO)",
     "planner": r"QUESTIONS: [1-9]\d*|PLAN: READY",
     "digest": r"DIGEST: \d+",
+    "skill-check": r"FINDINGS: \d+",
+    "skill-compare": r"WINNER: (A|B|TIE)",
     "draft": r"PLAN: GROUP (NC|C)",
     "critique": r"CRITIQUE: (AGREE|CHANGES [1-9]\d*)",
     "plan-judge": r"PLAN: (KEPT|MERGED|REJECTED)",
@@ -127,11 +151,25 @@ def role_text(role: str, config: Config | None = None, extra: tuple[str, ...] = 
     return "\n\n".join(part for part in (body, skills.marker(names)) if part)
 
 
+def role_jobs(role: str, config: Config | None = None) -> tuple[str, ...]:
+    """The jobs of a call of this role when its caller gives none (ROLE_JOB); a judge's agent may name its own."""
+    agent = config.agents.get(role_agent(config.agents, role)) if config is not None else None
+    if role == 'judge' and isinstance(agent, dict) and agent.get(JOB):
+        return (agent[JOB],)
+    return ROLE_JOB.get(role, ())
+
+
 def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##",
-          config: Config | None = None, skills_extra: tuple[str, ...] = ()) -> str:
+          config: Config | None = None, skills_extra: tuple[str, ...] = (), jobs: tuple[str, ...] | None = None) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
-    inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
+    inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line. The jobs (default: those of the
+    role) come last under `## Your job`, unless a section has that title; their skills join the skills marker."""
     from mush.config import LIMITS
+    jobs = role_jobs(role, config) if jobs is None else jobs
+    if jobs and not any(title == "Your job" for title, _ in sections):
+        root = config.root if config is not None else None
+        sections = [*sections, ("Your job", "\n\n".join(skills.job_text(j, root) for j in jobs))]
+        skills_extra = (*skills_extra, *(j.rpartition("#")[0] for j in jobs))
     seconds, cap = config.limits(role) if config is not None else LIMITS["read"]
     limits = (f"{'#' if heading == '#' else '##'} Limits\n\nThis call has at most {cap} tool calls and "
               f"{seconds} seconds. Plan your work to finish inside them; "
@@ -182,6 +220,45 @@ def section(text: str, title: str) -> str:
     """The body of `## <title>` (up to the next `## ` heading), or ''."""
     match = re.search(rf"^## {re.escape(title)}[ \t]*\n(.*?)(?=^## |\Z)", clean(text), re.M | re.S)
     return match.group(1).strip() if match else ""
+
+
+SKIPPED = re.compile(r"^[*_`]*Skipped(?::[*_`]*|[*_`]+:)\s*(.*)$")
+ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+
+
+def skipped_list(text: str) -> list[str] | None:
+    """The `Skipped:` list at the end of a job report (S9): the steps the agent did not do, with the reason.
+    `Skipped: none` is []; a reply with no `Skipped:` line is None. The last `Skipped:` line counts."""
+    lines = clean(text or "").splitlines()
+    start = next((n for n in range(len(lines) - 1, -1, -1) if SKIPPED.match(lines[n].strip())), None)
+    if start is None:
+        return None
+    rest = SKIPPED.match(lines[start].strip()).group(1).strip().rstrip("`").strip()
+    found = [] if not rest or rest.lower().rstrip(".") == "none" else [rest]
+    for line in lines[start + 1:]:
+        item = ITEM.match(line)
+        if not item:
+            if line.strip():
+                break
+            continue
+        if item.group(1).strip().lower().rstrip(".") != "none":
+            found.append(item.group(1).strip())
+    return found
+
+
+def with_skipped(result: dict) -> dict:
+    """The step output keeps the `Skipped:` lists of its replies as `skipped_steps` (a council reply: "<agent>: ...")."""
+    found: list[str] = []
+    seen = False
+    texts = [("", v) for v in result.values() if isinstance(v, str)]
+    texts += [(f"{r.get('agent')}: ", r.get("text")) for r in result.get("replies") or []   # a solo reply is the text
+              if isinstance(r, dict) and r.get("text") not in result.values()]
+    for prefix, text in texts:
+        items = skipped_list(text) if isinstance(text, str) else None
+        if items is not None:
+            seen = True
+            found += [prefix + i for i in items if prefix + i not in found]
+    return {**result, "skipped_steps": found} if seen else result
 
 
 def lines_with(text: str, prefix: str) -> list[str]:

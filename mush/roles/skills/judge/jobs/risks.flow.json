@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Change, risk assessments", "detail": "The planned change, the anonymous risk assessments and the notes."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Check the evidence"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Merge the same failure"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Keep the scores honest"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Re-rank by severity"},
+    {"id": "d1", "kind": "decision", "step": 5, "label": "Which verdict?", "detail": "GO, GO WITH CONDITIONS or NO-GO, by the confirmed risks, their mitigations and checks."},
+    {"id": "e1", "kind": "end", "label": "Report: verdict + register", "detail": "The verdict line, the ranked register, the spikes and the refuted risks with evidence, then the Skipped: list. No risk holds: GO with an empty register."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "d1"],
+    ["d1", "e1", "go / conditions / no-go"]
+  ]
+}

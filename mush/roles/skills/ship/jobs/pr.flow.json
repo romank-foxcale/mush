@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, task, gate result", "detail": "The diff against the base, the task or cards, the gate result and the commits."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Pin the diff"},
+    {"id": "d2", "kind": "decision", "step": 2, "label": "Fresh evidence?"},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Not ready", "detail": "No gate result for this head. Report what is missing and the command that gives the evidence."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Write the title"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Write the body"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Add the smallest visual"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Door + blast radius"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Evidence before/after"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Check text vs diff"},
+    {"id": "d3", "kind": "decision", "label": "Task allows opening?", "detail": "Open the pull request only when the task of the step allows it."},
+    {"id": "x1", "kind": "step", "side": true, "label": "Open it, ready", "detail": "Use the tool of the repo (gh pr create), ready, not draft. Opening does not start a babysit."},
+    {"id": "e1", "kind": "end", "label": "Report: title + body", "detail": "The title, the body, Opened or not opened, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "d2"],
+    ["d2", "s3", "yes"],
+    ["d2", "f1", "no"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "s7"],
+    ["s7", "s8"],
+    ["s8", "d3"],
+    ["d3", "x1", "yes"],
+    ["d3", "e1", "no"],
+    ["x1", "e1"]
+  ]
+}

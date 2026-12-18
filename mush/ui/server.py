@@ -214,6 +214,12 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     return self.reply(*storage_api.set_rules(path, parts[2], payload, dry))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "skill-compare"] and len(parts) <= 4:   # the blind test (U10)
+                from mush.ui.skills import compare_api
+                payload = self.body(method)
+                if payload is None:
+                    return
+                return self.reply(*compare_api(method, parts[2:], payload, query.get("ref", [""])[0], path))
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
@@ -314,6 +320,18 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "skill", "new"] and method == "POST":
             payload = self.body(method)
             return None if payload is None else self.reply(*skill_new(path, payload))
+        if parts == ["api", "skill", "check"] and method == "POST":   # part 1 on the draft, before Save (U5)
+            from mush.ui.skills import skill_check_draft
+            payload = self.body(method)
+            return None if payload is None else self.reply(*skill_check_draft(ref, base, payload))
+        if parts == ["api", "skill", "review"] and method == "POST":   # part 2: the agent review (U4)
+            from mush.ui.skills import review_start
+            payload = self.body(method)
+            return None if payload is None else self.reply(*review_start(path, payload))
+        if parts == ["api", "skill", "flow"] and method == "POST":   # Draw flow: the job skill#flow writes a flow file
+            from mush.ui.skills import flow_start
+            payload = self.body(method)
+            return None if payload is None else self.reply(*flow_start(path, payload))
         if parts != ["api", "skill"] or method not in ("GET", "PUT", "DELETE"):
             return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
         if method == "GET":

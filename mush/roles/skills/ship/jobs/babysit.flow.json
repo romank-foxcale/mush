@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Open PR + review record", "detail": "The pull request number, its branch and the review record."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Read the state once"},
+    {"id": "d2", "kind": "decision", "step": 2, "label": "Conflict with base?"},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Blocked: conflict", "detail": "Report each conflicting file and the branch that needs the rebase. Do not resolve it unless the task allows a rebase."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Fix, disprove or ask"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Fix red checks"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Grade review freshness"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Compare text vs commits"},
+    {"id": "d7", "kind": "decision", "step": 7, "label": "Pushed or blocked?"},
+    {"id": "e1", "kind": "end", "label": "Report: merge-ready", "detail": "No blocker left. Report the state, the evidence and the one action for the person. Never merge."},
+    {"id": "f2", "kind": "fail", "side": true, "label": "Blocked: waits on person", "detail": "An ask thread, a STALE review, a check you cannot fix in this diff, or an approval. Report it and stop."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "d2"],
+    ["d2", "f1", "yes"],
+    ["d2", "s3", "no"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "d7"],
+    ["d7", "s1", "pushed"],
+    ["d7", "e1", "clean"],
+    ["d7", "f2", "blocker"]
+  ]
+}

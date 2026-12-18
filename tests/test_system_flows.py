@@ -10,25 +10,39 @@ from mush.flows import graph, prompts, system
 from mush.workspace import Workspace
 
 
-def test_the_four_system_flows_are_valid_built_ins_with_fetch_agent_approve_and_save():
+def test_the_system_flows_are_valid_built_ins_with_fetch_agent_approve_and_save():
     for name in system.SYSTEM:
         flow = system.definition(Config(None, {}), name)
         assert graph.flow_problems(flow, agent_defaults({})) == [], name
         assert system.agent_node(Config(None, {}), name)["type"] == name
-        assert "memory log" in system.steps(Config(None, {}), name, "memory")
         assert any(n.get("approve") for n in flow["nodes"]), name
+        if name != "skill-check":   # the skill check keeps nothing: the person reads the findings
+            assert "memory log" in system.steps(Config(None, {}), name, "memory")
+
+
+def test_the_skill_check_flow_is_script_agent_approve_and_picks_the_check_job():
+    config = Config(None, {})
+    flow = system.definition(config, "skill-check")
+    kinds = [graph.kind(n) for n in flow["nodes"]]
+    assert kinds == ["start", "connect", "agent", "approve", "end"]
+    assert system.steps(config, "skill-check", "skills") == ["skill files", "script check"]
+    assert not system.steps(config, "skill-check", "memory")
+    assert system.agent_node(config, "skill-check")["jobs"] == ["skill#check"]
+    text = system.prompt(config, "skill-check", [("Skill", "x")])
+    assert "## Your job\n\nskill#check\n\n## Goal" in text
+    assert prompts.from_header("skill-check", "Read.\nFINDINGS: 2\n### a") == "FINDINGS: 2\n### a"
 
 
 def test_a_customized_learn_flow_changes_the_prompt_model_and_style():
     flow = system.definition(Config(None, {}), "learn")
     node = next(n for n in flow["nodes"] if n.get("type") == "learn")
     node.update({"task": "Only keep comments about {{comments}} security.", "role": "A strict editor.",
-                 "skills": ["review-bar"], "model": "m2", "style": "user"})
+                 "skills": ["review"], "model": "m2", "style": "user"})
     config = Config(None, {"models": {"m1": {"cli": "claude"}, "m2": {"cli": "codex"}}, "flows": {"learn": flow}})
     text = system.prompt(config, "learn", [("Comments", "BEGIN COMMENT\nx\nEND COMMENT")])
     assert text.startswith(prompts.role_text("learn").splitlines()[0])   # the contract of the type stays first
     assert "## Your role\n\nA strict editor." in text and "Only keep comments about `COMMENTS` (above) security." in text
-    assert "review-bar" in text.split("---")[0]   # the node's skill is named in the skills line
+    assert "review" in text.split("---")[0].split("[[mush-skills: ")[1]   # the node's skill is named in the skills line
     assert system.model(config, "learn", "judge") == "m2"
     assert system.style(config, "learn") == "to_user"
 

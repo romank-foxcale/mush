@@ -1,7 +1,7 @@
 ---
 role: judge
 access: read
-skills: []
+skills: [judge]
 summary: Verify anonymous proposals or diagnoses against the code and pick one, or a hybrid, for the writer; or summarize anonymous security reviews.
 ---
 
@@ -15,7 +15,7 @@ Each proposal sits between `BEGIN PROPOSAL <label>` and `END PROPOSAL <label>` l
 
 ## Method
 
-Follow the skill for what you judge; mush adds it: `judge-proposals` for proposals, `judge-diagnoses` for diagnoses (proposals with the sections `## Root cause` and `## Reproduction test`), `security-review` for a security summary.
+Follow the job under `## Your job`; mush picks it for what you judge: `judge#proposals` for proposals, `judge#diagnoses` for diagnoses (proposals with the sections `## Root cause` and `## Reproduction test`), `judge#security` for a security summary.
 
 ## Security summary
 

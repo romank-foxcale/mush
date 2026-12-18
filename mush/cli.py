@@ -38,6 +38,8 @@ VERBS = {
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
     "poll": ("poll a flow trigger once; no daemon", "graph"),
+    "skills": ("`check <ref>`: the script check of a skill (no model); --review adds the agent review. "
+               "`compare <ref>`: the blind test of a skill change on saved steps (old = git HEAD)", "skills"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -75,6 +77,16 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--yes", action="store_true", help="write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
+        if verb == "skills":
+            sub.add_argument("--review", action="store_true",
+                             help="also run the agent review (the skill-check flow, one model call); it never edits")
+            sub.add_argument("--runs", help="compare: the saved steps to test, <run-id>/<step>,... (default: the newest 5)")
+            sub.add_argument("--model", help="compare: the model of [models] for both versions (default: the step's own)")
+            sub.add_argument("--runs-per-input", type=int, default=2, metavar="K",
+                             help="compare: run each version K times per step, each run judged (default: 2)")
+            sub.add_argument("--yes", action="store_true", help="compare: do not ask keep or revert; record 'undecided'")
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                             help="compare: list the steps and the calls; no model call")
         if verb in ("clean", "storage"):
             sub.add_argument("--yes", action="store_true", help="remove without asking")
         if verb == "pr":
@@ -434,6 +446,149 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     return 0
 
 
+def skills_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush skills check <ref> [--review]`: part 1 of the skill check prints the problems; the exit code is 1 when
+    there is an error. `--review` runs the system flow `skill-check`: its agent step reviews the skill with the
+    `skill#check` job and the part 1 result, and the reply is shown for the person to decide (Approve)."""
+    from mush import skillcheck
+
+    if len(args.args) == 2 and args.args[0] == "compare":
+        return compare_command(config, args)
+    if len(args.args) != 2 or args.args[0] != "check":
+        print("usage: mush skills check <ref> [--review]  (ref: name, project:name, global:path or a folder)\n"
+              "       mush skills compare <ref> [--runs <run-id>/<step>,...] [--runs-per-input K] [--model <name>] [--yes] "
+              "[--dry-run]",
+              file=sys.stderr)
+        return 2
+    ref = args.args[1]
+    folder = skillcheck.folder_of(ref, config.root)
+    if folder is None:
+        print(f"no skill '{ref}': give a name, project:name, global:path or a folder with a SKILL.md", file=sys.stderr)
+        return 1
+    problems = skillcheck.check(folder)
+    for problem in problems:
+        print(problem)
+    print(f"{ref}: {skillcheck.summary(problems)}")
+    code = 1 if skillcheck.errors(problems) else 0
+    if not args.review:
+        return code
+    from mush.agents import Access, Request
+    from mush.flows import system
+    agent = system.model(config, "skill-check", "helper", "judge")   # the flow's agent node, else the defaults
+    if config.root is None or agent is None:
+        print("the agent review needs a workspace with a model: run `mush init` and add one to [models]", file=sys.stderr)
+        return code or 1
+    if args.dry_run:
+        print(f"would ask {agent} to review the skill; nothing is written")
+        return code
+    runtime = flows.real_runtime(workspace.Workspace(config.root, config), say=lambda s: print(s, file=sys.stderr))
+
+    def call(prompt: str) -> str:
+        reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=config.limits("skill-check")[0],
+                                            style=system.style(config, "skill-check")))
+        if not reply.ok:
+            raise ValueError(f"the review call failed: {reply.error[:300]}")
+        return reply.text
+
+    try:
+        print("\n" + skillcheck.review(config, folder, problems, call))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return code or 1
+    return code
+
+
+def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush skills compare <ref>`: the blind test of a skill change (mush/skilltest.py). The old version is the
+    skill at git HEAD, the new one the working tree. Both outputs, the scores, then which one is new; then keep or
+    revert. Revert runs `git checkout HEAD -- <folder>` only after the person types yes to that command."""
+    import tempfile
+    from mush import skilltest
+    from mush.agents import Access, Request, skills
+
+    ref = args.args[1]
+    folder = skills.locate(ref, config.root)
+    if config.root is None or folder is None:
+        print(f"no skill '{ref}' here: give a name, project:name or global:path" if config.root else
+              f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    ids = [x.strip() for x in (args.runs or "").split(",") if x.strip()]
+    k = getattr(args, "runs_per_input", skilltest.RUNS)
+    if k < 1:
+        print("--runs-per-input: at least 1", file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix="mush-skill-old-") as tmp:
+        try:
+            v = skilltest.versions(folder, Path(tmp))
+            steps = skilltest.pick(config.root, ref, ids)
+            lines = skilltest.plan(config, ref, steps, args.model, k)
+        except skilltest.CompareError as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(f"blind test of {ref}: old = {v.rel} at {v.head[:10]}, new = the working tree")
+        for line in lines:
+            print(f"  {line}")
+        if args.dry_run:
+            print("dry run: no model call, nothing written")
+            return 0
+        runtime = flows.real_runtime(workspace.Workspace(config.root, config), say=lambda s: print(s, file=sys.stderr))
+
+        def call(model: str, prompt: str) -> str:
+            reply = runtime.call(model, Request(prompt, None, Access.TEXT, timeout=config.limits(skilltest.ROLE)[0]))
+            if not reply.ok:
+                raise skilltest.CompareError(f"the call to {model} failed: {reply.error[:300]}")
+            return reply.text
+
+        try:
+            record = skilltest.run(config, ref, steps, v, call, args.model, say=lambda s: print(s, file=sys.stderr),
+                                   runs=k)
+        except skilltest.CompareError as error:
+            print(error, file=sys.stderr)
+            return 1
+        for r in record["inputs"]:
+            print(f"\n=== {r['id']}{' run ' + str(r['run']) if k > 1 else ''} ({r['model']}) ===")
+            for label in "AB":
+                print(f"\n--- output {label} ---\n{r['outputs'][label].strip()}")
+            print(f"\n--- judge ---\n{r['judge_text']}")
+            print(f"\nscores: A {r['totals'].get('A', '?')}/10, B {r['totals'].get('B', '?')}/10; winner: {r['winner'] or '?'}")
+        print("\n=== which one is new ===")
+        for r in record["inputs"]:
+            new = next(label for label, who in r["labels"].items() if who == "new")
+            print(f"{r['id']}{' run ' + str(r['run']) if k > 1 else ''}: {new} is the new version (judge: {'new wins' if r['new_won'] == 'yes' else 'old wins' if r['new_won'] == 'no' else r['new_won']})")
+        s = record["summary"]
+        print(f"new: {s['new_wins']} win(s), {s['new_total']} points; old: {s['old_wins']} win(s), {s['old_total']} points; "
+              f"ties: {s['ties']}")
+        control = record.get("control")
+        if control:
+            print(f"negative control ({control['id']}, old vs old): " +
+                  ("tie, the judge is reliable" if control["tie"] else
+                   f"winner {control['winner'] or '?'}: judge not reliable, do not trust the scores above"))
+        path = skilltest.save(config.root, record)
+        command = " ".join(v.revert)
+        decision = "undecided"
+        if not args.yes and sys.stdin is not None and sys.stdin.isatty():
+            answer = flows.terminal_ask("Keep the new version or revert it? Type keep, revert, or press Enter to decide later.")
+            if answer == "keep":
+                decision = "keep"
+            elif answer == "revert":
+                print(f"This runs: {command}\nIt puts back the HEAD version of the files git tracks in {v.rel}. "
+                      "Your changes to them are lost; this cannot be undone.")
+                if flows.terminal_confirm("Revert?"):
+                    try:
+                        skilltest.revert(v)
+                    except skilltest.CompareError as error:
+                        print(error, file=sys.stderr)
+                        skilltest.decide(path, decision)
+                        return 1
+                    decision = "revert"
+                    print(f"reverted {v.rel}")
+        skilltest.decide(path, decision)
+        print(f"recorded {path.relative_to(config.root).as_posix()} (decision: {decision})")
+        if decision == "undecided":
+            print(f"to revert later: {command}")
+    return 0
+
+
 def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
     from mush import napkin
 
@@ -772,6 +927,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return status_command(config, args)
     if args.verb == "napkin":
         return napkin_command(config, args)
+    if args.verb == "skills":
+        return skills_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2

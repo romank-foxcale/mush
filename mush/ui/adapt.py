@@ -28,7 +28,8 @@ ADAPT_PROMPT = ("Write one SKILL.md for this project from the content below. Rep
                 "matter first. If a name is given use it.")
 
 
-ADAPT_WRITER = "writing-skills-from-sources"  # the default writing skill (a mush built-in)
+ADAPT_WRITER = "skill"  # the default writing skill (a mush built-in); its job ADAPT_JOB goes inline
+ADAPT_JOB = "from-source"
 
 
 ADAPT_LOCK = threading.Lock()
@@ -298,6 +299,9 @@ def adapt_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any
     if folder is None:
         return skill_reply(422, f"skill: no skill '{ref}'")
     skill_text = read_small(folder / "SKILL.md") or ""
+    if (folder / "jobs" / f"{ADAPT_JOB}.md").is_file():  # a writing skill with jobs: its method is that job
+        from mush.agents import skills
+        skill_text += f"\n\n## Your job\n\n{skills.job_text(f'{ref}#{ADAPT_JOB}', base)}"
     job, why = new_job("adapt", url, spec["model"])
     if job is None:
         return skill_reply(409, why)
@@ -310,7 +314,7 @@ def adapt_view(job: dict[str, Any]) -> dict[str, Any]:
     seconds = int((job.get("end") or time.time()) - job["start"])
     out: dict[str, Any] = {"ok": True, "errors": [], "id": job["id"], "state": job["state"], "seconds": seconds,
                            "url": job["url"], "model": job["model"]}
-    for key in ("text", "error", "name", "phase", "partial", "draft", "kind"):
+    for key in ("text", "error", "name", "phase", "partial", "draft", "kind", "file"):
         if key in job:
             out[key] = job[key]
     return out

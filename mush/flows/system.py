@@ -1,7 +1,7 @@
-"""The system flows: note, triage, digest and learn.
+"""The system flows: note, triage, digest, learn and skill-check.
 
 Each one is a built-in flow (`mush/flows/builtin/<name>.toml`) that a workspace can customize like build or fix. Its
-command (`mush note`, `mush next`, `mush sessions`, `mush learn`) runs the steps: the fetch node says what is read,
+command (`mush note`, `mush next`, `mush sessions`, `mush learn`, `mush skills check --review`) runs the steps: the fetch node says what is read,
 the agent node says how it is processed, and the save node says what is kept. The command fetches the data in code,
 then builds the agent's prompt from the node: its type (the contract), its task, its role line, its skills, its model
 and its reply style. So "how mush learns" is a flow the person can change.
@@ -16,7 +16,7 @@ from typing import Any
 
 from mush.config import Config
 
-SYSTEM = ("note", "triage", "digest", "learn")
+SYSTEM = ("note", "triage", "digest", "learn", "skill-check")
 
 
 def definition(config: Config, name: str) -> dict[str, Any]:
@@ -44,7 +44,8 @@ def steps(config: Config, name: str, kind: str) -> list[str]:
 
 
 def prompt(config: Config, name: str, sections: list[tuple[str, str]], **kw) -> str:
-    """The agent's prompt: the contract of the node's type, the input sections, then the node's role line and task."""
+    """The agent's prompt: the contract of the node's type, the input sections, then the node's role line and task.
+    The node's `jobs` replace the jobs of its role."""
     from mush.flows import prompts
     node = agent_node(config, name)
     role = node.get("type") if node.get("type") in SYSTEM else name
@@ -56,7 +57,8 @@ def prompt(config: Config, name: str, sections: list[tuple[str, str]], **kw) -> 
         filled = inputs.PLACEHOLDER.sub(lambda m: f"`{inputs.label(m.group(1))}` (above)", node["task"])
         extra.append(("Your task", filled.strip()))
     skills = tuple(node.get("skills") or ())
-    return prompts.build(role, [*sections, *extra], config=config, skills_extra=skills, **kw)
+    jobs = tuple(j for j in node.get("jobs") or () if j) or None
+    return prompts.build(role, [*sections, *extra], config=config, skills_extra=skills, jobs=jobs, **kw)
 
 
 def model(config: Config, name: str, *fallback: str) -> str | None:

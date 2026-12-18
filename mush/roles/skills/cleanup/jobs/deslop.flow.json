@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Finished diff"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Pin the hunks"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Comments vs keep-list"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Surprise = refactor target"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check suppressions"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Remove code slop"},
+    {"id": "d6", "kind": "decision", "step": 6, "label": "Tests still pass?"},
+    {"id": "d1", "kind": "decision", "label": "Anything removed?"},
+    {"id": "e1", "kind": "end", "label": "Report: removals + targets", "detail": "The counts, the kept comments with their letter, the refactor targets, the bugs seen and the tests, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "The diff has no slop. Change nothing."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "d6"],
+    ["d6", "s5", "no: undo edit"],
+    ["d6", "d1", "yes"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

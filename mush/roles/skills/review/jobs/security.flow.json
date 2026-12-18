@@ -1,0 +1,23 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, mush flags", "detail": "The diff, the code it touches and the flags mush adds."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Keep named harms only", "detail": "Exposure, auth bypass, injection, data loss, denial of service, spend abuse. Not a breach: the user's own data to the user's model endpoint, policy concerns with no harm."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check the list of holes"},
+    {"id": "d3", "kind": "decision", "step": 3, "label": "Touches auth?"},
+    {"id": "x3", "kind": "step", "side": true, "label": "Check auth in depth", "detail": "Object ownership, role changes, list/detail/download paths, error pages, session rebinding."},
+    {"id": "d4", "kind": "decision", "step": 4, "label": "Can you trace it?", "detail": "An issue you cannot trace from input to sink in code you read is not a finding."},
+    {"id": "x4", "kind": "step", "side": true, "label": "Drop it: not a finding", "detail": "An untraced issue is a guess."},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Sweep for siblings"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Severity + confidence"},
+    {"id": "d2", "kind": "decision", "label": "Any finding?"},
+    {"id": "e1", "kind": "end", "label": "Report: severity + findings", "detail": "The highest severity, then one block per finding: path:line, issue, harm, trace, severity, confidence, siblings and fix, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "The diff adds no security issue: severity none, write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "d3"],
+    ["d3", "x3", "yes"], ["d3", "d4", "no"], ["x3", "d4"],
+    ["d4", "s5", "yes"], ["d4", "x4", "no"],
+    ["s5", "s6"], ["s6", "d2"], ["x4", "d2"],
+    ["d2", "e1", "yes"], ["d2", "e2", "no"]
+  ]
+}

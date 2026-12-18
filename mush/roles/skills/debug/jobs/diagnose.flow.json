@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Bug report + failing output"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Read the whole error"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Build the feedback loop"},
+    {"id": "d0", "kind": "decision", "label": "Red command found?", "detail": "One command that goes red on the exact symptom, the same verdict every run, fast, and runnable without a person. Without it, do not hypothesise."},
+    {"id": "f0", "kind": "fail", "side": true, "label": "No loop: say what is needed", "detail": "Report what you tried and what you need: access to the failing environment, a captured artifact, or permission for temporary instrumentation."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Minimise"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check what changed"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Find where it breaks"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Compare with what works"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Rank 3-5 hypotheses"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Probe: split the most"},
+    {"id": "d1", "kind": "decision", "label": "Hypotheses left?", "detail": "Stop when exactly one is confirmed by runtime evidence, or all are rejected."},
+    {"id": "s9", "kind": "step", "step": 9, "label": "Test at a correct seam"},
+    {"id": "s10", "kind": "step", "step": 10, "label": "Locate the fix + callers"},
+    {"id": "e1", "kind": "end", "label": "Report: cause, test, fix", "detail": "The red command, the root cause with the evidence chain, the hypotheses, the reproduction test, the fix location, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No root cause", "detail": "A guess is not a root cause. Report what you checked and the one fact that would settle it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "d0"], ["d0", "s3", "yes"], ["d0", "f0", "no"],
+    ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "s8"], ["s8", "d1"],
+    ["d1", "s9", "one confirmed"], ["d1", "f1", "none"], ["d1", "s8", "several"],
+    ["s9", "s10"], ["s10", "e1"]
+  ]
+}

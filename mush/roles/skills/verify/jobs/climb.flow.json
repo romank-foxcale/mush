@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Metric + target + workload"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Ground case and stop rule"},
+    {"id": "d0", "kind": "decision", "label": "Case shows the problem?", "detail": "Do not climb on a case without the problem. Fix the reproduction first."},
+    {"id": "f0", "kind": "fail", "side": true, "label": "No repro: fix it first"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Prove, then freeze harness"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Open the decision log"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Form one hypothesis"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "One change, keep or revert"},
+    {"id": "d2", "kind": "decision", "step": 7, "label": "Stop rule met?"},
+    {"id": "d1", "kind": "decision", "step": 6, "label": "Plateau?"},
+    {"id": "e1", "kind": "end", "label": "Report: baseline -> final", "detail": "Metric and stop rule, baseline to final with the delta, attempts kept and reverted, each kept change, the log path, the next idea, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: only costly ideas left", "detail": "The stop rule is not met. Never change the rule to meet it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d0"], ["d0", "s2", "yes"], ["d0", "f0", "no"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d2"],
+    ["d2", "e1", "yes"], ["d2", "d1", "no"],
+    ["d1", "s4", "next idea or pivot"], ["d1", "e2", "nothing worth it"]
+  ]
+}

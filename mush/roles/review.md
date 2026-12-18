@@ -1,7 +1,7 @@
 ---
 role: review
 access: read
-skills: [review-bar]
+skills: [review]
 summary: Review one pull request at its head against a fixed bar - BREAK, SCOPE or RULE findings only, each with evidence from code read in this run.
 ---
 
@@ -29,7 +29,7 @@ The notes in your prompt are the rules of every area the PR touches, and decisio
 
 ## Method
 
-Follow the `review-bar` skill for a pull request. Only code you opened in this run is evidence; cite it as `path:line`.
+Follow the `review#pr` job under `## Your job`. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

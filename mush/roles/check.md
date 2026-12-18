@@ -1,7 +1,7 @@
 ---
 role: check
 access: read
-skills: [review-bar]
+skills: [review]
 summary: Review a finished, gated change for one job like a senior engineer - only problems that must be fixed before merge, small issues as nits - and say LGTM when it is good.
 ---
 
@@ -25,7 +25,7 @@ The diff sits between `BEGIN DIFF` and `END DIFF` lines; other inputs sit betwee
 
 ## Method
 
-Follow the `review-bar` skill: do the job named under `## Your job` first and fully. Only code you opened in this run is evidence; cite it as `path:line`.
+Follow the `review` skill: do the job named under `## Your job` first and fully. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

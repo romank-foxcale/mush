@@ -69,6 +69,13 @@ ITEMS = [
          "What note, triage, digest and learn kept: a summary line each, so agents can find it later.",
          "the system flows (their save step)", "agents, mush storage find",
          '{"when":"2026-12-17T10:02:00","kind":"learn","summary":"2 rule note(s) from merged PR comments","notes":["notes/db/migrations.md"]}'),
+    Item("skill-tests", "memory", "Skill blind tests", [".mush/skill-tests/*/*.json"], "local", "JSON, one file per test",
+         "Each blind test of a skill change: the saved steps it ran on, which label was new, the judge's scores and "
+         "text, and the person's decision. Not the outputs.", "mush skills compare, the Compare button",
+         "people, the Skills page",
+         '{"skill":"project:demo","head":"9f2c...","inputs":[{"id":"20261216-1004-fix-1a2b/7","labels":{"A":"new",'
+         '"B":"old"},"scores":{"A":[2,2,1,2,2],"B":[2,1,1,1,2]},"winner":"A"}],"decision":"keep"}',
+         unit="file", rules=("keep_days",), defaults={"keep_days": 365}),
     Item("chat", "memory", "Chat", [".mush/runs/*/chat.md"], "local", "Markdown, secrets masked",
          "The chat that led to a run, so no decision is lost between the chat and the flow. Deleted with the run.",
          "mush build/fix/plan --chat <file>", "nodes with memory = [\"chat\"]", "## user\nAdd retry to uploads. Keep the 3 s limit.\n\n## assistant\n..."),
@@ -256,7 +263,7 @@ def plan(workspace: Workspace) -> list[Action]:
                 f = p / part
                 if f.exists() and _age_days(f) > days:
                     out.append(Action(item_id, "delete", str(f.relative_to(root)), size(f), f"older than {days} days"))
-    for item_id in ("prs", "gate-cache", "stamps"):
+    for item_id in ("prs", "gate-cache", "stamps", "skill-tests"):
         item = BY_ID[item_id]
         r = rules(item, data)
         if not r.get("keep_days"):

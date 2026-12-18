@@ -108,11 +108,22 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
         steps.append(step)
     data = _json(folder / "state.json") or {}
     marks = _json(folder / "marks.json") or {}
+    states = {k: v for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}
+    results = {k: v["result"] if isinstance(v.get("result"), dict) else {} for k, v in states.items()}
+    brief = folder / "brief.md"
     return 200, {"ok": True, "run": {"id": data.get("id", run_id), "flow": data.get("flow", ""), "task": data.get("task", ""),
                                      "status": data.get("status", ""), "reason": data.get("reason", ""),
                                      "started": data.get("started", ""), "detailed": (folder / "steps.jsonl").is_file(),
                                      "graph": data.get("graph") if isinstance(data.get("graph"), dict) else None,
-                                     "states": {k: v.get("status", "") for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}},
+                                     "states": {k: v.get("status", "") for k, v in states.items()},
+                                     # S9: why a step was skipped, and the steps of a job the agent did not do
+                                     "skips": {k: str(r.get("reason") or "no reason was recorded (an older run)")
+                                               for k, r in results.items() if r.get("skipped") or states[k].get("status") == "skipped"},
+                                     "skipped_steps": {k: r["skipped_steps"] for k, r in results.items()
+                                                       if isinstance(r.get("skipped_steps"), list)},
+                                     # S10: the chat brief the agents read (C18), and whether the person approved it
+                                     "brief": brief.read_text(encoding="utf-8", errors="replace") if brief.is_file() else "",
+                                     "brief_approved": (folder / "brief.approved").exists()},
                  "steps": [s for s in steps if s.get("n", 0) > since], "outputs": late,
                  "usage": usage(data, steps),
                  "last": max((s.get("n", 0) for s in steps), default=0),

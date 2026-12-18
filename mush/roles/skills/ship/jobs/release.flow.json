@@ -1,0 +1,33 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Commits since last release", "detail": "The commits and the diff since the last release, the changelog, the version files and the release rules of the repo."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Find the repo's rules"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "List every commit"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Group by user effect"},
+    {"id": "d1", "kind": "decision", "label": "User-visible changes?", "detail": "A merge, a version bump, a test or a fix to work in the same release has no user effect."},
+    {"id": "e2", "kind": "end", "side": true, "label": "No release needed", "detail": "No commit has a user-visible effect. Change nothing."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Write entries, user words"},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "Bump rule clear?"},
+    {"id": "x1", "kind": "step", "side": true, "label": "Propose bump to person", "detail": "The rule is not clear, or the bump is major: propose one with the reason. The person decides."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Add to changelog only"},
+    {"id": "d7", "kind": "decision", "step": 7, "label": "All commits covered?"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Write release notes"},
+    {"id": "e1", "kind": "end", "label": "Report: version + notes", "detail": "The version, the changelog entries, the release notes and the warnings, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "e2", "no"],
+    ["d1", "s4", "yes"],
+    ["s4", "d5"],
+    ["d5", "s6", "yes"],
+    ["d5", "x1", "no"],
+    ["x1", "s6"],
+    ["s6", "d7"],
+    ["d7", "s4", "no"],
+    ["d7", "s8", "yes"],
+    ["s8", "e1"]
+  ]
+}

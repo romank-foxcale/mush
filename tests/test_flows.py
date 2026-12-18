@@ -510,7 +510,7 @@ def test_the_interview_asks_the_person_and_passes_the_answers_back(space):
 
 
 def test_each_question_has_a_recommended_answer_and_yes_accepts_it_and_the_whole_frontier_is_asked(space):
-    """plan-steps (grilling): one round asks every open decision, each with a recommendation."""
+    """plan#interview (grilling): one round asks every open decision, each with a recommendation."""
     many = "QUESTIONS: 6\n" + "\n".join(f"Q{k}: T{k}: Question {k}?\nR{k}: Answer {k}" for k in range(1, 7))
 
     def planner(agent, request, n):

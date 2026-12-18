@@ -1,0 +1,16 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, code map", "detail": "The diff, the code and a code map when given."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List new functions"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Search by behaviour"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Compare each candidate"},
+    {"id": "d1", "kind": "decision", "label": "Any duplicate?"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Count callers and lines", "detail": "A new shared helper needs two real callers with path:line. Give the lines removed, added and saved."},
+    {"id": "e1", "kind": "end", "label": "Report: duplicates + fixes", "detail": "One finding per duplicate: the new code, the existing path:line, the fix and the line counts; near matches as nits; then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "Nothing is duplicated: write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "d1"],
+    ["d1", "s4", "yes"], ["d1", "e2", "no"], ["s4", "e1"]
+  ]
+}

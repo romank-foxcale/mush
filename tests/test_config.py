@@ -283,8 +283,7 @@ def agent_text(body: str, extra: str = "") -> str:
     ('model = "zz"\n', "", "agents.x.model: unknown model 'zz'"),
     ('model = "winner"\n', "", "\"winner\" is only for a Read and write agent"),
     ('tools = "write"\nmodel = ["a", "b"]\n', "", "has one model, or \"winner\""),
-    ('jobs = { "bad id" = "t" }\n', "", "job 'bad id'"),
-    ('jobs = { ok = " " }\n', "", "job 'ok': the text is empty"),
+    ('jobs = { ok = "t" }\n', "", "agents.x.jobs: 'jobs' is not an agent key any more: a job is a file jobs/<job>.md"),
 ])
 def test_agent_checks(body, extra, error):
     assert any(error in e for e in errors_of(agent_text(body, extra))), errors_of(agent_text(body, extra))
@@ -351,7 +350,7 @@ def test_repo_checks_protect_and_after_cycles():
 
 def test_a_flow_with_nodes_is_checked_and_a_flow_without_must_be_built_in():
     assert errors_of('[flows.mine]\ncouncil = true\n') == [
-        "flows.mine: unknown flow; flows are ['build', 'digest', 'fix', 'learn', 'note', 'plan', 'review', 'triage'], or a flow with `nodes`"]
+        "flows.mine: unknown flow; flows are ['build', 'digest', 'fix', 'learn', 'note', 'plan', 'review', 'skill-check', 'triage'], or a flow with `nodes`"]
     assert errors_of('[flows.build]\nsolo_model = "zz"\n') == ["flows.build.solo_model: unknown model 'zz'"]
 
 

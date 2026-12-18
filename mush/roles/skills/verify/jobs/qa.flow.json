@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "App + area + test plan"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Set the scope"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Start the app and check it"},
+    {"id": "d1", "kind": "decision", "label": "App ready?", "detail": "Ready means usable, not only that a process answers. Never drive an instance that the person uses."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Blocked: start error", "detail": "Report the exact start error and the charters only."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Write a charter each"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Set a probe budget"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Probe one at a time"},
+    {"id": "d2", "kind": "decision", "label": "Charters and budget left?", "detail": "A timeout, a refusal or a missing observation never counts as a pass."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Replay each failure"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Rate each failure"},
+    {"id": "e1", "kind": "end", "label": "Report: behaviours + failures", "detail": "Each behaviour passed, failed or blocked; each failure with severity, replay, expected, observed and evidence; the rules not covered; then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "d1"], ["d1", "s3", "yes"], ["d1", "f1", "no"],
+    ["s3", "s4"], ["s4", "s5"], ["s5", "d2"], ["d2", "s5", "yes: next probe"], ["d2", "s6", "no"],
+    ["s6", "s7"], ["s7", "e1"]
+  ]
+}

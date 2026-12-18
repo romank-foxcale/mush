@@ -1,0 +1,24 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Test + dependency to replace"},
+    {"id": "s1", "kind": "decision", "step": 1, "label": "Slow or external?"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Keep needed side effects"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Mirror the real structure"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Assert the real behaviour"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Keep test code out of prod"},
+    {"id": "d1", "kind": "decision", "label": "Setup bigger than test?", "detail": "When the mock setup grows bigger than the test, stop mocking."},
+    {"id": "x1", "kind": "end", "label": "Use real components", "side": true, "detail": "Do not mock: the dependency is neither slow nor external, or the mock setup is bigger than the test. Use an integration test with real components."},
+    {"id": "e1", "kind": "end", "label": "Report: mocks and why", "detail": "Each mocked dependency with the reason and what stays real, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2", "yes"],
+    ["s1", "x1", "no"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "d1"],
+    ["d1", "e1", "no"],
+    ["d1", "x1", "yes"]
+  ]
+}

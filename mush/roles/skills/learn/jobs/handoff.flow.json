@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Work so far + git state"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Stop at a safe boundary"},
+    {"id": "d1", "kind": "decision", "step": 2, "label": "Task allows a commit?"},
+    {"id": "c1", "kind": "step", "side": true, "label": "One wip: commit"},
+    {"id": "c2", "kind": "step", "label": "Name uncommitted files"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Active decisions"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Reversals, with reasons"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Open promises + marks"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Workspace as pointers"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Stamp and save"},
+    {"id": "e1", "kind": "end", "label": "Checkpoint, 20-30 lines", "detail": "Dated checkpoint with HEAD, decisions, reversals, open promises and workspace; where it is saved; the first action on resume; then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d1"], ["d1", "c1", "yes"], ["d1", "c2", "no"], ["c1", "s3"], ["c2", "s3"],
+    ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "e1"]
+  ]
+}

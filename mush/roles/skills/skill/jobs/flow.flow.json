@@ -1,0 +1,16 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "One job file + its steps"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Read the whole job"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Write the input node"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "One node per step"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Add the decisions in the text"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Add the loops"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Add the ends"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Shorten every label"},
+    {"id": "e1", "kind": "end", "label": "Reply: the flow JSON only", "detail": "The JSON of one flow file, with no sentence and no code fence around it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "e1"]
+  ]
+}

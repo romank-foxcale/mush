@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Question + its purpose"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Frame the question"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Name the expert terms"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Find primary sources"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Open and read each one"},
+    {"id": "d1", "kind": "decision", "label": "Sources answer it?"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Write cited findings"},
+    {"id": "d2", "kind": "decision", "step": 6, "label": "Can the step write?"},
+    {"id": "e1", "kind": "end", "label": "Findings file saved", "detail": "Answer, file path, terms, cited findings, disagreements, open questions, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Text + proposed path", "detail": "Return the file text and the path you propose."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No source answers it", "detail": "Say which source could answer it. Do not fill the gap from memory."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "d1"],
+    ["d1", "s5", "yes"], ["d1", "f1", "no"], ["s5", "d2"],
+    ["d2", "e1", "yes"], ["d2", "e2", "no"]
+  ]
+}

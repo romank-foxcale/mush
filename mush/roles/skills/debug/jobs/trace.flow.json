@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "An error deep in the stack"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Write the exact symptom"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the immediate cause"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Go up one caller"},
+    {"id": "d1", "kind": "decision", "label": "Caller made the value?", "detail": "A caller either passes the bad value on or creates it. Repeat one level at a time until a caller creates it."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Left the readable code", "detail": "The chain enters a library, the platform or an outside service: stop there and say so (see \"No root cause found\" in the skill)."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Name the origin"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Fix at the origin"},
+    {"id": "e1", "kind": "end", "label": "Report: chain + fix", "detail": "The chain from the symptom to the origin, each link with path:line, the fix at the origin, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "d1"],
+    ["d1", "s4", "yes"], ["d1", "s3", "no: next caller"], ["d1", "f1", "out of reach"],
+    ["s4", "s5"], ["s5", "e1"]
+  ]
+}

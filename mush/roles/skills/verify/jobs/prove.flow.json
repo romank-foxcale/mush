@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Claim + change + how to run"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Restate so it can fail"},
+    {"id": "d1", "kind": "decision", "label": "Can a result refute it?", "detail": "A claim such as \"the code is cleaner\" cannot fail. Ask for a claim with an observable and a threshold."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Ask for a claim that can fail"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Pick the real surface"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Capture the baseline"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Capture the treatment"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Compare raw artifacts"},
+    {"id": "d2", "kind": "decision", "step": 6, "label": "Which verdict?"},
+    {"id": "e1", "kind": "end", "label": "VERIFIED", "detail": "Differs in the claimed direction, past the threshold, no confound left. With the commit and the patch id."},
+    {"id": "e2", "kind": "end", "label": "NOT VERIFIED", "detail": "Unchanged, the wrong way, or under the threshold. Do not soften it."},
+    {"id": "e3", "kind": "end", "label": "INCONCLUSIVE", "detail": "No valid baseline or control, noise, a failed measurement, the wrong surface, or not run. Not done."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d1"], ["d1", "s2", "yes"], ["d1", "f1", "no"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d2"],
+    ["d2", "e1", "claim holds"], ["d2", "e2", "claim fails"], ["d2", "e3", "cannot tell"]
+  ]
+}

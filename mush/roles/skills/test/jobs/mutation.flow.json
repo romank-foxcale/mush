@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Change + its tests"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Mutate the production code"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the test that catches it"},
+    {"id": "d1", "kind": "decision", "label": "A test fails?", "detail": "When no test fails for a realistic mutation, add one (the first and honest jobs)."},
+    {"id": "x1", "kind": "step", "label": "Add a test", "side": true, "detail": "Add a test with the first and honest jobs."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Mark equivalent mutants"},
+    {"id": "e1", "kind": "end", "label": "Report: each mutation's fate", "detail": "Each mutation: caught by a test, equivalent with a reason, or a gap with the test added; then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "d1"],
+    ["d1", "s3", "yes"],
+    ["d1", "x1", "no"],
+    ["x1", "s2"],
+    ["s3", "e1"]
+  ]
+}

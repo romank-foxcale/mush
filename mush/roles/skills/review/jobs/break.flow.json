@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff + touched code", "detail": "The diff and the code it touches, not the task."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Follow callers and callees"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find crashes and data loss"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Look for security holes"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check dependencies and tests"},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "Touches a lens area?"},
+    {"id": "x5", "kind": "step", "side": true, "label": "Check the lens items", "detail": "Read the part of references/lenses.md for each area: performance, data migration, API contract, concurrency, state machine."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Sweep for siblings"},
+    {"id": "d1", "kind": "decision", "label": "Any finding?"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Check 4 regression classes"},
+    {"id": "d2", "kind": "decision", "label": "A class breaks?"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Rank + confidence"},
+    {"id": "e1", "kind": "end", "label": "Report: ranked findings", "detail": "One block per finding with its Rank line, the scenario, the quoted line, the evidence, the siblings and a one-line fix, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None + cleared", "detail": "Nothing breaks: write None and the cleared regression classes, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "d5"],
+    ["d5", "x5", "yes"], ["d5", "s6", "no"], ["x5", "s6"],
+    ["s6", "d1"], ["d1", "s8", "yes"], ["d1", "s7", "no"],
+    ["s7", "d2"], ["d2", "s8", "yes"], ["d2", "e2", "no"],
+    ["s8", "e1"]
+  ]
+}

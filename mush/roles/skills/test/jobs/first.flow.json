@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task or plan + code"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Agree the seams"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Red: write one failing test"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Watch it fail"},
+    {"id": "d1", "kind": "decision", "label": "Fails as expected?", "detail": "It fails, not errors, with the expected message. A test that passes at once tests behaviour that already exists: fix the test. An error: fix it and run again."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Green: least code to pass"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Watch it pass"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Refactor while green"},
+    {"id": "s7", "kind": "decision", "step": 7, "label": "Next behaviour left?"},
+    {"id": "e1", "kind": "end", "label": "Report: tests red -> green", "detail": "The seams, each test with its red failure message, the failures seen, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "s4", "yes"],
+    ["d1", "s2", "no: fix test"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "s7"],
+    ["s7", "s2", "yes: next slice"],
+    ["s7", "e1", "no"]
+  ]
+}

@@ -1,7 +1,7 @@
 ---
 role: plan-judge
 access: read
-skills: [judge-critiques]
+skills: [judge]
 summary: Check anonymous critiques of a plan against the code, keep the ones that hold, and write the one final plan for the writer.
 ---
 
@@ -15,7 +15,7 @@ The plan sits between `BEGIN PLAN` and `END PLAN` lines, each critique between `
 
 ## Method
 
-Follow the `judge-critiques` skill.
+Follow the `judge#critiques` job under `## Your job`.
 
 ## Output
 

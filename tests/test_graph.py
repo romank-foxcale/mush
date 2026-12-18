@@ -21,17 +21,12 @@ model = "m"
 prompt = "builtin:draft"
 [agents.critique]
 prompt = "builtin:critique"
-[agents.critique.jobs]
-task = "Does the plan do the task?"
-break = "How does the plan fail?"
 [agents.writer]
 prompt = "builtin:write"
 tools = "write"
 model = "winner"
 [agents.check]
 prompt = "builtin:check"
-[agents.check.jobs]
-break = "How does it break?"
 [agents.check-judge]
 prompt = "builtin:check-judge"
 [hooks.fmt]
@@ -66,7 +61,7 @@ def test_the_whole_build_graph_is_valid():
     nodes = START + (
         '  { id = "plan", agent = "draft", model = "b" },\n'
         '  { id = "big", if = "group == C" },\n'
-        '  { id = "crit", agent = "critique", model = ["a", "c"], jobs = ["task", "break"], merge = "all", solo = "skip" },\n'
+        '  { id = "crit", agent = "critique", model = ["a", "c"], jobs = ["critique", ""], merge = "all", solo = "skip" },\n'
         '  { id = "ok", approve = true },\n'
         '  { id = "w", agent = "writer", model = "a", gate = true, after = ["fmt"], loop = 3 },\n'
         '  { id = "rev", agent = "check", model = ["b", "b", "c"], jobs = ["break", "", ""], min_ok = 2, '
@@ -303,3 +298,47 @@ def test_a_graph_flow_is_loaded_from_the_config(tmp_path):
     ws.git(tmp_path, "init", "--quiet")
     space = ws.load(tmp_path)
     assert engine.load_graph(space, "build")["nodes"][1]["id"] == "w"
+
+
+def one_node(node: str) -> str:
+    return flow(START + node + END, '  { from = "start", to = "w" },\n  { from = "w", to = "end" },\n')
+
+
+@pytest.mark.parametrize("node, error", [
+    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["review#break", "task"], merge = "all" }', None),
+    ('{ id = "w", agent = "check", model = "a", jobs = ["recheck"] }', None),
+    ('{ id = "w", agent = "check", model = "a", jobs = ["break", "task"] }', "with one model, 'jobs' is a list of one job"),
+    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["plan#critique", ""], merge = "all" }',
+     "unknown job 'plan#critique' (jobs of the skills of this step: review#blast, review#break, review#gates, "
+     "review#pr, review#recheck, review#reuse, review#security, review#task)"),
+    ('{ id = "w", agent = "check", skills = ["plan"], model = ["a", "b"], jobs = ["plan#critique", '
+     '"break"], merge = "all" }', None),   # the step's own skills add their jobs
+    ('{ id = "w", agent = "agent", type = "review", model = ["a", "b"], jobs = ["break", "task"], merge = "all" }', None),
+])
+def test_step_jobs_are_resolved_against_the_skills_of_the_step(node, error):
+    found = errors(one_node(f"  {node},\n"))
+    assert (found == []) if error is None else any(error in e for e in found), found
+
+
+def test_a_short_job_in_two_skills_must_name_its_skill(tmp_path, monkeypatch):
+    for name in ("one", "two"):
+        (tmp_path / "skills" / name / "jobs").mkdir(parents=True)
+        (tmp_path / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: x\n---\n", encoding="utf-8")
+        (tmp_path / "skills" / name / "jobs" / "go.md").write_text("---\nwhen: w\n---\n\nGo.\n", encoding="utf-8")
+    monkeypatch.setenv("MUSH_GLOBAL_SKILLS", str(tmp_path / "skills"))
+    text = one_node('  { id = "w", agent = "agent", skills = ["global:one", "global:two"], model = ["a", "b"], '
+                    'jobs = ["go", "global:two#go"], merge = "all" },\n')
+    found = [str(p) for p in cfg.problems(tomllib.loads(text), tmp_path)]
+    assert any("job 'go' is in more than one skill; name one of global:one#go, global:two#go" in e for e in found), found
+
+
+def test_the_jobs_of_a_project_skill_are_checked_with_the_folder_of_the_file(tmp_path):
+    (tmp_path / "skills" / "mine" / "jobs").mkdir(parents=True)
+    (tmp_path / "skills" / "mine" / "SKILL.md").write_text("---\nname: mine\ndescription: x\n---\n", encoding="utf-8")
+    (tmp_path / "skills" / "mine" / "jobs" / "go.md").write_text("---\nwhen: w\n---\n\nGo.\n", encoding="utf-8")
+    text = '[skills]\nuse = ["project:mine"]\n' + one_node(
+        '  { id = "w", agent = "agent", skills = ["project:mine"], model = ["a", "b"], jobs = ["go", "stop"], '
+        'merge = "all" },\n')
+    assert errors(text) == []   # validate reads no project file
+    found = [str(p) for p in cfg.problems(tomllib.loads(text), tmp_path)]
+    assert found == ["flows.f: node 'w': unknown job 'stop' (jobs of the skills of this step: project:mine#go)"], found

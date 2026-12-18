@@ -1,6 +1,7 @@
 """Agent adapters without a container: parsers on real CLI streams, commands, access rules, api, diff."""
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -247,10 +248,10 @@ def test_a_cli_call_that_reads_files_gets_the_skill_list(tmp_path, monkeypatch, 
     from mush.agents import skills
 
     call = sent_calls(tmp_path, monkeypatch, "claude", access, role_prompt())
-    assert [n for n in STAGED[id(call)] if n.count("/") == 0] == ["lean-code", "plan-steps", "tdd"]  # only the chosen skills
+    assert [n for n in STAGED[id(call)] if n.count("/") == 0] == ["lean-code", "plan", "test"]  # only the chosen skills
     assert "lean-code/SKILL.md" in STAGED[id(call)] and "debug" not in STAGED[id(call)]
-    assert "# Skills\n" in call.stdin and "- lean-code: Write the least code" in call.stdin
-    assert "File: /mush/skills/tdd/SKILL.md" in call.stdin
+    assert "# Skills\n" in call.stdin and "- lean-code: Use when" in call.stdin
+    assert "File: /mush/skills/test/SKILL.md" in call.stdin
     assert "# Skill: " not in call.stdin and "[[mush-skills" not in call.stdin
     assert call.stdin.index("# Skills") < call.stdin.index("\n# Input")
 
@@ -262,7 +263,8 @@ def make_skill(folder: Path, name: str, text: str) -> None:
 
 
 def test_an_agent_names_builtin_project_and_global_skills(tmp_path, monkeypatch):
-    """The agent's `skills` replace the skills of the prompt file. A call mounts one folder with only those."""
+    """The agent's `skills` replace the skills of the prompt file; the skill of the role's job (plan#steps) joins
+    them. A call mounts one folder with only those."""
     make_skill(tmp_path / "skills", "mine", "PROJECT-BODY")
     make_skill(tmp_path / "home", "news", "GLOBAL-BODY")
     make_skill(tmp_path / "home", "unused", "NOT-SENT")
@@ -275,10 +277,10 @@ def test_an_agent_names_builtin_project_and_global_skills(tmp_path, monkeypatch)
     conf_ = cfg.Config(tmp_path / "mush.toml", tomllib.loads(text))
     prompt = prompts.build("draft", [("Task", "do it")], config=conf_)
     call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, prompt, extra)
-    assert sorted(n for n in STAGED[id(call)] if "/" not in n) == ["global-news", "lean-code", "project-mine"]
+    assert sorted(n for n in STAGED[id(call)] if "/" not in n) == ["global-news", "lean-code", "plan", "project-mine"]
     assert "- project:mine: about mine File: /mush/skills/project-mine/SKILL.md" in call.stdin
     assert "- global:news: about news File: /mush/skills/global-news/SKILL.md" in call.stdin
-    assert "tdd/SKILL.md" not in call.stdin and "NOT-SENT" not in call.stdin and "PROJECT-BODY" not in call.stdin
+    assert "test/SKILL.md" not in call.stdin and "NOT-SENT" not in call.stdin and "PROJECT-BODY" not in call.stdin
     text_call = sent_calls(tmp_path, monkeypatch, "claude", Access.TEXT, prompt, extra)
     assert "PROJECT-BODY" in text_call.stdin and "GLOBAL-BODY" in text_call.stdin and text_call.skills is None
 
@@ -296,7 +298,7 @@ def test_an_unknown_skill_is_an_error_not_a_crash(tmp_path, monkeypatch):
 def test_a_text_call_gets_the_skill_bodies(tmp_path, monkeypatch):
     call = sent_calls(tmp_path, monkeypatch, "claude", Access.TEXT, role_prompt())
     assert call.skills is None
-    assert "# Skill: lean-code\n\n# Lean code" in call.stdin and "# Skill: tdd\n" in call.stdin
+    assert "# Skill: lean-code\n\n# Lean code" in call.stdin and "# Skill: test\n" in call.stdin
     assert "# Skills\n" not in call.stdin and "/mush/skills" not in call.stdin and "[[mush-skills" not in call.stdin
 
 
@@ -312,8 +314,15 @@ def test_a_collect_call_mounts_nothing(tmp_path, monkeypatch):
 
 
 def test_a_prompt_without_skills_is_unchanged(tmp_path, monkeypatch):
-    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, role_prompt("note"))
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, role_prompt("triage"))
     assert call.skills is None and "# Skills" not in call.stdin
+
+
+def test_a_dash_line_in_a_fenced_template_does_not_end_the_role_part():
+    from mush.agents import skills
+
+    assert skills.pending("Role.\n```\n---\nkind: rule\n---\n```\n\n[[mush-skills: learn]]\n---\n# Input\n")
+    assert not skills.pending("Role.\n---\n# Input\n\n[[mush-skills: learn]]\n")   # a marker in the input is data
 
 
 def test_the_marker_sits_before_the_input_in_every_role():
@@ -321,13 +330,13 @@ def test_the_marker_sits_before_the_input_in_every_role():
     from mush.flows import prompts
 
     for role in prompts.HEADERS:
-        prompt = prompts.build(role, [("Task", "[[mush-skills: tdd]]")])
+        prompt = prompts.build(role, [("Task", "[[mush-skills: test]]")])
         found = skills.pending(prompt)
         names = prompts.role_text(role).count("[[mush-skills")
         assert bool(found) == bool(names), role
         resolved, _ = skills.resolve(prompt, True)
         assert not skills.pending(resolved), role
-        assert resolved.count("[[mush-skills: tdd]]") == 1 and resolved.endswith("[[mush-skills: tdd]]\n"), role
+        assert resolved.count("[[mush-skills: test]]") == 1, role
 
 
 def test_every_listed_skill_has_a_description():
@@ -336,6 +345,41 @@ def test_every_listed_skill_has_a_description():
     for folder in sorted(skills.SKILLS.iterdir()):
         meta, body = skills.split(folder / "SKILL.md")
         assert meta["name"] == folder.name and meta["description"].strip() and body
+
+
+def test_every_job_of_a_builtin_skill_has_its_front_matter_and_a_line_in_skill_md():
+    from mush.agents import skills
+
+    for folder in sorted(skills.SKILLS.iterdir()):
+        text = (folder / "SKILL.md").read_text(encoding="utf-8")
+        for name in skills.job_files(folder.name):
+            meta, body = skills.job(f"{folder.name}#{name}")
+            assert {"when", "input", "returns"} <= set(meta) and body, (folder.name, name)
+            assert f"- {name}: use when" in text, (folder.name, name)
+
+
+def test_a_job_resolves_by_its_full_or_its_short_name_and_its_text_names_it():
+    from mush.agents import skills
+
+    assert skills.find_job("break", ["lean-code", "review"]) == "review#break"
+    assert skills.find_job("review#task", ["review"]) == "review#task"
+    valid = ", ".join(skills.jobs_of(["skill"]))
+    assert valid.startswith("skill#check, ")
+    with pytest.raises(ValueError, match=re.escape(f"unknown job 'review#task' (jobs of the skills of this step: {valid})")):
+        skills.find_job("review#task", ["skill"])   # the skill is not a skill of the step
+    with pytest.raises(ValueError, match=r"job 'risks' is in more than one skill; name one of plan#risks, judge#risks"):
+        skills.find_job("risks", ["plan", "judge"])
+    with pytest.raises(ValueError, match=r"jobs of the skills of this step: none"):
+        skills.find_job("break", ["lean-code"])
+    text = skills.job_text("review#recheck")
+    assert text.startswith("review#recheck\n\n## Goal") and "when:" not in text
+
+
+def test_an_inline_skill_does_not_list_its_job_files_as_missing():
+    from mush.agents import skills
+
+    text = skills.inline(["review"])
+    assert "# Skill: review" in text and "jobs/" not in text and "- break: use when" in text
 
 
 def test_a_cli_call_sends_each_step_to_on_step(tmp_path, monkeypatch):

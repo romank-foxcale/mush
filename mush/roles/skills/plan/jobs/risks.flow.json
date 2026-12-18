@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Change, repos, notes"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Write the contract to keep"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Assume it failed: stories"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Look upstream"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Name the evidence"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Score and rank"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Find the spikes"},
+    {"id": "e1", "kind": "end", "label": "Report: contract, risks, spikes", "detail": "The contract, the ranked risk table, the spikes and what was not checked, then the Skipped: list. No implementation plan."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "e1"]
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Skill files + script check"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Test the when lines"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find words with two meanings"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Check each Done when"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check each stop condition"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Check each report"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Find fixed scripts"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Find rules code could check"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Drop script repeats"},
+    {"id": "d1", "kind": "decision", "label": "Any finding?"},
+    {"id": "e1", "kind": "end", "label": "Report: findings + changes", "detail": "One block per finding: file:line, the problem, why, the suggested change; then the Skipped: list."},
+    {"id": "e2", "kind": "end", "label": "Report: None", "side": true, "detail": "The skill has no problem a reader would hit: write None."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "s7"],
+    ["s7", "s8"],
+    ["s8", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

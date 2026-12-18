@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, mush flags", "detail": "The diff, the code it touches and the flags mush adds (removed tests, new skips, fewer asserts)."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List every gate hunk", "detail": "Tests, CI, lint and type config, snapshots, new catch or except. An inventory, not findings."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Tag the relaxations"},
+    {"id": "d3", "kind": "decision", "step": 3, "label": "Silences its failure?", "detail": "Or does a measurement or decision in this diff justify it?"},
+    {"id": "x3", "kind": "step", "side": true, "label": "Mark it a finding"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check tests can fail"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Group by decision"},
+    {"id": "d1", "kind": "decision", "label": "Any finding?"},
+    {"id": "e1", "kind": "end", "label": "Report: ask the person", "detail": "One block per finding: the hunks, the failure the gate caught, why the change silences it, and the two choices (revert, or keep with the measurement). Then the inventory counts and the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "No hunk silences a gate: write None, the inventory counts, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "d3"],
+    ["d3", "x3", "yes"], ["d3", "s4", "no"], ["x3", "s4"],
+    ["s4", "s5"], ["s5", "d1"],
+    ["d1", "e1", "yes"], ["d1", "e2", "no"]
+  ]
+}

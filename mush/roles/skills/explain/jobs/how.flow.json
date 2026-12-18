@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Question + repository"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Fix the scope"},
+    {"id": "d0", "kind": "decision", "label": "Does the part exist?", "detail": "When the part of the code does not exist, say so and name the closest match."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the entry points"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Trace the main path"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Name the key concepts"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Map where things live"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Find the gotchas"},
+    {"id": "e1", "kind": "end", "label": "Five parts, each cited", "detail": "Overview, Key concepts, How it works, Where things live, Gotchas, each claim with path:line, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Not found: closest match", "detail": "The part does not exist. Name the closest match."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d0"], ["d0", "s2", "yes"], ["d0", "f1", "no"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "e1"]
+  ]
+}

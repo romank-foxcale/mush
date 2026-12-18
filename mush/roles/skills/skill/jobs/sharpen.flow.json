@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task text + the need"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Restate the need"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Four professional questions"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Name the expert terms"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Fill the 5 parts"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Remove the how"},
+    {"id": "d1", "kind": "decision", "step": 6, "label": "Experiment settles it?"},
+    {"id": "t1", "kind": "step", "label": "Into task: try both"},
+    {"id": "p1", "kind": "step", "side": true, "label": "To the person"},
+    {"id": "e1", "kind": "end", "label": "Rewritten 5-part task", "detail": "The four answers, the terms, the task in 5 parts, the choices for the person, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d1"],
+    ["d1", "t1", "yes"], ["d1", "p1", "no"], ["t1", "e1"], ["p1", "e1"]
+  ]
+}

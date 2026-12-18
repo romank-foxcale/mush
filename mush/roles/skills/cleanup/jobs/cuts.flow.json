@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Area + its history", "detail": "CI files, hooks, agent rules, feature flags, config or docs, with the git history and the run history."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List the candidates"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Cost + its source"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Why it exists (history)"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Unique harm + backstop"},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "Verdict?"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Write the way back"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Rank by saving vs risk"},
+    {"id": "d1", "kind": "decision", "label": "Any cut worth it?", "detail": "A NARROW or REMOVE candidate whose cost matters."},
+    {"id": "e1", "kind": "end", "label": "Report: ranked cuts", "detail": "The ranked table with cost, history, harm tier, backstop, verdict and way back, then the totals and the Skipped: list. Change no file."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: No cuts", "detail": "No candidate costs enough to matter. Give the totals. Change no file."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "d5"],
+    ["d5", "s6", "NARROW / REMOVE"],
+    ["d5", "s7", "KEEP / UNKNOWN"],
+    ["s6", "s7"],
+    ["s7", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

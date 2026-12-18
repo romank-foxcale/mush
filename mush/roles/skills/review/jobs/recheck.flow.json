@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Findings, fix diff, ledger", "detail": "The last round's findings, the fix diff, and a ledger of earlier rounds when given."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Match each finding to its fix"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Follow each fix line"},
+    {"id": "d1", "kind": "decision", "step": 3, "label": "A ledger given?", "detail": "When the input has a ledger of earlier rounds, check that no fixed finding comes back."},
+    {"id": "x1", "kind": "step", "side": true, "label": "Check old findings stay fixed", "detail": "Check each ledger line against the fix diff. An earlier fix whose code the fix diff changed is checked again."},
+    {"id": "d2", "kind": "decision", "label": "Unfixed or new breaks?"},
+    {"id": "e1", "kind": "end", "label": "Report: open + new findings", "detail": "One block per finding that is not fixed or is new: path:line, what is wrong, the evidence and a one-line fix, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "All findings are fixed and nothing new breaks: write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "d1"],
+    ["d1", "x1", "yes"],
+    ["d1", "d2", "no"],
+    ["x1", "d2"],
+    ["d2", "e1", "yes"],
+    ["d2", "e2", "no"]
+  ]
+}

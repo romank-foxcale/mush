@@ -14,6 +14,7 @@ import pytest
 
 HERE = Path(__file__).parent
 from tests.ui import support as server
+from mush.agents.skills import jobs_of
 
 MOCK = (HERE / "mock_mush.toml").read_bytes().decode("utf-8")
 
@@ -357,6 +358,27 @@ def test_api_state_and_writes(live):
     assert call("PUT", "/api/style", {"spec": {"to_agents": "none"}, 'base': base})[0] == 200
     base = server.digest(path.read_bytes())
     assert call("PUT", "/api/flows/none", {"spec": {"nodes": []}, 'base': base})[0] == 404
+
+
+def test_state_gives_the_jobs_of_each_skill_and_warns_of_an_api_step_with_no_job(live):
+    call, path = live
+    status, state = call("GET", "/api/state")
+    review = next(k for k in state["skill_items"] if k["ref"] == "review")
+    assert [j["ref"] for j in review["jobs"]] == jobs_of(["review"]) and "review#break" in jobs_of(["review"])
+    assert all(j["when"] for j in review["jobs"]) and next(k for k in state["skill_items"] if k["ref"] == "lean-code")["jobs"] == []
+    assert not [w for w in state["warnings"] if w["field"] == "jobs"]
+    text = path.read_text(encoding="utf-8").replace('[models.claude]', '[models.api]\napi = "anthropic"\nmodel = "m"\n\n[models.claude]', 1)
+    text = text.replace('jobs = ["critique", ""], merge = "all"', 'merge = "all"').replace(
+        'model = ["claude", "cursor"], merge', 'model = ["api", "cursor"], merge')
+    path.write_text(text, encoding="utf-8")
+    warned = [w for w in call("GET", "/api/state")[1]["warnings"] if w["field"] == "jobs"]
+    assert [w["message"] for w in warned] == ["node 'critique' runs on an api model, which cannot open a job file, and "
+                                              f"names no job; pick one of {', '.join(sorted(jobs_of(['plan'])))}"]
+
+
+def test_an_agent_with_jobs_is_refused_with_the_new_place():
+    result = add("agents", "old", {"prompt": "builtin:planner", "jobs": {"a": "text"}})
+    assert not result.ok and "'jobs' is not an agent key any more" in result.errors[0]["message"]
 
 
 def test_api_refuses_foreign_requests(live):

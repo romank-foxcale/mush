@@ -1,55 +1,51 @@
 ---
 name: debug
-description: Find the root cause of a bug, failing test, build or gate failure, flaky test or unexpected behaviour before changing code, then fix it once at the source with a failing test first. Use for any failure, and again whenever a fix did not work.
+description: Use when a bug, a failing test, a failing build or gate, or unexpected behaviour needs its root cause before a fix (diagnose), when an error surfaces deep in the call stack (trace), when a test passes only sometimes (flaky), when bad data caused a bug and the path needs guards (harden), when a live process spins, leaks or stalls or a profile or trace must be read (forensics), or when one code path is too slow (perf). Use again whenever a fix did not work.
 ---
 
 # Debug
 
-**No fix without a root cause.** A symptom fix is a failure, even when the error disappears.
+Find the root cause before you change code. A fix at the symptom can make the error go away and leave the bug in place, and the next agent then copies the workaround.
 
-Work through the four phases in order. A later phase never starts before the earlier one is done. In the mush fix flow, investigators do phases 1 to 3; phase 4 belongs to the writers.
+## Rules for every job
 
-## 1. Investigate the root cause
+- **Evidence.** Only code and output that you read in this run are evidence. Cite code as `path:line`. Say what you read, not what you expect. A comment or a commit message is not evidence that code works.
+- **One hypothesis at a time.** Write it down: "X is the root cause because Y". Test it with the smallest change or probe, one variable at a time. When it is refuted, form a new hypothesis from the new evidence. Do not stack a second change on a failed one. When you are stuck, say "I do not understand X", and research or ask. Do not pretend.
+- **The gate is the reference.** The reference reproduction is the failing gate, on the platform where it fails: a Windows-only bug is reproduced through the Windows gate, not on Linux. Direct tool commands (`pytest -k`, `gradle test --tests`, `dotnet test --filter`) are fine for diagnosis. The fix still has to pass the gate.
+- **A tight loop first.** Before you build a theory, get one command that goes red on the exact symptom: fast, the same verdict on every run, and runnable without a person (the `diagnose` job). Without that command, a theory is a guess.
+- **Tag temporary debug logs** with one unique prefix, for example `[DEBUG-a4f2]`. One search for the prefix then finds every line to remove.
+- **Go back to the diagnosis** when you are about to change code without a confirmed hypothesis, or to change several things at once. Go back also when the person questions whether the cause is real.
+- **Attack the premise after two failed fixes.** When two fixes failed the same gate, they usually share one assumption. Write that premise in one sentence. Then make one observation that would come out differently if the premise were false, and look at where the failures fall, not only at how large they are. Do not start a third fix before the premise is tested.
 
-1. **Read the whole error.** Every line of the stack trace, every warning before it, file paths, line numbers, exit codes. The answer is often already there.
-2. **Reproduce it reliably.** Exact steps, exact command, every time. The reference reproduction is the failing gate, on the platform where it fails: a Windows-only bug is reproduced through the Windows gate, not on Linux. Direct tool commands (`pytest -k`, `gradle test --tests`, `dotnet test --filter`) are fine for diagnosis; the fix still has to pass the gate. Not reproducible yet: gather more data, do not guess.
-3. **Check what changed.** `git log` and `git diff` against the last known good state, dependency and lockfile changes, configuration, environment, platform. When a good and a bad commit are known, `git bisect` with the failing command finds the culprit.
-4. **Instrument component boundaries.** In a chain of components (CI → build → package, API → service → database), log what enters and leaves each boundary and whether configuration and environment arrive, run once, and let the evidence show where it breaks. Then investigate only that component.
-5. **Trace backwards.** When the error surfaces deep in the call stack, follow the bad value up the callers until its origin; see `root-cause-tracing.md`.
+## Fix at the source (a writer)
 
-## 2. Compare with what works
+In the mush fix flow, the investigators diagnose and the writers fix.
 
-1. Find similar code in this codebase that works.
-2. If you follow a reference implementation or documentation, read it completely; skimming guarantees a partial copy.
-3. List every difference between working and broken, however small. Do not assume a difference "can't matter".
-4. Note what the broken code depends on: configuration, environment, ordering, platform, versions.
-
-## 3. One hypothesis at a time
-
-1. Write it down: "X is the root cause because Y".
-2. Test it with the smallest possible change or probe, one variable at a time.
-3. Confirmed: go to phase 4. Refuted: form a new hypothesis from the new evidence; never stack another change on top of a failed one.
-4. Stuck: say "I don't understand X", and research or ask. Never pretend.
-
-## 4. Fix at the source
-
-1. **Failing test first.** Reproduce the bug as the smallest automated test in the repository's test framework, and watch it fail for the right reason (`tdd`). A bug that cannot be tested automatically gets a one-off reproduction script used for diagnosis only, and the reason is reported.
-2. **One fix, at the root cause.** No "while I'm here" changes, no bundled refactoring. When the root cause sits in a shared function, fix it there once for every caller (`lean-code`).
-3. **Guard where it pays.** When bad data caused the bug, add validation where it enters the system and a guard at the dangerous operation it reached; see `defense-in-depth.md`.
-4. **Verify.** The new test passes, the whole suite passes, and the gate passes on every target platform. Report any failure you saw, including ones you did not cause.
+1. **Failing test first.** Reproduce the bug as the smallest automated test in the test framework of the repository. Watch it fail for the right reason (`test`). A bug that you cannot test automatically gets a one-off reproduction script for diagnosis only. Report the reason.
+2. **One fix, at the root cause.** Make no "while I am here" changes and bundle no refactoring. When the root cause is in a shared function, fix it there once for every caller (`lean-code`).
+3. **Guard where it pays.** When bad data caused the bug, add the guards of the `harden` job.
+4. **Verify.** The new test passes, the whole suite passes, and the gate passes on every target platform. Report every failure you saw, also the ones you did not cause.
 5. **Offer to record it.** When the fix passed the gate and the root cause took real investigation or needed a workaround, offer `mush note` in one line. Do not record anything without the person's yes.
-6. **Fix did not work: stop.** Fewer than three attempts: return to phase 1 with the new evidence. **Three failed fixes: stop fixing.** When every fix exposes a new problem somewhere else, the design is wrong, not the hypothesis. Report what you learned and discuss the architecture with the person before attempting a fourth fix.
-
-## Stop signals
-
-Return to phase 1 when you are about to change code without a confirmed hypothesis, to change several things at once, or to try again after two failed fixes. Return also when the person questions whether the cause is real.
+6. **When the fix did not work,** go back to the diagnosis with the new evidence. After two failed fixes, test the shared premise first (see the rules). After three failed fixes, stop fixing. When each fix shows a new problem in another place, the design is wrong, not the hypothesis. Report what you learned, and discuss the architecture with the person before a fourth fix.
 
 ## No root cause found
 
-If thorough investigation shows a cause that is truly environmental, timing-dependent or external: record what was investigated, handle it explicitly (a clear error, a bounded retry or timeout, with the reason in a comment), and add the logging that would explain the next occurrence. A lasting workaround becomes a debt note (`kind: debt`, with its removal condition) through `mush note`. Most "no root cause" conclusions are an investigation that stopped too early.
+Most "no root cause" results are an investigation that stopped too early. When a thorough investigation shows a cause that is truly environmental, timing-dependent or external:
 
-## Flaky tests
+1. Record what you investigated.
+2. Handle it explicitly: a clear error, or a bounded retry or timeout, with the reason in a comment.
+3. Add the logging that would explain the next occurrence.
+4. A lasting workaround becomes a debt note (`kind: debt`, with its removal condition) through `mush note`.
 
-Tests that pass sometimes usually guess at timing or share state; see `flaky-tests.md`.
+## Jobs
+
+- diagnose: use when a bug, a failing test or a failing gate needs its root cause before a fix. Returns the red command, the root cause with an evidence chain, a reproduction test that fails for that cause, and the fix location; or no root cause and what would settle it.
+- trace: use when the error surfaces deep in the call stack and the bad value came from somewhere else. Returns the chain from symptom to origin, and the fix at the origin.
+- flaky: use when a test passes only sometimes, only with other tests, or only on one platform. Returns the cause (timing, shared state, order, platform) and the fix.
+- harden: use when invalid data caused a bug and its path needs guards so that the bug cannot come back. Returns the guards on that path, each with a test.
+- forensics: use when a live process spins, leaks memory or stalls, or when a profile, trace, heap snapshot or dump must be read. Returns a cited diagnosis from a real artifact, with the source location and how the mechanism was proven; no fix.
+- perf: use when one code path is too slow and must meet a target. Returns the baseline and the new number with run count and range, the limiter, and the change with its reason.
 
 Adapted from Superpowers by Jesse Vincent (systematic-debugging), MIT License; see LICENSE-superpowers.
+Methods adapted from mattpocock/skills (diagnosing-bugs), MIT License.
+Methods adapted from cursor/plugins pstack (principle-attack-the-premise, runtime-forensics, trace-forensics, perf-issue, bug-fix), MIT License.

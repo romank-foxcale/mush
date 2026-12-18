@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Symptom + process or artifact"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Get a real artifact"},
+    {"id": "d1", "kind": "decision", "label": "Artifact in hand?", "detail": "A given artifact is fixed data: read it, do not run it again. Without one and without commands, write the capture command and stop."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No artifact: give capture cmd", "detail": "Report the command that would capture the profile, snapshot or dump."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Make it a table"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Narrow to the cause"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Map it to the source"},
+    {"id": "d2", "kind": "decision", "step": 5, "label": "Mechanism proven?"},
+    {"id": "e1", "kind": "end", "label": "Report: confirmed cause", "detail": "The artifact, the finding with its share, path:line, the second observation that proved it, then the Skipped: list. No fix."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: strongest hypothesis", "detail": "The finding is marked not confirmed, with the capture that would confirm it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d1"], ["d1", "s2", "yes"], ["d1", "f1", "no"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "d2"],
+    ["d2", "e1", "yes"], ["d2", "e2", "no"]
+  ]
+}

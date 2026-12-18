@@ -1,0 +1,33 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Old PR + its base"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Restate in 3 sentences"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find what moved"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Check text + concept drift"},
+    {"id": "d4", "kind": "decision", "step": 4, "label": "Verdict?"},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: REWORK or CLOSE", "detail": "No push and no close. Report the verdict, the evidence and who decides."},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "Task allows rebase?"},
+    {"id": "e3", "kind": "end", "side": true, "label": "Report: MODERNIZE, no push", "detail": "Report the verdict and the three sentences. The person decides on the rebase."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Rebase from observed sha"},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Stopped: PR moved", "detail": "The head moved since step 1, or the range holds merge commits. Start again, or report why the rebase is not safe."},
+    {"id": "d7", "kind": "decision", "step": 7, "label": "Every hunk explained?"},
+    {"id": "d8", "kind": "decision", "step": 8, "label": "Push accepted?"},
+    {"id": "e1", "kind": "end", "label": "Report: MODERNIZE", "detail": "The verdict, the drift, the range-diff lines, the tests and the push line, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d4"],
+    ["d4", "d5", "MODERNIZE"],
+    ["d4", "e2", "REWORK / CLOSE"],
+    ["d5", "s6", "yes"],
+    ["d5", "e3", "no"],
+    ["s6", "f1", "moved / merges"],
+    ["s6", "d7"],
+    ["d7", "s6", "no"],
+    ["d7", "d8", "yes"],
+    ["d8", "s2", "refused"],
+    ["d8", "e1", "pushed / handed over"]
+  ]
+}

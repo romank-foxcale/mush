@@ -201,8 +201,8 @@ def test_ui_exposes_builtin_agent_even_when_workspace_overrides_it(toml_file: Pa
 def test_skill_copies_get_versioned_names(toml_file: Path):
     from mush.ui.skills import skill_customize
 
-    first_status, first = skill_customize(toml_file, {"ref": "writing-skills-from-sources"})
-    second_status, second = skill_customize(toml_file, {"ref": "writing-skills-from-sources"})
+    first_status, first = skill_customize(toml_file, {"ref": "skill"})
+    second_status, second = skill_customize(toml_file, {"ref": "skill"})
     assert first_status == second_status == 200
     assert first["name"].endswith("-adapted")
     assert second["name"].endswith("-adapted-v2")

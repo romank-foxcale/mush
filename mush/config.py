@@ -37,19 +37,39 @@ WINNER = graph.WINNER
 
 # the skills mush ships (`mush/roles/skills/<name>/`): always available, so they need no [skills].use entry
 BUILTIN_SKILLS = frozenset(p.name for p in (Path(__file__).parent / "roles" / "skills").iterdir() if p.is_dir())
+# the built-in skills before the master skills with jobs (2026-12-18) -> what to name now: a skill, or skill#job
+OLD_SKILLS = {"critique-plan": "plan#critique", "diagnose-bug": "debug#diagnose", "judge-critiques": "judge#critiques",
+              "judge-diagnoses": "judge#diagnoses", "judge-proposals": "judge#proposals", "judge-risks": "judge#risks",
+              "plan-steps": "plan", "pre-mortem": "plan#risks", "reuse-check": "review#reuse", "review-bar": "review",
+              "security-review": "review#security", "tdd": "test", "verify-findings": "judge#findings",
+              "writing-skills-from-sources": "skill#from-source"}
+
+
+def old_skill(ref: str) -> str | None:
+    """The message for an old built-in skill name (a skill, or the skill part of skill#job), else None."""
+    old, _, job = ref.partition("#")
+    new = OLD_SKILLS.get(old)
+    if new is None:
+        return None
+    new = f"{new}#{job}" if job and "#" not in new else new
+    skill, _, picked = new.partition("#")
+    where = f"the skill '{skill}' and pick its job '{new}' on the step" if picked else f"'{skill}'"
+    return f"'{ref}' is an old built-in skill; use {where}"
 # The built-in agents: containers (model, tools, skills, memory, style, a role line). The task and the contract are
 # on the flow node (`type`, `task`); a call outside a flow uses the agent of its role (ROLE_AGENT).
 BUILTIN_AGENTS = {
     "agent": {"tools": "read"},   # the blank agent: a flow node sets its model, skills, role and task itself
-    "planner": {"tools": "read", "skills": ["lean-code", "plan-steps"],
+    # each agent has the skills its roles use (plans/skills-coverage.md, section C); a file-reading call sees one line
+    # per skill and opens a job itself, a call with no file access gets the SKILL.md bodies, so keep the lists short
+    "planner": {"tools": "read", "skills": ["lean-code", "plan", "design"],
                 "role": "Plans changes that another agent builds; asks only what the code cannot answer."},
-    "thinker": {"tools": "read", "skills": ["lean-code"],
+    "thinker": {"tools": "read", "skills": ["lean-code", "plan", "debug", "design"],
                 "role": "Studies the code and proposes, diagnoses or finds risks, each claim with evidence."},
-    "judge": {"tools": "read", "skills": ["lean-code"],
+    "judge": {"tools": "read", "skills": ["lean-code", "judge"],
               "role": "Checks every claim against the code before it chooses; never prefers the longer answer."},
-    "writer": {"tools": "write", "skills": ["lean-code", "tdd"],
+    "writer": {"tools": "write", "skills": ["lean-code", "test", "debug", "cleanup"],
                "role": "Makes the smallest change that reuses existing code; the gate decides."},
-    "reviewer": {"tools": "read", "jobs": {"break": "BREAK CHECK", "task": "TASK CHECK"},
+    "reviewer": {"tools": "read", "skills": ["review"],
                  "role": "Finds only what must be fixed before merge, each with evidence."},
     "helper": {"tools": "read", "style": "user",
                "role": "Turns notes, chats and comments into tasks, notes and cards for the person to confirm."},
@@ -60,7 +80,8 @@ ROLE_AGENT = {
     "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "plan-judge": "judge", "check-judge": "judge",
     "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
-    "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper"}
+    "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
+    "skill-compare": "judge"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
                  "check": "check", "critique": "critique", "review-judge": "review-judge",
@@ -114,7 +135,10 @@ ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
-AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs", "role", "timeout", "tool_cap"}
+AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "role", "timeout", "tool_cap"}
+# `jobs` on an agent is gone: a job is a file of a skill, and a step picks it (SPEC: Skills)
+AGENT_JOBS_GONE = ("'jobs' is not an agent key any more: a job is a file jobs/<job>.md in a skill folder. Give the "
+                   "agent that skill, and pick the job on the flow step: jobs = [\"skill#job\"]")
 # the limits of one agent call (seconds, tool calls); a write call does more, so it gets more by default.
 # `timeout` and `tool_cap` of an [agents.<name>] table set them for that agent.
 LIMITS = {"read": (900, 100), "write": (1800, 250)}
@@ -183,7 +207,7 @@ class Config:
 
     @property
     def agents(self) -> dict[str, dict[str, Any]]:
-        """The jobs: `[agents.<name>]` (prompt, skills, output, tools, style, model, jobs). Not the models."""
+        """The agents: `[agents.<name>]` (prompt, skills, output, tools, style, model). Not the models."""
         return self.data.get("agents", {})
 
     def model_of(self, *names: str) -> str | list[str] | None:
@@ -298,9 +322,6 @@ def agent_defaults(agents: dict[str, Any]) -> dict[str, Any]:
     security, review = out.get('security'), out.get('review')
     if isinstance(security, dict) and isinstance(review, dict) and 'model' in review and 'model' not in security:
         security['model'] = review['model']  # the earlier shape: security reviews use the reviewers' models
-    for spec in out.values():
-        if isinstance(spec, dict) and spec.get('prompt') in graph.BUILTIN_JOBS:
-            spec.setdefault('jobs', deepcopy(graph.BUILTIN_JOBS[spec['prompt']]))
     return out
 
 
@@ -379,6 +400,8 @@ def skill_ref_problem(ref: Any) -> str | None:
     """None when `ref` has the form of a skill reference: `name`, `project:name` or `global:path`."""
     if not isinstance(ref, str) or not ref:
         return "a skill reference is text"
+    if old_skill(ref):
+        return old_skill(ref)
     kind, _, rest = ref.partition(":") if ":" in ref else ("", "", ref)
     if kind and kind not in ("project", "global"):
         return f"'{ref}': a skill reference is \"name\", \"project:name\" or \"global:path\""
@@ -661,17 +684,7 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
             bad(where, "must be a table", name)
             continue
         for key in sorted(set(agent) - AGENT_KEYS):
-            bad(f"{where}.{key}", f"unknown key '{key}'", name, key)
-        if "jobs" in agent:
-            jobs = agent["jobs"]
-            if not isinstance(jobs, dict):
-                bad(f"{where}.jobs", "a table: a job id = the text of the job", name, "jobs")
-            else:
-                for jid, text in jobs.items():
-                    if not NAME.fullmatch(jid):
-                        bad(f"{where}.jobs", f"job '{jid}': an id of letters, digits, '-' and '_'", name, "jobs")
-                    elif not isinstance(text, str) or not text.strip():
-                        bad(f"{where}.jobs", f"job '{jid}': the text is empty", name, "jobs")
+            bad(f"{where}.{key}", AGENT_JOBS_GONE if key == "jobs" else f"unknown key '{key}'", name, key)
         prompt = agent.get("prompt")
         if "prompt" in agent and (not isinstance(prompt, str) or not prompt):
             bad(f"{where}.prompt", "\"builtin:<name>\" or a file path; leave it out for an agent whose nodes set "
@@ -862,6 +875,14 @@ def disk_problems(data: dict[str, Any], root: Path | None) -> list[Problem]:
     for ref in use if isinstance(use, list) else []:
         if missing(ref):
             out.append(Problem("skills.use", f"unknown skill '{ref}'", "", "use"))
+    flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
+    defaults = agent_defaults(agents)
+    for name, flow in flows.items():   # the jobs of a step with a project or global skill: `validate` reads no such file
+        nodes = flow.get("nodes") if isinstance(flow, dict) else None
+        for node in nodes if isinstance(nodes, list) and root is not None else []:
+            if isinstance(node, dict) and "agent" in node and graph.job_problems(node, defaults) is None:
+                for message in graph.job_problems(node, defaults, root) or []:
+                    out.append(Problem(f"flows.{name}", f"node '{node.get('id')}': {message}", name, "jobs"))
     return out
 
 

@@ -414,6 +414,7 @@ def _err(where: str, message: str, item: str | None = None, field_: str | None =
 BLOCK_HEADER = re.compile(r"^\[(?P<sec>models|agents|flows|hooks)\.(?P<name>[A-Za-z0-9_-]+)\](?P<tail>[ \t]*(?:#.*)?)$")
 
 
+# an old file may still have `[agents.<name>.jobs]`: it is parsed so the file opens, and the config check refuses it
 JOBS_HEADER = re.compile(r"^\[agents\.(?P<name>[A-Za-z0-9_-]+)\.jobs\](?P<tail>[ \t]*(?:#.*)?)$")
 
 
@@ -702,54 +703,6 @@ def get_items(data: dict[str, Any], sec: str) -> dict[str, Any]:
     return data[sec] if isinstance(data.get(sec), dict) else {}
 
 
-def split_jobs(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
-    """An agent's own keys and its jobs table."""
-    jobs = spec.get("jobs") if isinstance(spec.get("jobs"), dict) else {}
-    return {k: v for k, v in spec.items() if k != "jobs"}, jobs
-
-
-def job_changes(old: Any, new: Any, raw: Any) -> tuple[dict[str, str], list[str]]:
-    """(renames {old id: new id}, removed ids) of an agent edit. A row says which id it had (`was`); a row
-    without it that uses an old id keeps that job."""
-    old, new = old if isinstance(old, dict) else {}, new if isinstance(new, dict) else {}
-    rows = raw.get("jobs") if isinstance(raw, dict) else None
-    was = {row['was']: row['id'] for row in rows if isinstance(row, dict) and row.get('was') and row.get('id')} \
-        if isinstance(rows, list) else {}
-    mapping = {o: n for o, n in was.items() if o in old}
-    for o in old:
-        if o not in mapping and o in new and o not in mapping.values():
-            mapping[o] = o
-    return {o: n for o, n in mapping.items() if o != n}, [o for o in old if o not in mapping]
-
-
-def with_eol(lines: list[str], eol: str) -> list[str]:
-    return [line if line.endswith("\n") else line + eol for line in lines]
-
-
-def rename_keys(body: list[str], renames: dict[str, str]) -> list[str]:
-    """The old job lines with the renamed keys, only so that each comment follows its job."""
-    return [re.sub(r"^(\s*)([A-Za-z0-9_-]+)(?=\s*=)", lambda m: m[1] + renames.get(m[2], m[2]), line) for line in body]
-
-
-def rename_jobs(lines: list[str], parsed: EditParsed, expected: dict[str, Any], agent: str, renames: dict[str, str]) -> None:
-    """A job rename changes the id in the `jobs` list of the flow nodes of this agent (those lines only)."""
-    who = re.compile(r"\bagent\s*=\s*" + re.escape(json.dumps(agent)))
-    lst = re.compile(r"(\bjobs\s*=\s*\[)([^\]]*)(\])")
-    word = re.compile(r'"([^"\\]*)"')
-
-    def fix(code: str) -> str:
-        if not who.search(code):
-            return code
-        return lst.sub(lambda m: m[1] + word.sub(lambda w: json.dumps(renames.get(w[1], w[1])), m[2]) + m[3], code)
-
-    for block in parsed.blocks["flows"].values():
-        retarget(lines, block, fix)
-    for flow in expected.get("flows", {}).values():
-        for node in (flow.get("nodes", []) if isinstance(flow, dict) else []):
-            if node.get("agent") == agent and isinstance(node.get("jobs"), list):
-                node["jobs"] = [renames.get(j, j) for j in node["jobs"]]
-
-
 def rename_everywhere(lines: list[str], parsed: EditParsed, expected: dict[str, Any], sec: str, old: str, new: str) -> None:
     """A model rename changes `model = "<old>"` of the flow nodes; an agent rename changes `agent = "<old>"`.
     Only those lines change (the line count stays the same)."""
@@ -813,8 +766,6 @@ def put_new(lines: list[str], parsed: EditParsed, sec: str, name: str, spec: dic
     header = head_of(sec, name)
     pad = max(header_column(parsed, sec) - len(header), 1) if comment else 1
     block_lines = [header + (" " * pad + f"# {comment}" if comment else "") + eol, *render_body(ORDER[sec], spec, eol)]
-    if sec == "agents" and spec.get("jobs"):
-        block_lines += [eol, f"[agents.{name}.jobs]" + eol, *render_body(tuple(spec["jobs"]), spec["jobs"], eol)]
     if last:
         if not lines[last.end - 1].endswith("\n"):  # the file ends here without a line ending
             lines[last.end - 1] += eol

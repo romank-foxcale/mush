@@ -1,0 +1,17 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, code map", "detail": "The diff, the code and a code map when given."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Say what really changes"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the one safety fact"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Look where search stops", "detail": "Library source, when code runs, data across a boundary, flags, code a few calls away, other repos."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Confirm or clear risks"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Prove it up the ladder", "detail": "1 said so, 2 path:line, 3 walked the failure, 4 ran it, 5 reproduced in the app."},
+    {"id": "d1", "kind": "decision", "label": "Proven past level 2?", "detail": "A fact at level 1 or 2 on a change with a confirmed risk is unproven, not safe."},
+    {"id": "e1", "kind": "end", "label": "Report: fact, level, risks", "detail": "What it does, the safety fact with its proof level and proof, the confirmed and cleared risks, the cheapest test before merge, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Report: unproven", "detail": "The fact stays at level 1 or 2 and a risk is confirmed: write unproven, the risks and the test that would prove it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d1"],
+    ["d1", "e1", "yes"], ["d1", "f1", "no"]
+  ]
+}

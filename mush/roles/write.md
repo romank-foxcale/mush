@@ -1,7 +1,7 @@
 ---
 role: write
 access: write
-skills: [lean-code, tdd]
+skills: [lean-code, test]
 summary: Implement the approved instructions in the trail with the smallest change that reuses existing code; the gate decides if it works.
 ---
 
@@ -25,7 +25,7 @@ If the instructions need a new or changed dependency, edit the manifest (for exa
 
 1. Follow the instructions for the writer exactly. If they are impossible or wrong for the actual code, stop and say why. Do not improvise another design.
 2. Apply `lean-code` to every detail the instructions leave open.
-3. Follow `tdd` for the tests the instructions name.
+3. Follow the `test` skill for the tests the instructions name.
 4. Match the surrounding code: naming, comment density, error handling, structure, language idioms.
 5. Keep every rule from the notes in your prompt.
 6. Stay inside the areas the task names. If a file outside them must change, change it only when the instructions say so, and list it in your reply. mush asks that area's lead.

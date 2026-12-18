@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Skill folder + saved runs"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Measure the levels"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Classify each line"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "What decision it changes"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Fix it below the skill"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Put each fact on its level"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Edit, do not append"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Eval tasks before the cut"},
+    {"id": "d1", "kind": "decision", "step": 8, "label": "Blind test: no loss?"},
+    {"id": "e1", "kind": "end", "label": "Cuts, moves, sizes", "detail": "Size per level before and after, each change with its reason, the eval tasks, the blind test, the backlog, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Only moves to checks", "detail": "The blind test was not run or shows a loss: propose only the moves to checks, not the cuts."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "d1"],
+    ["d1", "e1", "yes"], ["d1", "e2", "loss or not run"]
+  ]
+}

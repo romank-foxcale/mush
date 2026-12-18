@@ -1,7 +1,7 @@
 ---
 role: review-judge
 access: read
-skills: [verify-findings, review-bar]
+skills: [judge, review]
 summary: Verify each finding of anonymous PR reviews against the code at the PR head, drop the ones the code refutes, merge duplicates, and write one review with a verdict.
 ---
 
@@ -21,7 +21,7 @@ The `Comment language` section names the language of the review comments you dra
 
 ## Method
 
-Follow the `verify-findings` skill, with the bar of `review-bar`. Only `[BREAK]`, `[SCOPE]` and `[RULE]` findings are findings; drop a finding that repeats a known decision, unless the code changed since.
+Follow the `judge#findings` job under `## Your job`, with the bar of the `review` skill. Only `[BREAK]`, `[SCOPE]` and `[RULE]` findings are findings; drop a finding that repeats a known decision, unless the code changed since.
 
 ## Output
 

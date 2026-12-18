@@ -34,12 +34,18 @@ OUTCOMES = ("done", "failed", "person")
 ACCESS = ("read", "write")
 ON_WAIT_KEYS = ("hook", "remind_every")
 REMIND_RANGE = (1, 1440)
-INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan-steps)
+INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan#interview)
 WINNER = "winner"  # the model of a write agent: the council winner, else the least-used writer
-BUILTIN_JOBS = {'builtin:check': {'break': 'BREAK CHECK', 'task': 'TASK CHECK'},
-                'builtin:critique': {'plan': 'PLAN CHECK'}}
 
 Problems = list[tuple[str, str | None]]
+
+
+SOLO_SKIP = "solo: the flow runs with one model"
+
+
+def skip(reason: str) -> dict:
+    """The result of a skipped step (S9): every skip says why."""
+    return {"skipped": True, "reason": reason}
 
 
 def kind(node: dict) -> str:
@@ -80,6 +86,18 @@ class Graph:
                 continue
             (ready if not edges or any(edges) else dead).append(nid)
         return ready, dead
+
+    def dead_reason(self, nid: str, states: dict) -> str:
+        """Why a dead node is skipped: the branch that a step before it took, or the skip of the step before it."""
+        for e in self.incoming[nid]:
+            state = states.get(e['from'], {})
+            if state.get('status') == 'done' and 'when' in e:
+                return f"the {kind(self.nodes[e['from']])} step '{e['from']}' took '{state['result'].get('branch')}'"
+        for e in self.incoming[nid]:
+            reason = (states.get(e['from'], {}).get('result') or {}).get('reason')
+            if reason:
+                return reason
+        return f"no arrow into it was taken (from {', '.join(e['from'] for e in self.incoming[nid])})"
 
     def descendants(self, nid: str) -> set[str]:
         found, todo = {nid}, [nid]
@@ -123,8 +141,34 @@ def _whole(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def job_problems(n: dict[str, Any], agents: dict[str, Any], root: Any = None) -> list[str] | None:
+    """The `jobs` of an agent node, each resolved against the skills of the step (SPEC: Skills): an unknown job
+    lists the valid ones. None when the step has a project or global skill and `root` (the folder of mush.toml) is
+    not known: `validate` reads no such file, so `mush.config.disk_problems` checks it."""
+    given = n.get("jobs")
+    if not isinstance(given, list) or not all(isinstance(j, str) for j in given) or not any(given):
+        return []
+    from mush.agents import skills
+    from mush.config import old_skill
+    from mush.flows import prompts
+    names = prompts.step_skills(n, agents, root)
+    if root is None and any(":" in s for s in names):
+        return None
+    out = []
+    for j in given:
+        if j and old_skill(j):
+            out.append(str(old_skill(j)))
+        elif j:
+            try:
+                skills.find_job(j, names, root)
+            except ValueError as error:
+                out.append(str(error))
+    return out
+
+
 def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str, Any] | None = None,
-                  hooks: dict[str, Any] | None = None, writing: set[str] | None = None) -> Problems:
+                  hooks: dict[str, Any] | None = None, writing: set[str] | None = None, root: Any = None) -> Problems:
+    """`root` is the folder of mush.toml: with it, the jobs of a step with a project or global skill are checked too."""
     writing = {"claude", "codex"} if writing is None else writing
     out: Problems = []
 
@@ -158,6 +202,9 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
             continue
         kinds[nid] = kind[0]
         _node(n, kind[0], label, agents, models, hook_names, writing, bad)
+        if kind[0] == "agent":
+            for message in job_problems(n, agents, root) or []:
+                bad(f"{label}: {message}")
         if kind[0] == "ask" and n.get("answer") in ASK_ANSWERS:
             asks[nid] = (n["answer"], n.get("options") if isinstance(n.get("options"), list) else [])
     incoming: set[str] = set()
@@ -246,7 +293,7 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
         for b in targets:
             incoming.setdefault(b, []).append(a)
     from mush.flows.system import SYSTEM
-    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, triage, digest, learn)
+    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, ..., skill-check)
     for n in nodes:
         nid = n.get("id")
         if nid not in kinds:
@@ -466,8 +513,11 @@ def _agent_node(n: dict[str, Any], label: str, agents: dict[str, Any], models: d
     if model is None or not isinstance(model, list):
         if isinstance(model, str) and model:
             for key in COUNCIL_KEYS:
-                if key in n:
+                if key in n and key != "jobs":
                     bad(f"{label}: '{key}' is only for a council (model is a list, or not set)")
+            jobs = n.get("jobs", [""])
+            if not isinstance(jobs, list) or len(jobs) != 1 or not isinstance(jobs[0], str):
+                bad(f"{label}: with one model, 'jobs' is a list of one job")
         elif model is not None:
             bad(f"{label}: 'model' is one name of [models.*], \"winner\" or a list of 2 to 8 names")
             return
@@ -510,15 +560,6 @@ def _council_rest(n: dict[str, Any], label: str, agent: Any, agents: dict[str, A
                 members is not None and len(given) != members):
             bad(f"{label}: 'jobs' is a list of text" + (f", one per member ({members})" if members else "")
                 + "; \"\" means no job")
-        else:
-            from mush.flows import prompts
-            typed = f"builtin:{prompts.type_role(n['type'], n.get('judges'))}" if n.get('type') in prompts.TYPES else None
-            prompt = typed or (agent.get('prompt') if isinstance(agent, dict) else None)
-            own = (agent.get('jobs') if isinstance(agent, dict) and 'jobs' in agent else None) or BUILTIN_JOBS.get(prompt, {})
-            own = own if isinstance(own, dict) else {}
-            for j in given:
-                if j and j not in own:
-                    bad(f"{label}: unknown job '{j}' (jobs of agent '{n.get('agent')}': {sorted(own)})")
     if "min_ok" in n:
         v = n["min_ok"]
         high = members if members is not None else 8

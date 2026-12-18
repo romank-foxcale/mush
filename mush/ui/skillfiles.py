@@ -16,14 +16,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mush.skillcheck import SOURCES, TEXT_SUFFIXES, files, links  # noqa: F401  (the link rules live in skillcheck)
+from mush.skillcheck import link_check as check  # noqa: F401
 from mush.tomledit import _err, atomic_write
 
-TEXT_SUFFIXES = (".md", ".txt", ".py", ".sh", ".ps1", ".json", ".toml", ".yaml", ".yml")
 FILE_MAX = 256 * 1024
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")   # one path part of a reference file
-SOURCES = ".sources.json"   # where each copied file came from: {file: {"path": <workspace path>, "copied": <time>}}
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".trash", "trails", "runs", "cache"}
-LINK = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)`|\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)\)")
 
 
 def _reply(status: int, message: str) -> tuple[int, dict[str, Any]]:
@@ -46,31 +45,6 @@ def rel_ok(rel: Any) -> bool:
     parts = rel.split("/")
     return 1 <= len(parts) <= 2 and all(NAME.fullmatch(p) and p not in (".", "..") for p in parts) \
         and rel.lower().endswith(TEXT_SUFFIXES)
-
-
-def files(folder: Path) -> list[str]:
-    """Every file of the folder, SKILL.md first."""
-    found = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != SOURCES)[:200]
-    return ["SKILL.md", *[f for f in found if f != "SKILL.md"]]
-
-
-def links(text: str) -> list[str]:
-    """The relative file names a text points to (no URLs, no absolute paths, not SKILL.md)."""
-    out: list[str] = []
-    for m in LINK.finditer(text):
-        name = m.group(1) or m.group(2)
-        if name.lower().endswith(TEXT_SUFFIXES) and name != "SKILL.md" and not name.startswith(("./", "/")) and ".." not in name.split("/") and name not in out:
-            out.append(name)
-    return out
-
-
-def check(folder: Path) -> dict[str, list[str]]:
-    """Links to files that do not exist, and text files that no file of the skill links to."""
-    names = files(folder)
-    texts = {n: (folder / n).read_text(encoding="utf-8", errors="replace") for n in names if n.lower().endswith(TEXT_SUFFIXES)}
-    linked = {link: source for source, text in texts.items() for link in links(text)}
-    return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items() if link not in names),
-            "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked)}
 
 
 def read(folder: Path, rel: str) -> tuple[int, dict[str, Any]]:
@@ -153,6 +127,61 @@ def rename(folder: Path, rel: str, to: Any) -> tuple[int, dict[str, Any]]:
         record[to] = record.pop(rel)
         _save_sources(folder, record)
     return 200, {"ok": True, "errors": [], "file": to, "check": check(folder)}
+
+
+JOB_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+JOB_TEMPLATE = """---
+when: {when}
+input: Say what the step gets, for example the task and the code.
+returns: {returns}
+---
+
+## Goal
+
+Say what this job achieves, and why.
+
+## Steps
+
+1. Say the first thing to do. Done when: say the check that shows it is done.
+2. Say the next thing to do. Done when: say the check that shows it is done.
+
+## Stop
+
+Stop when the goal is met, or when you cannot go on. Say why you stopped.
+
+## Report
+
+Give the result first, then the evidence for it.
+
+Skipped: each step you did not do, with the reason, or "none".
+"""
+
+
+def new_job(folder: Path, name: Any, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A new job: `jobs/<name>.md` from the job template (when, input, returns; Goal, Steps with "Done when", Stop,
+    Report with `Skipped:`), and its line `- <name>: use when <when>. Returns <returns>.` in SKILL.md, after the last
+    job line (else in a new `## Jobs` part at the end)."""
+    from mush.skillcheck import JOB_LINE
+    if not isinstance(name, str) or not JOB_NAME.fullmatch(name):
+        return _reply(422, "a job name like break or find-cause (lowercase letters, digits and -)")
+    rel = f"jobs/{name}.md"
+    if (folder / rel).exists():
+        return _reply(409, f"'{rel}' exists")
+    one = lambda key, default: " ".join(str(payload.get(key) or "").split()).rstrip(".") or default  # noqa: E731
+    when, returns = one("when", f"a step needs the {name} job"), one("returns", "the result of the job")
+    md = folder / "SKILL.md"
+    text = md.read_text(encoding="utf-8").replace("\r\n", "\n")
+    line = f"- {name}: use when {when}. Returns {returns}."
+    found = list(JOB_LINE.finditer(text))
+    if found:
+        at = found[-1].end()
+        text = text[:at] + "\n" + line + text[at:]
+    else:
+        text = text.rstrip("\n") + "\n\n## Jobs\n\n" + line + "\n"
+    (folder / "jobs").mkdir(exist_ok=True)
+    atomic_write(folder / rel, JOB_TEMPLATE.format(when=when, returns=returns).encode("utf-8"))
+    atomic_write(md, text.encode("utf-8"))
+    return 200, {"ok": True, "errors": [], "file": rel, "check": check(folder)}
 
 
 def sources(folder: Path) -> dict[str, Any]:
@@ -253,6 +282,8 @@ def route(method: str, action: str, ref: Any, rel: str, payload: dict[str, Any],
         return rename(folder, rel, payload.get("to"))
     if method == "POST" and action == "import":
         return import_file(folder, base, rel, payload)
+    if method == "POST" and action == "job":
+        return new_job(folder, payload.get("name"), payload)
     if method == "POST" and action == "refresh":
         return refresh(folder, base, rel)
     return _reply(405, "method not allowed")
