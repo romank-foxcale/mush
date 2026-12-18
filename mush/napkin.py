@@ -19,9 +19,17 @@ import threading
 import time
 from dataclasses import dataclass
 
+from pathlib import Path
+
 from mush.workspace import Workspace
 
-PATH = "notes/napkin.md"
+PATH = "notes/napkin.md"  # before `mush memory migrate`; see path()
+
+
+def location(workspace: Workspace) -> Path:
+    """The napkin of the workspace: `memory/napkin.md`, or `notes/napkin.md` before the migration."""
+    from mush import notes
+    return notes.notes_dir(workspace) / "napkin.md"
 MAX_LINES = 40
 MAX_CHARS = 240  # one lesson; a longer one is cut
 PROMOTE_AT = 2
@@ -60,7 +68,7 @@ def clean(text: str) -> str:
 
 
 def load(workspace: Workspace) -> list[Lesson]:
-    path = workspace.root / PATH
+    path = location(workspace)
     if not path.is_file():
         return []
     found = []
@@ -81,7 +89,7 @@ def save(workspace: Workspace, lessons: list[Lesson]) -> None:
     keep = sorted(lessons, key=lambda x: (x.seen, x.last), reverse=True)[:limit(workspace)]
     order = {x.id: n for n, x in enumerate(lessons)}
     keep.sort(key=lambda x: order[x.id])  # the file keeps its order; only the dropped lines go
-    path = workspace.root / PATH
+    path = location(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(HEAD + "\n".join(x.line() for x in keep) + "\n", encoding="utf-8", newline="\n")
 

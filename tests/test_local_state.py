@@ -250,7 +250,7 @@ def test_a_yes_writes_the_note_and_the_task_and_marks_the_sessions_read(two_sess
     s1 = next(p for p in digests if "Postgres 16 for every gate" in p)
     assert "TOOL OUTPUT" not in s1 and "private reasoning" not in s1 and SECRET not in s1 and "injected" not in s1
     assert "another project" not in "".join(digests) and "SYSTEM PROMPT" not in "".join(digests)
-    assert (space.root / "notes" / "postgres-16.md").is_file()
+    assert (space.root / "memory" / "postgres-16.md").is_file()   # a workspace with no folder uses memory/
     assert [t.title for t in local_tasks(space)] == ["Move the db gate to Docker"]
     state = json.loads((space.state / "sessions.json").read_text(encoding="utf-8"))
     assert len(state["read"]) == 3 and "Postgres" not in json.dumps(state)  # no conversation text kept

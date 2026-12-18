@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from mush.flows import runs as run_store
 from mush.workspace import STATE
 
 RUN_ID = re.compile(r"[A-Za-z0-9_.-]+")
@@ -25,7 +26,7 @@ def run_folder(base: Path, run_id: str) -> Path | None:
     if not RUN_ID.fullmatch(run_id):
         return None
     folder = runs_folder(base) / run_id
-    return folder if (folder / "state.json").is_file() else None
+    return folder if run_store.has_state(folder) else None
 
 
 def _json(path: Path) -> Any:
@@ -51,6 +52,28 @@ def _lines(path: Path) -> list[dict[str, Any]]:
     return out
 
 
+_PACKED_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
+def _list_state(path: Path) -> dict[str, Any] | None:
+    """The state for the run list. A packed state never changes, so its decoded form is kept by (path, mtime,
+    size); a plain state is read each time."""
+    packed = path / run_store.PACKED
+    if (path / "state.json").is_file() or not packed.is_file():
+        return run_store.read_state(path)
+    stat = packed.stat()
+    key = (str(packed), stat.st_mtime_ns, stat.st_size)
+    if key not in _PACKED_CACHE:
+        data = run_store.read_state(path)
+        if not isinstance(data, dict):
+            return data
+        if len(_PACKED_CACHE) > 2000:
+            _PACKED_CACHE.clear()
+        _PACKED_CACHE[key] = {k: data[k] for k in ("id", "flow", "task", "status", "reason", "started", "updated",
+                                                   "branch_of") if k in data}
+    return _PACKED_CACHE[key]
+
+
 def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
     """Newest first: id, flow, task, status, started, updated, parent (a branch's run)."""
     folder = runs_folder(base)
@@ -58,7 +81,7 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
         return []
     out = []
     for path in sorted(folder.iterdir(), reverse=True)[:limit]:
-        data = _json(path / "state.json")
+        data = _list_state(path)
         if not isinstance(data, dict):
             continue
         out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
@@ -106,7 +129,7 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
         if step.get("kind") == "tool" and step.get("id"):
             by_call[(str(step.get("call", "")), str(step["id"]))] = step
         steps.append(step)
-    data = _json(folder / "state.json") or {}
+    data = run_store.read_state(folder) or {}
     marks = _json(folder / "marks.json") or {}
     states = {k: v for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}
     results = {k: v["result"] if isinstance(v.get("result"), dict) else {} for k, v in states.items()}

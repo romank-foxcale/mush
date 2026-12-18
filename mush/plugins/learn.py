@@ -39,9 +39,11 @@ class Candidate:
     comments: list[str]
     links: list[str] = field(default_factory=list)
 
+    folder: str = "notes"   # the workspace's memory folder (notes.folder_name)
+
     @property
     def path(self) -> str:
-        return f"notes/{self.name}.md"
+        return f"{self.folder}/{self.name}.md"
 
     def text(self) -> str:
         head = ["---", "kind: rule", *( [f"area: {self.area}"] if self.area else []), "status: active",
@@ -79,7 +81,9 @@ def check(data: dict, keys: dict[str, str], workspace, all_notes) -> tuple[list[
     """(valid candidates, problems, number of matches)."""
     problems: list[str] = []
     paths = {n.path for n in all_notes}
-    matches = [m for m in data.get("matches") or [] if isinstance(m, dict)]
+    folder = notes.folder_name(workspace.root)
+    matches = [{**m, "note": notes.note_path(workspace.root, str(m.get("note", "")))}
+               for m in data.get("matches") or [] if isinstance(m, dict)]
     good_matches = [m for m in matches if m.get("comment") in keys and m.get("note") in paths]
     if len(good_matches) != len(matches):
         problems.append(f"{len(matches) - len(good_matches)} match(es) name an unknown comment or note; ignored")
@@ -94,7 +98,7 @@ def check(data: dict, keys: dict[str, str], workspace, all_notes) -> tuple[list[
         why = []
         if not NAME.fullmatch(name):
             why.append("its name is not kebab case")
-        elif name in seen or f"notes/{name}.md" in paths or (workspace.root / "notes" / f"{name}.md").exists():
+        elif name in seen or f"{folder}/{name}.md" in paths or (workspace.root / folder / f"{name}.md").exists():
             why.append(f"the name {name} is taken")
         if not isinstance(raw.get("summary"), str) or not raw["summary"].strip() or "\n" in raw["summary"]:
             why.append("no one-line summary")
@@ -110,7 +114,7 @@ def check(data: dict, keys: dict[str, str], workspace, all_notes) -> tuple[list[
         seen.add(name)
         links = sorted({keys[c] for c in comments})
         out.append(Candidate(name, raw["summary"].strip(), str(raw.get("why") or ""), raw.get("area"), raw["route"],
-                             str(raw.get("check_idea") or ""), sorted(set(comments)), links))
+                             str(raw.get("check_idea") or ""), sorted(set(comments)), links, folder))
     return out, problems, len(good_matches)
 
 
@@ -164,7 +168,7 @@ def learn(ctx: Context, last: int = 20, repos: list[str] | None = None, run_gh: 
     if lessons:
         for lesson in napkin.add(workspace, lessons, "a human review comment"):
             rt.say(napkin.suggestion(lesson))
-        rt.say(f"{len(lessons)} lesson(s) added to {napkin.PATH}; commit it")
+        rt.say(f"{len(lessons)} lesson(s) added to {napkin.location(workspace).relative_to(workspace.root).as_posix()}; commit it")
     ask = confirm or rt.confirm
     written: list[Path] = []
     for candidate in candidates:

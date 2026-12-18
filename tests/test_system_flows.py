@@ -16,7 +16,7 @@ def test_the_system_flows_are_valid_built_ins_with_fetch_agent_approve_and_save(
         assert graph.flow_problems(flow, agent_defaults({})) == [], name
         assert system.agent_node(Config(None, {}), name)["type"] == name
         assert any(n.get("approve") for n in flow["nodes"]), name
-        if name != "skill-check":   # the skill check keeps nothing: the person reads the findings
+        if name not in ("skill-check", "memory-lint"):   # these keep nothing: the person reads the findings
             assert "memory log" in system.steps(Config(None, {}), name, "memory")
 
 
@@ -70,3 +70,13 @@ def test_a_flow_without_the_memory_log_step_keeps_nothing_in_the_log():
         if n.get("connect") == "memory":
             n["write"] = ["notes"]
     assert "memory log" not in system.steps(Config(None, {"flows": {"note": flow}}), "note", "memory")
+
+
+def test_the_memory_lint_flow_is_script_agent_approve_with_its_own_contract():
+    config = Config(None, {})
+    flow = system.definition(config, "memory-lint")
+    assert [graph.kind(n) for n in flow["nodes"]] == ["start", "connect", "agent", "approve", "end"]
+    assert system.steps(config, "memory-lint", "memory") == ["facts", "lint check"]
+    text = system.prompt(config, "memory-lint", [("Memory", "x")])
+    assert text.startswith("# Memory reviewer") and "Contradictions" in text
+    assert prompts.from_header("memory-lint", "Read.\nFINDINGS: 0") == "FINDINGS: 0"

@@ -160,7 +160,7 @@ def threads(ctx: Context, pr_arg: str, repo_arg: str | None, run_gh: github.Gh =
     names = github.labels(pr, "Commenter")
     team = Team(config)
     files = [(repo if workspace.hub else None, f) for f in scan.files(head.diff)]
-    rules = notes.render(notes.rules_for_files(team, notes.load(workspace), files), team)
+    rules = notes.render(notes.rules_for_files(team, notes.load(workspace), files, notes.PROMPT_KINDS), team)
     listed = workspace.config.model_of("review") or [n for n, a in config.get("models", {}).items() if "cli" in a]
     listed = [listed] if isinstance(listed, str) else list(listed)
     if not listed:

@@ -81,7 +81,7 @@ ROLE_AGENT = {
     "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
-    "skill-compare": "judge"}
+    "skill-compare": "judge", "memory-lint": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
                  "check": "check", "critique": "critique", "review-judge": "review-judge",
@@ -126,6 +126,7 @@ SECTIONS = {
     "data": None,  # checked by _data (the data plugin)
     "sessions": {"quiet_minutes", "max_chars"},
     "napkin": {"max_lines"},
+    "memory": {"recall", "budget", "lint_every", "lint_min"},
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days", "steps_days"},
@@ -606,6 +607,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
     from mush import storage
     for where, message in storage.problems(data):
         bad(where, message, where.split(".")[1] if "." in where else "storage")
+    from mush import recall
+    for where, message in recall.problems(data):
+        bad(where, message)
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1
     if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:

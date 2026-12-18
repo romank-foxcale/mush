@@ -69,7 +69,7 @@ def test_spec_example_note_parses_with_comments_and_bom():
 @pytest.mark.parametrize("text, error", [
     ("no frontmatter", "notes/x.md: no frontmatter between '---' lines"),
     (note(kind="idea"), "notes/x.md: kind must be one of ['debt', 'decision', 'rule']"),
-    (note(status="done"), "notes/x.md: status must be one of ['active', 'superseded']"),
+    (note(status="done"), "notes/x.md: status must be one of ['active', 'retired', 'superseded']"),
     (note(summary=""), "notes/x.md: 'summary' is required"),
     (note(area="ops"), "notes/x.md: unknown area 'ops'"),
     (note(evidence="[missing.txt, https://example.com/x]"), "notes/x.md: evidence 'missing.txt' does not exist"),
@@ -120,7 +120,10 @@ def test_a_rule_names_its_links_but_the_prompt_never_holds_their_text(tmp_path: 
     w = space(tmp_path, LINKED)
     block = notes.prompt_block(Team(w.config.data), notes.load(w), [(None, "backend/db/m.sql")])
     assert "(`notes/db-rule.md`; see also: notes/db-engine.md)" in block
-    assert "DB-ENGINE-MARKER" not in block and "LINKED-BODY-MARKER" not in block
+    # the linked decision is in the prompt only as its own line (decisions of the area reach role prompts); a link
+    # never pulls in the text of the note it names
+    assert block.count("DB-ENGINE-MARKER") == 1 and "- Decision: DB-ENGINE-MARKER" in block
+    assert "LINKED-BODY-MARKER" not in block
 
 
 def test_a_link_to_a_superseded_note_and_long_notes_warn_but_sync_still_writes(tmp_path: Path):
@@ -187,6 +190,10 @@ def test_rules_of_touched_areas_and_their_parents(tmp_path: Path):
     block = notes.prompt_block(t, all_notes, [(None, "backend/api/v.py")])
     assert "BACKEND-RULE-MARKER" in block and "DB-RULE-MARKER" not in block and "OLD-MARKER" not in block
     assert "### Area backend (lead: a)" in block and "(`notes/backend-rule.md`)" in block
+    # a role prompt also gets the decisions and debts of its areas; AGENTS.md (the default kinds) lists rules only
+    db_block = notes.prompt_block(t, all_notes, [(None, "backend/db/m.sql")])
+    assert "- Decision: We use Postgres. (`notes/db-decision.md`)" in db_block and "DB-RULE-MARKER" in db_block
+    assert "We use Postgres." not in summaries(notes.rules_for_files(t, all_notes, [(None, "backend/db/m.sql")]))
 
 
 def test_index_by_area(tmp_path: Path):
@@ -403,9 +410,9 @@ def test_mush_note_drafts_through_the_note_role_and_writes_after_yes(tmp_path, m
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(flows, "real_runtime", lambda space, say=None: type("R", (), {"call": staticmethod(call)})())
     assert cli.main(["note", "always open files as utf-8"]) == 0  # no terminal: shown, not written
-    assert not (tmp_path / "notes" / "use-utf8.md").exists()
+    assert not (tmp_path / "memory" / "use-utf8.md").exists()
     assert cli.main(["note", "--yes", "always open files as utf-8"]) == 0
-    assert (tmp_path / "notes" / "use-utf8.md").read_text(encoding="utf-8").startswith("---\nkind: rule")
+    assert (tmp_path / "memory" / "use-utf8.md").read_text(encoding="utf-8").startswith("---\nkind: rule")
     agent, request = calls[0]
     assert agent == "glm" and request.access is Access.TEXT and request.prompt.startswith("# Note drafter")
     assert "BEGIN TEXT\nalways open files as utf-8\nEND TEXT" in request.prompt

@@ -28,12 +28,15 @@ VERBS = {
     "next": ("your next tasks, filtered by the areas you lead", "WP10"),
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
-    "napkin": ("list the lessons mush learned (notes/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
+    "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
     "storage": ("what mush keeps, where and how big; `clean` archives or deletes old data by the [storage] rules "
                 "(asks first); `find <words>` searches the archive index", "storage"),
+    "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
+               "memory/index.md, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
+               "an agent gets the fact it needs and how many tokens that costs", "memory"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
@@ -69,6 +72,12 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "memory":
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                             help="migrate: list what would be done; write nothing")
+            sub.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)   # lint: started by a run
+            sub.add_argument("--last", action="store_true", help="lint: show the last report; run nothing")
+            sub.add_argument("--script", action="store_true", help="lint: only the script check, no model call")
         if verb == "migrate":
             sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
                              help="show the diff and what would be refused; write nothing")
@@ -597,16 +606,17 @@ def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 1
     space = workspace.Workspace(config.root, config)
     action, rest = (args.args[0], args.args[1:]) if args.args else ("list", [])
+    where = napkin.location(space).relative_to(space.root).as_posix()
     if action == "add" and rest:
         for lesson in napkin.add(space, [" ".join(rest)], "the person"):
             print(napkin.suggestion(lesson))
-        print(f"added to {napkin.PATH}; commit it")
+        print(f"added to {where}; commit it")
         return 0
     if action == "drop" and len(rest) == 1:
         if not napkin.drop(space, rest[0].strip("[]")):
-            print(f"no lesson [{rest[0].strip('[]')}] in {napkin.PATH}", file=sys.stderr)
+            print(f"no lesson [{rest[0].strip('[]')}] in {where}", file=sys.stderr)
             return 1
-        print(f"dropped [{rest[0].strip('[]')}]; commit {napkin.PATH}")
+        print(f"dropped [{rest[0].strip('[]')}]; commit {where}")
         return 0
     if action != "list":
         print("usage: mush napkin [add <lesson> | drop <id>]", file=sys.stderr)
@@ -615,7 +625,7 @@ def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
     for lesson in sorted(lessons, key=lambda x: (x.seen, x.last), reverse=True):
         print(f"[{lesson.id}] seen {lesson.seen}, last {lesson.last}: {lesson.text}")
     if not lessons:
-        print(f"no lessons yet ({napkin.PATH})")
+        print(f"no lessons yet ({where})")
     return 0
 
 
@@ -791,6 +801,8 @@ def main(argv: list[str] | None = None) -> int:
         return clean_command(config, args)
     if args.verb == "storage":
         return storage_command(config, args)
+    if args.verb == "memory":
+        return memory_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
         remind_sessions(config)
     code = run_verb(config, args)
@@ -811,6 +823,94 @@ def human(n: int) -> str:
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
     return str(n)
+
+
+def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush memory eval [file]`: recall and prompt size of the memory on a question set."""
+    from mush import memory_eval
+    if config.root is None:
+        print("mush memory needs a workspace (a folder with mush.toml)", file=sys.stderr)
+        return 1
+    what = args.args[0] if args.args else ""
+    space = workspace.Workspace(config.root, config)
+    if what == "migrate":
+        from mush import memory_files
+        dry = bool(getattr(args, "dry_run", False))
+        result = memory_files.migrate(space, dry_run=dry)
+        for line in result.errors:
+            print(f"error: {line}", file=sys.stderr)
+        for line in result.done:
+            print(("would " if dry else "") + line)
+        for line in result.lost:
+            print(f"LOST: {line}", file=sys.stderr)
+        if not result.errors and not result.lost and not dry:
+            print("No fact and no lesson lost. Run `mush sync`, then commit the memory/ folder.")
+        return 1 if result.errors or result.lost else 0
+    if what == "lint":
+        return memory_lint_command(config, space, args)
+    if what == "index":
+        from mush import memory_files
+        path = memory_files.write_index(space)
+        print(f"wrote {path.relative_to(config.root).as_posix()}" if path else
+              "no memory/ folder: run `mush memory migrate` first")
+        return 0 if path else 1
+    if what != "eval":
+        print("usage: mush memory eval [questions.jsonl] | migrate [--dry-run] | index | lint [--last] [--script]",
+              file=sys.stderr)
+        return 2
+    path = Path(args.args[1]) if len(args.args) > 1 else config.root / memory_eval.DEFAULT_FILE
+    if not path.is_file():
+        print(f"no question set at {path}; one JSON line per question: "
+              '{"q": "...", "areas": ["..."], "expect": ["notes/<name>.md"]}', file=sys.stderr)
+        return 1
+    try:
+        questions = memory_eval.load_questions(path)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    result = memory_eval.run(space, questions)
+    for line in memory_eval.report(result):
+        print(line)
+    print(f"Saved: {memory_eval.save(space, result).relative_to(config.root).as_posix()}")
+    return 0
+
+
+def memory_lint_command(config: cfg.Config, space, args: argparse.Namespace) -> int:
+    """`mush memory lint`: the script check and the agent review of the memory (mush/memorylint.py). On demand only
+    when more than [memory] lint_min work runs ended since the last lint; `--auto` (a run started it) skips that."""
+    from mush import memorylint
+    from mush.agents import Access, Request
+    from mush.flows import system
+    if getattr(args, "last", False):
+        state, text = memorylint.latest(config.root)
+        print(text or f"no lint yet ({memorylint.runs_since(space)} work run(s) ended)")
+        return 0
+    if not getattr(args, "auto", False):
+        ok, why = memorylint.can_start(space)
+        if not ok:
+            print(f"not now: {why}", file=sys.stderr)
+            return 1
+    agent = None if getattr(args, "script", False) else system.model(config, "memory-lint", "helper", "judge")
+    if getattr(args, "dry_run", False):
+        print(f"would run the script check{f' and ask {agent} to review' if agent else ''}; nothing is written")
+        return 0
+    call = None
+    if agent:
+        runtime = flows.real_runtime(space, say=lambda s: print(s, file=sys.stderr))
+
+        def call(prompt: str) -> str:
+            reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=config.limits("memory-lint")[0],
+                                                style=system.style(config, "memory-lint")))
+            if not reply.ok:
+                raise ValueError(reply.error[:300])
+            return reply.text
+    report, findings, text = memorylint.run(space, call)
+    for finding in findings:
+        print(f"- {finding}")
+    if text:
+        print("\n" + text)
+    print(f"{len(findings)} script finding(s). Report: {report.relative_to(config.root).as_posix()}")
+    return 0
 
 
 def storage_command(config: cfg.Config, args: argparse.Namespace) -> int:

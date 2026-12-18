@@ -1,6 +1,9 @@
 """Run state in `.mush/runs/<id>/`: `state.json` (nodes, calls, status), `events.jsonl` (progress) and
 `steps.jsonl` (the Activity feed: each mush event and each agent step, numbered, as it happens).
 
+An ended run (done, stopped, failed, rejected) not updated for an hour is packed: `state.json` becomes
+`state.json.xz` (about 5 times smaller). Read a state with `read_state`; a save writes `state.json` again.
+
 Notes, task and repo commits are hashed. Settings and call assets are kept in the run snapshot.
 """
 
@@ -9,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import gzip
 import json
+import lzma
+import os
 import shutil
 import secrets
 import time
@@ -23,6 +28,62 @@ from mush.workspace import Workspace
 STEPS_DAYS = 30
 
 STATUSES = ("running", "waiting", "done", "stopped", "failed", "blocked", "rejected")
+PACKED = "state.json.xz"
+PACKABLE = ("done", "stopped", "failed", "rejected")   # not running, waiting or blocked: those change soon
+PACK_AFTER = 3600  # seconds since the last save
+
+
+def has_state(path: Path) -> bool:
+    return (path / "state.json").is_file() or (path / PACKED).is_file()
+
+
+def read_state(path: Path) -> dict | None:
+    """The state of the run in folder `path`, plain or packed; None when there is none or it is broken."""
+    try:
+        if (path / "state.json").is_file():
+            return json.loads((path / "state.json").read_text(encoding="utf-8"))
+        if (path / PACKED).is_file():
+            return json.loads(lzma.decompress((path / PACKED).read_bytes()).decode("utf-8"))
+    except (OSError, ValueError, lzma.LZMAError):
+        return None
+    return None
+
+
+def pack(path: Path, age: float = PACK_AFTER) -> int:
+    """Pack the state of one ended run not saved for `age` seconds. Returns the bytes saved (0: not packed).
+    The plain file goes only when no save changed it meanwhile."""
+    plain = path / "state.json"
+    try:
+        before = plain.stat()
+        if time.time() - before.st_mtime < age:
+            return 0
+        raw = plain.read_bytes()
+        if json.loads(raw.decode("utf-8")).get("status") not in PACKABLE:
+            return 0
+        packed = lzma.compress(raw, preset=9)
+        tmp = path / (PACKED + ".tmp")
+        tmp.write_bytes(packed)
+        tmp.replace(path / PACKED)
+        now_stat = plain.stat()
+        if (now_stat.st_mtime_ns, now_stat.st_size) != (before.st_mtime_ns, before.st_size):
+            (path / PACKED).unlink(missing_ok=True)   # a save came in between: keep the newer plain file
+            return 0
+        plain.unlink()
+        return len(raw) - len(packed)
+    except (OSError, ValueError, lzma.LZMAError):
+        return 0
+
+
+def pack_ended(workspace: Workspace, age: float = PACK_AFTER) -> tuple[int, int]:
+    """Pack every ended run not saved for `age` seconds: (runs packed, bytes saved)."""
+    base = folder(workspace)
+    count = saved = 0
+    if base.is_dir():
+        for path in base.iterdir():
+            if (path / "state.json").is_file():
+                gain = pack(path, age)
+                count, saved = count + (gain > 0), saved + gain
+    return count, saved
 
 
 def now() -> str:
@@ -34,10 +95,13 @@ def digest(text: str) -> str:
 
 
 def inputs(workspace: Workspace, task: str, heads: dict[str, str]) -> dict[str, str]:
-    notes = workspace.root / "notes"
-    # the napkin grows during a run (mush.napkin): it is not an input, so it does not stop a resume
+    from mush import notes as notes_module
+    notes = notes_module.notes_dir(workspace)
+    # the napkin grows during a run (mush.napkin) and the index and log are generated: they are not inputs, so
+    # they do not stop a resume. The dictionary is an input (it changes the prompts).
     note_text = "".join(f"{p.relative_to(notes).as_posix()}\0{p.read_text(encoding='utf-8-sig')}\0"
-                        for p in sorted(notes.rglob("*.md")) if p != notes / "napkin.md") if notes.is_dir() else ""
+                        for p in sorted(notes.rglob("*.md"))
+                        if notes_module.is_note(notes, p) or p == notes / "dictionary.md") if notes.is_dir() else ""
     return {"notes": digest(note_text), "task": digest(task), "commits": digest(json.dumps(heads, sort_keys=True))}
 
 
@@ -62,6 +126,7 @@ class Run:
         for attempt in range(40):  # Windows refuses the replace while a reader (a scanner, `mush status`) has it open
             try:
                 tmp.replace(self.folder / "state.json")
+                (self.folder / PACKED).unlink(missing_ok=True)   # a resumed packed run is plain again
                 return
             except PermissionError:
                 if attempt == 39:
@@ -163,9 +228,8 @@ def prune_steps(workspace: Workspace, days: int, dry_run: bool = False) -> tuple
         files = [path / name for name in STEP_FILES if (path / name).exists()]
         if not files:
             continue
-        try:
-            data = json.loads((path / "state.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        data = read_state(path)
+        if data is None:
             continue
         if data.get("status") in ("running", "waiting"):
             continue
@@ -189,6 +253,7 @@ def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: di
         table = workspace.config.data.get("clean", {})
         days = table.get("steps_days", STEPS_DAYS) if isinstance(table, dict) else STEPS_DAYS
         prune_steps(workspace, days if isinstance(days, int) and not isinstance(days, bool) and days >= 1 else STEPS_DAYS)
+        pack_ended(workspace)
     except (OSError, AttributeError):
         pass
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{flow}-{secrets.token_hex(2)}"
@@ -202,10 +267,11 @@ def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: di
 
 def load(workspace: Workspace, run_id: str) -> Run:
     path = folder(workspace) / run_id
-    if not (path / "state.json").is_file():
+    data = read_state(path) if has_state(path) else None
+    if data is None:
         known = [r.id for r in all_runs(workspace)][:5]
         raise KeyError(f"no run '{run_id}'" + (f"; recent runs: {', '.join(known)}" if known else ""))
-    return Run(path, json.loads((path / "state.json").read_text(encoding="utf-8")))
+    return Run(path, data)
 
 
 def all_runs(workspace: Workspace) -> list[Run]:
@@ -213,8 +279,8 @@ def all_runs(workspace: Workspace) -> list[Run]:
     base = folder(workspace)
     if not base.is_dir():
         return []
-    return [Run(p, json.loads((p / "state.json").read_text(encoding="utf-8")))
-            for p in sorted(base.iterdir(), reverse=True) if (p / "state.json").is_file()]
+    found = ((p, read_state(p)) for p in sorted(base.iterdir(), reverse=True) if has_state(p))
+    return [Run(p, data) for p, data in found if data is not None]
 
 
 def writes_per_agent(workspace: Workspace) -> dict[str, int]:

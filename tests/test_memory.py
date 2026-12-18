@@ -99,3 +99,82 @@ def test_a_refused_brief_stops_the_run_before_any_node(tmp_path):
                                confirm=lambda q: False), "plan", "x", Options(chat="hi"))
     assert run.data["status"] == "stopped" and "brief was not approved" in run.data["reason"]
     assert len(calls) == 1   # only the brief call
+
+
+def test_a_prompt_gets_the_dictionary_rows_of_its_task_only(tmp_path):
+    from mush.agents import Reply
+    from mush.flows import engine
+    from mush import dictionary
+    from mush.flows.engine import Options
+    from test_graph_engine import runtime, space
+
+    workspace = space(tmp_path, line({"id": "a", "agent": "reader"}))
+    (workspace.root / "memory").mkdir(exist_ok=True)
+    (workspace.root / "memory" / "dictionary.md").write_text(
+        dictionary.TEMPLATE + "| zone map | the `zone-map` data set | | not the UI map |\n| the gate | host gate `check` | | |\n",
+        encoding="utf-8")
+    seen = []
+
+    def call(model, request):
+        seen.append(request.prompt)
+        return Reply(model, "ANSWER: ok", "", None, 0, 0, [])
+    run = engine.start(runtime(workspace, call, confirm=lambda q: True), "plan", "rebuild the zone map", Options())
+    assert run.data["status"] == "done", run.data.get("reason")
+    prompt = next(p for p in seen if "rebuild the zone map" in p)
+    assert "- zone map: the `zone-map` data set; not: not the UI map" in prompt and "host gate" not in prompt
+
+
+def _recall_run(tmp_path, memory_table=None):
+    from mush.agents import Reply
+    from mush.flows import engine
+    from mush.flows.engine import Options
+    from test_graph_engine import runtime, space
+
+    workspace = space(tmp_path, line({"id": "a", "agent": "reader"}))
+    folder = workspace.root / "memory"
+    folder.mkdir(exist_ok=True)
+    note = "---\nkind: {kind}\nstatus: active\nsummary: {summary}\n---\n\nWhy.\n"
+    (folder / "slash.md").write_text(note.format(kind="rule", summary="Never put a slash in a trail name."), encoding="utf-8")
+    (folder / "pg.md").write_text(note.format(kind="decision", summary="We use Postgres for the queue."), encoding="utf-8")
+    (folder / "css.md").write_text(note.format(kind="decision", summary="Buttons use the brand colour."), encoding="utf-8")
+    (folder / "napkin.md").write_text(
+        "- [aaaaaa] Retry the queue with backoff. (seen 1, last 2026-12-10, from a gate)\n"
+        "- [bbbbbb] Check the CSS grid on mobile. (seen 1, last 2026-12-10, from a gate)\n", encoding="utf-8")
+    if memory_table:
+        text = (workspace.root / "mush.toml").read_text(encoding="utf-8")
+        (workspace.root / "mush.toml").write_text(text + "\n[memory]\n" + memory_table + "\n", encoding="utf-8")
+        from mush import config as cfg
+        from mush.workspace import Workspace
+        workspace = Workspace(workspace.root, cfg.load(workspace.root / "mush.toml"))
+    seen = []
+
+    def call(model, request):
+        seen.append(request.prompt)
+        return Reply(model, "ANSWER: ok", "", None, 0, 0, [])
+    run = engine.start(runtime(workspace, call, confirm=lambda q: True), "plan", "move the queue to Postgres", Options())
+    assert run.data["status"] == "done", run.data.get("reason")
+    return workspace, next(p for p in seen if "move the queue to Postgres" in p)
+
+
+def test_recall_gives_every_rule_and_only_the_matching_decisions_and_lessons(tmp_path):
+    from mush import recall
+    workspace, prompt = _recall_run(tmp_path)
+    assert "Never put a slash in a trail name." in prompt                     # a rule always
+    assert "Decision: We use Postgres for the queue." in prompt and "brand colour" not in prompt
+    assert "[aaaaaa] Retry the queue" in prompt and "CSS grid" not in prompt
+    used = recall.uses(workspace.root)
+    assert used["memory/pg.md"]["count"] >= 1 and "memory/css.md" not in used and "napkin:aaaaaa" in used
+
+
+def test_recall_all_gives_everything(tmp_path):
+    _, prompt = _recall_run(tmp_path, 'recall = "all"')
+    assert "brand colour" in prompt and "CSS grid" in prompt and "Postgres" in prompt
+
+
+def test_the_budget_drops_the_lower_matches_and_bad_settings_are_problems():
+    from mush import config, recall
+    items = [recall.Item(f"n{i}", "x", "y" * 40) for i in range(5)]   # 11 tokens each
+    assert [i.id for i in recall.within(items, 30)] == ["n0", "n1"]
+    assert recall.settings({}) == ("search", recall.BUDGET) and recall.settings({"memory": {"recall": "all", "budget": 50}}) == ("all", 50)
+    assert [p.message for p in config.problems({"memory": {"recall": "x", "lint_every": 0}})] == [
+        "one of search, all", "a whole number above 0"]

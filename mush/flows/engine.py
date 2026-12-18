@@ -95,6 +95,7 @@ class Runtime:
     rebind: Callable | None = field(default=None, kw_only=True)
     ask: Callable[[str], str | None] | None = None  # a free-text answer from the person; None: nobody to ask
     terminal: bool = field(default=True, kw_only=True)
+    lint: bool = field(default=False, kw_only=True)   # start the due memory lint in the background (real runs only)
 
 
 @dataclass
@@ -555,12 +556,46 @@ class Flow:
             return repo, rest
         return None, path
 
-    def rules(self, diff: str | None = None) -> str:
+    def query_text(self, diff: str | None = None) -> str:
+        """What the memory search looks for: the task, the chat brief, the changed files, and the meanings of the
+        dictionary words in them."""
+        from mush import dictionary
+        brief = self.run.folder / "brief.md"
+        text = self.data["task"] + ("\n" + brief.read_text(encoding="utf-8", errors="replace") if brief.is_file() else "")
         if diff:
-            chosen = notes.rules_for_files(self.team, self.notes, [self.split(f) for f in scan.files(diff)])
+            text += "\n" + "\n".join(scan.files(diff))
+        return dictionary.expand(dictionary.load(self.ws.root), text, set(self.data["areas"]) or None)
+
+    def recalled(self, diff: str | None = None) -> tuple[list, list]:
+        """(notes, lessons) for this prompt ([memory] recall): every rule of the areas and every lesson learned in this
+        run, and the decisions, debts and lessons that match the task, within the budget; with recall = "all", all. Kept per node and diff,
+        and logged once in the use log."""
+        from mush import recall
+        learned = set(self.data.get("learned") or [])
+        key = (id(getattr(self, "node", None)), (getattr(self, "node", None) or {}).get("id"), diff, len(learned))
+        memo = self.__dict__.setdefault("_recalled", {})
+        if key in memo:
+            return memo[key]
+        if diff:
+            scoped = notes.rules_for_files(self.team, self.notes, [self.split(f) for f in scan.files(diff)],
+                                           notes.PROMPT_KINDS)
         else:
-            chosen = notes.rules_for(self.team, self.notes, set(self.data["areas"]) or {None})
-        return notes.render(chosen, self.team)
+            scoped = notes.rules_for(self.team, self.notes, set(self.data["areas"]) or {None}, notes.PROMPT_KINDS)
+        lessons = napkin.load(self.ws)
+        mode, budget = recall.settings(self.config.data)
+        if mode == "all":
+            memo[key] = (scoped, lessons)
+            return memo[key]
+        chosen, picked = recall.pick(*recall.split(self.notes, scoped), [x for x in lessons if x.id not in learned],
+                                     self.query_text(diff), budget)
+        picked = [x for x in lessons if x.id in learned or x in picked]
+        memo[key] = (chosen, picked)
+        recall.record(self.ws.root, self.run.id, str(key[1] or ""),
+                      [n.path for n in chosen] + [f"napkin:{x.id}" for x in picked])
+        return memo[key]
+
+    def rules(self, diff: str | None = None) -> str:
+        return notes.render(self.recalled(diff)[0], self.team)
 
     def areas_text(self) -> str:
         named = self.data["areas"]
@@ -568,8 +603,18 @@ class Flow:
             return f"The whole workspace (lead: {self.team.workspace_lead() or 'unknown'})."
         return "\n".join(f"- {a} (lead: {self.team.lead(a) or 'unknown'})" for a in named)
 
-    def lessons(self) -> str:
-        return napkin.render(napkin.load(self.ws)) or "None yet."
+    def terms(self) -> str:
+        """The dictionary rows whose word is in the task or the chat brief (memory/dictionary.md)."""
+        from mush import dictionary
+        entries = dictionary.load(self.ws.root)
+        if not entries:
+            return ""
+        brief = self.run.folder / "brief.md"
+        text = self.data["task"] + ("\n" + brief.read_text(encoding="utf-8", errors="replace") if brief.is_file() else "")
+        return dictionary.render(dictionary.matches(entries, text, set(self.data["areas"]) or None))
+
+    def lessons(self, diff: str | None = None) -> str:
+        return napkin.render(self.recalled(diff)[1]) or "None that match this task."
 
     def base_sections(self, diff: str | None = None) -> list[tuple[str, str]]:
         """The task and the areas, and the memory the node reads (its `memory`; rules and lessons by default)."""
@@ -580,8 +625,11 @@ class Flow:
         if "rules" in chosen:
             out.append(("Rules", self.rules(diff)))
         if "lessons" in chosen:
-            out.append(("Lessons (the napkin)", self.lessons()))
+            out.append(("Lessons (the napkin)", self.lessons(diff)))
         out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        terms = self.terms()
+        if terms:
+            out.append(("Terms (the person's words in this task, and what they mean here)", terms))
         if "history" in chosen:
             out.append(("History (past plans and kept results)", memory.history(self.ws.root, set(self.data["areas"]))))
         if "codemap" in chosen:
@@ -597,6 +645,12 @@ class Flow:
         if not items:
             return
         reached = napkin.add(self.ws, items, source)
+        learned = self.data.setdefault("learned", [])   # lessons of this run reach every later prompt of the run
+        for item in items:
+            named = napkin.ID.search(item)
+            key = named.group(1) if named else napkin.lesson_id(napkin.clean(item))
+            if key not in learned:
+                learned.append(key)
         self.event("napkin", f"{len(items)} lesson(s) from {source}")
         for lesson in reached:
             self.data.setdefault("suggest", []).append(napkin.suggestion(lesson))
@@ -1192,7 +1246,7 @@ class Flow:
     def check_prefix(self, diff: str) -> list[tuple[str, str]]:
         """The context pack every reviewer of a round shares, first, so the providers can cache it."""
         files = "\n".join(f"- {f}" for f in scan.files(diff)) or "None"
-        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons()), ("Areas", self.areas_text()),
+        return [("Rules", self.rules(diff)), ("Lessons (the napkin)", self.lessons(diff)), ("Areas", self.areas_text()),
                 ("Changed files", files), ("Diff", prompts.block("DIFF", "", diff))]
 
     def job_sections(self, job: str) -> list[tuple[str, str]]:
@@ -1233,7 +1287,7 @@ class Flow:
         finders = [a for f in findings for a in f["finders"] if a in who]
         pairs = [finders[0] if finders else who[0]]
         text = "\n\n".join(f["text"] for f in findings)
-        sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons()),
+        sections = [("Rules", self.rules(fix_diff)), ("Lessons (the napkin)", self.lessons(fix_diff)),
                     ("Areas", self.areas_text()),
                     *([("Ledger of the earlier rounds (fixed: check that none comes back)", "\n".join(
                         f"- round {k}: {f['id']} {first_line(f['text'])}" for k, r in enumerate(earlier, 1)
@@ -1562,6 +1616,11 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
             return resume(rt, flow, unfinished.id, opts)
         except FlowError as error:
             rt.say(str(error).removesuffix("; start a new run") + "; starting a new run")
+    if rt.lint:
+        from mush import memorylint
+        from mush.flows import system
+        if flow not in system.SYSTEM and memorylint.start_auto(ws):
+            rt.say("the memory lint is due: it runs in the background; see `mush memory lint --last`")
     definition = load_graph(ws, flow)
     trigger = next(n for n in definition['nodes'] if 'start' in n).get('on', 'manual')
     if trigger != 'manual' and not (extra or {}).get('trigger'):
