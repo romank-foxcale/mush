@@ -1350,11 +1350,11 @@
     <div class="warn hidden" id="sk-copy"></div>
     <div class="warn hidden devonly" id="sk-devnote">Dev mode: Save writes the built-in skill in the mush source. Every workspace that runs this checkout uses the change.</div>
     <div id="sk-err" class="err"></div>
-    <details id="sk-map" class="pv" style="margin-top:6px" open>
+    <details id="sk-map" class="pv" data-key="sk-map" style="margin-top:6px" open>
       <summary id="sk-map-sum">Skill map</summary>
       <div id="sk-tree"></div>
     </details>
-    <details id="sk-checkres" class="pv" style="margin-top:6px">
+    <details id="sk-checkres" class="pv" data-key="sk-checkres" style="margin-top:6px">
       <summary id="sk-check-sum">Check</summary>
       <ul id="sk-problems" style="margin:0; padding-left:18px"></ul>
       <div class="row" style="margin:6px 0 0; gap:8px; align-items:center">
@@ -1379,7 +1379,7 @@
     <textarea id="sk-text" class="vro" style="margin-top:8px; min-height:360px"></textarea>
     <div id="sk-md" class="md hidden" style="margin-top:8px"></div>
     <div class="hint" id="sk-files" style="margin-top:6px">A file next to SKILL.md is read only when a text of the skill links to it by its name, for example: see `mocks.md`.</div>
-    <details id="sk-linked" class="pv" style="margin-top:8px" open>
+    <details id="sk-linked" class="pv" data-key="sk-linked" style="margin-top:8px" open>
       <summary id="sk-linked-sum">Linked to</summary>
       <ul id="sk-linked-list" style="margin:0; padding-left:18px"></ul>
     </details>
@@ -3163,7 +3163,7 @@ const SKCHECK = {ok: ["st-ok", "✓ ok"], warnings: ["warn", "⚠ warnings"], er
 function skBadges(k) {
   if (k.hidden_by) return [];
   const jobs = k.jobs || [], idle = jobs.filter((j) => !(j.used_by || []).length).length, out = [];
-  if (jobs.length) out.push(el("span", {class: "hint", text: " · " + jobs.length + (jobs.length === 1 ? " job" : " jobs") + (idle ? " (" + idle + " unused)" : "")}));
+  if (jobs.length) out.push(el("span", {class: "hint", text: " · " + jobs.length + (jobs.length === 1 ? " job" : " jobs") + (idle ? " (" + idle + " not in a step)" : "")}));
   if (k.check) { const [cls, label] = SKCHECK[k.check.state]; out.push(el("span", {class: cls, style: "font-size:11px", title: "Script check: " + k.check.summary, text: " " + label})); }
   if (!(k.used_by || []).length) out.push(el("span", {class: "hint", title: "No agent, step or built-in step uses this skill.", text: " · unused"}));
   return out;
@@ -3440,7 +3440,7 @@ function skPaintMap() {
   $("#sk-map-sum").textContent = "Skill map: SKILL.md and " + jobs.length + (jobs.length === 1 ? " job" : " jobs");
   const open = (rel) => el("a", {href: "#", class: "mono", text: rel, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(rel); }});
   const kv = (k, v) => el("div", {}, el("span", {class: "hint", text: k + ": "}), el("span", {text: v || "(none)"}));
-  const usedBy = (list) => list.length ? kv("used by", list.join(", ")) : el("div", {class: "warn", style: "font-size:12px", text: "unused: no step and no built-in step picks it"});
+  const usedBy = (list) => list.length ? kv("used by", list.join(", ")) : el("div", {class: "warn", style: "font-size:12px", text: "not picked by a step: an agent with file access can still open it from the job list"});
   $("#sk-tree").replaceChildren(
     el("div", {}, open("SKILL.md"), el("span", {class: "hint", text: " · used by: " + (users.join(", ") || "no agent or step (unused)")})),
     el("ul", {style: "margin:4px 0 0; padding-left:18px"}, ...(jobs.length ? jobs.map((j) => el("li", {"data-job": j.name, style: "margin-bottom:4px"},
@@ -6562,8 +6562,9 @@ for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates
   if (saved !== null) d.open = saved === "1";
   d.addEventListener("toggle", () => localStorage.setItem("sec-" + d.dataset.key, d.open ? "1" : "0"));
 }
-for (const d of document.querySelectorAll("details.pv")) {  // open or closed, kept across reloads
-  d.open = localStorage.getItem("pv-" + d.dataset.key) === "1";
+for (const d of document.querySelectorAll("details.pv[data-key]")) {  // open or closed, kept across reloads; the HTML sets the first state
+  const kept = localStorage.getItem("pv-" + d.dataset.key);
+  if (kept !== null) d.open = kept === "1";
   d.addEventListener("toggle", () => localStorage.setItem("pv-" + d.dataset.key, d.open ? "1" : "0"));
 }
 
