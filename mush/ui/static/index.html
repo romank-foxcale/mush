@@ -3990,11 +3990,12 @@ function cmpPaint() {   // A and B side by side, the scores and the judge text; 
   const out = (text) => { const b = el("div", {class: "md", style: "max-height:320px; overflow:auto"}); b.innerHTML = mdRender(text || ""); return b; };
   const who = (r, label) => cmp.shown ? " (" + r.labels[label] + ")" : "";
   $("#cmp-out").replaceChildren(...rec.inputs.map((r) => el("details", {class: "pv", open: true},
-    el("summary", {text: r.id + " · " + r.model + " · winner: " + (r.winner || "unknown") + (r.winner && r.winner !== "TIE" ? who(r, r.winner) : "")}),
+    el("summary", {text: r.id + (r.run ? " · run " + r.run : "") + " · " + r.model + " · winner: " + (r.winner || "unknown") + (r.winner && r.winner !== "TIE" ? who(r, r.winner) : "")}),
     el("div", {style: "display:grid; grid-template-columns:1fr 1fr; gap:10px"}, ...["A", "B"].map((label) => el("div", {},
       el("b", {text: label + who(r, label) + " · score " + ((r.totals || {})[label] ?? "?") + " (" + ((r.scores || {})[label] || []).join(", ") + ")"}), out((r.outputs || {})[label])))),
     el("details", {}, el("summary", {class: "hint", text: "Judge text"}), out(r.judge_text)))),
-    ...(cmp.shown ? [el("div", {style: "margin-top:8px"}, el("b", {text: "The new version: " + sum.new_wins + " win(s), " + sum.old_wins + " loss(es), " + sum.ties + " tie(s). Score " + sum.new_total + " (new) vs " + sum.old_total + " (old)."}))] : []));
+    ...(cmp.shown ? [el("div", {style: "margin-top:8px"}, el("b", {text: "The new version: " + sum.new_wins + " win(s), " + sum.old_wins + " loss(es), " + sum.ties + " tie(s). Score " + sum.new_total + " (new) vs " + sum.old_total + " (old)."}))] : []),
+    ...(rec.control ? [el("div", {class: rec.control.tie ? "hint" : "err", style: "margin-top:6px", text: "Negative control (" + rec.control.id + ", old vs old): " + (rec.control.tie ? "tie, the judge is reliable." : "winner " + (rec.control.winner || "unknown") + ": judge not reliable, do not trust these scores.")})] : []));
   const open = job.decision === "undecided";
   cmpBtn("#cmp-reveal", !cmp.shown); cmpBtn("#cmp-keep", cmp.shown && open); cmpBtn("#cmp-revert", cmp.shown && open);
 }

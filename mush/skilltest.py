@@ -7,9 +7,12 @@ prompt is rebuilt for each version: the skill's job text under `## Your job` is 
 filled with the skill bodies inline (a text call, so both versions get the same kind of call). The prompt does not
 say that it is a test.
 
-The two outputs get the labels A and B in random order. One judge call per step scores both against a fixed rubric
-(the job `judge#compare`), and never sees which one is new. The person reads both, the scores, then which one is
-new, and keeps or reverts the change. The record goes to `.mush/skill-tests/<skill>/<date-time>.json`.
+The two outputs get the labels A and B in random order. One judge call per pair scores both against a fixed rubric
+(the job `judge#compare`), and never sees which one is new. A model call is not repeatable, so each step runs k times
+per version (`--runs-per-input`, default 2), each run judged on its own. One negative control checks the judge: the
+first step's old output against a second old output. Both are the same version, so the judge must score a tie; when
+it does not, the record says "judge not reliable". The person reads the outputs, the scores, then which one is new,
+and keeps or reverts the change. The record goes to `.mush/skill-tests/<skill>/<date-time>.json`.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from mush import redact
 from mush.agents import skills
 
 MAX_INPUTS = 5
+RUNS = 2   # the runs of each version per input (plans/skills-coverage.md, C7: k >= 2)
 TESTS = Path(".mush") / "skill-tests"
 ROLE = "skill-compare"
 JOB_REF = re.compile(r"^([\w:./-]+)#([\w-]+)$", re.M)
@@ -229,45 +233,74 @@ def judge_model(config, model: str | None = None) -> str:
     return name
 
 
-def plan(config, ref: str, steps: list[dict], model: str | None) -> list[str]:
-    """What the test would run, one line per call (the dry run)."""
+def plan(config, ref: str, steps: list[dict], model: str | None, runs: int = RUNS) -> list[str]:
+    """What the test would run, one line per input and one for the negative control (the dry run)."""
     judge = judge_model(config)
     out = []
     for step in steps:
         name = model_for(config, step, model)
         out.append(f"{step['id']} ({step['node'] or 'step'}{', ' + step['job'] if step['job'] else ''}): "
-                   f"2 calls to {name} (old and new {ref}), 1 call to the judge {judge}")
+                   f"{2 * runs} calls to {name} (old and new {ref}, {runs} run(s) each), "
+                   f"{runs} call(s) to the judge {judge}")
+    if steps:
+        extra = "" if runs >= 2 else f"1 more call to {model_for(config, steps[0], model)} (old), "
+        out.append(f"negative control on {steps[0]['id']}: {extra}1 call to the judge {judge} (old vs old: must be a tie)")
     return out
 
 
-def run(config, ref: str, steps: list[dict], v: Versions, call: Callable[[str, str], str], model: str | None = None,
-        rng: random.Random | None = None, say: Callable[[str], None] = lambda s: None) -> dict:
-    """Run the test and return the record (with the outputs, which `save` leaves out). `call(model, prompt)` is one
-    text call that returns the reply text."""
+def _judge(config, call, judge: str, step: dict, ref: str, v: Versions, labels: dict, outputs: dict) -> dict:
+    """One judge call on a pair: the scores, the totals and the winner label (A, B, TIE, or "" when it gives none)."""
     from mush.flows import prompts
+    reply = call(judge, judge_prompt(config, step["prompt"], ref, [v.old, v.new], outputs["A"], outputs["B"]))
+    reply = prompts.from_header(ROLE, reply) or reply.strip()
+    got = scores(reply)
+    winner = (re.match(r"WINNER: (A|B|TIE)", reply) or [None, ""])[1]
+    return {"labels": labels, "outputs": outputs, "scores": got, "totals": {k: sum(x) for k, x in got.items()},
+            "winner": winner, "judge_text": reply}
+
+
+def run(config, ref: str, steps: list[dict], v: Versions, call: Callable[[str, str], str], model: str | None = None,
+        rng: random.Random | None = None, say: Callable[[str], None] = lambda s: None, runs: int = RUNS) -> dict:
+    """Run the test and return the record (with the outputs, which `save` leaves out). `call(model, prompt)` is one
+    text call that returns the reply text. Each input gives `runs` entries in `inputs` (field `run`); `control` is
+    the negative control, and `judge_reliable` is false when the judge did not score it a tie."""
+    if runs < 1:
+        raise CompareError("runs per input: at least 1")
     rng = rng or random.SystemRandom()
     judge = judge_model(config)
-    results = []
+    results, olds = [], {}
     for step in steps:
         name = model_for(config, step, model)
-        say(f"{step['id']}: old version")
-        old = call(name, rebuild(step["prompt"], ref, v.old, config.root))
-        say(f"{step['id']}: new version")
-        new = call(name, rebuild(step["prompt"], ref, v.new, config.root))
-        new_label = rng.choice("AB")
-        labels = {new_label: "new", ("B" if new_label == "A" else "A"): "old"}
-        outputs = {label: (new if who == "new" else old) for label, who in labels.items()}
-        say(f"{step['id']}: judge")
-        reply = call(judge, judge_prompt(config, step["prompt"], ref, [v.old, v.new], outputs["A"], outputs["B"]))
-        reply = prompts.from_header(ROLE, reply) or reply.strip()
-        got = scores(reply)
-        winner = (re.match(r"WINNER: (A|B|TIE)", reply) or [None, ""])[1]
-        results.append({"id": step["id"], "model": name, "labels": labels, "outputs": outputs, "scores": got,
-                        "totals": {k: sum(x) for k, x in got.items()}, "winner": winner,
-                        "new_won": {"TIE": "tie", "": "unknown"}.get(winner) or ("yes" if labels[winner] == "new" else "no"),
-                        "judge_text": reply})
+        for k in range(1, runs + 1):
+            tag = f"{step['id']}" + (f" run {k}" if runs > 1 else "")
+            say(f"{tag}: old version")
+            old = call(name, rebuild(step["prompt"], ref, v.old, config.root))
+            olds.setdefault(step["id"], []).append(old)
+            say(f"{tag}: new version")
+            new = call(name, rebuild(step["prompt"], ref, v.new, config.root))
+            new_label = rng.choice("AB")
+            labels = {new_label: "new", ("B" if new_label == "A" else "A"): "old"}
+            outputs = {label: (new if who == "new" else old) for label, who in labels.items()}
+            say(f"{tag}: judge")
+            pair = _judge(config, call, judge, step, ref, v, labels, outputs)
+            winner = pair["winner"]
+            results.append({"id": step["id"], "run": k, "model": name, **pair,
+                            "new_won": {"TIE": "tie", "": "unknown"}.get(winner) or ("yes" if labels[winner] == "new" else "no")})
+    control = None
+    if steps:   # the negative control: two outputs of the old version; a judge that picks one is not reliable
+        step = steps[0]
+        name = model_for(config, step, model)
+        two = olds[step["id"]][:2]
+        if len(two) < 2:
+            say(f"{step['id']}: old version again (negative control)")
+            two.append(call(name, rebuild(step["prompt"], ref, v.old, config.root)))
+        say(f"{step['id']}: judge (negative control)")
+        pair = _judge(config, call, judge, step, ref, v, {"A": "old", "B": "old"}, {"A": two[0], "B": two[1]})
+        control = {"id": step["id"], "model": name, **pair, "tie": pair["winner"] == "TIE"}
+    reliable = control is None or control["tie"]
     return {"skill": ref, "folder": v.rel, "head": v.head, "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "judge": judge, "rubric": "judge#compare", "inputs": results, "summary": summary(results),
+            "judge": judge, "rubric": "judge#compare", "runs_per_input": runs, "inputs": results, "control": control,
+            "judge_reliable": reliable, "summary": {**summary(results), "judge_reliable": reliable},
             "decision": "undecided"}
 
 
@@ -292,6 +325,8 @@ def save(root: Path, record: dict) -> Path:
         n += 1
         path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}.json"
     kept = {**record, "inputs": [{k: v for k, v in r.items() if k != "outputs"} for r in record["inputs"]]}
+    if isinstance(record.get("control"), dict):
+        kept["control"] = {k: v for k, v in record["control"].items() if k != "outputs"}
     path.write_text(json.dumps(redact.deep(kept), indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
     return path
 

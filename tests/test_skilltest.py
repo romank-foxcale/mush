@@ -103,19 +103,21 @@ def test_the_prompt_is_rebuilt_with_each_version_and_says_nothing_of_a_test(ws, 
     assert not any(w in new.lower() for w in ("blind test", "old version", "new version", "skill-compare"))
 
 
-def run_test(ws, tmp_path_factory, seed: int):
+def run_test(ws, tmp_path_factory, seed: int, runs: int = 2, control: str = "A"):
     v = skilltest.versions(ws / "skills" / "demo", tmp_path_factory.mktemp("old"))
     add_run(ws, "20261201-fix-aaaa", [("m", saved_prompt(ws))])
     calls = []
 
     def call(model, prompt):
         calls.append((model, prompt))
+        if "BEGIN OUTPUT A\nold output" in prompt and "BEGIN OUTPUT B\nold output" in prompt:   # the negative control
+            return f"WINNER: {control}\nSCORES A: 2 2 2 2 2\nSCORES B: 2 2 2 2 2"
         if "BEGIN OUTPUT A" in prompt:
             return "Read it.\nWINNER: A\nSCORES A: 2 2 2 2 2\nSCORES B: 2 1 1 2 2\nB cites nothing.\n\nSkipped: none"
         return "new output" if "NEW GOAL" in prompt else "old output"
     conf = Config(ws / "mush.toml", {"models": {"m": {}, "j": {}}, "agents": {"judge": {"model": "j"}}})
     steps = skilltest.pick(ws, "project:demo", [])
-    return skilltest.run(conf, "project:demo", steps, v, call, rng=random.Random(seed)), calls
+    return skilltest.run(conf, "project:demo", steps, v, call, rng=random.Random(seed), runs=runs), calls
 
 
 def test_the_outputs_get_shuffled_labels_and_the_judge_never_sees_which_is_new(ws, tmp_path_factory):
@@ -133,8 +135,23 @@ def test_the_outputs_get_shuffled_labels_and_the_judge_never_sees_which_is_new(w
         assert "- a demo\n- a short demo" in judge   # both returns lines, with no version name
         assert r["scores"] == {"A": [2, 2, 2, 2, 2], "B": [2, 1, 1, 2, 2]} and r["winner"] == "A"
         assert r["new_won"] == ("yes" if r["labels"]["A"] == "new" else "no")
-        assert record["summary"]["new_wins"] + record["summary"]["old_wins"] == 1
+        assert record["summary"]["new_wins"] + record["summary"]["old_wins"] == 2   # one per run
     assert seen == {"new", "old"}
+
+
+def test_each_input_runs_k_times_and_a_negative_control_checks_the_judge(ws, tmp_path_factory):
+    record, calls = run_test(ws, tmp_path_factory, 1, runs=3, control="TIE")
+    assert [(r["id"], r["run"]) for r in record["inputs"]] == [("20261201-fix-aaaa/1", k) for k in (1, 2, 3)]
+    assert len(calls) == 3 * 3 + 1   # old, new and judge per run; the control reuses two old outputs: one judge call
+    control = record["control"]
+    assert control["labels"] == {"A": "old", "B": "old"} and control["outputs"] == {"A": "old output", "B": "old output"}
+    assert control["tie"] and record["judge_reliable"] and record["summary"]["judge_reliable"]
+    assert record["runs_per_input"] == 3
+
+    (ws / ".mush" / "runs" / "20261201-fix-aaaa").rename(ws / "gone-k")
+    record, calls = run_test(ws, tmp_path_factory, 1, runs=1, control="B")
+    assert len(calls) == 3 + 2   # one run; the control needs a second old output, then its judge call
+    assert not record["control"]["tie"] and record["judge_reliable"] is False   # the judge picked one of two olds
 
 
 def test_the_record_keeps_the_scores_and_the_decision_not_the_outputs(ws, tmp_path_factory):
@@ -144,6 +161,8 @@ def test_the_record_keeps_the_scores_and_the_decision_not_the_outputs(ws, tmp_pa
     data = json.loads(path.read_text(encoding="utf-8"))
     assert "outputs" not in data["inputs"][0] and data["inputs"][0]["labels"] and data["decision"] == "undecided"
     assert data["inputs"][0]["id"] == "20261201-fix-aaaa/1" and data["rubric"] == "judge#compare"
+    assert data["inputs"][0]["run"] == 1 and data["runs_per_input"] == 2 and "outputs" not in data["control"]
+    assert data["judge_reliable"] is False and data["control"]["winner"] == "A"
     skilltest.decide(path, "keep")
     assert json.loads(path.read_text(encoding="utf-8"))["decision"] == "keep"
     with pytest.raises(skilltest.CompareError):
@@ -170,7 +189,11 @@ def test_the_cli_dry_run_lists_the_steps_and_calls_no_model(ws, capsys):
     assert cli.main(["skills", "compare", "project:demo", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "blind test of project:demo: old = skills/demo at " in out
-    assert "20261201-fix-aaaa/1 (Judge judge): 2 calls to m (old and new project:demo), 1 call to the judge m" in out
+    assert ("20261201-fix-aaaa/1 (Judge judge): 4 calls to m (old and new project:demo, 2 run(s) each), "
+            "2 call(s) to the judge m") in out
+    assert "negative control on 20261201-fix-aaaa/1: 1 call to the judge m (old vs old: must be a tie)" in out
+    assert cli.main(["skills", "compare", "project:demo", "--runs-per-input", "1", "--dry-run"]) == 0
+    assert "1 more call to m (old), 1 call to the judge" in capsys.readouterr().out
     assert "dry run: no model call" in out and not (ws / ".mush" / "skill-tests").exists()
     assert cli.main(["skills", "compare", "project:demo", "--runs", "nope/1", "--dry-run"]) == 1
     assert "not a saved step" in capsys.readouterr().err
@@ -190,7 +213,7 @@ def test_the_cli_runs_records_undecided_with_yes_and_never_reverts(ws, capsys, m
     assert cli.main(["skills", "compare", "project:demo", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "--- output A ---\nan output" in out and "is the new version" in out and "decision: undecided" in out
-    assert "to revert later: git -C" in out
+    assert "to revert later: git -C" in out and "negative control (20261201-fix-aaaa/1, old vs old): tie" in out
     assert "NEW RULE" in (ws / "skills" / "demo" / "SKILL.md").read_text()
     assert len(list((ws / ".mush" / "skill-tests" / "project-demo").glob("*.json"))) == 1
 

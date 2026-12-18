@@ -61,7 +61,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
 | `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
 | `mush skills check <ref> [--review]` | The skill check of one skill (see Skills): `<ref>` is a name, `project:name`, `global:path` or a folder. It prints each problem of the script check and exits with 1 when there is an error. `--review` also runs the agent review (one model call); it never edits the skill. |
-| `mush skills compare <ref> [--runs <run-id>/<step>,...] [--model <name>] [--yes] [--dry-run]` | The blind test of a skill change (see Skills): the old version (git `HEAD`) and the new one (the working tree) run on 1-5 saved steps that used the skill; a judge scores the outputs under neutral labels. It shows both, the scores, then which one is new, and asks keep or revert. The result goes to `.mush/skill-tests/`. |
+| `mush skills compare <ref> [--runs <run-id>/<step>,...] [--runs-per-input K] [--model <name>] [--yes] [--dry-run]` | The blind test of a skill change (see Skills): the old version (git `HEAD`) and the new one (the working tree) run K times (default 2) on 1-5 saved steps that used the skill; a judge scores the outputs under neutral labels, and a negative control (old vs old) checks the judge. It shows both, the scores, then which one is new, and asks keep or revert. The result goes to `.mush/skill-tests/`. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
 Common flags: `--solo` (one model, no council), `--dry-run` (no model call), `--model <name>` (the model of a solo run; the old `--agent` is refused and names `--model`). Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
@@ -569,7 +569,7 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
    | Each `jobs/<job>.md` has a line `- <job>: use when ...` in `SKILL.md`, and each such line has its file | error |
    | Each job has `when`, `input` and `returns` | error |
    | `SKILL.md` has at most 120 lines, a job at most 150 | error |
-   | A link to a file of the skill that does not exist | error |
+   | A link to a file of the skill that does not exist (a path under `jobs/`, `references/`, `scripts/`, `assets/` or another folder of the skill, or a bare lower-case `.md` name; a repo file the skill only names, such as `pyproject.toml` or `README.md`, is not a link) | error |
    | The description starts with "Use when"; a job line says "Returns ..." | warning |
    | No capital boosters (`MUST`, `IMPORTANT`, `CRITICAL`, `NEVER`) and no "Iron Law" | warning |
    | A job has Goal, Steps, Stop and Report in this order; each step has "Done when"; the report has the `Skipped:` list | warning |
@@ -582,17 +582,39 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
 
 `mush skills check <ref>` runs part 1; `--review` adds part 2. In `mush ui`, the Skills tab shows each skill as a map: `SKILL.md`, then each job with its `when`, `input`, `returns` and the agents and steps that use it (a skill or job that nothing uses is marked unused; an agent never picks a job, a step or a built-in step does). The list shows the job count and the part 1 state of each skill. Save runs part 1 on the draft first; with problems, a second click saves anyway. "Run agent review" runs part 2. "New job" makes `jobs/<name>.md` from the job template and adds its line to `SKILL.md`. A job reference in a prompt of the run view opens the job. `mush doctor` runs part 1 for each skill that `mush.toml` names (`[skills].use`, the `skills` of each agent and of each flow step): an error fails, warnings are listed. Every built-in skill passes part 1 with no problem (a test checks it).
 
-- The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security, compare) and `skill` (from-source, check, flow). Each built-in job has a flow file, and `lean-code` has `SKILL.flow.json`. An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
+- **Coverage goal.** The built-in skills cover almost every user need, so a person writes a skill only for a narrow case. The reference sets are gstack, pstack and mattpocock/skills (all MIT): a need that one of them covers is reason enough for a job, and each job must be as good as the best reference for that need, not a copy of it. The map of needs and the target set is `plans/skills-coverage.md` (rule S8 in `plans/skills.md`). A job that adapts text keeps a `LICENSE-<source>` file and an "Adapted from" line in its `SKILL.md`.
+- The built-in skills are 14, with 64 jobs:
+
+  | Skill | Jobs |
+  |---|---|
+  | `lean-code` | none: the rules for every change |
+  | `plan` | interview, steps, critique, risks, premise, spec, tickets |
+  | `design` | shapes, deepen, domain, prototype |
+  | `debug` | diagnose, trace, flaky, harden, forensics, perf |
+  | `test` | first, honest, mocks, mutation, audit |
+  | `review` | task, break, recheck, pr, security, reuse, gates, blast |
+  | `judge` | proposals, diagnoses, critiques, risks, findings, security, compare |
+  | `verify` | prove, qa, number, climb |
+  | `ship` | pr, babysit, modernize, release |
+  | `docs` | update, write |
+  | `explain` | how, why, teach, catchup, research |
+  | `cleanup` | deslop, refactor, cuts |
+  | `learn` | retro, handoff, resume, rules |
+  | `skill` | from-source, check, flow, slim, sharpen |
+
+  Each built-in job has a flow file, and `lean-code` has `SKILL.flow.json`. An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
+- The built-in agents have the skills their roles use: `planner` lean-code, plan, design; `thinker` lean-code, plan, debug, design; `judge` lean-code, judge; `writer` lean-code, test, debug, cleanup; `reviewer` review; `helper` none. The method of the roles `learn`, `digest` and `note` is in the skill `learn`: their role files keep only the input and the output format, and name the skill; `learn` also takes the job `learn#rules`.
 
 **The blind test.** A skill change must make the output better, not only different. The test runs only on request, because it costs model calls: `mush skills compare <ref>`, or Compare in the skill editor (`/api/skill-compare`): the person ticks saved steps, reads A and B side by side with the scores and the judge text, then "Show which one is new", then Keep or Revert (a confirm dialog shows the exact git command first).
 
 1. **Inputs.** 1-5 saved steps of past runs that used the skill: their prompt names the skill in its skills line or a job of it under `## Your job` (`.mush/runs/<id>/steps.jsonl`). `--runs <run-id>/<step>,...` picks them; without it, the newest 5. No new task is invented.
 2. **Versions.** The old version is the skill folder at git `HEAD`; the new one is the working tree. A skill that is not in git (a global skill, often), has no file at `HEAD` or has no change stops the test with a message.
-3. **Run.** Each step runs twice with the same model: its own model, or `--model <name>`. Its saved prompt is rebuilt for each version: the skill's job text under `## Your job` is replaced, and the skill bodies go inline (a text call, the same for both). The prompt does not say that it is a test.
+3. **Run.** Each step runs once per version with the same model, K times (`--runs-per-input K`, default 2; one model reply is not repeatable): its own model, or `--model <name>`. Each run is judged on its own. Its saved prompt is rebuilt for each version: the skill's job text under `## Your job` is replaced, and the skill bodies go inline (a text call, the same for both). The prompt does not say that it is a test.
 4. **Labels.** The two outputs get A and B in random order. The record keeps which one is new.
-5. **Judge.** One call per step, with the role `skill-compare` and the job `judge#compare` (agent `judge`). It gets the step's input without the job text, what the job returns (both lines, when the change edits it) and the two outputs. It never sees which one is new. It scores each output 0, 1 or 2 on 5 questions, the same for every skill: does it meet what the job returns; is every claim backed by evidence; does it stop where it should; is it short; is the `Skipped:` list honest. The first line is `WINNER: A`, `WINNER: B` or `WINNER: TIE`, then `SCORES A: ...` and `SCORES B: ...`.
+   **Negative control.** One more judge call on the first step gets two outputs of the old version (the first two runs; with K = 1, one more old call). They are the same version, so the judge must score a tie. When it does not, the result says "judge not reliable", and the person should not trust the scores.
+5. **Judge.** One call per run of a step, with the role `skill-compare` and the job `judge#compare` (agent `judge`). It gets the step's input without the job text, what the job returns (both lines, when the change edits it) and the two outputs. It never sees which one is new. It scores each output 0, 1 or 2 on 5 questions, the same for every skill: does it meet what the job returns; is every claim backed by evidence; does it stop where it should; is it short; is the `Skipped:` list honest. The first line is `WINNER: A`, `WINNER: B` or `WINNER: TIE`, then `SCORES A: ...` and `SCORES B: ...`.
 6. **Person.** mush shows both outputs, the judge's text and scores, then which one is new, and asks: keep or revert. Revert runs `git -C <repo> checkout HEAD -- <skill folder>` only after the person says yes to that exact command; it puts back the files git tracks, and a new file stays. With `--yes` or with no terminal, nothing is reverted and the decision is `undecided`; mush prints the command. When the person disagrees with the judge, the rubric is the first suspect.
-7. **Record.** `.mush/skill-tests/<skill>/<date-time>.json`: the skill, the commit, the steps, which label was new, the scores, the winner, the judge's text and the decision. The outputs are not kept. Storage item `skill-tests`, `keep_days` 365 by default.
+7. **Record.** `.mush/skill-tests/<skill>/<date-time>.json`: the skill, the commit, the steps (one entry per run, with its `run` number), which label was new, the scores, the winner, the judge's text, `runs_per_input`, the negative `control` and `judge_reliable`, and the decision. The outputs are not kept. Storage item `skill-tests`, `keep_days` 365 by default.
 
 `--dry-run` lists the steps and the calls it would make; it calls no model and writes nothing.
 

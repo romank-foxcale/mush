@@ -465,12 +465,14 @@ def compare_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, A
     if folder is None or problem:
         return skill_reply(422, problem)
     runs, model = payload.get("runs") or [], payload.get("model") or None
-    if not isinstance(runs, list) or not all(isinstance(r, str) for r in runs) or not (model is None or isinstance(model, str)):
-        return skill_reply(422, "runs: a list of <run>/<step> ids; model: a model of [models]")
+    k = payload.get("runs_per_input", skilltest.RUNS)
+    if not isinstance(runs, list) or not all(isinstance(r, str) for r in runs) or not (model is None or isinstance(model, str)) \
+            or type(k) is not int or k < 1:
+        return skill_reply(422, "runs: a list of <run>/<step> ids; model: a model of [models]; runs_per_input: 1 or more")
     conf = config.load(path)
     try:
         steps = skilltest.pick(base, ref, runs)
-        lines = skilltest.plan(conf, ref, steps, model)
+        lines = skilltest.plan(conf, ref, steps, model, k)
     except skilltest.CompareError as error:
         return skill_reply(422, str(error))
     job, why = new_job("compare", str(ref), model or "")
@@ -485,7 +487,7 @@ def compare_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, A
                 raise skilltest.CompareError("cancelled")
             return reply
         v = skilltest.versions(folder, Path(tmp) / "old")
-        record = skilltest.run(conf, ref, steps, v, call, model, say=lambda s: job.update(phase=s))
+        record = skilltest.run(conf, ref, steps, v, call, model, say=lambda s: job.update(phase=s), runs=k)
         saved = skilltest.save(base, record)
         job.update(state="done", phase="Done", record=record, file=saved.relative_to(base).as_posix(),
                    revert=" ".join(v.revert), decision="undecided", _versions=v, _path=saved)

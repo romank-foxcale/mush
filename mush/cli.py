@@ -82,6 +82,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
                              help="also run the agent review (the skill-check flow, one model call); it never edits")
             sub.add_argument("--runs", help="compare: the saved steps to test, <run-id>/<step>,... (default: the newest 5)")
             sub.add_argument("--model", help="compare: the model of [models] for both versions (default: the step's own)")
+            sub.add_argument("--runs-per-input", type=int, default=2, metavar="K",
+                             help="compare: run each version K times per step, each run judged (default: 2)")
             sub.add_argument("--yes", action="store_true", help="compare: do not ask keep or revert; record 'undecided'")
             sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
                              help="compare: list the steps and the calls; no model call")
@@ -454,7 +456,8 @@ def skills_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return compare_command(config, args)
     if len(args.args) != 2 or args.args[0] != "check":
         print("usage: mush skills check <ref> [--review]  (ref: name, project:name, global:path or a folder)\n"
-              "       mush skills compare <ref> [--runs <run-id>/<step>,...] [--model <name>] [--yes] [--dry-run]",
+              "       mush skills compare <ref> [--runs <run-id>/<step>,...] [--runs-per-input K] [--model <name>] [--yes] "
+              "[--dry-run]",
               file=sys.stderr)
         return 2
     ref = args.args[1]
@@ -510,11 +513,15 @@ def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
               f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
         return 1
     ids = [x.strip() for x in (args.runs or "").split(",") if x.strip()]
+    k = getattr(args, "runs_per_input", skilltest.RUNS)
+    if k < 1:
+        print("--runs-per-input: at least 1", file=sys.stderr)
+        return 1
     with tempfile.TemporaryDirectory(prefix="mush-skill-old-") as tmp:
         try:
             v = skilltest.versions(folder, Path(tmp))
             steps = skilltest.pick(config.root, ref, ids)
-            lines = skilltest.plan(config, ref, steps, args.model)
+            lines = skilltest.plan(config, ref, steps, args.model, k)
         except skilltest.CompareError as error:
             print(error, file=sys.stderr)
             return 1
@@ -533,12 +540,13 @@ def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
             return reply.text
 
         try:
-            record = skilltest.run(config, ref, steps, v, call, args.model, say=lambda s: print(s, file=sys.stderr))
+            record = skilltest.run(config, ref, steps, v, call, args.model, say=lambda s: print(s, file=sys.stderr),
+                                   runs=k)
         except skilltest.CompareError as error:
             print(error, file=sys.stderr)
             return 1
         for r in record["inputs"]:
-            print(f"\n=== {r['id']} ({r['model']}) ===")
+            print(f"\n=== {r['id']}{' run ' + str(r['run']) if k > 1 else ''} ({r['model']}) ===")
             for label in "AB":
                 print(f"\n--- output {label} ---\n{r['outputs'][label].strip()}")
             print(f"\n--- judge ---\n{r['judge_text']}")
@@ -546,10 +554,15 @@ def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print("\n=== which one is new ===")
         for r in record["inputs"]:
             new = next(label for label, who in r["labels"].items() if who == "new")
-            print(f"{r['id']}: {new} is the new version (judge: {'new wins' if r['new_won'] == 'yes' else 'old wins' if r['new_won'] == 'no' else r['new_won']})")
+            print(f"{r['id']}{' run ' + str(r['run']) if k > 1 else ''}: {new} is the new version (judge: {'new wins' if r['new_won'] == 'yes' else 'old wins' if r['new_won'] == 'no' else r['new_won']})")
         s = record["summary"]
         print(f"new: {s['new_wins']} win(s), {s['new_total']} points; old: {s['old_wins']} win(s), {s['old_total']} points; "
               f"ties: {s['ties']}")
+        control = record.get("control")
+        if control:
+            print(f"negative control ({control['id']}, old vs old): " +
+                  ("tie, the judge is reliable" if control["tie"] else
+                   f"winner {control['winner'] or '?'}: judge not reliable, do not trust the scores above"))
         path = skilltest.save(config.root, record)
         command = " ".join(v.revert)
         decision = "undecided"
