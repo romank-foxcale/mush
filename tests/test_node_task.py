@@ -85,7 +85,7 @@ def test_a_typed_container_node_gets_the_type_skill_the_agent_skills_and_its_own
     config = Config(tmp_path / 'mush.toml', {'agents': prompts.agent_defaults({})})
     for flow_name, node_id, expected in (('fix', 'judge', ['judge', 'lean-code', 'test']),
                                          ('build', 'review', ['review']),
-                                         ('plan', 'interview', ['lean-code', 'plan'])):
+                                         ('plan', 'interview', ['lean-code', 'plan', 'design'])):
         definition = tomllib.loads((prompts.ROLES.parent / 'flows' / 'builtin' / f'{flow_name}.toml').read_text())
         node = next(n for n in definition['nodes'] if n['id'] == node_id)
         flow = SimpleNamespace(config=config, data={}, graph=graph.Graph(definition))
