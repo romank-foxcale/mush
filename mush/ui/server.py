@@ -224,6 +224,16 @@ class Handler(BaseHTTPRequestHandler):
                     if action:
                         return self.reply(*action())
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "usage"]:   # the Usage page: subscription windows, ranking, model numbers
+                from mush.ui import usage_api
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*usage_api.report(path))
+                if method == "PUT" and parts == ["api", "usage", "rank"]:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    return self.reply(*usage_api.set_rank(path, payload, dry))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "storage"]:   # the Storage page: sizes, rules, clean
                 from mush.ui import storage_api
                 if method == "GET" and len(parts) == 2:

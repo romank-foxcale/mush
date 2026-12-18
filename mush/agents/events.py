@@ -130,9 +130,13 @@ class Transcript:
         self.result = ""  # claude and cursor: the result event; codex: the last agent message
         self.closing: list[str] = []  # cursor: what it said after its last tool call
         self.error = ""
+        self.limits: dict[str, Any] | None = None  # the subscription's windows, when the CLI reported them (mush.usage)
 
     def feed(self, line: str) -> None:
         event, activity = self.parse(line)
+        from mush import usage as subscription_usage
+        if (limits := subscription_usage.windows(self.cli, event)) is not None:
+            self.limits = limits
         if (reported := usage(self.cli, event)) is not None:
             self.used = reported if self.used is None else self.used.add(reported)
         kind = event.get("type")

@@ -55,9 +55,12 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
     sub = verbs.add_parser("health", help="the subscriptions that are down (usage limit, login), in every hub; "
                                           "`clear [subscription]` ends a mark")
     sub.add_argument("args", nargs="*")
+    sub = verbs.add_parser("usage", help="how much of each subscription is used (5-hour and 7-day windows), in every "
+                                         "hub; `models [days]`: how each model did each job in this workspace")
+    sub.add_argument("args", nargs="*")
     plugins = plugin_table()[0]
     custom = {name: ('run this configured graph flow', 'graph') for name in flow_names
-              if name not in {*VERBS, *plugins, 'doctor', 'health'}}
+              if name not in {*VERBS, *plugins, 'doctor', 'health', 'usage'}}
     for verb, (text, _) in (VERBS | custom).items():
         sub = verbs.add_parser(verb, help=text)
         sub.add_argument("args", nargs="*")
@@ -737,6 +740,24 @@ def health_command(words: list[str]) -> int:
     return 0
 
 
+def usage_command(words: list[str]) -> int:
+    from mush import records, usage
+
+    if not words:
+        print("\n".join(usage.lines()))
+        return 0
+    if words[0] != "models" or len(words) > 2 or (len(words) == 2 and not words[1].isdigit()):
+        print("usage: mush usage [models [days]]", file=sys.stderr)
+        return 2
+    try:
+        space = workspace.load(Path.cwd())
+    except (workspace.WorkspaceError, cfg.ConfigError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print("\n".join(records.lines(space, int(words[1]) if len(words) == 2 else records.DAYS)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # plan D5: never the locale encoding
@@ -761,6 +782,8 @@ def main(argv: list[str] | None = None) -> int:
         return run(path, args.port, args.dev, dry_run=args.dry_run)
     if args.verb == "health":  # ~/.mush/health.json is per user, not per workspace
         return health_command(args.args)
+    if args.verb == "usage":  # ~/.mush/usage.json is per user, like health
+        return usage_command(args.args)
     if args.verb == "key":  # the password store is per user, not per workspace
         from mush.keys import command as key_command
         return key_command(args.args)

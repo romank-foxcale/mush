@@ -508,6 +508,8 @@ def _agent_node(n: dict[str, Any], label: str, agents: dict[str, Any], models: d
     "winner" (solo), or a list of 2..8 names (a council). A write agent needs a claude or codex model and cannot be a
     council."""
     model = n.get("model")
+    if model == "auto":  # mush picks the model or the council (mush.pick): checked like a node with no model
+        n, model = {k: v for k, v in n.items() if k != "model"}, None
     agent = agents.get(n.get("agent")) if isinstance(n.get("agent"), str) else None
     writes = node_tools(n, agents) == "write"
     if model is None or not isinstance(model, list):

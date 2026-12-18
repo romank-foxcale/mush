@@ -24,7 +24,7 @@ The hubs today use 3 subscriptions: Claude (Opus 5.5, Sonnet 5.5), Codex (gpt-6.
 |---|---|---|
 | Claude CLI 2.1.352 | `rate_limit_event` in the `stream-json` output of every call | `five_hour` and `seven_day` windows: `utilization` (0 to 1), `resetsAt`, `status`; `isUsingOverage` and `overageStatus` (paid extra usage); the cost at list price per call (`total_cost_usd`) |
 | Codex CLI 0.163.0 | Not in `exec --json`; in the session log (`~/.codex/sessions/.../rollout-*.jsonl`), `rate_limits` | `primary` (300 minutes) and `secondary` (10,080 minutes = 7 days): `used_percent`, `resets_at`; `credits` |
-| Cursor | Not checked (the CLI is not installed on this machine) | To check in step 1 |
+| Cursor | The `result` event (checked 2026-12-18 in the mush container) | Tokens only; no windows |
 | API models | The response | Tokens; the price per token is known, so mush computes the cost |
 
 The provider numbers include the person's own use outside mush (the same account). This is why mush reads them, and does not only count its own tokens.
@@ -110,10 +110,18 @@ light  = ["sonnet", "cursor"]
 ## Steps
 
 1. Read the windows: Claude from `rate_limit_event`; Codex from its session log (the log is in the container, so mush reads it before the container is removed); check what Cursor reports. Write `~/.mush/usage.json`. Done when: `mush usage` shows the real windows of Claude and Codex after one call of each.
+   Done 2026-12-18: `mush/usage.py`, `mush usage`. Checked with one real call per subscription through the mush container: Claude (sonnet) and Codex (gpt-6.1-sol, through Headroom) report both windows; Cursor reports only tokens, so it needs the estimate (step 2). Codex: `--ephemeral` is off and a shell prints the last `rate_limits` line of the session log.
 2. The rules and the pick: job classes on the built-in agents and flows, `model = "auto"`, the limit rules, the generated fallback and escalation lists. Done when: with a test `usage.json` (Claude at 85% of the week), a review step picks Codex, and the switch line gives the reason.
+   Done 2026-12-18: `mush/pick.py`, `mush/ranking.toml` (not `~/.mush/models.toml`: that file is the UI model catalog), `[usage]` and `[rank]`, `model = "auto"`. The limit rules apply to every call; the generated fallback and escalation only to auto steps (a named model keeps its own lists, so councils of named models do not change). Checked: with Claude at 85% of its week, a review step goes to Codex with the reason in the switch line (`tests/test_pick.py`).
 3. The ranking and the records: `mush/models.toml`, the per-model numbers per job class, the shared `~/.mush/models.toml`. Done when: the numbers of the last 30 days of one hub show per model and job class.
+   Done 2026-12-18: `mush/records.py`, `mush usage models [days]`, the person's `[rank]` in `~/.mush/models.toml`. Checked on the last 30 days of hub A: plan, write, review and judge numbers per model (a judge pick is recorded in few runs, so `picked` is small).
 4. The Usage view. Done when: the view shows the 3 subscriptions with real data, and a drag changes the ranking.
+   Done 2026-12-18: `mush/ui/usage_api.py`, the Usage tab (up and down buttons instead of drag). Checked with a headless screenshot on the data of hub A and API tests; the buttons were not clicked in a browser.
 5. Move the hubs: `mush migrate` moves the identical model entries to `~/.mush/models.toml`, and the hand-written fallback lists that only repeat the ranking are removed. Done when: 2 hubs run with no `[models.*]` of their own and pick the same models as before at low use.
+   Done 2026-12-18, after the person agreed to two changes:
+   1. `auto` keeps the provider mix: a council gets one model per provider of the ranked models; a planner or a judge gets another provider than the writer's; an auto review council leaves out the writer, an auto critique council the planner. A dry run on hub A with every agent on `auto` gives the same providers as its hand-set models (planner and judges gpt, writer claude, critique claude and cursor, review gpt and cursor).
+   2. No shared model list: each hub keeps its `[models.*]` (a list outside `mush.toml` breaks the UI pages that read the file). The ranking (`[rank]` in `~/.mush/models.toml`) and the limits (`~/.mush/usage.json`) are shared.
+   The hubs switch their agents to `model = "auto"` after the merge (the hubs run mush from main).
 
 ## Decisions (2026-12-18)
 

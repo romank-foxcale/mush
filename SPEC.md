@@ -61,6 +61,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
+| `mush usage [models [days]]` | How much of each subscription is used: the 5-hour and 7-day windows, the pace and the reset times, in every hub (see Usage). `models`: how each model did each job class in this workspace over the last days (default 30), and the ranking changes the numbers suggest (see Model choice). |
 | `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
 | `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
 | `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
@@ -395,7 +396,23 @@ Set `timeout` on a model or fallback entry to its time limit in seconds. The def
 
 Set `timeout` (seconds) and `tool_cap` (tool calls) on an `[agents.<name>]` table to the limits of each call of that agent in a flow. The default is 900 s and 100 tool calls; a writing agent gets 1800 s and 250 tool calls. When the model also has a `timeout`, the longer one is used.
 
-A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
+A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The names `winner` and `auto` are reserved.
+
+**Model choice (`auto`).** An agent's or a node's `model = "auto"` lets mush pick the model for each call (plan: `plans/models.md`). Each call has a job class: `plan` (planner, thinker), `write` (writer, and any write access), `review` (reviewer and other read steps), `judge` and `light` (helper: triage, notes, digests, learn, the memory lint). The ranking per class is `mush/ranking.toml` (`"<cli>:<model>"`, best first), mapped to the workspace's `[models.*]` (an entry with no `effort` first); the workspace's `[rank]` (`review = ["gpt", "cursor"]`, model names) goes first, then the person's `[rank]` in `~/.mush/models.toml` (every hub; names a hub does not have are left out). `auto` on a writer takes the first model of the ranking that may do the call and passes the limit rules (when every one is stopped, the first that may do the call). `auto` on an agent with a pool (a council) takes one model per provider of the ranked models, in ranking order, each the best of its provider that passes the rules, at least 2 members; in a run the writer is left out of an auto review council and the planner out of an auto critique council, while others remain. `auto` on a planner or a judge takes the best ranked model of another provider than the writer's. Critique counts as `review` work. A planner and a writer may both be `auto`: mush keeps them apart. An auto step with no `fallback` list gets the next models of its class (at most 3), and with no `escalate` the same model at a higher effort (an entry of the workspace), else the model above it in the plan ranking. A model that a node or agent names keeps its own lists.
+
+**Model records.** `mush usage models` reads the run records of the workspace: per model (`<cli>:<model>` and its effort) and job class, the calls, the failed calls, how often it was switched away (a call with `instead_of`), escalated (a `<model>/escalate` call), the average time and tokens; for `write` the first attempt that passed the gate, for `plan` how often the judge picked its proposal. mush never changes the ranking by itself: when a model ranked lower does a class better by at least 15 points over at least 10 calls each, the command proposes it, and the person changes `[rank]`.
+
+**The Usage page** (`mush ui`, `/api/usage`). One card per subscription: each window as a bar with the used share, the pace mark and the reserve (hatched); a subscription with no report or that is down says so. The proposed ranking changes. One table per job class in ranking order: why a model is skipped now (a limit rule, or it cannot do the job), and its numbers of the last 30 days; ↑ and ↓ change the order and write `[rank]` of this hub (`mush.toml`) or of every hub (`~/.mush/models.toml`). The model switches of the last runs.
+
+**Limit rules** (every call, named or auto; `mush.pick`, from `~/.mush/usage.json`). A rule that stops a model sends the call to the next entry of its chain, with a switch line (`REASON: claude 7d window at 85% (reserve 20%), resets in 2d 3h (Mon 10:00)`). The last entry of the chain is always asked.
+
+| Rule | What |
+|---|---|
+| Reserve | No window (5 hours, 7 days) past `1 - [usage] reserve` (default 0.2): the rest is the person's |
+| Pace | A `light` job skips a subscription more than `[usage] pace_margin` (default 0.15) ahead of the pace |
+| Use before reset | A window that resets within 1 hour with more than 30% unused moves its model up one place in the ranking |
+| No paid extra | A subscription on paid extra usage (Claude overage) is skipped |
+
 
 ### Agents (the step)
 
@@ -537,6 +554,7 @@ A failed call must not stop a run when another model can do the job. `fallback` 
   | other | anything else | the next entry; only this run skips the model |
 
   Every run in every hub skips a subscription that is down, without a call, while the chain has another entry. A successful call clears its subscription's mark. `mush health` lists the marks; `mush health clear [subscription]` ends one or all.
+- **Usage, shared by every hub** (`~/.mush/usage.json`). After each call, mush keeps the windows that the CLI reports for its subscription: the used share and the reset time. Claude reports the 5-hour and 7-day windows in a `rate_limit_event` of its stream-json output. Codex reports them only in its session log, so the codex call is not ephemeral: after codex ends, the container shell prints the last `rate_limits` line of the log (the home is a tmpfs, so the log goes with the container) and keeps codex's exit code. Cursor reports no windows. The numbers include the person's own use outside mush. A window whose reset time has passed shows as empty. `mush usage` shows each window with its used share, its pace (the share of the window that is gone) and its reset time, and the subscriptions that are down. A failure to write the file never fails a call.
 - The last entry of the chain keeps the old handling: its failure counts as a failed call.
 - Each switch is one line in the run log and again at the end of the run:
   `5. REVIEW (review#break): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`

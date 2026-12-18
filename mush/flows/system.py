@@ -65,6 +65,9 @@ def prompt(config: Config, name: str, sections: list[tuple[str, str]], **kw) -> 
 def model(config: Config, name: str, *fallback: str) -> str | None:
     """The node's model, else the agent default of the role (the earlier shape), else the workspace default."""
     value = agent_node(config, name).get("model")
+    if value == "auto":
+        from mush import pick
+        return pick.best(config, pick.class_of(name))
     if isinstance(value, str) and value and value != "winner":
         return value
     if isinstance(value, list) and value:

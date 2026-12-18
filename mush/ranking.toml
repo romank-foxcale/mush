@@ -1,0 +1,9 @@
+# The default ranking of models per job class, best first (plans/models.md). Each entry is "<cli>:<model>".
+# A workspace's [rank] (model names of [models.*]) changes the order; models it does not list keep this order.
+# A new mush version updates this file.
+
+plan   = ["claude:claude-opus-5-5", "codex:gpt-6.1-sol"]
+write  = ["claude:claude-opus-5-5", "codex:gpt-6.1-sol"]
+judge  = ["claude:claude-opus-5-5", "codex:gpt-6.1-sol"]
+review = ["codex:gpt-6.1-sol", "claude:claude-opus-5-5", "cursor:grok-4.7-high-fast"]
+light  = ["claude:claude-sonnet-5-5", "cursor:grok-4.7-high-fast", "codex:gpt-6.1-sol"]
