@@ -413,6 +413,10 @@
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
+  .act-skipped { background:#f7f7f8; border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; font-size:13px; }
+  .act-skipped ul { margin:4px 0 0; padding-left:18px; }
+  .tt-grid { display:grid; grid-template-columns:110px 1fr; gap:4px 8px; margin:6px 0; align-items:start; }
+  .tt-grid textarea { min-height:0; }
   #act-map svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
   #act-map svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
   #act-map svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
@@ -871,12 +875,14 @@
           <h3 id="act-title" style="margin:0"></h3>
           <span class="hint" id="act-sum"></span>
         </div>
+        <div id="act-task"></div>
         <div id="act-feed"></div>
       </div>
       <div class="act-right">
         <details class="act-panel act-map" id="act-map-box" open>
           <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
           <div id="act-map"></div>
+          <div class="hint" id="act-skips"></div>
           <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
         </details>
         <div class="act-panel act-detail" id="act-detail"></div>
@@ -5380,6 +5386,63 @@ function chkRow(items, ticked) {
   return {box, ticked: () => inputs.filter(([, c]) => c.checked).map(([i]) => i)};
 }
 
+// The task template (S10): Goal, Known, Constraints, Done when, Proof. Mirrors mush/flows/tasktemplate.py.
+const ttNames = () => (S.task_template || []).map((f) => f[0]);
+function ttParse(text) {
+  const names = ttNames(), out = Object.fromEntries(names.map((n) => [n, []])), alt = names.join("|");
+  const line = new RegExp("^\\s*[*_]*(" + alt + ")[*_]*\\s*:[*_]*\\s*(.*)$", "i"), head = new RegExp("^\\s*#{1,6}\\s+(" + alt + ")\\s*:?\\s*$", "i");
+  let cur = names[0];
+  for (let l of (text || "").split("\n")) {
+    const m = l.match(line) || l.match(head);
+    if (m) { cur = names.find((n) => n.toLowerCase() === m[1].toLowerCase()); l = m[2] || ""; }
+    out[cur].push(l);
+  }
+  return Object.fromEntries(names.map((n) => [n, out[n].join("\n").trim()]));
+}
+const ttRender = (f) => ttNames().filter((n) => (f[n] || "").trim()).map((n) => n + ": " + f[n].trim()).join("\n");
+const ttUsed = (text) => ttNames().slice(1).some((n) => ttParse(text)[n]);
+function ttNoDone(text) {
+  const v = (ttParse(text)["Done when"] || "").replace(/^[-*` \n]+|[-*` \n]+$/g, "").toLowerCase();
+  return !v || v === "none" || v === "none." || /^<[^>]*>$/.test(v);
+}
+const TT_WARN = "\"Done when\" is empty: write a check that can pass or fail. The run still starts, with a warning.";
+// The 5 fields of the template over a task textarea: they write the 5-part text into it. Free text stays the Goal.
+function taskTemplateParts(area, changed) {
+  const grid = el("div", {class: "tt-grid hidden"}), warn = el("div", {class: "hint", style: "color:#b54708"}), inputs = {};
+  const sync = () => { warn.textContent = (!grid.classList.contains("hidden") || ttUsed(area.value)) && ttNoDone(area.value) ? TT_WARN : ""; };
+  for (const [name, hint] of S.task_template || []) {
+    const f = el("textarea", {rows: name === "Goal" ? "2" : "1", placeholder: hint});
+    f.addEventListener("input", () => { area.value = ttRender(Object.fromEntries(Object.entries(inputs).map(([n, x]) => [n, x.value]))); sync(); if (changed) changed(); });
+    inputs[name] = f;
+    grid.append(el("label", {text: name}), f);
+  }
+  const toggle = el("button", {type: "button", class: "small"});
+  const show = (on) => {
+    if (on) { const v = ttParse(area.value); for (const n in inputs) inputs[n].value = v[n]; }
+    grid.classList.toggle("hidden", !on); area.classList.toggle("hidden", on);
+    toggle.textContent = on ? "Edit as free text" : "Task template (5 parts)"; sync();
+  };
+  toggle.addEventListener("click", () => show(grid.classList.contains("hidden")));
+  area.addEventListener("input", sync);
+  show(ttUsed(area.value));
+  return [toggle, grid, warn];
+}
+
+// The Skipped list at the end of a job report (S9). Mirrors prompts.skipped_list: null when there is none.
+function skippedList(text) {
+  const lines = (text || "").split("\n"), re = /^[*_`]*Skipped(?::[*_`]*|[*_`]+:)\s*(.*)$/;
+  let i = lines.length - 1;
+  while (i >= 0 && !re.test(lines[i].trim())) i--;
+  if (i < 0) return null;
+  const rest = lines[i].trim().match(re)[1].replace(/`/g, "").trim(), out = rest && !/^none\.?$/i.test(rest) ? [rest] : [];
+  for (const l of lines.slice(i + 1)) {
+    const m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+    if (!m) { if (l.trim()) break; continue; }
+    if (!/^none\.?$/i.test(m[1].trim())) out.push(m[1].trim());
+  }
+  return out;
+}
+
 // The task on the node: its type (the contract), a free task text with {{placeholders}}, the named inputs and
 // the skills it adds. Mirrors mush/flows/inputs.py: task, diff and pr need no mapping.
 const INPUT_DEFAULTS = {task: "user", diff: "diff", pr: "pr"};
@@ -5480,7 +5543,7 @@ function taskFields(n) {
   drawSkills();
   return {
     typeParts: [el("label", {text: "Type (the contract: the reply format mush reads)"}), type, judgesBox],
-    taskParts: [el("label", {text: "Task"}), task, sugBox, chips, warn],
+    taskParts: [el("label", {text: "Task"}), ...taskTemplateParts(task, check), task, sugBox, chips, warn],
     inputParts: [el("label", {text: "Inputs"}), table,
       el("div", {class: "hint", text: "{{task}}, {{diff}} and {{pr}} need no row. A node is named by its id, as on the canvas. Each input reaches the agent between BEGIN and END lines, as data."})],
     skillParts: [el("label", {text: "Skills"}), skillBox, el("div", {class: "hint", text: "The type adds its method skill on its own. Add this node's skills here."})],
@@ -6483,6 +6546,12 @@ function renderFeed() {
   $("#act-old").classList.toggle("hidden", run.detailed);
   $("#act-title").textContent = run.task || run.id;
   $("#act-title").title = run.id;
+  const briefDone = run.brief && !ttNoDone(run.brief);
+  $("#act-task").replaceChildren(
+    ...(run.task && ttNoDone(run.task) && !briefDone ? [el("div", {class: "hint", style: "color:#b54708", text: "The task of this run has no \"Done when\": a check that can pass or fail."})] : []),
+    ...(run.brief ? [el("details", {class: "act-skipped"}, el("summary", {text: "Chat brief" + (run.brief_approved ? " (approved)" : " (not approved)")}),
+      run.brief && !briefDone ? el("div", {class: "hint", style: "color:#b54708", text: TT_WARN}) : "",
+      (() => { const b = el("div", {class: "md"}); b.innerHTML = mdRender(run.brief); return b; })())] : []));
   const outside = ACT.steps.filter((s) => s.outside).length;
   const tools = ACT.steps.filter((s) => s.kind === "tool").length;
   $("#act-sum").textContent = ACT.steps.length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
@@ -6505,7 +6574,8 @@ function renderFeed() {
       feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
           onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
         el("span", {class: "caret", text: folded ? "▸" : "▾"}), s.node || "run",
-        ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t}))));
+        ...[...(agentsOf[s.node] || [])].map((t) => el("span", {class: "tag", text: t})),
+        ...(s.node_id && (run.skips || {})[s.node_id] ? [el("span", {class: "tag", text: "skipped: " + run.skips[s.node_id]})] : [])));
     }
     if (folded) continue;
     const drift = ACT.marks[String(s.n)] === "drift";
@@ -6578,7 +6648,12 @@ function renderMap() {
   const sel = ACT.steps.find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
   drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
-  for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+  const skips = ACT.run.skips || {};
+  for (const g of svg.querySelectorAll("g.node")) {
+    if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+    if (skips[g.dataset.id]) g.append(sv("title", {}, "skipped: " + skips[g.dataset.id]));
+  }
+  $("#act-skips").replaceChildren(...Object.entries(skips).map(([id, why]) => el("div", {text: "Skipped " + id + ": " + why})));
   const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
@@ -6669,6 +6744,9 @@ function renderStep() {
     ...(diffText ? [el("div", {class: "sect", text: "Change"}), el("pre", {}, ...diffText.split("\n").map((l) =>
       el("span", {class: l.startsWith("+") ? "diff-add" : l.startsWith("-") ? "diff-del" : "", text: l || " "})))] : []),
     ...(input && !diffText ? [el("div", {class: "sect", text: "Input"}), el("pre", {text: JSON.stringify(input, null, 2)})] : []),
+    ...(s.output && s.kind !== "tool" && skippedList(s.output) ? [(() => { const list = skippedList(s.output);
+      return el("div", {class: "act-skipped"}, el("strong", {text: "Skipped steps of the job"}),
+        list.length ? el("ul", {}, ...list.map((x) => el("li", {text: x}))) : el("span", {class: "hint", text: ": none"})); })()] : []),
     ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
       s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
     el("div", {class: "row", style: "margin-top:12px"},

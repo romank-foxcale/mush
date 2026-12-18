@@ -240,7 +240,7 @@ def merge(flow, node, result):
 def agent(flow, node, upstream):
     role = bind(flow, node)
     if node.get('solo') == 'skip' and not flow.council:
-        return {'skipped': True}
+        return graph.skip(graph.SOLO_SKIP)
     nid = node['id']
     if role == 'draft':
         return flow.draft(nid, node)

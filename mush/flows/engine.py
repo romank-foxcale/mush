@@ -20,7 +20,7 @@ from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.agents import skills as skill_files
 from mush.config import WINNER, WRITING_CLIS, role_agent
-from mush.flows import graph, inputs, prompts, runs, scan, snapshots
+from mush.flows import graph, inputs, prompts, runs, scan, snapshots, tasktemplate
 from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
 from mush.team import Team
@@ -912,9 +912,10 @@ class Flow:
         missing = self.latest("missing") or []
         if not self.council or not replies or all(prompts.header("critique", r["text"]) == "CRITIQUE: AGREE"
                                                   for r in replies):
-            why = "solo" if not self.council else "no critique" if not replies else                 "every critic that replied agrees" if missing else "every critic agrees"
+            why = graph.SOLO_SKIP if not self.council else "no critique" if not replies else \
+                "every critic that replied agrees" if missing else "every critic agrees"
             self.event(label, f"skipped: {why}")
-            return {"skipped": True}
+            return graph.skip(why)
         labelled = self.labelled(replies)
         data = "\n\n".join(prompts.block("CRITIQUE", letter, r["text"]) for letter, r in labelled)
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
@@ -1477,7 +1478,7 @@ class Flow:
                 ok, output = hooks.run(worker, worker.node['after'])
                 if not ok:
                     raise Stop('failed', output)
-            return result
+            return prompts.with_skipped(result) if isinstance(result, dict) else result
 
         with ThreadPoolExecutor(max_workers=max(1, min(32, len(self.graph.nodes)))) as pool:
             while True:
@@ -1485,7 +1486,7 @@ class Flow:
                     ready, dead = self.graph.ready(self.data['nodes'], set(active.values()) | attempted)
                     while dead:
                         for nid in dead:
-                            self.run.complete(nid, {}, 'skipped')
+                            self.run.complete(nid, graph.skip(self.graph.dead_reason(nid, self.data['nodes'])), 'skipped')
                         ready, dead = self.graph.ready(self.data['nodes'], set(active.values()) | attempted)
                     for nid in ready:
                         attempted.add(nid)
@@ -1565,6 +1566,8 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     trigger = next(n for n in definition['nodes'] if 'start' in n).get('on', 'manual')
     if trigger != 'manual' and not (extra or {}).get('trigger'):
         raise FlowError(f'use mush poll {flow} for the {trigger} trigger')
+    # S10: a task the person wrote (a PR review or a trigger has none) with no "Done when", in the task or the brief
+    undone = not extra and tasktemplate.no_done_when(task)
     team = Team(ws.config.data)
     unknown = [a for a in opts.areas if a not in team.areas]
     if unknown:
@@ -1599,6 +1602,9 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
             try:
                 brief = memory.make_brief(rt.call, model, run.folder)
                 rt.say("Chat brief:\n\n" + brief)
+                if undone and tasktemplate.no_done_when(brief):   # before the approval: the person can add it
+                    rt.say(f"warning: {tasktemplate.WARNING}")
+                undone = False
                 ok = True if opts.yes else rt.confirm("use this brief for the run?")
                 if ok is False:
                     run.finish("stopped", f"the chat brief was not approved; edit {run.folder / 'brief.md'} and run again")
@@ -1607,6 +1613,8 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
                     (run.folder / "brief.approved").write_text("", encoding="utf-8")
             except ValueError as error:
                 rt.say(f"no chat brief: {error}")
+    if undone:
+        rt.say(f"warning: {tasktemplate.WARNING}")
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"

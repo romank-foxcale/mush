@@ -219,5 +219,44 @@ def section(text: str, title: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+SKIPPED = re.compile(r"^[*_`]*Skipped(?::[*_`]*|[*_`]+:)\s*(.*)$")
+ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+
+
+def skipped_list(text: str) -> list[str] | None:
+    """The `Skipped:` list at the end of a job report (S9): the steps the agent did not do, with the reason.
+    `Skipped: none` is []; a reply with no `Skipped:` line is None. The last `Skipped:` line counts."""
+    lines = clean(text or "").splitlines()
+    start = next((n for n in range(len(lines) - 1, -1, -1) if SKIPPED.match(lines[n].strip())), None)
+    if start is None:
+        return None
+    rest = SKIPPED.match(lines[start].strip()).group(1).strip().rstrip("`").strip()
+    found = [] if not rest or rest.lower().rstrip(".") == "none" else [rest]
+    for line in lines[start + 1:]:
+        item = ITEM.match(line)
+        if not item:
+            if line.strip():
+                break
+            continue
+        if item.group(1).strip().lower().rstrip(".") != "none":
+            found.append(item.group(1).strip())
+    return found
+
+
+def with_skipped(result: dict) -> dict:
+    """The step output keeps the `Skipped:` lists of its replies as `skipped_steps` (a council reply: "<agent>: ...")."""
+    found: list[str] = []
+    seen = False
+    texts = [("", v) for v in result.values() if isinstance(v, str)]
+    texts += [(f"{r.get('agent')}: ", r.get("text")) for r in result.get("replies") or []   # a solo reply is the text
+              if isinstance(r, dict) and r.get("text") not in result.values()]
+    for prefix, text in texts:
+        items = skipped_list(text) if isinstance(text, str) else None
+        if items is not None:
+            seen = True
+            found += [prefix + i for i in items if prefix + i not in found]
+    return {**result, "skipped_steps": found} if seen else result
+
+
 def lines_with(text: str, prefix: str) -> list[str]:
     return [line[len(prefix):].strip() for line in clean(text).splitlines() if line.startswith(prefix)]

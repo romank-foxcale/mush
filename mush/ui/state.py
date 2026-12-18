@@ -103,6 +103,8 @@ def state(path: Path) -> dict[str, Any]:
     out['default_agents'] = prompts.defaults(Config(path, parsed.data))
     out['types'] = prompts.types()   # the node types: the contracts mush can parse
     out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
+    from mush.flows import tasktemplate
+    out['task_template'] = [list(f) for f in tasktemplate.FIELDS]   # S10: the 5 parts of a task, with their hints
     from mush.flows.system import SYSTEM
     out['system_types'] = list(SYSTEM)   # note, triage, digest, learn, skill-check: only in their own flows
     # an old agent's role -> [node type, judges]: Detach turns the agent's contract into the node's type

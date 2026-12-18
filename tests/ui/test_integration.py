@@ -451,3 +451,15 @@ def test_source_editor_saves_locations_and_preserves_other_fields(live):
     assert status == 200, result
     assert 'board' not in tomllib.loads(path.read_text(encoding='utf-8'))['sources']
     assert 'chat' in tomllib.loads(path.read_text(encoding='utf-8'))['sources']
+
+
+def test_the_task_template_and_skip_reasons_reach_the_page(live):
+    """S9 and S10 in the UI: the 5 parts of the task template in the state, the template editor of a step task, the
+    skip reasons and the Skipped list of the run view."""
+    call, _ = live
+    page = call('GET', '/')[1].decode('utf-8')
+    for part in ('function taskTemplateParts', '...taskTemplateParts(task, check)', 'function skippedList',
+                 'id="act-task"', 'id="act-skips"', 'Skipped steps of the job', 'run.skips'):
+        assert part in page, part
+    state = call('GET', '/api/state')[1]
+    assert [f[0] for f in state['task_template']] == ['Goal', 'Known', 'Constraints', 'Done when', 'Proof']

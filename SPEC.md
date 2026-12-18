@@ -427,7 +427,27 @@ The prompt is built in this order: the type's contract, the input sections, the 
 | lessons | `notes/napkin.md` | |
 | history | `plans/`, `.mush/memory/*.jsonl`, `.mush/archive/index.jsonl` | filtered by the areas, newest first |
 | codemap | `.mush/codemap/<repo>-<commit>.jsonl` | functions and classes, Python for now; built once per commit |
-| chat | `.mush/runs/<id>/brief.md` | `--chat <file>` keeps the chat (`chat.md`, secrets masked) and one call makes the brief (decisions, constraints, open questions, rejected ideas); the person approves it; nodes read the brief, never the raw chat |
+| chat | `.mush/runs/<id>/brief.md` | `--chat <file>` keeps the chat (`chat.md`, secrets masked) and one call makes the brief (decisions, constraints, open questions, rejected ideas, done when, proof); the person approves it; nodes read the brief, never the raw chat |
+
+### The task template
+
+One task has 5 parts (S10). mush uses it for the task of a run, the chat brief and the `task` of a step.
+
+```
+Goal:         what is wrong, or what you want
+Known:        what you already know (a failing job id, a file, a log line)
+Constraints:  the real limits (reproduce first, do not change the API)
+Done when:    a check that can pass or fail
+Proof:        what the reply must show (commands and their output, counts before and after)
+```
+
+How to do it and a guess at the cause stay out: both narrow the agent's search to the place you pointed at.
+
+- `mush/flows/tasktemplate.py` reads a task into the 5 parts. A line `Goal: ...` or a heading `## Goal` starts a part; free text with no part is the Goal.
+- A run task with no "Done when" (in the task, or in the chat brief) gets a warning before the run starts. The run does not stop. A PR review or a trigger run has no warning.
+- The chat brief has two more sections, `## Done when` and `## Proof`; the person approves them with the brief. When the brief has no "Done when", the warning comes before the approval.
+- In `mush ui`, the task of a step has a "Task template (5 parts)" button: the 5 fields write the 5-part text, and an empty "Done when" shows a warning. The run view shows the chat brief and a warning when the run task has no "Done when".
+- A job's "Done when" lines check the steps of one job. The template's "Done when" checks the whole task.
 
 ### Context rules
 
@@ -658,6 +678,18 @@ Retry, review and interview state use node ids.
 An incoming edge is resolved when its source completes or the edge becomes dead.
 A join waits for every incoming edge to resolve and runs when at least one is live.
 A node with only dead incoming edges is skipped; its outgoing edges become dead.
+
+**Skip reasons (S9).** Every skip says why, so the person can tell a correct skip from a bug. A skipped step stores `{"skipped": true, "reason": "..."}` as its result, and the run view shows the reason on the step.
+
+| Skip | Reason |
+|---|---|
+| A dead path (status `skipped`) | `the if step '<id>' took '<branch>'` (`the ask step ...` for an Ask); a node after a skipped node takes its reason |
+| `solo = "skip"` in a solo run | `solo: the flow runs with one model` |
+| The plan judge with nothing to judge | `no critique`, `every critic agrees`, `every critic that replied agrees`, or the solo reason |
+
+There is no manual skip of a step today; when one comes, its reason is `skipped by <name>`. The event log keeps its lines.
+
+**The `Skipped:` list.** The report of every job ends with a `Skipped:` list: each step of the job that the agent did not do, with the reason, or `Skipped: none`. mush reads the last `Skipped:` line of each reply (`prompts.skipped_list`) and keeps the list in the step result as `skipped_steps` (a council reply gets `<agent>: ` before each item). The format line of the reply stays the first line, so nothing else changes. The run view shows the list above the report. The writer's "Partial work in the trail" list stays as it is.
 Ready nodes run in a thread pool. A Stop prevents new nodes from starting; running nodes finish before the run stops.
 Successful End nodes defer final checks and stamps until all live branches finish.
 

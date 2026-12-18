@@ -40,6 +40,14 @@ WINNER = "winner"  # the model of a write agent: the council winner, else the le
 Problems = list[tuple[str, str | None]]
 
 
+SOLO_SKIP = "solo: the flow runs with one model"
+
+
+def skip(reason: str) -> dict:
+    """The result of a skipped step (S9): every skip says why."""
+    return {"skipped": True, "reason": reason}
+
+
 def kind(node: dict) -> str:
     return next(k for k in NODE_KINDS if k in node)
 
@@ -78,6 +86,18 @@ class Graph:
                 continue
             (ready if not edges or any(edges) else dead).append(nid)
         return ready, dead
+
+    def dead_reason(self, nid: str, states: dict) -> str:
+        """Why a dead node is skipped: the branch that a step before it took, or the skip of the step before it."""
+        for e in self.incoming[nid]:
+            state = states.get(e['from'], {})
+            if state.get('status') == 'done' and 'when' in e:
+                return f"the {kind(self.nodes[e['from']])} step '{e['from']}' took '{state['result'].get('branch')}'"
+        for e in self.incoming[nid]:
+            reason = (states.get(e['from'], {}).get('result') or {}).get('reason')
+            if reason:
+                return reason
+        return f"no arrow into it was taken (from {', '.join(e['from'] for e in self.incoming[nid])})"
 
     def descendants(self, nid: str) -> set[str]:
         found, todo = {nid}, [nid]

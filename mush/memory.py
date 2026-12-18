@@ -168,11 +168,17 @@ Reply in Markdown with exactly these sections, each a list of short lines, or `N
 ## Constraints
 ## Open questions
 ## Rejected ideas
+## Done when
+## Proof
+
+`Done when` is a check that can pass or fail, for the whole task. `Proof` is what the final reply must show (commands
+and their output, counts before and after). Write `None` when the chat does not say; the person adds it at approval.
 """
 
 
 def make_brief(call, model: str, run_folder: Path) -> str:
-    """C18: one text call turns the chat into the brief (decisions, constraints, open questions, rejected ideas)."""
+    """C18: one text call turns the chat into the brief (decisions, constraints, open questions,
+    rejected ideas, done when, proof: S10)."""
     from mush.agents import Access, Request
     text = (run_folder / "chat.md").read_text(encoding="utf-8", errors="replace")
     reply = call(model, Request(BRIEF_PROMPT + "\n---\n\nBEGIN CHAT\n" + text[-60000:] + "\nEND CHAT\n", None,
