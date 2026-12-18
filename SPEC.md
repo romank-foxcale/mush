@@ -25,7 +25,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | **Workspace** | Where the code lives: 0, 1 or N repos. |
 | **Gate** | A command that proves the code works, run in an environment backend. |
 | **Area** | A part of the workspace with a lead musher: the whole workspace, a repo, or paths inside a repo. Areas nest. |
-| **Note** | One rule, decision or debt in `notes/`, scoped to an area. Agents get the rules of the areas they touch. |
+| **Note** | One rule, decision or debt in `memory/` (`notes/` before `mush memory migrate`), scoped to an area. Agents get the rules, decisions and debts of the areas they touch. |
 
 ### Team vocabulary
 
@@ -53,7 +53,11 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush team` | Show the areas, their leads and the hierarchy. |
 | `mush note "<text>"` | An agent drafts a note from what was learned; you confirm it. |
 | `mush notes [area]` | The generated index: one line per note. |
-| `mush napkin [add <lesson> \| drop <id>]` | The lessons mush learned (`notes/napkin.md`, see The napkin). |
+| `mush napkin [add <lesson> \| drop <id>]` | The lessons mush learned (`memory/napkin.md`, see The napkin). |
+| `mush memory migrate [--dry-run]` | Move `notes/` to `memory/` with a backup, and check that no fact or lesson is lost (see The memory folder). |
+| `mush memory lint [--last] [--script] [--dry-run]` | The memory lint (see The memory folder): on demand only when more than `[memory] lint_min` work runs ended since the last one. |
+| `mush memory index` | Write `memory/index.md`: one line per active fact, by area. |
+| `mush memory eval [file]` | How well the memory gives an agent the fact it needs, and at what prompt size: on a question set (`.mush/eval/memory.jsonl` by default, one `{"q", "areas", "expect"}` per line), it compares what a node gets today with the 5 best items by BM25. The result goes to `.mush/eval/memory-<time>.json`. |
 | `mush sync` | Write the guide to the mush verbs and the active rules into one generated block of `AGENTS.md`, and the `mush` skill for Claude Code. `mush init` runs it too. |
 | `mush next [area]` | Your next tasks from Trello, Notion meetings, Slack and chat, filtered by the areas you lead. |
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
@@ -259,13 +263,13 @@ Names in `[mushers]` are short ids; the file stores a GitHub login, never an ema
 
 ## Notes
 
-Notes keep what the team decided and learned, so a new session does not start from zero. They are committed Markdown files in `notes/`: in the repo for 0 or 1 repo, in the hub for N repos.
+Notes keep what the team decided and learned, so a new session does not start from zero. They are committed Markdown files in `memory/`: in the repo for 0 or 1 repo, in the hub for N repos. A workspace that has only `notes/` keeps using it until `mush memory migrate` (see The memory folder).
 
 ```markdown
 ---
 kind: rule                # rule | decision | debt
 area: db                  # omit for the whole workspace
-status: active            # active | superseded (with superseded_by)
+status: active            # active | superseded (with superseded_by) | retired
 summary: Every migration is reversible; a down step is required.
 evidence: [backend/migrations/README.md]
 related: [notes/db-engine.md]   # optional: notes this one depends on, explains or limits
@@ -297,7 +301,7 @@ Why, and the limits. A debt note names the condition for its removal.
 
 ### The napkin
 
-The napkin keeps short lessons so the team does not make the same mistake twice. It is one committed file, `notes/napkin.md` (in the hub for N repos), one line per lesson: `- [<id>] <lesson> (seen <n>, last <date>, from <source>)`.
+The napkin keeps short lessons so the team does not make the same mistake twice. It is one committed file, `memory/napkin.md` (in the hub for N repos), one line per lesson: `- [<id>] <lesson> (seen <n>, last <date>, from <source>)`.
 
 - **In, on its own (no question):** a lesson for each finding the build review judge confirmed, a lesson from a writer whose retry fixed what an earlier attempt broke, and lessons from accepted human review comments (`mush learn`). `mush napkin add "<lesson>"` adds one by hand.
 - **Out:** every role prompt gets the napkin, the lessons seen most first.
@@ -424,11 +428,38 @@ The prompt is built in this order: the type's contract, the input sections, the 
 
 | Source | Where | Note |
 |---|---|---|
-| rules | `notes/` | of the task's areas |
-| lessons | `notes/napkin.md` | |
+| rules | `memory/` | the active rules, decisions and debts of the task's areas (`AGENTS.md` lists rules only) |
+| lessons | `memory/napkin.md` | |
+| terms | `memory/dictionary.md` | always: the rows whose word is in the task or the chat brief, as a `## Terms` section after the task; nothing when no word matches |
+
+**Recall** (`mush/recall.py`, `[memory] recall`, default `"search"`). A prompt gets every rule of the task's areas and every lesson learned in this run. Then a BM25 search (SQLite FTS5) adds the decisions and debts, the notes of other areas and the lessons that match the task, the chat brief, the changed files and the meanings of their dictionary words. They go in best first, until `[memory] budget` tokens (default 300, characters / 4). Common English words are not searched. `recall = "all"` gives the rules, decisions and debts of the areas and the whole napkin, as before. Each recall writes the ids it gave to `.mush/memory/use.jsonl` (local), for the lint. On 41 questions from three hubs (30 written, 11 real run tasks), search found 41 at about 570 tokens per prompt, `all` found 37 at about 1,410.
 | history | `plans/`, `.mush/memory/*.jsonl`, `.mush/archive/index.jsonl` | filtered by the areas, newest first |
 | codemap | `.mush/codemap/<repo>-<commit>.jsonl` | functions and classes, Python for now; built once per commit |
 | chat | `.mush/runs/<id>/brief.md` | `--chat <file>` keeps the chat (`chat.md`, secrets masked) and one call makes the brief (decisions, constraints, open questions, rejected ideas, done when, proof); the person approves it; nodes read the brief, never the raw chat |
+
+### The memory folder
+
+`memory/` holds what the workspace knows, one fact per file (a note), plus five files that are not facts:
+
+| File | What | Who writes it |
+|---|---|---|
+| `napkin.md` | short lessons (see The napkin) | mush, after runs |
+| `dictionary.md` | the person's words and the exact terms agents need: one table row per word (`word`, `means`, optional `area` and `not`) | you; `mush learn` proposes rows |
+| `index.md` | one line per active fact, by area | generated by `mush sync` and `mush memory index` |
+| `log.md` | append-only: `## [date] kind \| N fact(s)` and the paths, when a system flow writes facts; never the text that led to them | the system flows |
+| `SCHEMA.md` | the kinds, the areas and how to write a fact; the `note` step reads it | you |
+
+- A dictionary row reaches a prompt only when its word is in the task or the chat brief (whole words, any case; a row with an area only for a task in that area or with no area). A memory search adds the meanings of its matched words to the query.
+- `mush memory migrate [--dry-run]` moves `notes/` to `memory/`: a backup in `.mush/backup/notes-<time>/`, `notes/` paths in `related`, `superseded_by` and `evidence` become `memory/`, the five files are added, and it checks that every fact and every lesson is still there (it fails and names what is lost). A second run only adds missing files. With both folders it stops.
+- A note the `note` or `learn` step names `notes/<name>.md` lands in the current folder.
+
+**The memory lint** (`mush/memorylint.py`, the system flow `memory-lint`: script, agent, approve). The script check (no model) finds facts whose summaries share most words, a lesson that repeats a fact, links to superseded facts, facts with no evidence, facts and lessons no prompt got in 90 days (only when the use log covers 90 days), and dictionary problems. The agent review (role `memory-lint`, `FINDINGS: <n>`) reads every active fact, the lessons, the dictionary and the script result, and reports contradictions, duplicates in meaning, stale facts, lessons that should be rules and missing dictionary words. It never edits the memory; the person does. The report goes to `.mush/memory-lint/<time>.md`; `.mush/memory-lint.json` keeps the last lint; the use log keeps 90 days.
+
+- **On its own:** after `[memory] lint_every` (default 20) work runs ended since the last lint, the next work run starts `mush memory lint --auto` in the background; the run does not wait.
+- **On demand:** `mush memory lint [--script] [--dry-run]` or the Lint button, only when more than `[memory] lint_min` (default 5) work runs ended since the last lint; else it says how many more. `--last` shows the last report.
+- A work run is a run of a flow that is not a system flow, that ended (done, stopped, failed, rejected, blocked). A message is not a run.
+
+**The Memory page** (`mush ui`, tab Memory; `mush/ui/memory_api.py`). One list of every fact and lesson, filtered by kind, area and status, with a text filter; each row shows how many prompts got it (the use log). A fact opens with its evidence, links, its `log.md` entries and the runs that used it; its text can be changed (the note check runs before the save), and Retire sets `status: retired` (agents stop getting it, the file stays). A lesson can be dropped. New fact writes a fact file. The dictionary is a table to edit. The lint panel shows the last report and the runs since; Run lint now follows the on-demand rule. A workspace with only `notes/` gets a Migrate button. Each save writes `index.md` again; the person commits.
 
 ### The task template
 
@@ -461,7 +492,7 @@ Every call starts empty; state lives on disk. No summary is made at a token thre
 
 ### Storage
 
-`mush/storage.py` lists every kind of stored data (path, scope, format, writer, reader). The Storage page and `mush storage` show the real sizes. `[storage.<item>]` sets `keep_days`, `keep_last`, `archive` and `summarize` where the item supports them. `mush storage clean` (or Clean now) archives into `.mush/archive/<item>/` as zips, with one summary line per archived thing in `.mush/archive/index.jsonl`, or deletes. `mush storage find <words>` searches the index and the memory log. A running or waiting run is never touched; pruning keeps the drift marks.
+`mush/storage.py` lists every kind of stored data (path, scope, format, writer, reader). The Storage page and `mush storage` show the real sizes. `[storage.<item>]` sets `keep_days`, `keep_last`, `archive` and `summarize` where the item supports them. `mush storage clean` (or Clean now) archives into `.mush/archive/<item>/` as zips, with one summary line per archived thing in `.mush/archive/index.jsonl`, or deletes. `mush storage find <words>` searches the index and the memory log. A running or waiting run is never touched; pruning keeps the drift marks. An ended run (done, stopped, failed, rejected) not saved for an hour is packed at the start of the next run: `state.json` becomes `state.json.xz` (about 5 times smaller). Every reader opens both; a resume reads the packed state, and its next save writes `state.json` again.
 
 ### Writing prompts
 
@@ -835,7 +866,7 @@ What a workspace keeps (in the hub for N repos, in the repo for 0 or 1):
 
 | Folder | Holds | Shared |
 |---|---|---|
-| `notes/` | rules, decisions, debts | committed |
+| `memory/` | rules, decisions, debts, the napkin, the dictionary, the index, the log and the schema | committed |
 | `plans/active/`, `plans/completed/` | plans: a `mush plan` run that the leads approve is copied here with its risk register | committed |
 | `docs/` | the project's own documents, research, specs | committed |
 | `.mush/` | clones, trails, runs, gate cache, stamps, PR rounds, memory log, code map, archive, local tasks, data sets (all of it on the Storage page) | local, git-ignored |

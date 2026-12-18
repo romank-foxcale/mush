@@ -1,4 +1,4 @@
-"""The system flows: note, triage, digest, learn and skill-check.
+"""The system flows: note, triage, digest, learn, skill-check and memory-lint.
 
 Each one is a built-in flow (`mush/flows/builtin/<name>.toml`) that a workspace can customize like build or fix. Its
 command (`mush note`, `mush next`, `mush sessions`, `mush learn`, `mush skills check --review`) runs the steps: the fetch node says what is read,
@@ -12,11 +12,12 @@ from __future__ import annotations
 import json
 import time
 import tomllib
+from pathlib import Path
 from typing import Any
 
 from mush.config import Config
 
-SYSTEM = ("note", "triage", "digest", "learn", "skill-check")
+SYSTEM = ("note", "triage", "digest", "learn", "skill-check", "memory-lint")
 
 
 def definition(config: Config, name: str) -> dict[str, Any]:
@@ -85,3 +86,7 @@ def remember(root, kind: str, summary: str, details: dict[str, Any] | None = Non
     line = {"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, "summary": summary[:600], **(details or {})}
     with (folder / f"{kind}.jsonl").open("a", encoding="utf-8", newline="\n") as out:
         out.write(json.dumps(line, ensure_ascii=False) + "\n")
+    written = (details or {}).get("notes")
+    if isinstance(written, list) and written:   # facts were written: one entry in memory/log.md (paths only)
+        from mush import memory_files
+        memory_files.log(Path(root), kind, [str(p) for p in written])

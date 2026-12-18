@@ -1,0 +1,13 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "script", connect = "memory", access = "read", read = ["facts", "lint check"], x = 160, y = 120 },
+  { id = "review", agent = "agent", type = "memory-lint", style = "user", task = "Review the memory in {{memory}}. Do not repeat what the script check found. Suggest a change for each finding; do not edit a fact.", inputs = { memory = "script" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "end", end = true, x = 640, y = 120 },
+]
+edges = [
+  { from = "start", to = "script" },
+  { from = "script", to = "review" },
+  { from = "review", to = "approve" },
+  { from = "approve", to = "end" },
+]

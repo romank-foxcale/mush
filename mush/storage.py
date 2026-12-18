@@ -51,13 +51,23 @@ class Item:
 
 RUN = ".mush/runs/*"
 ITEMS = [
-    Item("notes", "memory", "Rules, decisions, debts", ["notes/**/*.md"], "committed", "Markdown with front matter",
+    Item("notes", "memory", "Rules, decisions, debts", ["memory/**/*.md", "notes/**/*.md"], "committed",
+         "Markdown with front matter",
          "The team's rules and decisions per area. Agents read the ones of the task's areas.",
          "mush note, mush learn", "agents, AGENTS.md",
          "---\narea: db\nkind: rule\nsummary: Migrations run in the deploy job only.\n---\n\nWhy: ..."),
-    Item("napkin", "memory", "Lessons (napkin)", ["notes/napkin.md"], "committed", "Markdown, one lesson per line",
+    Item("napkin", "memory", "Lessons (napkin)", ["memory/napkin.md", "notes/napkin.md"], "committed",
+         "Markdown, one lesson per line",
          "Short lessons mush adds on its own after a run.", "each run", "agents",
          "- 2026-12-02 review: the writer forgot the Windows path case.", note="Capped by [napkin] max_lines."),
+    Item("dictionary", "memory", "Dictionary", ["memory/dictionary.md"], "committed", "Markdown table",
+         "The words the person uses and the exact terms agents need. A prompt gets the rows whose word is in its task.",
+         "you, mush learn (after your yes)", "agents (a Terms section), memory search",
+         "| word | means | area | not |\n|---|---|---|---|\n| zone map | the `zone-map` data set | ai | not the UI map |"),
+    Item("memory-files", "memory", "Memory index, log and schema", ["memory/index.md", "memory/log.md", "memory/SCHEMA.md"],
+         "committed", "Markdown", "The index of every active fact (generated), the log of when facts were written "
+         "(append-only, paths only), and the schema you own.", "mush sync, the system flows, you", "people, the note step",
+         "## [2026-12-18] learn | 2 fact(s)\n\n- `memory/close-handles.md`"),
     Item("plans", "memory", "Plans", ["plans/active/*.md", "plans/completed/*.md"], "committed", "Markdown",
          "Plans the leads approved, with their risk register.", "mush plan", "people, agents",
          "# 2026-11-02 db migrations\n\n## Risks\n..."),
@@ -85,7 +95,7 @@ ITEMS = [
          '{"path":"src/time.py","line":41,"kind":"function","name":"parse_date","sig":"(text: str)","doc":"Parse an ISO date."}',
          note="One map per repo: the map of an older commit is replaced."),
 
-    Item("runs", "runs", "Runs", [RUN], "local", "one folder per run: state.json, events.jsonl, plan.md, ...",
+    Item("runs", "runs", "Runs", [RUN], "local", "one folder per run: state.json (state.json.xz once ended), events.jsonl, plan.md, ...",
          "Each run of a flow: its state (to resume), its events and its outputs.", "the engine",
          "mush status, Activity", '{"id": "20261216-1004-fix", "flow": "fix", "status": "done", "nodes": {...}}',
          unit="run", rules=RULE_KEYS, defaults={"keep_days": 90, "archive": True, "summarize": True}),
@@ -224,10 +234,8 @@ class Action:
 
 
 def _run_data(path: Path) -> dict[str, Any]:
-    try:
-        return json.loads((path / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    from mush.flows import runs
+    return runs.read_state(path) or {}
 
 
 def _age_days(path: Path) -> float:

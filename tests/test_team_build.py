@@ -279,13 +279,14 @@ def test_napkin_adds_counts_caps_and_is_not_a_note(space):
     assert validate({"napkin": {"max_lines": 0}}) == ["napkin.max_lines: a whole number, 1 or more"]
 
 
-def test_every_role_prompt_gets_the_napkin(space):
+def test_every_role_prompt_gets_the_napkin_lessons_that_match_its_task(space):
     napkin.add(space, ["Never trust the cache."], "x")
+    napkin.add(space, ["Pin the font files."], "x")   # does not match the task: recall leaves it out
     agents = team()
-    engine.start(runtime(space, agents), "build", "x", Options(yes=True))
+    engine.start(runtime(space, agents), "build", "clear the cache on deploy", Options(yes=True))
     for role, _, request in agents.calls:
         if role != "summary":
-            assert "Never trust the cache." in request.prompt, role
+            assert "Never trust the cache." in request.prompt and "Pin the font" not in request.prompt, role
 
 
 def test_a_resume_is_not_stopped_by_a_new_lesson(space):

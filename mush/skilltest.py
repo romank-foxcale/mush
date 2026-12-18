@@ -29,6 +29,7 @@ from typing import Callable
 
 from mush import redact
 from mush.agents import skills
+from mush.flows import runs as run_store
 
 MAX_INPUTS = 5
 RUNS = 2   # the runs of each version per input (plans/skills-coverage.md, C7: k >= 2)
@@ -85,10 +86,7 @@ def candidates(root: Path, ref: str) -> list[dict]:
         steps = [s for s in _steps(folder) if s.get("kind") == "prompt"] if folder.is_dir() else []
         if not steps:
             continue
-        try:
-            task = json.loads((folder / "state.json").read_text(encoding="utf-8")).get("task", "")
-        except (OSError, ValueError):
-            task = ""
+        task = (run_store.read_state(folder) or {}).get("task", "")
         for step in steps:
             prompt = _full(folder, step)
             if prompt and uses(prompt, ref):

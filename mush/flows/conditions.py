@@ -30,7 +30,7 @@ CONNECTIONS: dict[str, dict[str, Any]] = {
                 "write": []},
     "sessions": {"label": "Agent sessions", "target": "folder", "read": ["session logs"], "write": []},
     "skills": {"label": "Skill files", "target": "skill", "read": ["skill files", "script check"], "write": []},
-    "memory": {"label": "Mush memory", "target": "workspace", "read": ["notes", "memory log"],
+    "memory": {"label": "Mush memory", "target": "workspace", "read": ["notes", "memory log", "facts", "lint check"],
                "write": ["notes", "tasks", "memory log"]},
 }
 

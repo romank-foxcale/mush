@@ -161,3 +161,51 @@ def test_usage_per_node_agent_and_total(tmp_path):
     assert u["total"] == {**u["total"], "calls": 3, "failed": 1, "seconds": 130.0, "total": 121} and u["total"]["wall"] > 0
     assert u["nodes"]["assess"]["total"] == 115 and u["nodes"]["assess"]["wall"] == 0.0
     assert u["agents"]["sonnet"] == {**u["agents"]["sonnet"], "calls": 2, "input": 11, "output": 8, "seconds": 110.0}
+
+
+def test_an_ended_run_is_packed_and_still_reads_lists_and_resumes(tmp_path):
+    import os
+    import time
+    from types import SimpleNamespace
+    base = tmp_path / ".mush" / "runs"
+    made = {}
+    for rid, status in (("done1", "done"), ("wait1", "waiting"), ("new1", "failed")):
+        (base / rid).mkdir(parents=True)
+        made[rid] = runs.Run(base / rid, {"id": rid, "flow": "fix", "task": "t " * 3000, "status": status,
+                                          "nodes": {}, "calls": []})
+        made[rid].save()
+    past = time.time() - 2 * runs.PACK_AFTER
+    for rid in ("done1", "wait1"):
+        os.utime(base / rid / "state.json", (past, past))
+    ws = SimpleNamespace(state=tmp_path / ".mush")
+    count, saved = runs.pack_ended(ws)
+    assert count == 1 and saved > 0          # only the old ended run: not the waiting one, not the new one
+    assert (base / "done1" / runs.PACKED).is_file() and not (base / "done1" / "state.json").exists()
+    assert (base / "wait1" / "state.json").is_file() and (base / "new1" / "state.json").is_file()
+    assert runs.read_state(base / "done1")["task"] == "t " * 3000
+    assert [r["id"] for r in activity.list_runs(tmp_path)] == ["wait1", "new1", "done1"]
+    assert activity.run_folder(tmp_path, "done1") is not None
+    again = runs.load(ws, "done1")             # a resume reads the packed state; its next save is plain again
+    again.data["status"] = "running"
+    again.save()
+    assert (base / "done1" / "state.json").is_file() and not (base / "done1" / runs.PACKED).exists()
+
+
+def test_a_save_during_a_pack_keeps_the_newer_plain_state(tmp_path, monkeypatch):
+    import os
+    import time
+    folder = tmp_path / "r"
+    folder.mkdir()
+    run = runs.Run(folder, {"id": "r", "status": "done", "nodes": {}, "calls": []})
+    run.save()
+    past = time.time() - 2 * runs.PACK_AFTER
+    os.utime(folder / "state.json", (past, past))
+    real = runs.lzma.compress
+
+    def compress_then_save(data, preset):   # a resume saves while the pack compresses
+        run.data["status"] = "running"
+        run.save()
+        return real(data, preset=preset)
+    monkeypatch.setattr(runs.lzma, "compress", compress_then_save)
+    assert runs.pack(folder) == 0
+    assert runs.read_state(folder)["status"] == "running" and not (folder / runs.PACKED).exists()

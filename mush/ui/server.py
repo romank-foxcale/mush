@@ -202,6 +202,28 @@ class Handler(BaseHTTPRequestHandler):
                 q = lambda key: query.get(key, [""])[0]  # noqa: E731
                 return self.reply(*skillfiles.route(method, parts[3] if len(parts) == 4 else "", q("ref"), q("file") or "SKILL.md",
                                                     payload, path.parent))
+            if parts[:2] == ["api", "memory"]:   # the Memory page: facts, lessons, dictionary, lint
+                from mush.ui import memory_api
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*memory_api.report(path))
+                if method == "GET" and parts[2:] == ["fact"]:
+                    return self.reply(*memory_api.fact(path, query.get("path", [""])[0]))
+                if method == "DELETE" and len(parts) == 4 and parts[2] == "lesson":
+                    return self.reply(*memory_api.drop_lesson(path, parts[3]))
+                if method in ("PUT", "POST") and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    action = {("PUT", "fact"): lambda: memory_api.save_fact(path, payload),
+                              ("POST", "retire"): lambda: memory_api.retire(path, payload),
+                              ("PUT", "dictionary"): lambda: memory_api.save_dictionary(path, payload),
+                              ("POST", "lint"): lambda: memory_api.lint(path, payload, memory_api.real_call),
+                              ("POST", "migrate"): lambda: memory_api.migrate(path)}.get((method, parts[2]))
+                    if action:
+                        return self.reply(*action())
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "storage"]:   # the Storage page: sizes, rules, clean
                 from mush.ui import storage_api
                 if method == "GET" and len(parts) == 2:

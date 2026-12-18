@@ -548,6 +548,7 @@
   <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
   <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
+  <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint"><span class="ic">✎</span><span class="lbl">Memory</span></a>
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
@@ -825,6 +826,20 @@
       <pre id="mu-saved"></pre>
     </details>
     </div>
+  </section>
+
+  <section class="tab hidden" id="tab-memory">
+    <div class="phead"><h2>Memory</h2><span class="hint">What mush knows: facts, lessons and your words. Agents get the rules of a task's areas and the rest that matches the task.</span></div>
+    <div class="panel" style="margin-bottom:10px" id="mem-head"></div>
+    <div class="panel" style="margin-bottom:10px" id="mem-lint"></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px;align-items:start">
+      <div class="panel">
+        <div class="row" style="margin:0 0 6px;flex-wrap:wrap;gap:6px" id="mem-filters"></div>
+        <div id="mem-list" style="max-height:70vh;overflow:auto"></div>
+      </div>
+      <div id="mem-dock" style="position:sticky;top:10px"></div>
+    </div>
+    <div class="panel" style="margin-top:10px" id="mem-dict"></div>
   </section>
 
   <section class="tab hidden" id="tab-storage">
@@ -6870,6 +6885,175 @@ $("#st-clean").addEventListener("click", async () => {
   if (res.ok) { banner("ok", "Cleaned " + res.done.length + " item(s), " + stSize(res.freed) + " freed."); await loadStorage(); }
 });
 
+// =====================================================================================================
+// Tab: Memory (/api/memory): every fact, lesson and dictionary word, how often prompts used them, and the lint.
+// =====================================================================================================
+const MEM = {data: null, kind: "all", area: "all", status: "active", q: "", sel: null, fact: null};
+const MEM_KINDS = ["all", "rule", "decision", "debt", "lesson"];
+async function loadMemory() {
+  const res = await api("GET", "/api/memory");
+  if (!res.ok) { $("#mem-head").textContent = "Could not read the memory."; return; }
+  MEM.data = res; drawMemory();
+}
+function memErrors(res) { return (res.errors || []).map((e) => e.message); }
+function memItems() {
+  const d = MEM.data, q = MEM.q.toLowerCase();
+  const facts = d.facts.map((f) => ({...f, id: f.path, text: f.summary || ""}));
+  const lessons = d.lessons.map((x) => ({id: "napkin:" + x.id, kind: "lesson", area: null, status: "active", text: x.text, uses: x.uses, last_used: x.last_used, lesson: x}));
+  return [...facts, ...lessons].filter((i) => (MEM.kind === "all" || i.kind === MEM.kind)
+    && (MEM.area === "all" || (MEM.area === "workspace" ? !i.area : i.area === MEM.area))
+    && (MEM.status === "all" || i.status === MEM.status)
+    && (!q || (i.text + " " + i.id).toLowerCase().includes(q)));
+}
+function drawMemory() {
+  const d = MEM.data, active = d.facts.filter((f) => f.status === "active");
+  const count = (k) => active.filter((f) => f.kind === k).length;
+  $("#mem-head").replaceChildren(
+    el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"},
+      el("div", {}, el("b", {text: active.length + " active fact(s)"}),
+        el("span", {class: "hint", text: ` · ${count("rule")} rules, ${count("decision")} decisions, ${count("debt")} debts · ${d.lessons.length} lessons · ${d.dictionary.entries.length} word(s) · ${d.facts.length - active.length} superseded or retired`})),
+      el("div", {class: "hint", text: `Folder ${d.folder}/ · recall ${d.recall.mode}, budget ${d.recall.budget} tokens`})),
+    d.can_migrate ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px;display:flex;gap:10px;align-items:center"},
+      el("span", {text: "This workspace still uses notes/. Move it to memory/ (a backup is kept, and mush checks that no fact is lost)."}),
+      el("button", {type: "button", class: "small primary", text: "Migrate", onclick: memMigrate})) : "",
+    d.problems.length ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px"}, el("b", {text: "Problems: "}), d.problems.slice(0, 5).join("; ")) : "");
+  drawMemLint(); drawMemFilters(); drawMemList(); drawMemDock(); drawMemDict();
+}
+function drawMemLint() {
+  const l = MEM.data.lint, st = l.state || {};
+  const script = el("input", {type: "checkbox"});
+  const run = el("button", {type: "button", class: "small primary", text: "Run lint now", disabled: !l.can,
+    title: l.can ? "The script check, then the agent review (one model call)" : l.why});
+  run.addEventListener("click", async () => {
+    run.disabled = true; run.textContent = "Running…";
+    const res = await api("POST", "/api/memory/lint", {script: script.checked});
+    if (res.ok) { MEM.data = res; banner("ok", "The memory lint is done."); drawMemory(); }
+    else { banner("bad", "The lint did not run", memErrors(res)); run.disabled = false; run.textContent = "Run lint now"; }
+  });
+  const report = el("details", {}, el("summary", {text: "Last report"}), el("pre", {text: l.report || "No lint yet.", style: "white-space:pre-wrap;max-height:360px;overflow:auto"}));
+  $("#mem-lint").replaceChildren(
+    el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"},
+      el("div", {}, el("b", {text: "Lint "}),
+        el("span", {class: "hint", text: st.when ? `last ${st.when.replace("T", " ").replace("Z", " UTC")} (${st.status}, ${st.findings} script finding(s))` : "never ran"}),
+        el("div", {class: "hint", text: `${l.runs_since} work run(s) ended since. It runs on its own after ${l.every}; you can start it after more than ${l.min}` + (l.can ? "." : ` (${l.min + 1 - l.runs_since} more).`)})),
+      el("div", {class: "row", style: "margin:0;gap:8px;align-items:center"}, el("label", {class: "inline"}, script, "Script only (no model call)"), run)),
+    report);
+}
+function drawMemFilters() {
+  const areas = ["all", "workspace", ...MEM.data.areas];
+  const pick = (values, key) => el("select", {style: "width:auto;flex:0 0 auto", onchange: (e) => { MEM[key] = e.target.value; drawMemList(); }},
+    ...values.map((v) => { const o = el("option", {value: v, text: key === "area" && v === "all" ? "all areas" : v}); if (MEM[key] === v) o.selected = true; return o; }));
+  const search = el("input", {type: "search", placeholder: "Find…", style: "flex:1;min-width:120px"}); search.value = MEM.q;
+  search.addEventListener("input", () => { MEM.q = search.value; drawMemList(); });
+  const add = el("button", {type: "button", class: "small", text: "New fact", onclick: () => { MEM.sel = "new"; drawMemList(); drawMemDock(); }});
+  $("#mem-filters").replaceChildren(pick(MEM_KINDS, "kind"), pick(areas, "area"), pick(["active", "superseded", "retired", "all"], "status"), search, add);
+}
+function drawMemList() {
+  const items = memItems(), box = $("#mem-list");
+  box.replaceChildren(items.length ? "" : el("div", {class: "hint", text: "Nothing matches."}));
+  for (const i of items) {
+    const row = el("div", {class: "st-row" + (i.id === MEM.sel ? " sel" : ""), style: "grid-template-columns:minmax(0,1fr) auto"},
+      el("div", {}, el("div", {class: "nm", text: i.text || i.id}),
+        el("div", {}, el("span", {class: "sbadge", text: i.kind}), el("span", {class: "sbadge", text: i.area || "workspace"}),
+          i.status !== "active" ? el("span", {class: "sbadge forever", text: i.status}) : "",
+          el("span", {class: "hint mono", text: " " + i.id}))),
+      el("div", {class: "hint", style: "text-align:right", title: i.last_used ? "last used " + i.last_used : "no prompt got it yet",
+        text: i.uses ? i.uses + " use(s)" : "unused"}));
+    row.addEventListener("click", async () => { MEM.sel = i.id; MEM.fact = null; drawMemList(); await memOpen(i); });
+    box.append(row);
+  }
+}
+async function memOpen(i) {
+  if (i.kind !== "lesson") {
+    const res = await api("GET", "/api/memory/fact?path=" + encodeURIComponent(i.id));
+    MEM.fact = res.ok ? res : null;
+  }
+  drawMemDock();
+}
+function drawMemDock() {
+  const dock = $("#mem-dock"), d = MEM.data;
+  if (MEM.sel === "new") {
+    const folder = d.folder, path = el("input", {type: "text", style: "width:100%", placeholder: folder + "/<kebab-name>.md"});
+    const text = el("textarea", {rows: 12, style: "width:100%;font-family:monospace"});
+    text.value = "---\nkind: rule\narea: \nstatus: active\nsummary: \nevidence: []\n---\n\nWhy: \n";
+    const msg = el("div", {class: "hint"});
+    const save = el("button", {type: "button", class: "small primary", text: "Save fact", onclick: async () => {
+      const res = await api("PUT", "/api/memory/fact", {path: path.value.trim(), text: text.value});
+      if (res.ok) { MEM.data = res; MEM.sel = path.value.trim(); banner("ok", "Saved " + MEM.sel + ". Commit it."); drawMemory(); }
+      else msg.textContent = memErrors(res).join(" ");
+    }});
+    dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "New fact", style: "margin:0 0 6px"}),
+      el("label", {text: "File"}), path, el("label", {text: "Text (front matter, then why)"}), text, el("div", {style: "margin-top:6px"}, save), msg));
+    return;
+  }
+  const lesson = d.lessons.find((x) => "napkin:" + x.id === MEM.sel);
+  if (lesson) {
+    const drop = el("button", {type: "button", class: "small", text: "Drop lesson", onclick: async () => {
+      if (!confirm("Drop lesson [" + lesson.id + "] from the napkin?")) return;
+      const res = await fetch("/api/memory/lesson/" + lesson.id, {method: "DELETE"}).then((r) => r.json());
+      if (res.ok) { MEM.data = res; MEM.sel = null; drawMemory(); } else banner("bad", "Not dropped", memErrors(res));
+    }});
+    dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Lesson [" + lesson.id + "]", style: "margin:0"}),
+      el("p", {text: lesson.text}),
+      el("dl", {class: "st-kv"}, el("dt", {text: "Seen"}), el("dd", {text: lesson.seen + " time(s), last " + lesson.last}),
+        el("dt", {text: "From"}), el("dd", {text: lesson.source || "—"}),
+        el("dt", {text: "Used"}), el("dd", {text: lesson.uses ? lesson.uses + " prompt(s), last " + lesson.last_used : "no prompt got it yet"})),
+      drop));
+    return;
+  }
+  const f = d.facts.find((x) => x.path === MEM.sel);
+  if (!f) { dock.replaceChildren(el("div", {class: "panel hint", text: "Pick a fact or a lesson to see it, change it or see where it comes from."})); return; }
+  const text = el("textarea", {rows: 14, style: "width:100%;font-family:monospace"}); text.value = MEM.fact ? MEM.fact.text : "…";
+  const msg = el("div", {class: "hint"});
+  const save = el("button", {type: "button", class: "small primary", text: "Save", onclick: async () => {
+    const res = await api("PUT", "/api/memory/fact", {path: f.path, text: text.value});
+    if (res.ok) { MEM.data = res; banner("ok", "Saved " + f.path + ". Commit it."); drawMemory(); } else msg.textContent = memErrors(res).join(" ");
+  }});
+  const retire = el("button", {type: "button", class: "small", text: "Retire", disabled: f.status !== "active", onclick: async () => {
+    if (!confirm("Retire " + f.path + "? Agents stop getting it; the file stays with status: retired.")) return;
+    const res = await api("POST", "/api/memory/retire", {path: f.path});
+    if (res.ok) { MEM.data = res; drawMemory(); } else msg.textContent = memErrors(res).join(" ");
+  }});
+  const fact = MEM.fact || {log: [], runs: []};
+  dock.replaceChildren(el("div", {class: "panel"},
+    el("h3", {text: f.summary || f.path, style: "margin:0"}), el("div", {class: "hint mono", text: f.path}),
+    el("dl", {class: "st-kv"},
+      el("dt", {text: "Kind"}), el("dd", {text: f.kind + " · " + (f.area || "workspace") + " · " + f.status}),
+      el("dt", {text: "Evidence"}), el("dd", {class: "mono", text: f.evidence.length ? f.evidence.join(", ") : "none: name the file, PR or run it comes from"}),
+      el("dt", {text: "Links"}), el("dd", {class: "mono", text: f.links.length ? f.links.join(", ") : "—"}),
+      el("dt", {text: "Written"}), el("dd", {text: fact.log.length ? fact.log.join("; ") : "not in log.md"}),
+      el("dt", {text: "Used by"}), el("dd", {class: "mono", text: fact.runs.length ? fact.runs.map((r) => r.run + " " + r.node).join(", ") : (f.uses ? f.uses + " prompt(s)" : "no prompt yet")})),
+    text, el("div", {class: "row", style: "margin-top:6px;gap:8px"}, save, retire), msg));
+}
+function drawMemDict() {
+  const d = MEM.data.dictionary, rows = d.entries.map((e) => ({...e}));
+  const table = el("table", {class: "dlist", style: "width:100%"});
+  const draw = () => {
+    table.replaceChildren(el("tr", {}, ...["Word", "Means", "Area", "Not", ""].map((h) => el("th", {text: h, style: "text-align:left"}))),
+      ...rows.map((r, n) => el("tr", {}, ...["word", "means", "area", "not"].map((k) => {
+        const input = el("input", {type: "text", style: "width:100%"}); input.value = r[k] || "";
+        input.addEventListener("input", () => { r[k] = input.value; }); return el("td", {}, input);
+      }), el("td", {}, el("button", {type: "button", class: "small", text: "✕", title: "Remove the row", onclick: () => { rows.splice(n, 1); draw(); }})))));
+  };
+  draw();
+  const msg = el("div", {class: "hint"});
+  const add = el("button", {type: "button", class: "small", text: "Add word", onclick: () => { rows.push({word: "", means: "", area: "", not: ""}); draw(); }});
+  const save = el("button", {type: "button", class: "small primary", text: "Save dictionary", onclick: async () => {
+    const res = await api("PUT", "/api/memory/dictionary", {entries: rows});
+    if (res.ok) { MEM.data = res; banner("ok", "Saved the dictionary. Commit it."); drawMemory(); } else msg.textContent = memErrors(res).join(" ");
+  }});
+  $("#mem-dict").replaceChildren(el("h3", {text: "Dictionary", style: "margin:0"}),
+    el("div", {class: "hint", text: "Your words and the exact terms agents need. A prompt gets a row only when its word is in the task; a search also looks for its meaning."}),
+    d.problems.length ? el("div", {class: "warn", style: "padding:6px 8px;margin:6px 0", text: d.problems.join("; ")}) : "",
+    table, el("div", {class: "row", style: "margin-top:6px;gap:8px"}, add, save), msg);
+}
+async function memMigrate() {
+  if (!confirm("Move notes/ to memory/? A backup goes to .mush/backup/. Commit the change after it.")) return;
+  const res = await api("POST", "/api/memory/migrate", {});
+  if (res.ok) { MEM.data = res; banner("ok", "Moved to memory/. No fact was lost.", res.done || []); drawMemory(); }
+  else banner("bad", "Not migrated", memErrors(res));
+}
+
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
@@ -6883,6 +7067,7 @@ function showTab() {
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
+  if (tab === "memory" && typeof loadMemory === "function") loadMemory();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
