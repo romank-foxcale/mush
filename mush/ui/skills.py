@@ -325,3 +325,116 @@ def skill_new(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]
         save(path, raw, bom, result.text or text)
     return skill_reply(200, "", ref="project:" + name)
 
+
+
+# --- the blind test of a skill change (U10; mush/skilltest.py). One job at a time, as the other UI assistant jobs.
+def compare_ready(ref: Any, base: Path) -> tuple[Path | None, str]:
+    """(the skill folder, the reason it cannot be compared, or "")."""
+    import tempfile
+    from mush import skilltest
+    folder, _ = skill_dir(ref, base)
+    if folder is None:
+        return None, f"no skill '{ref}'"
+    with tempfile.TemporaryDirectory(prefix="mush-skill-old-") as tmp:
+        try:
+            skilltest.versions(folder, Path(tmp))
+        except skilltest.CompareError as error:
+            return folder, str(error)
+    return folder, ""
+
+
+def compare_view(job: dict[str, Any]) -> dict[str, Any]:
+    from mush.ui.adapt import adapt_view
+    out = adapt_view(job)
+    for key in ("record", "file", "revert", "decision"):
+        if key in job:
+            out[key] = job[key]
+    return out
+
+
+def compare_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Start the test: {ref, runs: [<run>/<n>, ...] (empty: the newest 5), model (optional)}."""
+    import threading
+    from mush import config, skilltest
+    from mush.ui.adapt import model_run, new_job, run_job
+    base, ref = path.parent, payload.get("ref")
+    folder, problem = compare_ready(ref, base)
+    if folder is None or problem:
+        return skill_reply(422, problem)
+    runs, model = payload.get("runs") or [], payload.get("model") or None
+    if not isinstance(runs, list) or not all(isinstance(r, str) for r in runs) or not (model is None or isinstance(model, str)):
+        return skill_reply(422, "runs: a list of <run>/<step> ids; model: a model of [models]")
+    conf = config.load(path)
+    try:
+        steps = skilltest.pick(base, ref, runs)
+        lines = skilltest.plan(conf, ref, steps, model)
+    except skilltest.CompareError as error:
+        return skill_reply(422, str(error))
+    job, why = new_job("compare", str(ref), model or "")
+    if job is None:
+        return skill_reply(409, why)
+    job["plan"] = lines
+
+    def work(tmp: str) -> None:
+        def call(name: str, prompt: str) -> str:
+            reply = model_run(job, path, name, prompt)
+            if reply is None:
+                raise skilltest.CompareError("cancelled")
+            return reply
+        v = skilltest.versions(folder, Path(tmp) / "old")
+        record = skilltest.run(conf, ref, steps, v, call, model, say=lambda s: job.update(phase=s))
+        saved = skilltest.save(base, record)
+        job.update(state="done", phase="Done", record=record, file=saved.relative_to(base).as_posix(),
+                   revert=" ".join(v.revert), decision="undecided", _versions=v, _path=saved)
+
+    def guarded(tmp: str) -> None:
+        try:
+            work(tmp)
+        except skilltest.CompareError as error:
+            if job["state"] != "cancelled":
+                job.update(state="failed", error=str(error))
+    threading.Thread(target=run_job, args=(job, guarded), daemon=True).start()
+    return 200, {"ok": True, "errors": [], "id": job["id"], "plan": lines}
+
+
+def compare_decide(job: dict[str, Any], payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Record keep, revert or undecided. Revert runs the shown git command only with `confirm: true`."""
+    from mush import skilltest
+    decision = payload.get("decision")
+    if job.get("state") != "done" or "_path" not in job:
+        return skill_reply(409, "the test has no result yet")
+    if decision not in skilltest.DECISIONS:
+        return skill_reply(422, f"decision: one of {', '.join(skilltest.DECISIONS)}")
+    if decision == "revert":
+        if payload.get("confirm") is not True:
+            return skill_reply(422, f"revert runs `{job['revert']}`: your changes to the tracked files of the skill "
+                                    "are lost. Send confirm: true to run it.")
+        try:
+            skilltest.revert(job["_versions"])
+        except skilltest.CompareError as error:
+            return skill_reply(500, str(error))
+    skilltest.decide(job["_path"], decision)
+    job["decision"] = decision
+    return 200, compare_view(job)
+
+
+def compare_api(method: str, parts: list[str], payload: dict[str, Any], ref: str, path: Path) -> tuple[int, dict[str, Any]]:
+    """/api/skill-compare?ref= (GET: the saved steps that used the skill, and why it cannot be compared, if so),
+    /api/skill-compare (POST: start), /api/skill-compare/<id> (GET: the job and its result),
+    /api/skill-compare/<id>/decision (POST: keep, revert or undecided)."""
+    from mush import skilltest
+    from mush.ui.adapt import ADAPT_JOBS
+    if not parts:
+        if method == "GET":
+            folder, problem = compare_ready(ref, path.parent)
+            if folder is None:
+                return skill_reply(404, problem)
+            found = [{k: v for k, v in c.items() if k != "prompt"} for c in skilltest.candidates(path.parent, ref)]
+            return 200, {"ok": True, "errors": [], "candidates": found, "problem": problem, "max": skilltest.MAX_INPUTS}
+        return compare_start(path, payload) if method == "POST" else skill_reply(405, "method not allowed")
+    job = ADAPT_JOBS.get(parts[0])
+    if job is None or job.get("kind") != "compare" or len(parts) > 2:
+        return skill_reply(404, "no such compare job")
+    if len(parts) == 2:
+        return compare_decide(job, payload) if method == "POST" and parts[1] == "decision" else skill_reply(405, "method not allowed")
+    return (200, compare_view(job)) if method == "GET" else skill_reply(405, "method not allowed")

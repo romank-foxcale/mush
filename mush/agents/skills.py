@@ -98,11 +98,12 @@ def stage(names: list[str], root: Path | None, into: Path) -> None:
         shutil.copytree(folder_of(ref, root), into / slug(ref), dirs_exist_ok=True)
 
 
-def inline(names: list[str], root: Path | None = None) -> str:
-    """The SKILL.md bodies only. A call with no file access cannot open the reference files, so it is told."""
+def inline(names: list[str], root: Path | None = None, folders: dict[str, Path] | None = None) -> str:
+    """The SKILL.md bodies only. A call with no file access cannot open the reference files, so it is told.
+    `folders` reads a skill from another folder (the blind test: the version at git HEAD)."""
     parts = []
     for name in names:
-        folder = folder_of(name, root)
+        folder = (folders or {}).get(name) or folder_of(name, root)
         refs = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md")
                       if p.name != "SKILL.md" and p.parent != folder / "jobs")  # the picked job is inline already
         note = (f"\n\n(This call has no file access: the reference files of this skill ({', '.join(refs)}) are not "
@@ -128,14 +129,15 @@ def pending(prompt: str) -> re.Match[str] | None:
     return MARKER.search(prompt.split("\n---\n", 1)[0])
 
 
-def resolve(prompt: str, listed: bool, root: Path | None = None) -> tuple[str, bool]:
+def resolve(prompt: str, listed: bool, root: Path | None = None,
+            folders: dict[str, Path] | None = None) -> tuple[str, bool]:
     """The prompt with its skills marker replaced by the list (`listed`) or the full bodies, and whether the
     skills folder must be mounted (`stage` it first)."""
     found = pending(prompt)
     if not found:
         return prompt, False
     names = REF.findall(found.group(1))
-    text = listing(names, root) if listed else inline(names, root)
+    text = listing(names, root) if listed else inline(names, root, folders)
     return prompt[:found.start()] + text + prompt[found.end():], listed
 
 

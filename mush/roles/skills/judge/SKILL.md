@@ -1,6 +1,6 @@
 ---
 name: judge
-description: Use when you pick one of several implementation proposals, pick the root cause among several bug diagnoses, keep the critiques of a plan that hold, merge risk assessments into one register, verify the findings of several reviews, or merge several security reviews. Skip when you write the first review or proposal yourself.
+description: Use when you pick one of several implementation proposals, pick the root cause among several bug diagnoses, keep the critiques of a plan that hold, merge risk assessments into one register, verify the findings of several reviews, merge several security reviews, or score two outputs of one step for a skill's blind test. Skip when you write the first review or proposal yourself.
 ---
 
 # Judge
@@ -37,3 +37,4 @@ The input names your job under `## Your job`, with its text. Do that job first a
 - risks: use when you merge several risk assessments of a planned change. Returns one ranked risk register and a go, go-with-conditions or no-go verdict.
 - findings: use when you verify the findings of several reviews of a change or a pull request. Returns the confirmed findings, the refuted ones and the lessons.
 - security: use when you merge several security reviews of one diff. Returns the confirmed findings with their severity, and the refuted ones.
+- compare: use when you score two outputs of one step against the fixed rubric of a skill's blind test. Returns the better output or a tie, and the scores of each output.

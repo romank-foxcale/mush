@@ -214,6 +214,12 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     return self.reply(*storage_api.set_rules(path, parts[2], payload, dry))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "skill-compare"] and len(parts) <= 4:   # the blind test (U10)
+                from mush.ui.skills import compare_api
+                payload = self.body(method)
+                if payload is None:
+                    return
+                return self.reply(*compare_api(method, parts[2:], payload, query.get("ref", [""])[0], path))
             if parts[:2] == ["api", "skill"] and len(parts) <= 3:
                 return self.skill_route(method, parts, query, path)
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
