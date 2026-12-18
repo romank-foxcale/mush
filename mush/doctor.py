@@ -75,6 +75,7 @@ def checks(config: Config) -> list[Check]:
     found.extend(hooks(config))
     found.extend(style_checks(config))
     found.append(files_check(config))
+    found.extend(skill_checks(config))
 
     engine = config.data.get("sandbox", {}).get("engine", "docker")
     binary = find_binary(engine)
@@ -93,6 +94,26 @@ def files_check(config: Config) -> Check:
 
     found = cfg.disk_problems(config.data, config.root)
     return Check("files", not found, "; ".join(str(p) for p in found) or "prompts and skills found")
+
+
+def skill_checks(config: Config) -> list[Check]:
+    """Part 1 of the skill check (`mush.skillcheck`, no model) for each skill that mush.toml names. Only errors
+    fail; warnings are listed. A reference that names no folder is the files check's problem."""
+    from mush import skillcheck
+    from mush.agents import skills
+
+    found = []
+    for ref in skillcheck.used(config.data):
+        folder = skills.locate(ref, config.root)
+        if folder is None:
+            continue
+        problems = skillcheck.check(folder)
+        detail = skillcheck.summary(problems)
+        if problems:
+            shown = "; ".join(str(p) for p in problems[:3])
+            detail += f": {shown}" + (f"; and {len(problems) - 3} more (`mush skills check {ref}`)" if len(problems) > 3 else "")
+        found.append(Check(f"skill {ref}", not skillcheck.errors(problems), detail))
+    return found
 
 
 def style_checks(config: Config) -> list[Check]:

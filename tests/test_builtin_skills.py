@@ -1,23 +1,15 @@
-"""The built-in skills: the 7 master skills keep the skill format (plans/skills.md, "The format"), and every built-in
-role still gets its method inline."""
+"""The built-in skills: the 7 master skills pass the skill check (mush.skillcheck), and every built-in role still
+gets its method inline."""
 
-import re
 import tomllib
 
 import pytest
 
-from mush import config as cfg
+from mush import config as cfg, skillcheck
 from mush.agents import skills
 from mush.flows import graph, prompts
 
 FOLDERS = ["debug", "judge", "lean-code", "plan", "review", "skill", "test"]
-BOOSTERS = re.compile(r"\b(MUST|IMPORTANT|CRITICAL|NEVER)\b|Iron Law")
-PARTS = ["## Goal", "## Steps", "## Stop", "## Report"]
-
-
-def jobs():
-    return [(folder.name, name, path) for folder in sorted(skills.SKILLS.iterdir())
-            for name, path in skills.job_files(folder.name).items()]
 
 
 def test_the_builtin_skills_are_the_seven_master_skills():
@@ -25,29 +17,9 @@ def test_the_builtin_skills_are_the_seven_master_skills():
 
 
 @pytest.mark.parametrize("name", FOLDERS)
-def test_a_skill_md_keeps_the_format(name):
-    path = skills.SKILLS / name / "SKILL.md"
-    meta, body = skills.split(path)
-    assert meta["name"] == name and meta["description"].startswith("Use when")
-    assert len(path.read_text(encoding="utf-8").splitlines()) <= 120
-    assert not BOOSTERS.search(path.read_text(encoding="utf-8"))
-    lines = re.findall(r"^- ([\w-]+): use when .+ Returns .+$", body, re.M)
-    assert sorted(lines) == sorted(skills.job_files(name))   # one line per job file, and a file for each line
-
-
-@pytest.mark.parametrize("skill, name, path", jobs(), ids=[f"{s}#{j}" for s, j, _ in jobs()])
-def test_a_job_keeps_the_format(skill, name, path):
-    text = path.read_text(encoding="utf-8")
-    meta, body = skills.split(path)
-    assert {"when", "input", "returns"} <= set(meta) and all(meta[k].strip() for k in ("when", "input", "returns"))
-    assert len(text.splitlines()) <= 150 and not BOOSTERS.search(text)
-    places = [body.find(f"\n{part}\n") if not body.startswith(f"{part}\n") else 0 for part in PARTS]
-    assert -1 not in places and places == sorted(places), places   # Goal, Steps, Stop, Report, in this order
-    steps = body.split("## Steps\n", 1)[1].split("\n## ", 1)[0]
-    numbered = re.split(r"^\d+\. ", steps, flags=re.M)[1:]
-    assert numbered and all("Done when" in s for s in numbered), [s[:60] for s in numbered if "Done when" not in s]
-    report = body.split("## Report\n", 1)[1]
-    assert "Skipped:" in report   # from-source names why it has no list
+def test_a_builtin_skill_passes_the_skill_check(name):
+    """The format rules live in mush.skillcheck (part 1): a built-in skill has no error and no warning."""
+    assert [str(p) for p in skillcheck.check(skills.SKILLS / name)] == []
 
 
 def test_the_licences_move_with_their_text():

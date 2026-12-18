@@ -16,14 +16,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mush.skillcheck import SOURCES, TEXT_SUFFIXES, files, links  # noqa: F401  (the link rules live in skillcheck)
+from mush.skillcheck import link_check as check  # noqa: F401
 from mush.tomledit import _err, atomic_write
 
-TEXT_SUFFIXES = (".md", ".txt", ".py", ".sh", ".ps1", ".json", ".toml", ".yaml", ".yml")
 FILE_MAX = 256 * 1024
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")   # one path part of a reference file
-SOURCES = ".sources.json"   # where each copied file came from: {file: {"path": <workspace path>, "copied": <time>}}
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".trash", "trails", "runs", "cache"}
-LINK = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)`|\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)\)")
 
 
 def _reply(status: int, message: str) -> tuple[int, dict[str, Any]]:
@@ -46,33 +45,6 @@ def rel_ok(rel: Any) -> bool:
     parts = rel.split("/")
     return 1 <= len(parts) <= 2 and all(NAME.fullmatch(p) and p not in (".", "..") for p in parts) \
         and rel.lower().endswith(TEXT_SUFFIXES)
-
-
-def files(folder: Path) -> list[str]:
-    """Every file of the folder, SKILL.md first."""
-    found = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != SOURCES)[:200]
-    return ["SKILL.md", *[f for f in found if f != "SKILL.md"]]
-
-
-def links(text: str) -> list[str]:
-    """The relative file names a text points to (no URLs, no absolute paths, not SKILL.md)."""
-    out: list[str] = []
-    for m in LINK.finditer(text):
-        name = m.group(1) or m.group(2)
-        if name.lower().endswith(TEXT_SUFFIXES) and name != "SKILL.md" and not name.startswith(("./", "/")) and ".." not in name.split("/") and name not in out:
-            out.append(name)
-    return out
-
-
-def check(folder: Path) -> dict[str, list[str]]:
-    """Links to files that do not exist, and text files that no file of the skill links to. A job file
-    (`jobs/<job>.md`) is named by its line in SKILL.md, not linked, so it is never an orphan."""
-    names = files(folder)
-    texts = {n: (folder / n).read_text(encoding="utf-8", errors="replace") for n in names if n.lower().endswith(TEXT_SUFFIXES)}
-    linked = {link: source for source, text in texts.items() for link in links(text)}
-    return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items() if link not in names),
-            "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked
-                               and not (n.startswith("jobs/") and n.count("/") == 1 and n.endswith(".md")))}
 
 
 def read(folder: Path, rel: str) -> tuple[int, dict[str, Any]]:

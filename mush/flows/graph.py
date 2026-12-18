@@ -273,7 +273,7 @@ def _tasks(nodes: list[dict[str, Any]], kinds: dict[str, str], outgoing: dict[st
         for b in targets:
             incoming.setdefault(b, []).append(a)
     from mush.flows.system import SYSTEM
-    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, triage, digest, learn)
+    types = [*prompts.types(), *SYSTEM]   # the system types only in their own flows (note, ..., skill-check)
     for n in nodes:
         nid = n.get("id")
         if nid not in kinds:

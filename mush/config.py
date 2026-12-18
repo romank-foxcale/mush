@@ -78,7 +78,7 @@ ROLE_AGENT = {
     "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "plan-judge": "judge", "check-judge": "judge",
     "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
-    "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper"}
+    "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
                  "check": "check", "critique": "critique", "review-judge": "review-judge",

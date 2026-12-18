@@ -25,10 +25,11 @@ CONNECTIONS: dict[str, dict[str, Any]] = {
     "github": {"label": "GitHub", "target": "repo", "read": ["PR", "PR comments", "merged PR comments", "issues", "CI status"],
                "write": ["open PR", "comment", "review"]},
     "docker": {"label": "Docker", "target": "gate", "read": [], "write": ["run gate", "run sandbox"]},
-    # what the system flows (note, triage, digest, learn) read and write; their commands run these steps
+    # what the system flows (note, triage, digest, learn, skill-check) read and write; their commands run these steps
     "sources": {"label": "Task sources", "target": "source", "read": ["Trello", "Slack", "Notion meetings", "pasted text"],
                 "write": []},
     "sessions": {"label": "Agent sessions", "target": "folder", "read": ["session logs"], "write": []},
+    "skills": {"label": "Skill files", "target": "skill", "read": ["skill files", "script check"], "write": []},
     "memory": {"label": "Mush memory", "target": "workspace", "read": ["notes", "memory log"],
                "write": ["notes", "tasks", "memory log"]},
 }

@@ -104,7 +104,7 @@ def state(path: Path) -> dict[str, Any]:
     out['types'] = prompts.types()   # the node types: the contracts mush can parse
     out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
     from mush.flows.system import SYSTEM
-    out['system_types'] = list(SYSTEM)   # note, triage, digest, learn: only in their own flows
+    out['system_types'] = list(SYSTEM)   # note, triage, digest, learn, skill-check: only in their own flows
     # an old agent's role -> [node type, judges]: Detach turns the agent's contract into the node's type
     out['role_types'] = {**{r: [t, None] for t, r in prompts.TYPES.items() if r},
                          'check': ['review', None], 'review': ['review', None],

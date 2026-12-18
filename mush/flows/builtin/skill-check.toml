@@ -1,0 +1,13 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "script", connect = "skills", access = "read", read = ["skill files", "script check"], x = 160, y = 120 },
+  { id = "review", agent = "agent", type = "skill-check", style = "user", skills = ["skill"], jobs = ["skill#check"], task = "Review the skill in {{skill}}. Do not repeat what the script check found. Suggest a change for each finding; do not edit the skill.", inputs = { skill = "script" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "end", end = true, x = 640, y = 120 },
+]
+edges = [
+  { from = "start", to = "script" },
+  { from = "script", to = "review" },
+  { from = "review", to = "approve" },
+  { from = "approve", to = "end" },
+]

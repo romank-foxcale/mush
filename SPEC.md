@@ -60,6 +60,7 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
 | `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
 | `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
+| `mush skills check <ref> [--review]` | The skill check of one skill (see Skills): `<ref>` is a name, `project:name`, `global:path` or a folder. It prints each problem of the script check and exits with 1 when there is an error. `--review` also runs the agent review (one model call); it never edits the skill. |
 | `mush clean` | Show what the container engine keeps that no mush run uses, and remove it after your yes (see Clean). Other verbs offer it after the work. |
 
 Common flags: `--solo` (one model, no council), `--dry-run` (no model call), `--model <name>` (the model of a solo run; the old `--agent` is refused and names `--model`). Flow flags: `--yes` (approve the judge's plan; never a high security finding), `--area <area>` (the areas the task belongs to; the diff is checked against them), `--trail <name>`, `--resume <run>`, `--group NC|C` (build: the group of the change instead of the planner's). A stopped run resumes when you run the same command again. `mush status [run]` shows the runs and their progress.
@@ -414,7 +415,9 @@ The prompt is built in this order: the type's contract, the input sections, the 
 
 ### System flows
 
-`note`, `triage`, `digest` and `learn` are built-in flows (`mush/flows/builtin/<name>.toml`), customizable like build and fix: a fetch node (GitHub merged PR comments, task sources, agent sessions), the agent node, Approve, and a save node (`memory`: notes, tasks, memory log). Their commands (`mush note`, `mush next`, `mush sessions`, `mush learn`) fetch the data in code and take the agent's type, task, role, skills, model and style from the flow. The memory log (`.mush/memory/<kind>.jsonl`) keeps one summary line per saved result.
+`note`, `triage`, `digest` and `learn` are built-in flows (`mush/flows/builtin/<name>.toml`), customizable like build and fix: a fetch node (GitHub merged PR comments, task sources, agent sessions), the agent node, Approve, and a save node (`memory`: notes, tasks, memory log). Their commands (`mush note`, `mush next`, `mush sessions`, `mush learn`) fetch the data in code and take the agent's type, task, role, skills, jobs, model and style from the flow. The memory log (`.mush/memory/<kind>.jsonl`) keeps one summary line per saved result.
+
+`skill-check` is the fifth system flow (see Skills, The skill check): a script node (`skills`: skill files, script check), the agent node (type `skill-check`, job `skill#check`) and Approve. It has no save node: the person reads the findings and changes the skill. `mush skills check --review` runs it.
 
 ### Memory
 
@@ -518,6 +521,27 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
 - A skill with no job picked gives only its `SKILL.md`. A call that can read files can open a job file by its line; an inline call cannot. So a step on an api model whose skills have jobs should name one. Without one, `mush ui` shows a warning.
 - An agent has no `jobs` key. The jobs of an agent are the job files of its skills. `jobs` on `[agents.<name>]` is a config error that names the new place.
 - The built-in steps use these jobs when the step names none: `plan#critique` (the plan critic), `review#break` and `review#task` (the review), `review#recheck` (the recheck of a fix). Every other built-in role has its own job (`prompts.ROLE_JOB`), for example `debug#diagnose` for a diagnosis, `plan#risks` for a risk assessment and `judge#findings` for the review judge; a judge of the `judge` role takes `judge#proposals`, `judge#diagnoses` or `judge#security` by what it judges. A step that names jobs gets those instead.
+**The skill check.** A skill must be easy to read and to check, so each new or changed skill gets a check. It has two parts, then the person decides.
+
+1. **The script** (`mush/skillcheck.py`, no model). It reads one skill folder and gives each problem with its level, file and line. An error fails the check; a warning does not.
+
+   | Rule | Level |
+   |---|---|
+   | `SKILL.md` exists; its front matter has `name` and `description`; `name` is the folder name | error |
+   | Each `jobs/<job>.md` has a line `- <job>: use when ...` in `SKILL.md`, and each such line has its file | error |
+   | Each job has `when`, `input` and `returns` | error |
+   | `SKILL.md` has at most 120 lines, a job at most 150 | error |
+   | A link to a file of the skill that does not exist | error |
+   | The description starts with "Use when"; a job line says "Returns ..." | warning |
+   | No capital boosters (`MUST`, `IMPORTANT`, `CRITICAL`, `NEVER`) and no "Iron Law" | warning |
+   | A job has Goal, Steps, Stop and Report in this order; each step has "Done when"; the report has the `Skipped:` list | warning |
+   | Two jobs whose `when` lines share most of their words (a reader cannot pick one) | warning |
+   | A file of the skill that no file links to (a job file is named by its line, so it is never an orphan) | warning |
+
+2. **The agent review:** one call with the job `skill#check`, in the system flow `skill-check`. It gets the skill files and the script result. It returns findings with a suggested change, or none. It never edits the skill.
+
+`mush skills check <ref>` runs part 1; `--review` adds part 2. `mush doctor` runs part 1 for each skill that `mush.toml` names (`[skills].use`, the `skills` of each agent and of each flow step): an error fails, warnings are listed. Every built-in skill passes part 1 with no problem (a test checks it).
+
 - The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security) and `skill` (from-source, check). An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
 
 ### Style

@@ -62,7 +62,7 @@ JUDGE_OF = {'propose': 'judge', 'investigate': 'judge', 'critique': 'plan-judge'
 ROLE_JOB = {'planner': ('plan#interview', 'plan#steps'), 'draft': ('plan#steps',), 'assess': ('plan#risks',),
             'investigate': ('debug#diagnose',), 'review': ('review#pr',), 'security': ('review#security',),
             'judge': ('judge#proposals',), 'plan-judge': ('judge#critiques',), 'assess-judge': ('judge#risks',),
-            'check-judge': ('judge#findings',), 'review-judge': ('judge#findings',)}
+            'check-judge': ('judge#findings',), 'review-judge': ('judge#findings',), 'skill-check': ('skill#check',)}
 # what a judge of the `judge` role judges -> its job; the engine sets it on the agent (JOB) for the call
 JUDGE_JOB = {'proposals': 'judge#proposals', 'diagnoses': 'judge#diagnoses', 'security': 'judge#security'}
 JOB = '_job'  # set by the engine on the agent of a `judge` call: the JUDGE_JOB of what it judges (never saved)
@@ -121,6 +121,7 @@ HEADERS = {
     "assess-judge": r"VERDICT: (GO|GO-WITH-CONDITIONS|NO-GO)",
     "planner": r"QUESTIONS: [1-9]\d*|PLAN: READY",
     "digest": r"DIGEST: \d+",
+    "skill-check": r"FINDINGS: \d+",
     "draft": r"PLAN: GROUP (NC|C)",
     "critique": r"CRITIQUE: (AGREE|CHANGES [1-9]\d*)",
     "plan-judge": r"PLAN: (KEPT|MERGED|REJECTED)",

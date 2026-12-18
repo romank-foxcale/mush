@@ -38,6 +38,7 @@ VERBS = {
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
     "poll": ("poll a flow trigger once; no daemon", "graph"),
+    "skills": ("`check <ref>`: the script check of a skill (no model); --review adds the agent review", "skills"),
 }
 FLOW_VERBS = {"plan", "build", "fix", "review"}
 
@@ -75,6 +76,9 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--yes", action="store_true", help="write without asking")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
+        if verb == "skills":
+            sub.add_argument("--review", action="store_true",
+                             help="also run the agent review (the skill-check flow, one model call); it never edits")
         if verb in ("clean", "storage"):
             sub.add_argument("--yes", action="store_true", help="remove without asking")
         if verb == "pr":
@@ -434,6 +438,54 @@ def note_command(space: workspace.Workspace, config: cfg.Config, args: argparse.
     return 0
 
 
+def skills_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush skills check <ref> [--review]`: part 1 of the skill check prints the problems; the exit code is 1 when
+    there is an error. `--review` runs the system flow `skill-check`: its agent step reviews the skill with the
+    `skill#check` job and the part 1 result, and the reply is shown for the person to decide (Approve)."""
+    from mush import skillcheck
+
+    if len(args.args) != 2 or args.args[0] != "check":
+        print("usage: mush skills check <ref> [--review]  (ref: name, project:name, global:path or a folder)",
+              file=sys.stderr)
+        return 2
+    ref = args.args[1]
+    folder = skillcheck.folder_of(ref, config.root)
+    if folder is None:
+        print(f"no skill '{ref}': give a name, project:name, global:path or a folder with a SKILL.md", file=sys.stderr)
+        return 1
+    problems = skillcheck.check(folder)
+    for problem in problems:
+        print(problem)
+    print(f"{ref}: {skillcheck.summary(problems)}")
+    code = 1 if skillcheck.errors(problems) else 0
+    if not args.review:
+        return code
+    from mush.agents import Access, Request
+    from mush.flows import system
+    agent = system.model(config, "skill-check", "helper", "judge")   # the flow's agent node, else the defaults
+    if config.root is None or agent is None:
+        print("the agent review needs a workspace with a model: run `mush init` and add one to [models]", file=sys.stderr)
+        return code or 1
+    if args.dry_run:
+        print(f"would ask {agent} to review the skill; nothing is written")
+        return code
+    runtime = flows.real_runtime(workspace.Workspace(config.root, config), say=lambda s: print(s, file=sys.stderr))
+
+    def call(prompt: str) -> str:
+        reply = runtime.call(agent, Request(prompt, None, Access.TEXT, timeout=config.limits("skill-check")[0],
+                                            style=system.style(config, "skill-check")))
+        if not reply.ok:
+            raise ValueError(f"the review call failed: {reply.error[:300]}")
+        return reply.text
+
+    try:
+        print("\n" + skillcheck.review(config, folder, problems, call))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return code or 1
+    return code
+
+
 def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
     from mush import napkin
 
@@ -772,6 +824,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return status_command(config, args)
     if args.verb == "napkin":
         return napkin_command(config, args)
+    if args.verb == "skills":
+        return skills_command(config, args)
 
     print(f"mush {args.verb}: not built yet ({VERBS[args.verb][1]})", file=sys.stderr)
     return 2
