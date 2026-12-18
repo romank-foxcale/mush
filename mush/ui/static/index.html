@@ -549,6 +549,7 @@
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
   <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
   <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint"><span class="ic">✎</span><span class="lbl">Memory</span></a>
+  <a href="#usage" data-tab="usage" title="Usage: subscription limits, which model does which job, and how well"><span class="ic">◔</span><span class="lbl">Usage</span></a>
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
@@ -840,6 +841,16 @@
       <div id="mem-dock" style="position:sticky;top:10px"></div>
     </div>
     <div class="panel" style="margin-top:10px" id="mem-dict"></div>
+  </section>
+
+  <section class="tab hidden" id="tab-usage">
+    <div class="phead"><h2>Usage</h2><span class="hint">How much of each subscription is used, and which model mush gives each job. mush leaves you the reserve of every window.</span></div>
+    <div id="us-subs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px"></div>
+    <div class="panel" style="margin-bottom:10px" id="us-ideas"></div>
+    <div class="bar"><span class="hint">The order of the models for each job, best first. Move a model to change it.</span>
+      <span class="row" style="margin:0"><span class="hint">Save the order for</span><button type="button" class="small on" data-us-scope="workspace">this hub</button><button type="button" class="small" data-us-scope="person">every hub</button></span></div>
+    <div id="us-rank" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(680px,1fr));gap:10px;margin-bottom:10px"></div>
+    <div class="panel" id="us-switch"></div>
   </section>
 
   <section class="tab hidden" id="tab-storage">
@@ -6888,6 +6899,60 @@ $("#st-clean").addEventListener("click", async () => {
 // =====================================================================================================
 // Tab: Memory (/api/memory): every fact, lesson and dictionary word, how often prompts used them, and the lint.
 // =====================================================================================================
+// Usage: /api/usage (the windows of each subscription, the ranking per job class with each model's numbers)
+const US = {data: null, scope: "workspace"};
+const US_CLASS = {plan: "Plan and investigate", write: "Write code", review: "Review", judge: "Judge", light: "Light jobs (triage, notes, digests)"};
+const usPct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+async function loadUsage() {
+  const res = await api("GET", "/api/usage");
+  if (!res.ok) { $("#us-subs").textContent = "Could not read the usage."; return; }
+  US.data = res; drawUsage();
+}
+function usWindow(w, reserve) {
+  const bar = el("div", {style: "position:relative;height:14px;border-radius:4px;background:#eef1f5;border:1px solid var(--line);overflow:hidden"},
+    el("div", {style: `position:absolute;left:0;top:0;bottom:0;width:${w.used * 100}%;background:${w.used >= 1 - reserve ? "#d9534f" : w.used >= 0.6 ? "#f0ad4e" : "#5cb85c"}`}),
+    el("div", {title: "reserve: mush stops here", style: `position:absolute;top:0;bottom:0;left:${(1 - reserve) * 100}%;right:0;background:repeating-linear-gradient(45deg,transparent 0 4px,rgba(0,0,0,.08) 4px 8px)`}));
+  if (w.pace != null) bar.append(el("div", {title: "pace: the share of the window that is gone", style: `position:absolute;top:-1px;bottom:-1px;width:2px;left:calc(${w.pace * 100}% - 1px);background:#333`}));
+  return el("div", {style: "margin:6px 0"},
+    el("div", {style: "display:flex;justify-content:space-between;font-size:12px"}, el("b", {text: w.name}), el("span", {class: "hint", text: usPct(w.used) + " used · pace " + usPct(w.pace) + " · " + w.when})), bar);
+}
+function drawUsage() {
+  const d = US.data;
+  $("#us-subs").replaceChildren(...d.subscriptions.map((sub) => el("div", {class: "panel"},
+    el("div", {style: "display:flex;justify-content:space-between;gap:6px"}, el("b", {text: sub.key}),
+      el("span", {class: "hint", text: sub.reported ? "updated " + day(sub.updated) : "no report (this CLI does not send its limits)"})),
+    ...(sub.down ? [el("div", {class: "sbadge", style: "background:#fbe3e3;margin-top:4px", text: "DOWN until " + sub.down.until.replace("T", " ") + ": " + sub.down.why})] : []),
+    ...(sub.extra ? [el("div", {class: "sbadge", style: "background:#fbe3e3;margin-top:4px", text: "paid extra usage is on: mush does not use it"})] : []),
+    ...sub.windows.map((w) => usWindow(w, d.reserve)))));
+  $("#us-ideas").replaceChildren(el("b", {text: "Proposed changes "}),
+    el("span", {class: "hint", text: d.proposals.length ? "(mush never changes the order by itself)" : "none: no model does a job clearly better than a model ranked above it (" + d.days + " days)"}),
+    ...d.proposals.map((p) => el("div", {text: "• " + p})));
+  document.querySelectorAll("[data-us-scope]").forEach((b) => b.classList.toggle("on", b.dataset.usScope === US.scope));
+  $("#us-rank").replaceChildren(...d.classes.map(usClass));
+  $("#us-switch").replaceChildren(el("b", {text: "Model switches in the last runs"}),
+    ...(d.switches.length ? d.switches.map((x) => el("div", {style: "font-size:12px;margin-top:3px"}, el("span", {class: "hint", text: day(x.started) + "  "}), x.line)) : [el("div", {class: "hint", text: "none"})]));
+}
+function usClass(c) {
+  const head = el("tr", {}, ...["#", "model", "now", "calls", "failed", "switched", "escalated", "avg s", "avg tokens", c.class === "write" ? "first-try gate" : c.class === "plan" ? "picked" : "did the job", ""].map((h) => el("th", {text: h, style: h === "model" ? "text-align:left" : ""})));
+  const rows = c.rows.map((r, i) => el("tr", {},
+    el("td", {text: String(i + 1)}), el("td", {title: r.label, style: "white-space:nowrap;text-align:left"}, el("b", {text: r.name}), el("span", {class: "hint", text: " " + r.label})),
+    el("td", {style: "max-width:180px", text: r.blocked ? "skipped: " + r.blocked : "ok", class: r.blocked ? "st-bad" : ""}),
+    ...[r.calls, r.failed, r.switched, r.escalated, r.seconds ?? "–", r.tokens ?? "–", usPct(r.score)].map((v) => el("td", {text: String(v)})),
+    el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "small", text: "↑", disabled: i === 0, onclick: () => usMove(c, i, -1)}),
+      el("button", {type: "button", class: "small", text: "↓", disabled: i === c.rows.length - 1, onclick: () => usMove(c, i, 1)}))));
+  const set = c.workspace.length ? "this hub: " + c.workspace.join(", ") : c.person.length ? "every hub: " + c.person.join(", ") : "the default order";
+  return el("div", {class: "panel"}, el("div", {style: "display:flex;justify-content:space-between"}, el("b", {text: US_CLASS[c.class] || c.class}), el("span", {class: "hint", text: set})),
+    el("table", {class: "act-usage", style: "width:100%"}, head, ...rows));
+}
+async function usMove(c, i, step) {
+  const names = c.rows.map((r) => r.name);
+  [names[i], names[i + step]] = [names[i + step], names[i]];
+  const res = await api("PUT", "/api/usage/rank", {class: c.class, names, scope: US.scope});
+  if (!res.ok) { banner("bad", (res.errors || []).map((e) => e.message).join("; ") || "could not save the order"); return; }
+  if (res.state) S = res.state;
+  loadUsage();
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-us-scope]"); if (b) { US.scope = b.dataset.usScope; drawUsage(); } });
 const MEM = {data: null, kind: "all", area: "all", status: "active", q: "", sel: null, fact: null};
 const MEM_KINDS = ["all", "rule", "decision", "debt", "lesson"];
 async function loadMemory() {
@@ -7068,6 +7133,7 @@ function showTab() {
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
+  if (tab === "usage" && typeof loadUsage === "function") loadUsage();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.

@@ -34,6 +34,7 @@ GATE_KEYS = {"env", "image", "check", "services", "target", "timeout"}
 ENGINES = {"docker", "podman"}
 VIA_BUILTIN = {"mcp", "api", "paste"}
 WINNER = graph.WINNER
+AUTO = "auto"  # the model that mush picks (mush.pick)
 
 # the skills mush ships (`mush/roles/skills/<name>/`): always available, so they need no [skills].use entry
 BUILTIN_SKILLS = frozenset(p.name for p in (Path(__file__).parent / "roles" / "skills").iterdir() if p.is_dir())
@@ -131,6 +132,8 @@ SECTIONS = {
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days", "steps_days"},
     "storage": None,  # checked by mush.storage.problems
+    "usage": None,  # checked by mush.pick.problems
+    "rank": None,  # checked by mush.pick.problems
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
@@ -215,9 +218,28 @@ class Config:
         """The default `model` of the first of these agents that has one: a model name, a list (a pool) or "winner"."""
         for name in names:
             value = self.agents.get(name, {}).get("model")
+            if value == AUTO:  # mush picks it now, by job class and the subscription limits (mush.pick)
+                return self._auto(name)
             if value is not None:
                 return value
         return None
+
+    def _auto(self, name: str) -> str | list[str] | None:
+        """The model of an agent with `model = "auto"`: the best writer for a writer, a council of providers for an
+        agent with a pool, and for a planner or a judge the best model of another provider than the writer's."""
+        from mush import pick
+        agent = self.agents.get(name, {}) if isinstance(self.agents.get(name), dict) else {}
+        writes = agent.get("tools") == "write" or name in WRITE_AGENTS
+        cls = pick.class_of(name, writes)
+        if writes:
+            return pick.best(self, cls, True)
+        if name not in ONE_AGENTS:
+            return pick.council(self, cls)
+        if cls in ("plan", "judge"):
+            writer = self.agents.get("writer", {}).get("model") if isinstance(self.agents.get("writer"), dict) else None
+            writer = pick.best(self, "write", True) if writer == AUTO else writer if isinstance(writer, str) else None
+            return pick.apart(self, cls, None if writer == WINNER else writer)
+        return pick.best(self, cls, False)
 
     def default_model(self, *agents: str) -> str | None:
         """The model for a call with no flow node (`mush note`, triage, digest, learn): the first model of the first of
@@ -610,6 +632,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
     from mush import recall
     for where, message in recall.problems(data):
         bad(where, message)
+    from mush import pick
+    for where, message in pick.problems(data):
+        bad(where, message)
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1
     if isinstance(lines, bool) or not isinstance(lines, int) or lines < 1:
@@ -729,7 +754,7 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
         for writer in WRITERS:
             one, other = agents.get(planner), agents.get(writer)
             if (isinstance(one, dict) and isinstance(other, dict) and isinstance(one.get("model"), str)
-                    and one["model"] == other.get("model") and one["model"] != WINNER):
+                    and one["model"] == other.get("model") and one["model"] not in (WINNER, AUTO)):  # auto keeps them apart
                 bad(f"agents.{writer}.model", f"'{one['model']}' is the model of agent '{planner}'; "
                                               "the writer must be another model", writer, "model")
 
@@ -741,6 +766,8 @@ def _agent_model(name: str, agent: dict[str, Any], models: dict[str, Any], bad: 
     if value == WINNER:
         if not writes:
             bad(where, f"\"{WINNER}\" is only for a Read and write agent (tools = \"write\")", name, "model")
+        return
+    if value == AUTO:
         return
     if not (isinstance(value, str) and value) and not (
             isinstance(value, list) and value and all(isinstance(v, str) and v for v in value)):

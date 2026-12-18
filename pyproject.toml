@@ -20,7 +20,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
-source-include = ["mush/ui/static/**", "mush/ui/models.toml"]
+source-include = ["mush/ui/static/**", "mush/ui/models.toml", "mush/ranking.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

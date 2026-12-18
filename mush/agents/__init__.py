@@ -76,6 +76,7 @@ class Reply:
     error: str = ""  # empty when the call succeeded
     login: str = ""
     proxy_log: list[str] = field(default_factory=list)
+    limits: dict | None = None  # the subscription's windows, when the CLI reported them (mush.usage)
 
     @property
     def ok(self) -> bool:
@@ -96,6 +97,11 @@ def check_access(config: Config, agent: str, access: Access) -> None:
         raise AgentError(f"model '{agent}': collect works only through a claude model (S3)")
 
 
+CODEX_LIMITS = ('codex "$@"; rc=$?; '
+                'log=$(ls -t "$HOME"/.codex/sessions/*/*/*/*.jsonl 2>/dev/null | head -n 1); '
+                '[ -n "$log" ] && grep \'"rate_limits"\' "$log" | tail -n 1; exit $rc')
+
+
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
@@ -111,8 +117,11 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         return [*argv, "--strict-mcp-config", "--permission-mode", mode,
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
     if cli == "codex":
-        return ["codex", "exec", "--model", model, "--dangerously-bypass-approvals-and-sandbox",
-                "--skip-git-repo-check", "--ephemeral", "--config", "features.hooks=false",
+        # Not --ephemeral: the session log holds the subscription's windows (`rate_limits`), and `codex exec --json`
+        # does not. The home is a tmpfs, so the log goes with the container; after codex ends, the shell prints the
+        # last line with `rate_limits` for mush.usage, and keeps codex's exit code.
+        return ["sh", "-c", CODEX_LIMITS, "codex", "exec", "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+                "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
                 "--color", "never", "--json", "-"]
@@ -276,5 +285,11 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
     else:
         error = transcript.error
     changed = diff(request.trail) if request.access is Access.WRITE and request.trail is not None else ""
+    if transcript.limits is not None:
+        from mush import health, usage
+        try:
+            usage.record(health.subscription(spec), transcript.limits)
+        except OSError:
+            pass  # the usage file is a view; a call never fails for it
     return Reply(agent, transcript.reply(), changed, transcript.used, transcript.tool_calls, result.seconds,
-                 transcript.activity, error, result.login, result.proxy_log)
+                 transcript.activity, error, result.login, result.proxy_log, transcript.limits)

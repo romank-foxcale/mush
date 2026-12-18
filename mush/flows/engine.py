@@ -379,6 +379,9 @@ class Flow:
             if role == 'critique':
                 value = [name for name in value if not self.same(name, self.planner())] or value
         names = [value] if isinstance(value, str) else list(value)
+        if names and self.auto(role):   # an auto council: the writer does not review, the planner does not critique
+            own = self.latest("writer") if role in ("check", "review", "security") else self.planner() if role == "critique" else None
+            names = [n for n in names if not self.same(n, own)] or names
         if not names:
             raise Stop('failed', f'no model for {role}')
         return names
@@ -404,6 +407,8 @@ class Flow:
         limit or a broken login, in any hub) is skipped; a transient error gets one more try first. An agent that
         failed once in this run is not asked again while it has a fallback. A failed writer's edits are undone
         before its fallback writes. The last agent of the chain is always asked."""
+        from mush import pick
+        cls = pick.class_of(role, access is Access.WRITE)
         chain = [agent, *self.fallbacks(role, agent, access)]
         base = prompt
         start = agents.snapshot(self.folder) if access is Access.WRITE else None  # kept edits are listed against it
@@ -416,6 +421,10 @@ class Flow:
             if not last and (why or mark):
                 self.switch(role, job, candidate, chain[n + 1],
                             f"failed earlier in this run ({why})" if why else health.describe(mark))
+                continue
+            limit = None if last else pick.blocked(self.config, candidate, cls)
+            if limit:  # a limit rule of the subscription (reserve, pace, paid extra): the next model does it
+                self.switch(role, job, candidate, chain[n + 1], limit)
                 continue
             before = agents.snapshot(self.folder) if access is Access.WRITE else None
             invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
@@ -466,7 +475,10 @@ class Flow:
         """The agents to try after `agent`, in order: its fallback list, then theirs, each once. Only agents that
         may do the call's access, and never one that breaks a rule of the flow: the writer does not review its own
         change, the planner does not critique its own plan, and the planner writes only when no other agent can."""
+        from mush import pick
         order = self.config.fallbacks(agent)
+        if not order and self.auto(role):  # mush picked the model: the next models of the job class (mush.pick)
+            order = pick.chain(self.config, pick.class_of(role, access is Access.WRITE), agent)
         banned = ({self.latest("writer")} if role == "check" else
                   {self.latest("planner") or self.planner()} if role == "critique" else set())
         allowed = []
@@ -482,9 +494,18 @@ class Flow:
             allowed.sort(key=lambda name: self.same(name, planner))
         return allowed
 
+    def auto(self, role: str) -> bool:
+        """The step's model is `"auto"`: mush picked it, so mush also builds its fallback and escalation."""
+        node = getattr(self, "node", None) or {}
+        holder = self.config.agents.get(role_agent(self.config.agents, role), {})
+        return node.get("model") == "auto" or (isinstance(holder, dict) and holder.get("model") == "auto")
+
     def stronger(self, role: str, agent: str, access: Access) -> str | None:
         """The agent's `escalate` agent, when it may do this call and keeps the flow rules (as `fallbacks`)."""
+        from mush import pick
         name = self.config.escalation(agent)
+        if not name and self.auto(role):  # mush picked the model: a higher effort, else a stronger model (mush.pick)
+            name = pick.stronger(self.config, agent)
         if not name:
             return None
         try:
@@ -1027,6 +1048,10 @@ class Flow:
         if planner and any(not self.same(w, planner) for w in writers):
             writers = [w for w in writers if not self.same(w, planner)]
         setting = self.node.get("model") or self.config.model_of(getattr(self, "agent_name", "writer")) or WINNER
+        if setting == "auto":
+            from mush import pick
+            setting = next((n for n in pick.order(self.config, "write") if n in writers
+                            and pick.blocked(self.config, n, "write") is None), None) or WINNER
         if self.council and setting != WINNER:
             if setting in writers:
                 return setting
