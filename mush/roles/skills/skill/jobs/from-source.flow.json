@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Source text + skill name"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Write the front matter"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Pick what to keep"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Drop the rest"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Write the body in order"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Apply the style"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Check the size"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Check the safety rules"},
+    {"id": "d1", "kind": "decision", "label": "Usable guidance?", "detail": "When the source has no usable guidance for an agent, still write a valid minimal SKILL.md and say what is missing."},
+    {"id": "e1", "kind": "end", "label": "Reply: the SKILL.md only", "detail": "The SKILL.md text only: first line ---, no code fence, no preface, one file. No Skipped: list."},
+    {"id": "e2", "kind": "end", "label": "Minimal SKILL.md", "side": true, "detail": "A valid minimal SKILL.md whose body says: \"The source gives no actionable steps.\""}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "s7"],
+    ["s7", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

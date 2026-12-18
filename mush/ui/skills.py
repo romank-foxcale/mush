@@ -38,55 +38,48 @@ def skill_description(text: str) -> str:
     return ""
 
 
-def skill_jobs(folder: Path, ref: str) -> list[dict[str, str]]:
-    """The jobs of a skill folder (`jobs/<job>.md`): {name, ref (`skill#job`), when, input, returns}."""
+def skill_jobs(folder: Path, ref: str, full: bool = False) -> list[dict[str, Any]]:
+    """The jobs of a skill folder (`jobs/<job>.md`): {name, ref (`skill#job`), when, input, returns}. `full` adds
+    what the logic graph draws: `flow` (the parsed `jobs/<job>.flow.json`, or None) and `steps` (see `steps`)."""
     from mush.agents.skills import split_text
     from mush.ui.common import read_small
-    out = []
+    out: list[dict[str, Any]] = []
     for p in sorted((folder / "jobs").glob("*.md")):
         text = read_small(p) or ""
         meta = split_text(text)[0]
-        out.append({"name": p.stem, "ref": f"{ref}#{p.stem}", **{k: meta.get(k, "").strip() for k in ("when", "input", "returns")},
-                    "logic": logic(text)})
+        job: dict[str, Any] = {"name": p.stem, "ref": f"{ref}#{p.stem}", **{k: meta.get(k, "").strip() for k in ("when", "input", "returns")}}
+        if full:
+            job.update(flow=flow_file(folder / "jobs" / f"{p.stem}.flow.json"), steps=steps(text))
+        out.append(job)
     return out
 
 
+def flow_file(path: Path) -> dict[str, Any] | None:
+    """A flow file (SPEC: Skills, flow files) as the page draws it, or None when it is missing or not a JSON object."""
+    import json
+    from mush.ui.common import read_small
+    try:
+        data = json.loads(read_small(path) or "null")
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("nodes"), list) and isinstance(data.get("edges"), list) else None
+
+
 def _plain(text: str) -> str:
-    """Markdown inline marks out, one line: what the logic graph shows."""
+    """Markdown inline marks out, one line: what the side panel of the logic graph shows."""
     return re.sub(r"\s+", " ", re.sub(r"\*\*|__|`", "", text)).strip()
 
 
-def _lead(item: str) -> str:
-    """The short head of a list item: its bold lead, else its first sentence."""
-    bold = re.match(r"\*\*(.+?)\*\*", item.strip())
-    return _plain(bold.group(1) if bold else re.split(r"(?<=[.:?])\s", _plain(item), maxsplit=1)[0]).rstrip(".:")
-
-
-def logic(text: str) -> dict[str, Any]:
-    """The logic of a skill or job file for the page's logic graph: its `## ` sections in order. A numbered list is a
-    chain of steps ({do, done}: the text before and after "Done when"); bullets give their leads; other text gives its
-    first paragraph. `Goal`, `Stop` and `Report` are kept apart, so a job reads goal -> steps -> stop -> report."""
-    from mush.agents.skills import split_text
-    body = split_text(text)[1]
-    out: dict[str, Any] = {"goal": "", "stop": "", "report": "", "sections": []}
-    for title, chunk in re.findall(r"^## +(.+?)\s*$(.*?)(?=^## |\Z)", body, re.M | re.S):
-        para = _plain(next((b for b in re.split(r"\n\s*\n", chunk.strip()) if b.strip()), ""))
-        key = title.strip().lower()
-        if key in ("goal", "stop", "report"):
-            out[key] = para
-            continue
-        numbered = re.findall(r"^\d+\.\s+(.*?)(?=^\d+\.\s|^\S|\Z)", chunk, re.M | re.S)
-        if numbered:
-            steps = []
-            for item in numbered:
-                do, _, done = _plain(item).partition("Done when")
-                steps.append({"do": do.strip(), "lead": _lead(item), "done": done.strip(" .")})
-            out["sections"].append({"title": title.strip(), "kind": "steps", "items": steps})
-        elif re.search(r"^[-*] ", chunk, re.M):
-            leads = [_lead(b) for b in re.findall(r"^[-*] +(.+)$", chunk, re.M)]
-            out["sections"].append({"title": title.strip(), "kind": "list", "items": leads[:8], "more": max(0, len(leads) - 8)})
-        elif para:
-            out["sections"].append({"title": title.strip(), "kind": "text", "text": para})
+def steps(text: str) -> list[dict[str, str]]:
+    """The numbered steps of a job or skill file (`skillcheck.steps`), each {do, done}: the text before and after
+    "Done when". Step n of a flow file is item n; the page shows it when the person clicks the node."""
+    from mush import skillcheck
+    out = []
+    for item in skillcheck.steps(text):   # the check is the sentence after "Done when"; text after it stays in `do`
+        plain = _plain(item)
+        m = re.search(r"Done when (.+?)(?:\.(?=\s|$)|$)", plain)
+        do = (plain[:m.start()] + " " + plain[m.end():]).strip() if m else plain
+        out.append({"do": do, "done": m.group(1).strip() if m else ""})
     return out
 
 
@@ -233,7 +226,8 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
             "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
             "writable": skillfiles.writable(source), "check": skillfiles.check(folder), "sources": skillfiles.sources(folder),
-            "skill_check": check_view(folder), "jobs": skill_jobs(folder, ref), "logic": logic(read_small(folder / "SKILL.md") or ""),
+            "skill_check": check_view(folder), "jobs": skill_jobs(folder, ref, True),
+            "flow": flow_file(folder / "SKILL.flow.json"), "steps": steps(read_small(folder / "SKILL.md") or ""),
             "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 
@@ -611,5 +605,53 @@ def review_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, An
             return reply
         text = skillcheck.review(conf, folder, skillcheck.check(folder), call)
         job.update(state="done", phase="Done", text=text)
+    threading.Thread(target=run_job, args=(job, work), daemon=True).start()
+    return 200, {"ok": True, "errors": [], "id": job["id"], "model": model}
+
+
+def flow_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Draw flow: the job `skill#flow` (role `skill-flow`) writes `jobs/<job>.flow.json` for one job of a skill that
+    this page can write (or `SKILL.flow.json` when `job` is empty), as a UI assistant job; poll it with
+    GET /api/adapt/<id>. The reply is written only when part 1 of the skill check finds no error in it."""
+    import threading
+    from mush import config, skillcheck
+    from mush.flows import system
+    from mush.ui import skillfiles
+    from mush.ui.adapt import AdaptError, adapt_models, model_run, new_job, run_job, runnable
+    folder, source = skill_dir(payload.get("ref"), path.parent)
+    if folder is None:
+        return skill_reply(404, f"no skill '{payload.get('ref')}'")
+    if not skillfiles.writable(source):
+        return skill_reply(403, "only a skill of this project gets a new flow file; save a project copy first")
+    job_name = payload.get("job") or ""
+    from mush.tomledit import NAME
+    if not isinstance(job_name, str) or (job_name and (NAME.fullmatch(job_name) is None or not (folder / "jobs" / f"{job_name}.md").is_file())):
+        return skill_reply(404, f"no job '{job_name}' in the skill")
+    rel, out_rel = (f"jobs/{job_name}.md", f"jobs/{job_name}.flow.json") if job_name else ("SKILL.md", "SKILL.flow.json")
+    conf = config.load(path)
+    model = payload.get("model") or system.model(conf, "skill-check", "helper", "judge")
+    spec = adapt_models(path).get(model) if isinstance(model, str) else None
+    if spec is None:
+        return skill_reply(422, "drawing a flow needs a model of [models]")
+    why = runnable(spec)
+    if why:
+        return skill_reply(422, f"model '{model}': {why}")
+    job, why = new_job("flow", f"{payload.get('ref')}#{job_name or 'SKILL.md'}", model)
+    if job is None:
+        return skill_reply(409, why)
+
+    def work(_: str) -> None:
+        reply = model_run(job, path, model, skillcheck.flow_prompt(conf, folder, rel))
+        if reply is None:
+            raise AdaptError("cancelled")
+        text = skillcheck.flow_reply(reply)
+        if text is None:
+            raise AdaptError("the reply has no flow JSON")
+        count = len(skillcheck.steps((folder / rel).read_text(encoding="utf-8", errors="replace")))
+        bad = skillcheck.errors(skillcheck.flow_check(out_rel, text, count))
+        if bad:
+            raise AdaptError("the flow is not valid: " + "; ".join(p.message for p in bad[:3]))
+        (folder / out_rel).write_text(text, encoding="utf-8", newline="\n")
+        job.update(state="done", phase="Done", text=text, file=out_rel)
     threading.Thread(target=run_job, args=(job, work), daemon=True).start()
     return 200, {"ok": True, "errors": [], "id": job["id"], "model": model}

@@ -50,6 +50,16 @@ Skipped: each step not done, with the reason, or `Skipped: none`.
 """
 
 
+FLOW = """{"nodes": [{"id": "in", "kind": "input", "label": "The demo text"},
+           {"id": "s1", "kind": "step", "step": 1, "label": "Read the text"},
+           {"id": "d1", "kind": "decision", "label": "Any text?", "detail": "Return none when there is no text."},
+           {"id": "s2", "kind": "step", "step": 2, "label": "Write the plan"},
+           {"id": "e1", "kind": "end", "label": "Report: the plan"},
+           {"id": "f1", "kind": "fail", "side": true, "label": "None"}],
+ "edges": [["in", "s1"], ["s1", "d1"], ["d1", "s2", "yes"], ["d1", "f1", "no"], ["s2", "e1"]]}
+"""
+
+
 def make(tmp_path: Path, skill: str = SKILL, jobs: dict[str, str] | None = None, name: str = "demo") -> Path:
     folder = tmp_path / name
     (folder / "jobs").mkdir(parents=True)
@@ -59,6 +69,7 @@ def make(tmp_path: Path, skill: str = SKILL, jobs: dict[str, str] | None = None,
             "beta": JOB.format(when="you review a finished demo for errors")} if jobs is None else jobs
     for job, text in jobs.items():
         (folder / "jobs" / f"{job}.md").write_text(text, encoding="utf-8")
+        (folder / "jobs" / f"{job}.flow.json").write_text(FLOW, encoding="utf-8")
     return folder
 
 
@@ -150,6 +161,67 @@ def test_a_missing_link_is_an_error_and_an_orphan_file_a_warning(tmp_path):
     folder = make(tmp_path, SKILL.replace("`notes.md`", "`gone.md`"))
     assert messages(folder) == ["error: SKILL.md: links to gone.md, which does not exist",
                                 "warning: notes.md: no file of the skill links to it"]
+
+
+def flow_messages(folder: Path, flow) -> list[str]:
+    import json
+    (folder / "jobs" / "alpha.flow.json").write_text(flow if isinstance(flow, str) else json.dumps(flow), encoding="utf-8")
+    return [m for m in messages(folder) if "alpha.flow.json" in m]
+
+
+def test_a_flow_file_is_valid_json_with_known_kinds_unique_ids_and_real_edges(tmp_path):
+    import json
+    folder = make(tmp_path)
+    assert flow_messages(folder, "{nodes") [0].startswith("error: jobs/alpha.flow.json: not valid JSON")
+    assert flow_messages(folder, {"nodes": []}) == ['error: jobs/alpha.flow.json: a flow is {"nodes": [...], "edges": [...]}']
+    good = json.loads(FLOW)
+    bad = {"nodes": [*good["nodes"], {"id": "s1", "kind": "box", "label": "x"}], "edges": [*good["edges"], ["s2", "gone"], ["s1"]]}
+    assert flow_messages(folder, bad) == [
+        "error: jobs/alpha.flow.json: the node id 's1' is used twice",
+        "error: jobs/alpha.flow.json: node 's1': the kind 'box' is not one of input, step, decision, end, fail",
+        "error: jobs/alpha.flow.json: the edge s2 -> gone names a node that does not exist",
+        "error: jobs/alpha.flow.json: the edge ['s1'] is not [from, to] or [from, to, label]"]
+
+
+def test_a_flow_draws_every_step_with_one_input_an_end_and_short_labels(tmp_path):
+    import json
+    folder = make(tmp_path)
+    flow = json.loads(FLOW)
+    flow["nodes"][1]["step"] = 3   # the job has 2 steps
+    flow["nodes"][0]["label"] = "x" * 33
+    flow["nodes"] = [n for n in flow["nodes"] if n["kind"] != "end"] + [{"id": "in2", "kind": "input", "label": "More"}]
+    flow["edges"] = [e for e in flow["edges"] if e[1] != "e1"]
+    assert flow_messages(folder, flow) == [
+        "error: jobs/alpha.flow.json: node 's1': step 3 is not a step of the file (it has 2)",
+        "warning: jobs/alpha.flow.json: node 'in': the label has 33 characters; keep it at most 32",
+        "warning: jobs/alpha.flow.json: no node draws step 1",
+        "warning: jobs/alpha.flow.json: a flow has exactly one input node; this one has 2",
+        "warning: jobs/alpha.flow.json: a flow has at least one end node"]
+
+
+def test_a_job_without_a_flow_file_is_a_warning_and_skill_flow_json_is_checked(tmp_path):
+    folder = make(tmp_path)
+    (folder / "jobs" / "beta.flow.json").unlink()
+    assert messages(folder) == ["warning: jobs/beta.md: no flow file jobs/beta.flow.json: the Skills tab cannot draw its "
+                                "logic; make one with the skill#flow job (Draw flow on the Skills tab)"]
+    (folder / "SKILL.flow.json").write_text('{"nodes": [], "edges": []}', encoding="utf-8")   # SKILL.md: no steps
+    assert messages(folder)[1:] == ["warning: SKILL.flow.json: a flow has exactly one input node; this one has 0",
+                                    "warning: SKILL.flow.json: a flow has at least one end node"]
+
+
+def test_the_steps_of_a_file_are_its_steps_list_else_its_first_numbered_list():
+    assert skillcheck.steps(JOB.format(when="x")) == ["Read the text. Done when you can name its parts.",
+                                                      "Write the plan. Done when each part has a line."]
+    assert skillcheck.steps("# T\n\n## Ladder\n\n1. **One?** Yes.\n2. Two.\n\nAfter.\n") == ["**One?** Yes.", "Two."]
+
+
+def test_the_flow_drawer_prompt_and_its_reply(tmp_path):
+    folder = make(tmp_path)
+    prompt = skillcheck.flow_prompt(None, folder, "jobs/alpha.md")
+    assert "BEGIN FILE jobs/alpha.md" in prompt and "1. Read the text." in prompt and "skill#flow\n\n## Goal" in prompt
+    text = skillcheck.flow_reply("Here it is:\n```json\n" + FLOW + "```")
+    assert text is not None and skillcheck.flow_check("x", text, 2) == [] and text.endswith("]\n}\n")
+    assert skillcheck.flow_reply("no JSON here") is None
 
 
 def test_the_skills_that_mush_toml_names():

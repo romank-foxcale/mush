@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff + touched code", "detail": "The diff and the code it touches, not the task."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Follow callers and callees"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find crashes and data loss"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Look for security holes"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check dependencies and tests"},
+    {"id": "d1", "kind": "decision", "label": "Anything breaks?"},
+    {"id": "e1", "kind": "end", "label": "Report: findings + fixes", "detail": "One block per finding: path:line, what is wrong, the scenario, the evidence and a one-line fix, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "Nothing breaks: write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

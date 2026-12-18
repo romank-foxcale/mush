@@ -22,6 +22,20 @@ def test_a_builtin_skill_passes_the_skill_check(name):
     assert [str(p) for p in skillcheck.check(skills.SKILLS / name)] == []
 
 
+def test_every_builtin_job_has_a_valid_flow_and_lean_code_has_a_skill_flow():
+    """The logic graph of the Skills tab draws each built-in job from its flow file (SPEC: Skills, flow files)."""
+    jobs = sorted(skills.SKILLS.glob("*/jobs/*.md"))
+    assert len(jobs) == 28
+    for job in jobs:
+        flow = job.with_suffix(".flow.json")
+        assert flow.is_file(), flow
+        steps = len(skillcheck.steps(job.read_text(encoding="utf-8")))
+        assert skillcheck.flow_check(flow.name, flow.read_text(encoding="utf-8"), steps) == [], flow
+    lean = skills.SKILLS / "lean-code"
+    assert skillcheck.flow_check("SKILL.flow.json", (lean / "SKILL.flow.json").read_text(encoding="utf-8"),
+                                 len(skillcheck.steps((lean / "SKILL.md").read_text(encoding="utf-8")))) == []
+
+
 def test_the_licences_move_with_their_text():
     for name, licence in (("lean-code", "LICENSE-ponytail"), ("plan", "LICENSE-grilling"),
                           ("debug", "LICENSE-superpowers"), ("test", "LICENSE-superpowers")):

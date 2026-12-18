@@ -1,0 +1,30 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "A code task", "detail": "A task that writes, changes, fixes, reviews or designs code, or picks a dependency."},
+    {"id": "r", "kind": "step", "label": "Read the task + touched files", "detail": "Read the task and every file the change touches. Trace the real flow from end to end. A bug fix goes to the root cause; a workaround is not a fix."},
+    {"id": "d1", "kind": "decision", "step": 1, "label": "Needed at all?"},
+    {"id": "e1", "kind": "end", "side": true, "label": "Skip it, say why"},
+    {"id": "d2", "kind": "decision", "step": 2, "label": "Already in the codebase?"},
+    {"id": "e2", "kind": "end", "side": true, "label": "Reuse it"},
+    {"id": "d3", "kind": "decision", "step": 3, "label": "In the standard library?"},
+    {"id": "e3", "kind": "end", "side": true, "label": "Use the standard library"},
+    {"id": "d4", "kind": "decision", "step": 4, "label": "A platform feature?"},
+    {"id": "e4", "kind": "end", "side": true, "label": "Use the platform"},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "In an installed dependency?"},
+    {"id": "e5", "kind": "end", "side": true, "label": "Use the dependency"},
+    {"id": "d6", "kind": "decision", "step": 6, "label": "One line?"},
+    {"id": "e6", "kind": "end", "side": true, "label": "Write one line"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Write the minimum new code"},
+    {"id": "e7", "kind": "end", "label": "The change + what was skipped", "detail": "The change first, then at most three short lines on what you skipped and when to add it. Never cut validation at trust boundaries, data-loss handling, security or what the person asked for."}
+  ],
+  "edges": [
+    ["in", "r"], ["r", "d1"],
+    ["d1", "e1", "no"], ["d1", "d2", "yes"],
+    ["d2", "e2", "yes"], ["d2", "d3", "no"],
+    ["d3", "e3", "yes"], ["d3", "d4", "no"],
+    ["d4", "e4", "yes"], ["d4", "d5", "no"],
+    ["d5", "e5", "yes"], ["d5", "d6", "no"],
+    ["d6", "e6", "yes"], ["d6", "s7", "no"],
+    ["s7", "e7"]
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task + plan"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Match requirements to steps"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Break the plan as written"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Settle each problem"},
+    {"id": "d1", "kind": "decision", "label": "Any problem holds?", "detail": "A problem holds when it is confirmed with path:line or marked unconfirmed."},
+    {"id": "e1", "kind": "end", "label": "Report: problems + plan changes", "detail": "Each problem with path:line and the change to the plan that removes it, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "label": "Report: plan is good", "side": true, "detail": "No problem holds: say that the plan is good. That is a normal, valid result."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "none"]
+  ]
+}

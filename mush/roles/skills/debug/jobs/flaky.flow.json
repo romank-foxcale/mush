@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "A flaky test"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Timing: wait for the condition"},
+    {"id": "d1", "kind": "decision", "label": "Explains every failure?", "detail": "Stop at the first step that finds a confirmed cause, and fix it there. Do the other steps only when that cause does not explain every failure."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Shared state: find the polluter"},
+    {"id": "d2", "kind": "decision", "label": "Explains every failure?", "detail": "Stop when the confirmed cause explains every failure."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Order and parallel runs"},
+    {"id": "d3", "kind": "decision", "label": "Explains every failure?", "detail": "Stop when the confirmed cause explains every failure."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Platform"},
+    {"id": "e1", "kind": "end", "label": "Report: cause + fix", "detail": "The cause (timing, shared state, order or platform) with path:line, the fix at the cause, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d1"], ["d1", "e1", "yes"], ["d1", "s2", "no"],
+    ["s2", "d2"], ["d2", "e1", "yes"], ["d2", "s3", "no"],
+    ["s3", "d3"], ["d3", "e1", "yes"], ["d3", "s4", "no"], ["s4", "e1"]
+  ]
+}

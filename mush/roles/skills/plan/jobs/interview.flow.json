@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task, notes, risks, answers"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Map the design tree"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Split facts from decisions"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Find the frontier"},
+    {"id": "d1", "kind": "decision", "label": "Frontier empty?", "detail": "Empty when every branch is visited, every fact is read and nothing is assumed without a label."},
+    {"id": "d2", "kind": "decision", "label": "Person available?", "detail": "When the person is not available, ask nothing: take your recommended answers as assumptions."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Ask the frontier in one round"},
+    {"id": "e1", "kind": "end", "side": true, "label": "Report: questions", "detail": "Each question with a recommended answer and what it depends on, then the Skipped: list."},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Place answers, recompute"},
+    {"id": "e2", "kind": "end", "label": "Write the plan (steps job)", "side": true, "detail": "Nothing is open: give the plan in the shape of the steps job. Open decisions the person could not answer are listed as assumptions."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "d2", "no"],
+    ["d1", "e2", "yes"],
+    ["d2", "s4", "yes"],
+    ["d2", "e2", "no"],
+    ["s4", "e1"],
+    ["e1", "s5", "answers"],
+    ["s5", "s3", "next round"]
+  ]
+}

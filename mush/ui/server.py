@@ -328,6 +328,10 @@ class Handler(BaseHTTPRequestHandler):
             from mush.ui.skills import review_start
             payload = self.body(method)
             return None if payload is None else self.reply(*review_start(path, payload))
+        if parts == ["api", "skill", "flow"] and method == "POST":   # Draw flow: the job skill#flow writes a flow file
+            from mush.ui.skills import flow_start
+            payload = self.body(method)
+            return None if payload is None else self.reply(*flow_start(path, payload))
         if parts != ["api", "skill"] or method not in ("GET", "PUT", "DELETE"):
             return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
         if method == "GET":

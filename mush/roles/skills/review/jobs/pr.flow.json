@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "PR text, cards, diff", "detail": "The pull request text and cards, the diff and the known decisions."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List the criteria"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Trace each criterion"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Read the whole diff"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Search removed symbols"},
+    {"id": "d1", "kind": "decision", "step": 5, "label": "Adds a design document?", "detail": "When the PR adds or edits a spec, a contract or a design document, review it as code."},
+    {"id": "x1", "kind": "step", "side": true, "label": "Review the document as code", "detail": "Trace each operation, check each copy of the contract, and ask a source for each decision or outside fact."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Drop known decisions"},
+    {"id": "d2", "kind": "decision", "label": "Must anything be fixed?"},
+    {"id": "e1", "kind": "end", "label": "Report: findings + nits", "detail": "The findings (path:line, what is wrong, impact, evidence, one-line fix), then the nits, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "Nothing must be fixed: write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "d1"],
+    ["d1", "x1", "yes"],
+    ["d1", "s6", "no"],
+    ["x1", "s6"],
+    ["s6", "d2"],
+    ["d2", "e1", "yes"],
+    ["d2", "e2", "no"]
+  ]
+}

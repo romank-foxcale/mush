@@ -542,6 +542,23 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
 - A skill with no job picked gives only its `SKILL.md`. A call that can read files can open a job file by its line; an inline call cannot. So a step on an api model whose skills have jobs should name one. Without one, `mush ui` shows a warning.
 - An agent has no `jobs` key. The jobs of an agent are the job files of its skills. `jobs` on `[agents.<name>]` is a config error that names the new place.
 - The built-in steps use these jobs when the step names none: `plan#critique` (the plan critic), `review#break` and `review#task` (the review), `review#recheck` (the recheck of a fix). Every other built-in role has its own job (`prompts.ROLE_JOB`), for example `debug#diagnose` for a diagnosis, `plan#risks` for a risk assessment and `judge#findings` for the review judge; a judge of the `judge` role takes `judge#proposals`, `judge#diagnoses` or `judge#security` by what it judges. A step that names jobs gets those instead.
+**Flow files.** A flow file draws the logic of one job as a flowchart on the Skills tab. It is `jobs/<job>.flow.json` next to the job, or `SKILL.flow.json` for a skill with no jobs (it draws the first numbered list of `SKILL.md`, for example the ladder of `lean-code`). It holds only the shape and short labels; the text stays in the job file.
+
+```json
+{"nodes": [{"id": "in", "kind": "input", "label": "Bug report"},
+           {"id": "s1", "kind": "step", "step": 1, "label": "Read the whole error"},
+           {"id": "d1", "kind": "decision", "label": "Cause found?", "detail": "Stop when one cause is left."},
+           {"id": "e1", "kind": "end", "label": "Report: cause + fix"},
+           {"id": "f1", "kind": "fail", "side": true, "label": "No cause"}],
+ "edges": [["in", "s1"], ["s1", "d1"], ["d1", "e1", "yes"], ["d1", "f1", "no"]]}
+```
+
+- A node has an `id` (unique), a `kind` (`input`, `step`, `decision`, `end` or `fail`) and a `label` of at most 32 characters.
+- `step` is a number n: the node draws step n of the job (the n-th item of its `## Steps` list). A step or decision node can have it. When the person clicks the node, the page shows the full text of step n and its "Done when" check from the job file.
+- `detail` is the text for a node with no `step`. `side: true` puts the node in a column to the right.
+- An edge is `[from, to]` or `[from, to, label]`. The nodes go top to bottom in their order. An edge to an earlier node is a loop: a dashed line on the left.
+- A job with no flow file shows "No flow yet" and "Draw flow". It runs the job `skill#flow` (role `skill-flow`, the model of the `skill-check` flow, `POST /api/skill/flow`). The reply is written only when the script check finds no error in it, and only to a skill that the page can write.
+
 **The skill check.** A skill must be easy to read and to check, so each new or changed skill gets a check. It has two parts, then the person decides.
 
 1. **The script** (`mush/skillcheck.py`, no model). It reads one skill folder and gives each problem with its level, file and line. An error fails the check; a warning does not.
@@ -558,12 +575,14 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
    | A job has Goal, Steps, Stop and Report in this order; each step has "Done when"; the report has the `Skipped:` list | warning |
    | Two jobs whose `when` lines share most of their words (a reader cannot pick one) | warning |
    | A file of the skill that no file links to (a job file is named by its line, so it is never an orphan) | warning |
+   | A flow file is JSON with known node kinds, unique ids, edges between existing nodes, and a `step` that the file has | error |
+   | A job has no flow file; a flow leaves a step out, has not exactly one input node or no end node, or a label longer than 32 characters | warning |
 
 2. **The agent review:** one call with the job `skill#check`, in the system flow `skill-check`. It gets the skill files and the script result. It returns findings with a suggested change, or none. It never edits the skill.
 
 `mush skills check <ref>` runs part 1; `--review` adds part 2. In `mush ui`, the Skills tab shows each skill as a map: `SKILL.md`, then each job with its `when`, `input`, `returns` and the agents and steps that use it (a skill or job that nothing uses is marked unused; an agent never picks a job, a step or a built-in step does). The list shows the job count and the part 1 state of each skill. Save runs part 1 on the draft first; with problems, a second click saves anyway. "Run agent review" runs part 2. "New job" makes `jobs/<name>.md` from the job template and adds its line to `SKILL.md`. A job reference in a prompt of the run view opens the job. `mush doctor` runs part 1 for each skill that `mush.toml` names (`[skills].use`, the `skills` of each agent and of each flow step): an error fails, warnings are listed. Every built-in skill passes part 1 with no problem (a test checks it).
 
-- The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security, compare) and `skill` (from-source, check). An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
+- The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security, compare) and `skill` (from-source, check, flow). Each built-in job has a flow file, and `lean-code` has `SKILL.flow.json`. An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
 
 **The blind test.** A skill change must make the output better, not only different. The test runs only on request, because it costs model calls: `mush skills compare <ref>`, or Compare in the skill editor (`/api/skill-compare`): the person ticks saved steps, reads A and B side by side with the scores and the judge text, then "Show which one is new", then Keep or Revert (a confirm dialog shows the exact git command first).
 

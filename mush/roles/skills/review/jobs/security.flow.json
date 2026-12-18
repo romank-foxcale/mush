@@ -1,0 +1,24 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, mush flags", "detail": "The diff, the code it touches and the flags mush adds."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Check the list of holes"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Trace input to sink"},
+    {"id": "d1", "kind": "decision", "label": "Can you trace it?", "detail": "An issue you cannot trace from input to sink in code you read is not a finding."},
+    {"id": "x1", "kind": "step", "side": true, "label": "Drop it: not a finding", "detail": "An untraced issue is a guess."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Give each a severity"},
+    {"id": "d2", "kind": "decision", "label": "Any finding?"},
+    {"id": "e1", "kind": "end", "label": "Report: severity + findings", "detail": "The highest severity, then one block per finding: path:line, issue, trace, severity and fix, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "The diff adds no security issue: severity none, write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "d1"],
+    ["d1", "s3", "yes"],
+    ["d1", "x1", "no"],
+    ["s3", "d2"],
+    ["x1", "d2"],
+    ["d2", "e1", "yes"],
+    ["d2", "e2", "no"]
+  ]
+}

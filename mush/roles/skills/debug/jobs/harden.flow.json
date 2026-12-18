@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "A bug caused by bad data"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Trace the data"},
+    {"id": "d1", "kind": "decision", "label": "Came from bad data?", "detail": "Guards are for bad data. When the bug did not come from bad data, add no guards and say so."},
+    {"id": "e2", "kind": "end", "side": true, "label": "No guards: say so"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Choose the guards"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Test each guard"},
+    {"id": "e1", "kind": "end", "label": "Report: guards + tests", "detail": "Each guard (entry, dangerous operation or diagnostics) with path:line, the check and its test, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "d1"], ["d1", "s2", "yes"], ["d1", "e2", "no"], ["s2", "s3"], ["s3", "e1"]
+  ]
+}

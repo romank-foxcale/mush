@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff + security reviews", "detail": "The diff and the anonymous security reviews."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Check each finding in code"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Merge the same issue"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Keep or refute with evidence"},
+    {"id": "d1", "kind": "decision", "label": "A high finding?", "detail": "A reviewer's high cannot be overruled. Give your view of it; the person decides."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Give your view of each high"},
+    {"id": "e1", "kind": "end", "label": "Report: severity + findings", "detail": "The highest severity, the confirmed findings with trace and fix, the refuted ones with evidence, then the Skipped: list. No finding: severity none."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "s4", "yes"],
+    ["d1", "e1", "no"],
+    ["s4", "e1"]
+  ]
+}

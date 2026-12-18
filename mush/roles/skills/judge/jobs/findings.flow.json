@@ -1,0 +1,29 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, reviews, decisions", "detail": "The diff, the task or pull request, the anonymous reviews, the known decisions and the napkin."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Verify every finding in code"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check evidence, not confidence"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Keep single findings that hold"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Drop only with evidence"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Merge the same defect"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Check design documents"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Apply the review bar"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Write the lessons"},
+    {"id": "d1", "kind": "decision", "label": "Any finding holds?", "detail": "When no finding holds, the verdict is clean. A clean verdict with nits is a good result."},
+    {"id": "e1", "kind": "end", "label": "Report: findings + lessons", "detail": "The verdict line, the confirmed findings with the reviews that found each, the refuted ones with evidence, the nits, the lessons, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: clean verdict", "detail": "No finding holds: a clean verdict, with the nits when there are any, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "s7"],
+    ["s7", "s8"],
+    ["s8", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

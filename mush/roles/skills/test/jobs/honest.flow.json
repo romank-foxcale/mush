@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Test + code under test"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Expected values by hand"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Remove change detectors"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Test behaviour, not text"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Test your contract"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Add property tests"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Test the boundaries"},
+    {"id": "d1", "kind": "decision", "label": "Each test has a named break?", "detail": "A test with no break you can name is replaced with a test of an observable behaviour, or removed."},
+    {"id": "x1", "kind": "step", "label": "Replace or remove the test", "side": true, "detail": "Replace it with a test of an observable behaviour, or remove it."},
+    {"id": "e1", "kind": "end", "label": "Report: tests and their breaks", "detail": "Each test with the break it catches, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "x1", "no"],
+    ["x1", "e1"]
+  ]
+}

@@ -9,6 +9,7 @@ edits the skill.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from itertools import combinations
@@ -27,6 +28,9 @@ COMMON = frozenset("a an and are as at be by for from in is it its of on or the 
 
 TEXT_SUFFIXES = (".md", ".txt", ".py", ".sh", ".ps1", ".json", ".toml", ".yaml", ".yml")
 SOURCES = ".sources.json"   # the UI's record of copied files (mush/ui/skillfiles.py), not a file of the skill
+FLOW_KINDS = ("input", "step", "decision", "end", "fail")   # the node kinds of a flow file
+LABEL_MAX = 32   # a node label longer than this gets a warning: the graph shows short labels
+NUMBERED = re.compile(r"^\d+\.\s+(.*?)(?=^\d+\.\s|^\S|\Z)", re.M | re.S)   # one item of a numbered list
 LINK = re.compile(r"`([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)`|\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+)\)")
 
 
@@ -69,7 +73,78 @@ def link_check(folder: Path) -> dict[str, list[str]]:
     linked = {link: source for source, text in texts.items() for link in links(text)}
     return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items() if link not in names),
             "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked
-                              and not (n.startswith("jobs/") and n.count("/") == 1 and n.endswith(".md")))}
+                              and not (n.startswith("jobs/") and n.count("/") == 1 and n.endswith(".md"))
+                              and not flow_owner(n))}
+
+
+# --- flows: `jobs/<job>.flow.json` (or `SKILL.flow.json`) draws the logic of a job as a graph in the Skills tab
+def flow_owner(rel: str) -> str | None:
+    """The file whose flow `rel` is (`jobs/x.flow.json` -> `jobs/x.md`, `SKILL.flow.json` -> `SKILL.md`), or None."""
+    if rel == "SKILL.flow.json":
+        return "SKILL.md"
+    m = re.fullmatch(r"jobs/([^/]+)\.flow\.json", rel)
+    return f"jobs/{m.group(1)}.md" if m else None
+
+
+def steps(text: str) -> list[str]:
+    """The steps of a job or skill file: the items of the numbered list under `## Steps`, else of the first section
+    with a numbered list (for example the ladder of lean-code). Step n of a flow is item n."""
+    body = skills.split_text(text)[1]
+    sections = re.findall(r"^## +(.+?)[ \t]*$(.*?)(?=^## |\Z)", body, re.M | re.S)
+    chosen = next((c for t, c in sections if t.strip().lower() == "steps"), None)
+    if chosen is None:
+        chosen = next((c for _, c in sections if NUMBERED.search(c)), "")
+    return [item.strip() for item in NUMBERED.findall(chosen)]
+
+
+def flow_check(rel: str, text: str, count: int) -> list[Problem]:
+    """One flow file: JSON with `nodes` (id, kind, label; `step` n of the file's steps; `side`; `detail`) and
+    `edges` ([from, to] or [from, to, label]). `count` is the number of steps of the file it draws."""
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return [Problem("error", rel, f"not valid JSON: {error}")]
+    nodes, edges = (data.get("nodes"), data.get("edges")) if isinstance(data, dict) else (None, None)
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return [Problem("error", rel, "a flow is {\"nodes\": [...], \"edges\": [...]}")]
+    out, ids, drawn = [], set(), set()
+    for i, node in enumerate(nodes, 1):
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"]:
+            out.append(Problem("error", rel, f"node {i} has no id"))
+            continue
+        nid = node["id"]
+        if nid in ids:
+            out.append(Problem("error", rel, f"the node id '{nid}' is used twice"))
+        ids.add(nid)
+        if node.get("kind") not in FLOW_KINDS:
+            out.append(Problem("error", rel, f"node '{nid}': the kind '{node.get('kind')}' is not one of {', '.join(FLOW_KINDS)}"))
+        label = node.get("label")
+        if not isinstance(label, str) or not label.strip():
+            out.append(Problem("error", rel, f"node '{nid}' has no label"))
+        elif len(label) > LABEL_MAX:
+            out.append(Problem("warning", rel, f"node '{nid}': the label has {len(label)} characters; keep it at most {LABEL_MAX}"))
+        if "step" in node:
+            step = node["step"]
+            if node.get("kind") not in ("step", "decision") or not isinstance(step, int) or isinstance(step, bool) \
+                    or not 1 <= step <= count:
+                out.append(Problem("error", rel, f"node '{nid}': step {step!r} is not a step of the file (it has {count})"))
+            else:
+                drawn.add(step)
+    for edge in edges:
+        ok = isinstance(edge, list) and len(edge) in (2, 3) and all(isinstance(x, str) for x in edge)
+        if not ok:
+            out.append(Problem("error", rel, f"the edge {edge!r} is not [from, to] or [from, to, label]"))
+        elif edge[0] not in ids or edge[1] not in ids:
+            out.append(Problem("error", rel, f"the edge {edge[0]} -> {edge[1]} names a node that does not exist"))
+    missing = [str(n) for n in range(1, count + 1) if n not in drawn]
+    if missing:
+        out.append(Problem("warning", rel, f"no node draws step {', '.join(missing)}"))
+    kinds = [n.get("kind") for n in nodes if isinstance(n, dict)]
+    if kinds.count("input") != 1:
+        out.append(Problem("warning", rel, f"a flow has exactly one input node; this one has {kinds.count('input')}"))
+    if "end" not in kinds:
+        out.append(Problem("warning", rel, "a flow has at least one end node"))
+    return out
 
 
 # --- part 1: the script check
@@ -149,6 +224,15 @@ def check(folder: Path) -> list[Problem]:
         rel = f"jobs/{job}.md"
         out += _job(rel, job_text) + _text(rel, job_text, JOB_LINES)
         whens[job] = _words(skills.split_text(job_text)[0].get("when", ""))
+        flow = folder / "jobs" / f"{job}.flow.json"
+        if flow.is_file():
+            out += flow_check(f"jobs/{job}.flow.json", flow.read_text(encoding="utf-8", errors="replace"), len(steps(job_text)))
+        else:
+            out.append(Problem("warning", rel, f"no flow file jobs/{job}.flow.json: the Skills tab cannot draw its logic; "
+                               "make one with the skill#flow job (Draw flow on the Skills tab)"))
+    if (folder / "SKILL.flow.json").is_file():
+        out += flow_check("SKILL.flow.json", (folder / "SKILL.flow.json").read_text(encoding="utf-8", errors="replace"),
+                          len(steps(text)))
     for a, b in combinations(sorted(whens), 2):
         both, either = whens[a] & whens[b], whens[a] | whens[b]
         if either and len(both) / len(either) >= OVERLAP:
@@ -221,3 +305,29 @@ def review(config, folder: Path, problems: list[Problem], call: Callable[[str], 
         sections.append(("Script check", "\n".join(str(p) for p in problems) or "No problems."))
     reply = call(system.prompt(config, "skill-check", sections))
     return prompts.from_header("skill-check", reply) or reply.strip()
+
+
+# --- the flow drawer: the job `skill#flow` (role `skill-flow`) writes a flow file for a job that has none
+def flow_prompt(config, folder: Path, rel: str) -> str:
+    """The prompt of one `skill#flow` call: the job file `rel` (or `SKILL.md`) and its numbered steps."""
+    from mush.flows import prompts
+    text = (folder / rel).read_text(encoding="utf-8", errors="replace")
+    numbered = "\n".join(f"{n}. {s.splitlines()[0][:200]}" for n, s in enumerate(steps(text), 1)) or "No numbered steps."
+    return prompts.build("skill-flow", [("Job", prompts.block("FILE", rel, text)), ("Steps", numbered)], config=config)
+
+
+def flow_reply(reply: str) -> str | None:
+    """The flow JSON of a `skill#flow` reply (a code fence or a sentence around it is cut), formatted for the file,
+    or None when the reply has no JSON object."""
+    start, end = reply.find("{"), reply.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        data = json.loads(reply[start:end + 1])
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    nodes = ",\n".join("    " + json.dumps(n, ensure_ascii=False) for n in data.get("nodes") or [])
+    edges = ", ".join(json.dumps(e, ensure_ascii=False) for e in data.get("edges") or [])
+    return '{\n  "nodes": [\n' + nodes + '\n  ],\n  "edges": [\n    ' + edges + '\n  ]\n}\n'

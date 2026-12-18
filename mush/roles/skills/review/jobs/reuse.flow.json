@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, code, code map", "detail": "The diff, the code and a code map when given."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List new functions"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Search by behaviour"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Compare each candidate"},
+    {"id": "d1", "kind": "decision", "label": "Any duplicate?"},
+    {"id": "e1", "kind": "end", "label": "Report: duplicates + fixes", "detail": "One finding per duplicate: the new code, the existing path:line and the fix; near matches as nits; then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "Nothing is duplicated: write None, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "e1", "yes"],
+    ["d1", "e2", "no"]
+  ]
+}

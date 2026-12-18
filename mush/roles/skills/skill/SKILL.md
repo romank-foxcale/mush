@@ -1,6 +1,6 @@
 ---
 name: skill
-description: Use when you write a new skill from a source text such as a web page, a README or docs, or when you review a mush skill for problems a reader or a model would hit. Skip when you only use a skill for a task.
+description: Use when you write a new skill from a source text such as a web page, a README or docs, when you review a mush skill for problems a reader or a model would hit, or when you draw the flow graph of a job. Skip when you only use a skill for a task.
 ---
 
 # Skill
@@ -33,3 +33,4 @@ A skill tells an agent how to do one area of work. A person reads it, changes it
 
 - from-source: use when you write one SKILL.md from a source text such as a web page, a README or docs. Returns the text of one SKILL.md and nothing else.
 - check: use when you review a skill that is added or changed, before the person saves it. Returns findings, each with a suggested change, or none.
+- flow: use when a job file has no flow file and the Skills tab must draw its logic. Returns the JSON of one flow file and nothing else.

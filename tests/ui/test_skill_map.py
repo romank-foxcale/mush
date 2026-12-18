@@ -85,7 +85,10 @@ def test_new_job_makes_the_file_and_the_line(api):
     status, body = call("POST", "/api/skill/file/job?ref=project:demo", {"name": "find-cause", "when": "a test fails.", "returns": "the cause"})
     assert status == 200 and body["file"] == "jobs/find-cause.md"
     assert "- find-cause: use when a test fails. Returns the cause.\n" in (folder / "SKILL.md").read_text(encoding="utf-8")
-    assert skillcheck.check(folder) == []   # the template passes the script check
+    # the template passes the script check; only its flow is missing (Draw flow makes it)
+    assert [p.message for p in skillcheck.check(folder)] == [
+        "no flow file jobs/find-cause.flow.json: the Skills tab cannot draw its logic; make one with the skill#flow job "
+        "(Draw flow on the Skills tab)"]
     assert call("POST", "/api/skill/file/job?ref=project:demo", {"name": "find-cause"})[0] == 409
     assert call("POST", "/api/skill/file/job?ref=project:demo", {"name": "Bad Name"})[0] == 422
     status, _ = call("POST", "/api/skill/file/job?ref=project:demo", {"name": "second", "when": "b", "returns": "c"})
@@ -117,51 +120,64 @@ def test_the_agent_review_runs_the_skill_check_job_and_edits_nothing(api, monkey
     assert call("POST", "/api/skill/review", {"ref": "project:nope"})[0] == 404
 
 
-def test_logic_reads_goal_steps_with_done_when_decisions_stop_and_report():
-    from mush.ui.skills import logic
-    text = """---
-when: x
-input: y
-returns: z
----
-
-## Goal
-
-Find it.
-
-## Steps
-
-1. **Read the error.** Read all of it. Done when you can quote the first bad line.
-2. Is it cached? Use the cache.
-
-## Rules
-
-- **No guess.** A guess is not a cause.
-
-## Stop
-
-Stop when one cause is left.
-
-## Report
-
-Write the cause. End with the `Skipped:` list.
-"""
-    lg = logic(text)
-    assert lg["goal"] == "Find it."
-    assert lg["stop"] == "Stop when one cause is left."
-    assert "Skipped:" in lg["report"]
-    steps, rules = lg["sections"]
-    assert steps["kind"] == "steps"
-    assert steps["items"][0] == {"do": "Read the error. Read all of it.", "lead": "Read the error",
-                                 "done": "you can quote the first bad line"}
-    assert steps["items"][1]["lead"] == "Is it cached?" and steps["items"][1]["done"] == ""
-    assert rules == {"title": "Rules", "kind": "list", "items": ["No guess"], "more": 0}
+def test_steps_give_the_do_text_and_the_done_when_check():
+    from mush.ui.skills import steps
+    text = "---\nwhen: x\n---\n\n## Goal\n\nFind it.\n\n## Steps\n\n1. **Read the error.** Read all of it. Done when you can " \
+           "quote the first bad line.\n2. Is it cached? Use the cache.\n\n## Stop\n\nStop.\n"
+    assert steps(text) == [{"do": "Read the error. Read all of it.", "done": "you can quote the first bad line"},
+                           {"do": "Is it cached? Use the cache.", "done": ""}]
 
 
-def test_every_built_in_job_has_a_goal_steps_and_a_report_in_its_logic():
-    from mush.agents.skills import SKILLS
-    from mush.ui.skills import logic
-    for job in SKILLS.glob("*/jobs/*.md"):
-        lg = logic(job.read_text(encoding="utf-8"))
-        assert lg["goal"] and lg["report"], job
-        assert any(s["kind"] == "steps" for s in lg["sections"]), job
+def test_skill_info_gives_each_job_its_flow_and_steps(live):
+    call, _ = live
+    status, info = call("GET", "/api/skill?ref=debug")
+    jobs = {j["name"]: j for j in info["jobs"]}
+    assert status == 200 and set(jobs) == {"diagnose", "flaky", "harden", "trace"}
+    flow = jobs["diagnose"]["flow"]
+    assert flow["nodes"][0]["kind"] == "input" and any(n.get("step") == 8 for n in flow["nodes"])
+    assert len(jobs["diagnose"]["steps"]) == 8 and jobs["diagnose"]["steps"][0]["done"].startswith("you can quote")
+    assert info["flow"] is None and "logic" not in info
+    lean = call("GET", "/api/skill?ref=lean-code")[1]
+    assert lean["jobs"] == [] and lean["flow"]["nodes"][0]["kind"] == "input" and len(lean["steps"]) == 7
+    state_jobs = {k["ref"]: k for k in call("GET", "/api/state")[1]["skill_items"]}["debug"]["jobs"]
+    assert "flow" not in state_jobs[0]   # the state stays small: only the open skill has its flows
+
+
+JOB = ("---\nwhen: a test fails\ninput: the output\nreturns: the cause\n---\n\n## Goal\n\nFind the cause.\n\n## Steps\n\n"
+       "1. Read the output. Done when you quote the first bad line.\n2. Name the cause. Done when it has a path:line.\n\n"
+       "## Stop\n\nStop at the cause.\n\n## Report\n\nThe cause.\n\nSkipped: none\n")
+FLOW = ('{"nodes": [{"id": "in", "kind": "input", "label": "Test output"}, {"id": "s1", "kind": "step", "step": 1, '
+        '"label": "Read the output"}, {"id": "s2", "kind": "step", "step": 2, "label": "Name the cause"}, '
+        '{"id": "e1", "kind": "end", "label": "Report: the cause"}], "edges": [["in", "s1"], ["s1", "s2"], ["s2", "e1"]]}')
+
+
+def run_flow(call, monkeypatch, reply, body):
+    monkeypatch.setattr(adapt, "model_run", lambda job, p, model, prompt, spec=None: (body.setdefault("prompt", prompt), reply)[1])
+    monkeypatch.setattr(adapt, "runnable", lambda spec: None)
+    status, started = call("POST", "/api/skill/flow", {"ref": "project:demo", "job": "find"})
+    assert status == 200, started
+    for _ in range(100):
+        job = call("GET", "/api/adapt/" + started["id"])[1]
+        if job["state"] != "running":
+            return job
+        time.sleep(0.05)
+    return job
+
+
+def test_draw_flow_runs_the_flow_job_and_writes_a_valid_flow_file(api, monkeypatch):
+    call, path = api
+    folder = project_skill(path, SKILL + "\n## Jobs\n\n- find: use when a test fails. Returns the cause.\n")
+    (folder / "jobs").mkdir()
+    (folder / "jobs" / "find.md").write_text(JOB, encoding="utf-8")
+    assert any("no flow file jobs/find.flow.json" in p.message for p in skillcheck.check(folder))
+    seen: dict = {}
+    job = run_flow(call, monkeypatch, "Here:\n```json\n" + FLOW + "\n```", seen)
+    assert job["state"] == "done" and job["file"] == "jobs/find.flow.json", job
+    assert "skill#flow" in seen["prompt"] and "BEGIN FILE jobs/find.md" in seen["prompt"] and "2. Name the cause." in seen["prompt"]
+    assert skillcheck.check(folder) == []
+    assert call("GET", "/api/skill?ref=project:demo")[1]["jobs"][0]["flow"]["nodes"][3]["label"] == "Report: the cause"
+    (folder / "jobs" / "find.flow.json").unlink()
+    job = run_flow(call, monkeypatch, FLOW.replace('"step": 2', '"step": 9'), {})   # not valid: nothing is written
+    assert job["state"] == "failed" and "step 9" in job["error"] and not (folder / "jobs" / "find.flow.json").exists()
+    assert call("POST", "/api/skill/flow", {"ref": "project:demo", "job": "nope"})[0] == 404
+    assert call("POST", "/api/skill/flow", {"ref": "debug", "job": "trace"})[0] == 403   # a built-in skill: dev mode only

@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task, proposals, notes", "detail": "The task, the anonymous proposals and the notes."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Verify each claim in code"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Rank: correct, then lean"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Check the rules"},
+    {"id": "d1", "kind": "decision", "step": 4, "label": "Pick, hybrid or reject?", "detail": "Pick one, or build a hybrid when parts of different proposals are each clearly better. Reject only when every proposal is wrong."},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Write the writer's instructions"},
+    {"id": "e1", "kind": "end", "label": "Report: decision + instructions", "detail": "The decision line, the reasoning with path:line, the instructions for the writer, the rejected parts, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "Reject: say what is missing", "detail": "No proposal is correct. Say what evidence is missing."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "s2"],
+    ["s2", "s3"],
+    ["s3", "d1"],
+    ["d1", "s5", "pick or hybrid"],
+    ["d1", "f1", "all wrong"],
+    ["s5", "e1"]
+  ]
+}

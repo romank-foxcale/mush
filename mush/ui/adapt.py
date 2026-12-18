@@ -314,7 +314,7 @@ def adapt_view(job: dict[str, Any]) -> dict[str, Any]:
     seconds = int((job.get("end") or time.time()) - job["start"])
     out: dict[str, Any] = {"ok": True, "errors": [], "id": job["id"], "state": job["state"], "seconds": seconds,
                            "url": job["url"], "model": job["model"]}
-    for key in ("text", "error", "name", "phase", "partial", "draft", "kind"):
+    for key in ("text", "error", "name", "phase", "partial", "draft", "kind", "file"):
         if key in job:
             out[key] = job[key]
     return out

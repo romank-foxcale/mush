@@ -48,23 +48,25 @@
   details.pv summary { cursor:pointer; font-size:12px; color:var(--muted); }
   details.pv[open] summary { margin-bottom:8px; }
   details.pv pre { max-height:220px; font-size:11.5px; }
-  svg.skgraph { display:block; font-size:12px; }
-  svg.skgraph .box { fill:#fff; stroke:#98a2b3; stroke-width:1.25; }
-  svg.skgraph .box.skill { fill:#eef2ff; stroke:var(--accent); stroke-width:1.75; }
-  svg.skgraph .box.idle { stroke-dasharray:4 3; }
-  svg.skgraph .box.user { fill:var(--bg); }
-  svg.skgraph .box.pill { fill:var(--bg); }
-  svg.skgraph .box.ask { fill:#fffaeb; stroke:#dc6803; }
-  svg.skgraph .box.stop { fill:var(--badbg); stroke:var(--bad); }
-  svg.skgraph text.ok { fill:var(--ok); font-size:11px; }
-  svg.skgraph .job { cursor:pointer; }
-  svg.skgraph .job:hover .box { stroke:var(--accent); }
-  svg.skgraph .edge { fill:none; stroke:#98a2b3; stroke-width:1.25; }
-  svg.skgraph .edge.idle { stroke-dasharray:4 3; }
-  svg.skgraph text { fill:#344054; }
-  svg.skgraph text.t { font-weight:600; }
-  svg.skgraph text.d { fill:var(--muted); font-size:11px; }
-  svg.skgraph text.h { fill:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  details.lg .lg-wrap { display:flex; gap:12px; align-items:flex-start; flex-wrap:wrap; }
+  details.lg .lg-area { overflow-x:auto; flex:1 1 300px; min-width:0; }
+  details.lg .lg-side { flex:0 0 210px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fff; font-size:13px; position:sticky; top:0; }
+  details.lg .lg-side h4 { margin:2px 0 6px; font-size:14px; }
+  details.lg .lg-side .done { color:var(--ok); margin-top:8px; }
+  svg.lgraph { display:block; }
+  svg.lgraph .n rect, svg.lgraph .n polygon { fill:#fff; stroke:#98a2b3; stroke-width:1.5; }
+  svg.lgraph .n { cursor:pointer; outline:none; }
+  svg.lgraph .n:hover rect, svg.lgraph .n:hover polygon, svg.lgraph .n:focus-visible rect, svg.lgraph .n:focus-visible polygon { stroke:var(--accent); }
+  svg.lgraph .n.sel rect, svg.lgraph .n.sel polygon { stroke:var(--accent); stroke-width:2.5; }
+  svg.lgraph .n.input rect { fill:var(--bg); }
+  svg.lgraph .n.decision polygon { fill:#fffaeb; stroke:#dc6803; }
+  svg.lgraph .n.end rect { fill:#ecfdf3; stroke:var(--ok); }
+  svg.lgraph .n.fail rect { fill:var(--badbg); stroke:var(--bad); }
+  svg.lgraph .n text { font-size:13px; fill:#101828; text-anchor:middle; }
+  svg.lgraph .n text.num { font-size:11px; fill:var(--muted); text-anchor:start; }
+  svg.lgraph .e { fill:none; stroke:#98a2b3; stroke-width:1.5; }
+  svg.lgraph .e.loop { stroke-dasharray:5 4; }
+  svg.lgraph .el { font-size:12px; fill:var(--muted); paint-order:stroke; stroke:#fff; stroke-width:3px; }
   .dlg h3.small { font-size:12px; margin:0 0 4px; color:var(--muted); }
   .dlg h3 { margin:0 0 12px; font-size:16px; }
   label { display:block; font-size:12px; color:var(--muted); margin:10px 0 3px; }
@@ -3450,9 +3452,9 @@ function skUnlink(name) {   // remove the links to `name` from every open text; 
   skPaintFiles();
 }
 // ---- The skill map (U4): SKILL.md -> jobs, each with when, input, returns and who uses it; then the check result.
-// The logic graph: how a job (or a skill with no jobs) works, drawn from its file: goal -> steps (each with its
-// "Done when" check; a step that asks a question is a decision: yes -> its answer, no -> the next step) -> stop ->
-// report. The server parses the sections (ui/skills.py `logic`); no model call.
+// The logic graph: a flowchart of how a job (or a skill with no jobs) works, from its flow file (jobs/<job>.flow.json,
+// SKILL.flow.json; SPEC: Skills). The flow file holds the shape and the short labels; a step node shows its full text
+// and its "Done when" check from the job file when clicked. Side nodes go right; a dashed edge goes back up (a loop).
 let sklogicSel = null;
 function skWrap(text, n, max) {
   const words = String(text || "").split(/\s+/).filter(Boolean), lines = [];
@@ -3462,61 +3464,118 @@ function skWrap(text, n, max) {
   if (lines.length > max) { lines.length = max; lines[max - 1] = lines[max - 1].replace(/.{0,2}$/, "") + "…"; }
   return lines;
 }
-function skLogicSvg(lg, input, returns) {
-  const W = 880, XM = 20, WM = 620, XS = 676, WS = 196, LH = 15, CH = 98, out = [];
-  let y = 8;
-  const text = (x, y0, lines, cls) => lines.map((l, i) => sv("text", {class: cls || "", x, y: y0 + i * LH}, l));
-  const down = () => { out.push(sv("path", {class: "edge", "marker-end": "url(#skarrow)", d: `M${XM + WM / 2} ${y} V${y + 18}`})); y += 20; };
-  const box = (cls, head, lines, extra) => {
-    const h = 14 + (head ? LH : 0) + lines.length * LH + (extra ? extra.length * LH : 0);
-    out.push(sv("rect", {class: "box " + cls, x: XM, y, width: WM, height: h, rx: cls.includes("pill") ? h / 2 : 6}));
-    let ty = y + 19;
-    if (head) { out.push(sv("text", {class: "t", x: XM + 12, y: ty}, head)); ty += LH; }
-    out.push(...text(XM + 12, ty, lines, "d")); ty += lines.length * LH;
-    if (extra) out.push(...text(XM + 12, ty, extra, "ok"));
-    y += h;
-  };
-  const head = (t) => { out.push(sv("text", {class: "h", x: XM, y: y + 12}, t)); y += 20; };
-  if (input) { box("pill", "", skWrap("Input: " + input, CH, 2)); down(); }
-  if (lg.goal) { box("skill", "Goal", skWrap(lg.goal, CH, 3)); down(); }
-  (lg.sections || []).forEach((sec, si) => {
-    head(sec.title);
-    if (sec.kind === "steps") sec.items.forEach((st, i) => {
-      const ask = /\?$/.test(st.lead), rest = st.do.slice(st.do.indexOf("?") + 1).trim();
-      if (ask) {
-        const top = y, note = skWrap(rest, 30, 4), nh = 10 + note.length * LH, h = Math.max(18 + LH, nh), mid = top + h / 2;
-        out.push(sv("rect", {class: "box ask", x: XM, y, width: WM, height: h, rx: 6}),
-          sv("text", {class: "t", x: XM + 12, y: mid + 4}, (i + 1) + ". " + st.lead));
-        y += h;
-        const ny = mid - nh / 2;
-        out.push(sv("path", {class: "edge", "marker-end": "url(#skarrow)", d: `M${XM + WM} ${mid} H${XS - 2}`}),
-          sv("text", {class: "d", x: XM + WM + 8, y: mid - 5}, "yes"),
-          sv("rect", {class: "box user", x: XS, y: ny, width: WS, height: nh, rx: 6}), ...text(XS + 10, ny + 17, note, "d"));
-        if (i < sec.items.length - 1) { out.push(sv("text", {class: "d", x: XM + WM / 2 + 8, y: y + 13}, "no")); }
-      } else {
-        const body = st.lead && st.do.startsWith(st.lead) ? st.do.slice(st.lead.length).replace(/^[.:]\s*/, "") : st.do;
-        box("", (i + 1) + ". " + skWrap(st.lead, 80, 1)[0], skWrap(st.lead === st.do.replace(/[.:]$/, "") ? "" : body, CH, 3),
-          st.done ? skWrap("✓ Done when " + st.done, CH, 2) : null);
-      }
-      if (i < sec.items.length - 1) down();
-    });
-    else if (sec.kind === "list") box("", "", sec.items.map((t) => "• " + skWrap(t, CH - 2, 1)[0]).concat(sec.more ? ["… " + sec.more + " more"] : []));
-    else box("", "", skWrap(sec.text, CH, 3));
-    if (si < lg.sections.length - 1 || lg.stop || lg.report) down();
-  });
-  if (lg.stop) { box("stop", "Stop", skWrap(lg.stop, CH, 3)); if (lg.report || returns) down(); }
-  if (lg.report || returns) box("skill", "Report", skWrap(returns ? "Returns " + returns + "." : lg.report, CH, 3),
-    /Skipped/.test(lg.report || "") ? ["Ends with the Skipped: list (each step not done, with the reason)."] : null);
-  if (!out.length) out.push(sv("text", {class: "d", x: XM, y: 20}, "This file has no ## sections to draw."));
-  const g = sv("svg", {class: "skgraph", viewBox: `0 0 ${W} ${y + 8}`, width: "100%", role: "img", "aria-label": "The logic of the skill, step by step"},
-    sv("defs", {}, sv("marker", {id: "skarrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"},
-      sv("path", {d: "M0 0L10 5L0 10z", fill: "#98a2b3"}))), ...out);
-  return g;
+const LG = {W: 200, H: 40, DW: 94, DH: 64, SW: 164, GAP: 28, LANE: 14, LH: 15};
+function skLanes(list) {   // each edge {a, b} (a y span) gets the innermost lane whose spans it does not touch
+  const lanes = [];
+  for (const e of list.sort((p, q) => (p.b - p.a) - (q.b - q.a))) {
+    let i = lanes.findIndex((spans) => spans.every(([a, b]) => e.b < a - 6 || e.a > b + 6));
+    if (i < 0) { i = lanes.length; lanes.push([]); }
+    lanes[i].push([e.a, e.b]); e.lane = i;
+  }
+  return lanes.length;
 }
-function skLogic(jobs, skillLogic) {
+function skFlowSvg(flow, pick) {
+  const nodes = (flow.nodes || []).filter((n) => n && typeof n.id === "string"), by = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const edges = (flow.edges || []).filter((e) => Array.isArray(e) && by[e[0]] && by[e[1]] && e[0] !== e[1]);
+  const lines = (n) => skWrap(n.label || n.id, n.kind === "decision" ? 15 : n.side ? 22 : Number.isInteger(n.step) ? 25 : 27, 2);
+  const tall = (n) => (n.kind === "decision" ? LG.DH : LG.H) + (lines(n).length - 1) * LG.LH;
+  const P = {};
+  let y = 12, sideEnd = 0;
+  nodes.filter((n) => !n.side).forEach((n, row) => { P[n.id] = {y, h: tall(n), row, side: false}; y += P[n.id].h + LG.GAP; });
+  const from = (n) => edges.find((e) => e[1] === n.id && P[e[0]] && !P[e[0]].side), at = (n) => from(n) ? P[from(n)[0]].y : Infinity;
+  const sides = nodes.filter((x) => x.side).sort((a, b) => at(a) - at(b));   // stable: side sources keep the file order
+  for (const n of sides) {   // next to the node that leads to it, below the side node before it
+    const src = edges.find((e) => e[1] === n.id && P[e[0]]), s = src && P[src[0]], h = tall(n);
+    let top = !s ? sideEnd + LG.GAP : s.side ? s.y + s.h + LG.GAP : s.y + s.h / 2 - h / 2;
+    top = Math.max(top, sideEnd ? sideEnd + 14 : 12);
+    P[n.id] = {y: top, h, side: true}; sideEnd = top + h;
+  }
+  const half = (n) => P[n.id].side ? LG.SW / 2 : n.kind === "decision" ? LG.DW : LG.W / 2, mid = (id) => P[id].y + P[id].h / 2;
+  const kinds = edges.map(([f, t]) => {   // down, skip (down past rows), loop (up), out (to a side node), back (from one)
+    const a = P[f], b = P[t];
+    if (!a.side && !b.side) return b.row === a.row + 1 ? "down" : b.row > a.row ? "skip" : "loop";
+    if (!a.side) return "out";
+    return b.side && b.y > a.y ? "down" : "back";
+  });
+  const left = [], right = [];
+  edges.forEach(([f, t], i) => {
+    const span = {a: Math.min(mid(f), mid(t)), b: Math.max(mid(f), mid(t)), i};
+    if (kinds[i] === "skip" || kinds[i] === "loop") left.push(span);
+    if (kinds[i] === "back") { span.a = Math.min(P[f].y, mid(t)); span.b = Math.max(P[f].y + P[f].h, mid(t)); right.push(span); }
+  });
+  const nl = skLanes(left), nr = skLanes(right), lane = {};
+  for (const s of left) lane[s.i] = s.lane; for (const s of right) lane[s.i] = s.lane;
+  const anyLabel = (list) => list.some((s) => edges[s.i][2]);
+  const CX = 10 + nl * LG.LANE + (anyLabel(left) ? 56 : 18) + LG.W / 2;
+  const laneR0 = CX + LG.DW + 50, SX = laneR0 + (nr ? nr * LG.LANE + 16 : 8) + LG.SW / 2;   // the side column's center
+  const hasSide = nodes.some((n) => n.side), width = (hasSide ? SX + LG.SW / 2 : CX + LG.W / 2 + nr * LG.LANE) + 12;
+  const height = Math.max(y - LG.GAP, sideEnd) + 14;
+  const cx = (id) => P[id].side ? SX : CX;
+  const out = [], labels = [];
+  const label = (x, ly, text, anchor) => labels.push(sv("text", {class: "el", x, y: ly, "text-anchor": anchor || "start"}, text));
+  edges.forEach(([f, t, text], i) => {
+    const a = P[f], b = P[t], fx = cx(f), tx = cx(t), k = kinds[i];
+    let d;
+    if (k === "down") { d = `M${fx} ${a.y + a.h} V${b.y - 2}`; if (text) label(fx + 8, (a.y + a.h + b.y) / 2 + 4, text); }
+    else if (k === "skip" || k === "loop") {
+      const lx = CX - LG.W / 2 - 18 - lane[i] * LG.LANE - (anyLabel(left) ? 38 : 0), sx = fx - half(by[f]);
+      d = `M${sx} ${mid(f)} H${lx} V${mid(t)} H${tx - half(by[t]) - 2}`;
+      if (text) label(sx - 4, mid(f) - 5, text, "end");
+    } else if (k === "out") {
+      const sx = fx + half(by[f]), ex = tx - half(by[t]) - 2;
+      const flat = Math.abs(mid(f) - mid(t)) < 1;   // a bend turns near the source; its label sits beside the bend
+      d = flat ? `M${sx} ${mid(f)} H${ex}` : `M${sx} ${mid(f)} H${sx + 14} V${mid(t)} H${ex}`;
+      if (text) label(sx + (flat ? 6 : 18), mid(f) + (flat || mid(t) < mid(f) ? -6 : 15), text);
+    } else {   // from a side node back into the main column, through a lane between the columns
+      const up = mid(t) < a.y, sy = up ? a.y : a.y + a.h, lx = laneR0 + lane[i] * LG.LANE;
+      d = `M${fx} ${sy} V${sy + (up ? -10 : 10)} H${lx} V${mid(t)} H${tx + half(by[t]) + 2}`;
+      if (text) label(fx + 6, sy + (up ? -14 : 22), text);
+    }
+    out.push(sv("path", {class: "e" + (k === "loop" || (k === "back" && mid(t) < a.y) ? " loop" : ""), d, "marker-end": "url(#lgarrow)"}));
+  });
+  const groups = nodes.map((n) => {
+    const p = P[n.id], x = cx(n.id), w = half(n), g = sv("g", {class: "n " + (n.kind || "step"), tabindex: "0", "data-id": n.id});
+    if (n.kind === "decision") g.append(sv("polygon", {points: `${x},${p.y} ${x + w},${p.y + p.h / 2} ${x},${p.y + p.h} ${x - w},${p.y + p.h / 2}`}));
+    else g.append(sv("rect", {x: x - w, y: p.y, width: w * 2, height: p.h, rx: ["input", "end", "fail"].includes(n.kind) ? Math.min(p.h / 2, 20) : 6}));
+    if (Number.isInteger(n.step)) g.append(sv("text", {class: "num", x: x - w + (n.kind === "decision" ? 22 : 13), y: p.y + p.h / 2 + 4}, String(n.step)));
+    const ls = lines(n);
+    const tx = x + (Number.isInteger(n.step) && n.kind !== "decision" ? 7 : 0);
+    ls.forEach((l, j) => g.append(sv("text", {x: tx, y: p.y + p.h / 2 + 4.5 + (j - (ls.length - 1) / 2) * LG.LH}, l)));
+    g.append(sv("title", {}, n.label || n.id));
+    const choose = () => { svg.querySelectorAll(".n.sel").forEach((s) => s.classList.remove("sel")); g.classList.add("sel"); pick(n); };
+    g.addEventListener("click", choose);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); } });
+    return g;
+  });
+  const svg = sv("svg", {class: "lgraph", width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "The logic of the job as a flowchart"},
+    sv("defs", {}, sv("marker", {id: "lgarrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"},
+      sv("path", {d: "M0 0L10 5L0 10z", fill: "#98a2b3"}))), ...out, ...groups, ...labels);
+  return svg;
+}
+function skFlowPanel(panel, n, file) {   // the full text of a clicked node: a step's text and its Done when check
+  const st = Number.isInteger(n.step) ? (file.steps || [])[n.step - 1] : null;
+  const body = st ? st.do : n.detail || (n.kind === "input" ? file.input : ["end", "fail"].includes(n.kind) ? file.returns : "") || "";
+  panel.replaceChildren(el("div", {class: "hint", text: ({input: "Input", step: "Step", decision: "Decision", end: "End", fail: "Ends with no result"}[n.kind] || "Node") + (st ? " " + n.step : "")}),
+    el("h4", {text: n.label || n.id}), el("div", {text: body || "No more text for this node."}),
+    ...(n.kind === "input" && file.input && body !== file.input ? [el("div", {class: "hint", style: "margin-top:6px", text: "Input: " + file.input})] : []),
+    ...(st && st.done ? [el("div", {class: "done", text: "✓ Done when " + st.done})] : []));
+}
+function skLogic(jobs) {
   const pick = jobs.find((j) => j.name === sklogicSel) || jobs[0] || null;
-  const area = el("div", {style: "overflow-x:auto"});
-  const draw = (j) => area.replaceChildren(j ? skLogicSvg(j.logic || {}, j.input, j.returns) : skLogicSvg(skillLogic || {}, "", ""));
+  const area = el("div", {class: "lg-area"}), panel = el("div", {class: "lg-side"});
+  const hint = () => panel.replaceChildren(el("h4", {text: "Click a node"}), el("div", {class: "hint", text: "Its full step text and its \"Done when\" check show here. A dashed arrow goes back to an earlier step."}));
+  const draw = (j) => {
+    const file = j || {steps: skcur.steps || [], input: "", returns: ""}, flow = j ? j.flow : skcur.flow;
+    hint();
+    if (flow) { area.replaceChildren(skFlowSvg(flow, (n) => skFlowPanel(panel, n, file))); panel.classList.remove("hidden"); return; }
+    panel.classList.add("hidden");
+    if (!j) { area.replaceChildren(el("div", {class: "hint", text: "No flow for SKILL.md."})); return; }
+    const status = el("span", {class: "hint"});
+    const btn = el("button", {type: "button", class: "small", text: "Draw flow", disabled: !skcur.writable,
+      title: skcur.writable ? "The skill#flow job reads " + j.name + ".md and writes jobs/" + j.name + ".flow.json" : "Save a project copy first: only a skill of this project gets a new file",
+      onclick: () => skDrawFlow(j.name, btn, status)});
+    area.replaceChildren(el("div", {class: "row", style: "gap:8px; align-items:center"}, el("span", {text: "No flow yet."}), btn, status));
+  };
   const chips = el("div", {class: "row", style: "gap:6px; flex-wrap:wrap; margin:4px 0 8px"});
   const paint = (cur) => {
     chips.replaceChildren(el("span", {class: "hint", text: jobs.length ? "Which job? The step names it, and the agent gets its text:" : "No jobs: every step gets this method."}),
@@ -3527,10 +3586,25 @@ function skLogic(jobs, skillLogic) {
     draw(cur);
   };
   paint(sklogicSel === "SKILL.md" ? null : pick);
-  const box = el("details", {style: "margin:4px 0 10px"}, el("summary", {class: "hint", style: "cursor:pointer", text: "Logic"}), chips, area);
+  const box = el("details", {class: "lg", style: "margin:4px 0 10px"}, el("summary", {class: "hint", style: "cursor:pointer", text: "Logic"}), chips,
+    el("div", {class: "lg-wrap"}, area, panel));
   box.open = localStorage.getItem("pv-sk-graph") !== "0";   // open until the person closes it; kept across reloads
   box.addEventListener("toggle", () => localStorage.setItem("pv-sk-graph", box.open ? "1" : "0"));
   return box;
+}
+async function skDrawFlow(job, btn, status) {   // the skill#flow job writes jobs/<job>.flow.json (POST /api/skill/flow)
+  const ref = skcur.ref, res = await api("POST", "/api/skill/flow", {ref, job});
+  if (!res.ok) { status.textContent = (res.errors || []).map(message).join("; "); return; }
+  btn.disabled = true;
+  const poll = async () => {
+    const run = await api("GET", "/api/adapt/" + res.id);
+    if (!skcur || skcur.ref !== ref) return;
+    if (run.state === "running") { status.textContent = (run.phase || "Working") + "… " + run.seconds + "s"; setTimeout(poll, 1500); return; }
+    if (run.state !== "done") { btn.disabled = false; status.textContent = "Draw flow: " + (run.error || run.state); return; }
+    await openSkill(ref, isEditing($("#skdlg"))); sklogicSel = job; skPaintMap();
+    banner("ok", "Drew the flow of " + job + " with " + run.model + ": " + run.file + ".");
+  };
+  setTimeout(poll, 1000);
 }
 function skPaintMap() {
   const item = (S.skill_items || []).find((k) => k.ref === skcur.ref) || {};
@@ -3541,7 +3615,7 @@ function skPaintMap() {
   const kv = (k, v) => el("div", {}, el("span", {class: "hint", text: k + ": "}), el("span", {text: v || "(none)"}));
   const usedBy = (list) => list.length ? kv("used by", list.join(", ")) : el("div", {class: "warn", style: "font-size:12px", text: "not picked by a step: an agent with file access can still open it from the job list"});
   $("#sk-tree").replaceChildren(
-    skLogic(jobs, skcur.logic),
+    skLogic(jobs),
     el("div", {}, open("SKILL.md"), el("span", {class: "hint", text: " · used by: " + (users.join(", ") || "no agent or step (unused)")})),
     el("ul", {style: "margin:4px 0 0; padding-left:18px"}, ...(jobs.length ? jobs.map((j) => el("li", {"data-job": j.name, style: "margin-bottom:4px"},
       open("jobs/" + j.name + ".md"), el("span", {class: "hint", text: " " + j.ref}), kv("when", j.when), kv("input", j.input), kv("returns", j.returns), usedBy(used(j))))

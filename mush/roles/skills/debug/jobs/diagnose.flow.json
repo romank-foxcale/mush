@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Bug report + failing output"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Read the whole error"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check what changed"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Find where it breaks"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Trace back to the origin"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Compare with what works"},
+    {"id": "d1", "kind": "decision", "step": 6, "label": "Hypotheses left?"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Design a failing test"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Locate the fix + callers"},
+    {"id": "e1", "kind": "end", "label": "Report: cause, test, fix", "detail": "Root cause with the evidence chain, the reproduction test, the fix location, the rejected hypotheses, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No root cause", "detail": "A guess is not a root cause. Report what you checked and the one fact that would settle it."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d1"],
+    ["d1", "s7", "exactly one"], ["d1", "f1", "none"], ["d1", "s3", "several"],
+    ["s7", "s8"], ["s8", "e1"]
+  ]
+}
