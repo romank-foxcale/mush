@@ -114,7 +114,11 @@ ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
-AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs", "role"}
+AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs", "role", "timeout", "tool_cap"}
+# the limits of one agent call (seconds, tool calls); a write call does more, so it gets more by default.
+# `timeout` and `tool_cap` of an [agents.<name>] table set them for that agent.
+LIMITS = {"read": (900, 100), "write": (1800, 250)}
+WRITE_AGENTS = {"writer"}
 ROLE_LINE_MAX = 300  # `role` of an agent: one line that says who it is; the task is on the node
 TOOLS = ("read", "write")
 STYLE_SLOTS = ("to_agents", "to_user")
@@ -209,6 +213,15 @@ class Config:
     def escalation(self, model: str) -> str | None:
         """The stronger model for a stuck step (its inline `escalate` entry), or None."""
         return f"{model}{DERIVED}escalate" if "escalate" in self.data.get("models", {}).get(model, {}) else None
+
+    def limits(self, role: str) -> tuple[int, int]:
+        """(timeout in seconds, tool-call cap) of one call of the role: the `timeout` and `tool_cap` of its agent,
+        else the default of LIMITS (a writing agent gets the larger one)."""
+        name = role_agent(self.agents, role)
+        agent = self.agents.get(name, {}) if isinstance(self.agents.get(name), dict) else {}
+        writes = name in WRITE_AGENTS or agent.get("tools") == "write"
+        timeout, cap = LIMITS["write" if writes else "read"]
+        return int(agent.get("timeout", timeout)), int(agent.get("tool_cap", cap))
 
     def style_slot(self, agent: str | None) -> str:
         """`to_user` when the agent's reply is read by the person (agent key `style = "user"`), else `to_agents`."""
@@ -690,6 +703,9 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
             bad(f"{where}.tools", f"one of {list(TOOLS)}", name, "tools")
         if "style" in agent and agent["style"] not in ("agents", "user"):
             bad(f"{where}.style", "agents or user", name, "style")
+        for key, what in (("timeout", "seconds"), ("tool_cap", "tool calls")):
+            if key in agent and (type(agent[key]) is not int or agent[key] < 1):
+                bad(f"{where}.{key}", f"a positive whole number of {what}", name, key)
         if "model" in agent:
             _agent_model(name, agent, models, bad)
     for planner in PLANNERS:

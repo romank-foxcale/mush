@@ -28,6 +28,14 @@ from mush.workspace import Workspace, git_out
 BUILTIN = Path(__file__).parent / "builtin"
 FLOWS = ("plan", "build", "fix", "review")
 WRITE_ROLES = {"write", "test-first"}
+
+
+def partial(paths: list[str]) -> str:
+    """The prompt part for a writer that goes on from the kept edits of a stuck writer."""
+    listed = "\n".join(f"- {p}" for p in paths[:50]) + (f"\n- ... and {len(paths) - 50} more" if len(paths) > 50 else "")
+    return ("\n\n## Partial work in the trail\n\nAn earlier writer of this step ran out of time or tool calls. Its "
+            f"edits stay in the trail. It changed these files:\n\n{listed}\n\nRead them first and continue that work. "
+            "Do not start again, and do not read files you do not need.\n")
 LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment", "review": "Review",
          "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
@@ -375,6 +383,8 @@ class Flow:
         failed once in this run is not asked again while it has a fallback. A failed writer's edits are undone
         before its fallback writes. The last agent of the chain is always asked."""
         chain = [agent, *self.fallbacks(role, agent, access)]
+        base = prompt
+        start = agents.snapshot(self.folder) if access is Access.WRITE else None  # kept edits are listed against it
         for n, candidate in enumerate(chain):
             last = n == len(chain) - 1
             key = health.subscription(self.config.models[candidate])
@@ -418,7 +428,14 @@ class Flow:
                 return invocation, reply
             with self.lock:
                 self.down[candidate] = reason
-            if before is not None:
+            own = agents.changed_paths(self.folder, before) if before is not None and kind == "stuck" else []
+            kept = agents.changed_paths(self.folder, start) if own else []
+            if kept:
+                # A writer that ran out of time or tool calls did real work: keep it, and the next writer goes on
+                # from it instead of reading everything again from the start.
+                self.event("keep", f"{candidate} stopped with edits in {len(kept)} file(s); {chain[n + 1]} continues them")
+                prompt = base + partial(kept)
+            elif before is not None:
                 agents.restore(self.folder, before)
             self.switch(role, job, candidate, chain[n + 1], reason)
         raise AssertionError("unreachable: the last agent of the chain always returns")
@@ -483,7 +500,9 @@ class Flow:
                 self.run.step({**base, **step})
 
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
-            reply = self.rt.call(agent, Request(prompt, trail, access, on_step=on_step,
+            seconds, cap = self.config.limits(role)
+            reply = self.rt.call(agent, Request(prompt, trail, access, timeout=seconds, tool_cap=cap, agent_limits=True,
+                                                on_step=on_step,
                                                 style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
@@ -999,6 +1018,8 @@ class Flow:
             if hook_ok and (role == "test-first" or step.get('red')):
                 return self.red(label, reply, own)
             note = head or (f"the writer failed: {reply.error[:300]}" if not reply.ok else "no RESULT line")
+            if not reply.ok and own.strip() and health.classify(reply.error) == "stuck":
+                note += "; its partial edits stay in the trail: continue them, do not start again"
             if not hook_ok:
                 gate = GateRun(False, hook_output)
             elif install_error:
