@@ -39,12 +39,79 @@ def skill_description(text: str) -> str:
 
 
 def skill_jobs(folder: Path, ref: str) -> list[dict[str, str]]:
-    """The jobs of a skill folder (`jobs/<job>.md`): {name, ref (`skill#job`), when}."""
+    """The jobs of a skill folder (`jobs/<job>.md`): {name, ref (`skill#job`), when, input, returns}."""
     from mush.agents.skills import split_text
     from mush.ui.common import read_small
-    return [{"name": p.stem, "ref": f"{ref}#{p.stem}",
-             "when": split_text(read_small(p) or "")[0].get("when", "").strip()}
-            for p in sorted((folder / "jobs").glob("*.md"))]
+    out = []
+    for p in sorted((folder / "jobs").glob("*.md")):
+        meta = split_text(read_small(p) or "")[0]
+        out.append({"name": p.stem, "ref": f"{ref}#{p.stem}", **{k: meta.get(k, "").strip() for k in ("when", "input", "returns")}})
+    return out
+
+
+def check_view(folder: Path) -> dict[str, Any]:
+    """Part 1 of the skill check (mush/skillcheck.py, no model) for the page: {state: ok, warnings or errors,
+    summary, problems: [{level, file, line, message}]}."""
+    from mush import skillcheck
+    problems = skillcheck.check(folder)
+    bad = skillcheck.errors(problems)
+    return {"state": "errors" if bad else "warnings" if problems else "ok", "summary": skillcheck.summary(problems),
+            "problems": [{"level": p.level, "file": p.file, "line": p.line, "message": p.message} for p in problems]}
+
+
+def skill_usage(data: dict[str, Any], flows: list[tuple[str, dict[str, Any]]], base: Path) -> dict[str, dict[str, Any]]:
+    """Who uses each skill and each job, from mush.toml and the flows (no model call): {skill ref: {users: [...],
+    jobs: {job: [...]}}}. A skill is used by the agents and the steps that name it, and by the built-in node types
+    and roles. A job is used by a step that picks it (`jobs`), and by a built-in role or engine step that uses it when
+    the step names none. An agent never picks a job: a step does."""
+    from mush.agents import skills
+    from mush.config import agent_defaults
+    from mush.flows import engine, prompts
+    out: dict[str, dict[str, Any]] = {}
+
+    def add(ref: str, who: str, job: str = "") -> None:
+        entry = out.setdefault(ref, {"users": [], "jobs": {}})
+        if who not in entry["users"]:
+            entry["users"].append(who)
+        if job and who not in entry["jobs"].setdefault(job, []):
+            entry["jobs"][job].append(who)
+
+    agents = data.get("agents") if isinstance(data.get("agents"), dict) else {}
+    for name, spec in agents.items():
+        for ref in spec.get("skills", []) if isinstance(spec, dict) and isinstance(spec.get("skills"), list) else []:
+            if isinstance(ref, str):
+                add(ref, "agent " + name)
+    defaults = agent_defaults(agents)
+    for flow, spec in flows:
+        nodes = spec.get("nodes") if isinstance(spec, dict) else None
+        for node in nodes if isinstance(nodes, list) else []:
+            if not isinstance(node, dict) or "agent" not in node:
+                continue
+            who = f"step {flow}/{node.get('id', '?')}"
+            for ref in node.get("skills", []) if isinstance(node.get("skills"), list) else []:
+                if isinstance(ref, str):
+                    add(ref, who)
+            jobs = node.get("jobs") if isinstance(node.get("jobs"), list) else []
+            names = prompts.step_skills(node, defaults, base) if any(isinstance(j, str) and j and "#" not in j for j in jobs) else []
+            for job in jobs:
+                if not isinstance(job, str) or not job:
+                    continue
+                try:
+                    full = job if "#" in job else skills.find_job(job, names, base)
+                except ValueError:
+                    continue   # an unknown job: the config check reports it
+                skill, _, name = full.rpartition("#")
+                add(skill, who, name)
+    for kind in prompts.types():
+        for ref in prompts.type_skills(kind):
+            add(ref, "built-in type " + kind)
+    builtin = [(f"built-in role {role}", j) for role, jobs in prompts.ROLE_JOB.items() for j in jobs]
+    builtin += [(f"built-in judge of {what}", j) for what, j in prompts.JUDGE_JOB.items()]
+    builtin += [("built-in engine", j) for j in (engine.CRITIC_JOB, *engine.CHECK_JOBS, engine.RECHECK_JOB)]
+    for who, full in builtin:
+        skill, _, name = full.rpartition("#")
+        add(skill, who, name)
+    return out
 
 
 def skill_list(base: Path) -> list[dict[str, str]]:
@@ -125,6 +192,7 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
             "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
             "writable": skillfiles.writable(source), "check": skillfiles.check(folder), "sources": skillfiles.sources(folder),
+            "skill_check": check_view(folder), "jobs": skill_jobs(folder, ref),
             "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 
@@ -438,3 +506,69 @@ def compare_api(method: str, parts: list[str], payload: dict[str, Any], ref: str
     if len(parts) == 2:
         return compare_decide(job, payload) if method == "POST" and parts[1] == "decision" else skill_reply(405, "method not allowed")
     return (200, compare_view(job)) if method == "GET" else skill_reply(405, "method not allowed")
+
+
+# --- the skill check in the editor (U4, U5): part 1 on the draft before Save, part 2 (the agent review) on request
+def skill_check_draft(ref: Any, base: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Part 1 of the check on the skill as Save would leave it: {files: {rel: text}, deleted: [rel]} applied to a temp
+    copy of the folder. A skill that Save copies to the project (not writable here) is checked under its copy name.
+    Nothing is written to the skill."""
+    import tempfile
+    from mush.ui import skillfiles
+    folder, source = skill_dir(ref, base)
+    if folder is None:
+        return skill_reply(404, f"no skill '{ref}'")
+    files, deleted = payload.get("files") or {}, payload.get("deleted") or []
+    ok = lambda rel: rel == "SKILL.md" or skillfiles.rel_ok(rel)  # noqa: E731
+    if not isinstance(files, dict) or not isinstance(deleted, list) or not all(ok(r) and isinstance(t, str) for r, t in files.items()) \
+            or not all(isinstance(r, str) and skillfiles.rel_ok(r) for r in deleted):
+        return skill_reply(422, "files: {file name: text}; deleted: [file name]")
+    if any(len(t.encode("utf-8")) > skillfiles.FILE_MAX for t in files.values()):
+        return skill_reply(422, f"a file is larger than {skillfiles.FILE_MAX // 1024} KB")
+    name = folder.name if skillfiles.writable(source) else adapted_skill_name(folder.name, base)
+    with tempfile.TemporaryDirectory(prefix="mush-skill-check-") as tmp:
+        dest = Path(tmp) / name
+        shutil.copytree(folder, dest, ignore=shutil.ignore_patterns(".git"))
+        for rel in deleted:
+            (dest / rel).unlink(missing_ok=True)
+        for rel, text in files.items():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dest / rel).write_text(text.replace("\r\n", "\n"), encoding="utf-8", newline="\n")
+        if name != folder.name:
+            md = dest / "SKILL.md"
+            md.write_text(set_front_name(md.read_text(encoding="utf-8", errors="replace"), name), encoding="utf-8", newline="\n")
+        return 200, {"ok": True, "errors": [], **check_view(dest)}
+
+
+def review_start(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Part 2 of the skill check: the agent review of the system flow `skill-check` (`skillcheck.review`, as
+    `mush skills check --review`), as a UI assistant job; poll it with GET /api/adapt/<id>. It never edits the skill."""
+    import threading
+    from mush import config, skillcheck
+    from mush.flows import system
+    from mush.ui.adapt import AdaptError, adapt_models, model_run, new_job, run_job, runnable
+    folder, _ = skill_dir(payload.get("ref"), path.parent)
+    if folder is None:
+        return skill_reply(404, f"no skill '{payload.get('ref')}'")
+    conf = config.load(path)
+    model = payload.get("model") or system.model(conf, "skill-check", "helper", "judge")
+    spec = adapt_models(path).get(model) if isinstance(model, str) else None
+    if spec is None:
+        return skill_reply(422, "the agent review needs a model of [models]")
+    why = runnable(spec)
+    if why:
+        return skill_reply(422, f"model '{model}': {why}")
+    job, why = new_job("review", str(payload.get("ref")), model)
+    if job is None:
+        return skill_reply(409, why)
+
+    def work(_: str) -> None:
+        def call(prompt: str) -> str:
+            reply = model_run(job, path, model, prompt)
+            if reply is None:
+                raise AdaptError("cancelled")
+            return reply
+        text = skillcheck.review(conf, folder, skillcheck.check(folder), call)
+        job.update(state="done", phase="Done", text=text)
+    threading.Thread(target=run_job, args=(job, work), daemon=True).start()
+    return 200, {"ok": True, "errors": [], "id": job["id"], "model": model}

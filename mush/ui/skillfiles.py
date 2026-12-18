@@ -129,6 +129,61 @@ def rename(folder: Path, rel: str, to: Any) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "errors": [], "file": to, "check": check(folder)}
 
 
+JOB_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+JOB_TEMPLATE = """---
+when: {when}
+input: Say what the step gets, for example the task and the code.
+returns: {returns}
+---
+
+## Goal
+
+Say what this job achieves, and why.
+
+## Steps
+
+1. Say the first thing to do. Done when: say the check that shows it is done.
+2. Say the next thing to do. Done when: say the check that shows it is done.
+
+## Stop
+
+Stop when the goal is met, or when you cannot go on. Say why you stopped.
+
+## Report
+
+Give the result first, then the evidence for it.
+
+Skipped: each step you did not do, with the reason, or "none".
+"""
+
+
+def new_job(folder: Path, name: Any, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """A new job: `jobs/<name>.md` from the job template (when, input, returns; Goal, Steps with "Done when", Stop,
+    Report with `Skipped:`), and its line `- <name>: use when <when>. Returns <returns>.` in SKILL.md, after the last
+    job line (else in a new `## Jobs` part at the end)."""
+    from mush.skillcheck import JOB_LINE
+    if not isinstance(name, str) or not JOB_NAME.fullmatch(name):
+        return _reply(422, "a job name like break or find-cause (lowercase letters, digits and -)")
+    rel = f"jobs/{name}.md"
+    if (folder / rel).exists():
+        return _reply(409, f"'{rel}' exists")
+    one = lambda key, default: " ".join(str(payload.get(key) or "").split()).rstrip(".") or default  # noqa: E731
+    when, returns = one("when", f"a step needs the {name} job"), one("returns", "the result of the job")
+    md = folder / "SKILL.md"
+    text = md.read_text(encoding="utf-8").replace("\r\n", "\n")
+    line = f"- {name}: use when {when}. Returns {returns}."
+    found = list(JOB_LINE.finditer(text))
+    if found:
+        at = found[-1].end()
+        text = text[:at] + "\n" + line + text[at:]
+    else:
+        text = text.rstrip("\n") + "\n\n## Jobs\n\n" + line + "\n"
+    (folder / "jobs").mkdir(exist_ok=True)
+    atomic_write(folder / rel, JOB_TEMPLATE.format(when=when, returns=returns).encode("utf-8"))
+    atomic_write(md, text.encode("utf-8"))
+    return 200, {"ok": True, "errors": [], "file": rel, "check": check(folder)}
+
+
 def sources(folder: Path) -> dict[str, Any]:
     try:
         data = json.loads((folder / SOURCES).read_text(encoding="utf-8"))
@@ -227,6 +282,8 @@ def route(method: str, action: str, ref: Any, rel: str, payload: dict[str, Any],
         return rename(folder, rel, payload.get("to"))
     if method == "POST" and action == "import":
         return import_file(folder, base, rel, payload)
+    if method == "POST" and action == "job":
+        return new_job(folder, payload.get("name"), payload)
     if method == "POST" and action == "refresh":
         return refresh(folder, base, rel)
     return _reply(405, "method not allowed")

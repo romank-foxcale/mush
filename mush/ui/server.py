@@ -320,6 +320,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["api", "skill", "new"] and method == "POST":
             payload = self.body(method)
             return None if payload is None else self.reply(*skill_new(path, payload))
+        if parts == ["api", "skill", "check"] and method == "POST":   # part 1 on the draft, before Save (U5)
+            from mush.ui.skills import skill_check_draft
+            payload = self.body(method)
+            return None if payload is None else self.reply(*skill_check_draft(ref, base, payload))
+        if parts == ["api", "skill", "review"] and method == "POST":   # part 2: the agent review (U4)
+            from mush.ui.skills import review_start
+            payload = self.body(method)
+            return None if payload is None else self.reply(*review_start(path, payload))
         if parts != ["api", "skill"] or method not in ("GET", "PUT", "DELETE"):
             return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
         if method == "GET":

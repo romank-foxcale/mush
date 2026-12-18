@@ -837,7 +837,7 @@
 <div class="pop">
       <ul class="help">
         <li>A hook is a command that mush runs at a point you choose in a flow.</li>
-        <li>After a step: for example, format the code after the writer. Set it on an agent node of the Flow tab.</li>
+        <li>After a step: for example, format the code after the writer. Set it on a step of the Flow tab.</li>
         <li>mush runs a hook the same way for every agent, because mush runs it, not the agent.</li>
         <li>A hook that fails after a step fails that step. A hook on wait or end only logs its failure.</li>
         <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
@@ -1350,11 +1350,26 @@
     <div class="warn hidden" id="sk-copy"></div>
     <div class="warn hidden devonly" id="sk-devnote">Dev mode: Save writes the built-in skill in the mush source. Every workspace that runs this checkout uses the change.</div>
     <div id="sk-err" class="err"></div>
+    <details id="sk-map" class="pv" style="margin-top:6px" open>
+      <summary id="sk-map-sum">Skill map</summary>
+      <div id="sk-tree"></div>
+    </details>
+    <details id="sk-checkres" class="pv" style="margin-top:6px">
+      <summary id="sk-check-sum">Check</summary>
+      <ul id="sk-problems" style="margin:0; padding-left:18px"></ul>
+      <div class="row" style="margin:6px 0 0; gap:8px; align-items:center">
+        <button type="button" class="small" id="sk-review" title="Part 2 of the check: one model call with the job skill#check (the skill-check flow). It never edits the skill.">Run agent review</button>
+        <button type="button" class="small hidden" id="sk-review-stop">Cancel</button>
+        <span class="hint" id="sk-review-status"></span>
+      </div>
+      <div id="sk-review-out" class="md hidden" style="margin-top:6px"></div>
+    </details>
     <div class="skbar">
       <label class="inline" style="margin:0">File <select id="sk-file" style="width:auto; min-width:180px"></select></label>
       <span class="seg" id="sk-showbar"><button type="button" class="small" id="sk-show-md">Preview</button><button type="button" class="small" id="sk-show-text">Text</button></span>
       <span class="skops">
         <button type="button" class="small" id="sk-fnew" title="Add a document to this skill and link to it">Add document…</button>
+        <button type="button" class="small" id="sk-jnew" title="A new job file jobs/&lt;name&gt;.md from the job template, and its line in SKILL.md">New job…</button>
         <button type="button" class="small" id="sk-fren" title="Rename this file; links to it are rewritten">Rename</button>
         <button type="button" class="small danger" id="sk-fdel" title="Delete this file">Delete file</button>
         <button type="button" class="small" id="sk-link" title="Insert a link to the chosen file at the cursor">Insert link</button>
@@ -1372,6 +1387,7 @@
     <div class="foot">
       <button type="button" class="danger hidden" id="sk-delete" style="margin-right:auto">Delete</button>
       <button type="button" id="sk-back-review" class="hidden">Back to diagnostics</button>
+      <button type="button" id="sk-compare" title="The blind test: the saved version (git HEAD) and this version on saved steps of past runs">Compare…</button>
       <button type="button" class="vonly" id="sk-close">Close</button>
       <button type="button" class="eonly" id="sk-cancel">Cancel</button>
       <button type="button" class="eonly primary" id="sk-save">Save</button>
@@ -1404,6 +1420,31 @@
     <div class="foot">
       <button type="button" id="ska-cancel">Cancel</button>
       <button type="button" class="primary" id="ska-add">Add and link</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="skcmp" style="width:min(1100px, 96vw)">
+  <div style="padding:16px 20px">
+    <h3 style="margin:0 0 4px" id="cmp-title">Compare</h3>
+    <div class="hint">The blind test: each saved step runs twice with the same model, once with the saved version of the skill (git HEAD) and once with this version. The outputs get A and B in random order; a judge scores both. It costs model calls.</div>
+    <div id="cmp-pick">
+      <div class="warn hidden" id="cmp-problem" style="margin-top:6px"></div>
+      <label>Saved steps that used the skill (1-5; none ticked: the newest 5)</label>
+      <div id="cmp-list" style="max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:4px 8px"></div>
+      <label>Model</label>
+      <select id="cmp-model" style="width:auto"></select>
+    </div>
+    <div class="row" style="margin:8px 0 0; gap:8px; align-items:center"><span class="hint" id="cmp-status"></span></div>
+    <div id="cmp-err" class="err"></div>
+    <div id="cmp-out"></div>
+    <div class="foot">
+      <button type="button" class="hidden" id="cmp-reveal">Show which one is new</button>
+      <button type="button" class="hidden" id="cmp-keep">Keep the change</button>
+      <button type="button" class="danger hidden" id="cmp-revert">Revert…</button>
+      <button type="button" class="hidden" id="cmp-stop">Cancel</button>
+      <button type="button" id="cmp-close">Close</button>
+      <button type="button" class="primary" id="cmp-start">Start</button>
     </div>
   </div>
 </dialog>
@@ -2690,6 +2731,20 @@ function drawSkills() {
 }
 $("#a-skfilter").addEventListener("input", drawSkills);
 
+// A job reference (`skill#job`) opens the job file on the Skills tab.
+async function openJob(full) {
+  const at = full.lastIndexOf("#");
+  if (at < 1) return;
+  location.hash = "#skills";
+  await openSkill(full.slice(0, at));
+  if (skcur && skcur.ref === full.slice(0, at)) await skOpenFile("jobs/" + full.slice(at + 1) + ".md");
+}
+// The job references under `## Your job` of a prompt (the last part): each job's text starts with its reference line.
+const JOB_REF = /^[\w:./-]+#[\w-]+$/;
+function jobRefs(text) {
+  const at = (text || "").search(/^#{1,3} Your job\s*$/m);
+  return at < 0 ? [] : [...new Set(text.slice(at).split("\n").slice(1).map((l) => l.trim()).filter((l) => JOB_REF.test(l)))];
+}
 // --- jobs: read only, the jobs of the skills the agent has ticked. A click opens the job on the Skills tab. -----
 const skillJobs = (ref) => ((S.skill_items || []).find((k) => k.ref === ref && !k.hidden_by) || {}).jobs || [];
 
@@ -3100,9 +3155,19 @@ function kRow(k) {
   const tip = (k.hidden_by ? "Hidden by " + k.hidden_by + "\n" : "") + (k.description || k.ref);
   return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "", style: k.hidden_by ? "" : "cursor:pointer",
       onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
-    el("td", {class: "mono", text: k.name, title: tip}));
+    el("td", {class: "mono", title: tip}, k.name, ...skBadges(k)));
 }
 
+// The job count, the part 1 check state and "unused" of a skill (U6): from the state, no model call.
+const SKCHECK = {ok: ["st-ok", "✓ ok"], warnings: ["warn", "⚠ warnings"], errors: ["st-bad", "⛔ errors"]};
+function skBadges(k) {
+  if (k.hidden_by) return [];
+  const jobs = k.jobs || [], idle = jobs.filter((j) => !(j.used_by || []).length).length, out = [];
+  if (jobs.length) out.push(el("span", {class: "hint", text: " · " + jobs.length + (jobs.length === 1 ? " job" : " jobs") + (idle ? " (" + idle + " unused)" : "")}));
+  if (k.check) { const [cls, label] = SKCHECK[k.check.state]; out.push(el("span", {class: cls, style: "font-size:11px", title: "Script check: " + k.check.summary, text: " " + label})); }
+  if (!(k.used_by || []).length) out.push(el("span", {class: "hint", title: "No agent, step or built-in step uses this skill.", text: " · unused"}));
+  return out;
+}
 function markSel(tbody, name) {
   for (const tr of document.querySelectorAll(tbody + " tr[data-name]")) tr.classList.toggle("sel", tr.dataset.name === name);
 }
@@ -3130,6 +3195,7 @@ async function openSkill(ref, edit = false) {
   skfile = "SKILL.md";
   $("#sk-text").value = res.text;
   $("#sk-delete").classList.toggle("hidden", !res.editable);
+  skPaintMap(); skPaintProblems(res.skill_check); skReviewPaint(null);
   skMode(!edit);
   if (!$("#skdlg").open) $("#skdlg").showModal();
 }
@@ -3307,7 +3373,7 @@ $("#sk-md").addEventListener("click", (e) => {   // a link to a file of the skil
   if (a.dataset.file in skbuf && (skcur.writable || !isEditing($("#skdlg")))) skOpenFile(a.dataset.file);
 });
 function skMode(view) {
-  skShowMd = view;
+  skShowMd = view; skChecked = null; skSaveLabel();
   const why = !skcur.writable && !skcur.editable && S.problem ? "This file cannot be edited here: " + S.problem : "";
   setViewMode($("#skdlg"), view, why);
   $("#sk-text").readOnly = view;
@@ -3321,7 +3387,7 @@ function skMode(view) {
 }
 const skDirty = () => { if (!skcur) return false; skKeep(); return skdel.size > 0 || Object.values(skbuf).some((b) => b && b.text !== b.saved); };
 $("#sk-file").addEventListener("change", (e) => skOpenFile(e.target.value));
-$("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); });
+$("#sk-text").addEventListener("input", () => { skKeep(); skPaintCheck(); if (skChecked !== null && skChecked !== skDraft()) { skChecked = null; skSaveLabel(); } });
 async function skRename(from) {
   if (from === "SKILL.md") return;
   if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a rename rewrites the links in the saved files."; return; }
@@ -3365,6 +3431,89 @@ function skUnlink(name) {   // remove the links to `name` from every open text; 
     if (skfile === name) { skfile = "SKILL.md"; $("#sk-text").value = skbuf["SKILL.md"].text; }
   }
   skPaintFiles();
+}
+// ---- The skill map (U4): SKILL.md -> jobs, each with when, input, returns and who uses it; then the check result.
+function skPaintMap() {
+  const item = (S.skill_items || []).find((k) => k.ref === skcur.ref) || {};
+  const jobs = skcur.jobs || [], used = (j) => ((item.jobs || []).find((x) => x.name === j.name) || {}).used_by || [];
+  const users = item.used_by || [];
+  $("#sk-map-sum").textContent = "Skill map: SKILL.md and " + jobs.length + (jobs.length === 1 ? " job" : " jobs");
+  const open = (rel) => el("a", {href: "#", class: "mono", text: rel, onclick: (e) => { e.preventDefault(); if (skcur.writable || !isEditing($("#skdlg"))) skOpenFile(rel); }});
+  const kv = (k, v) => el("div", {}, el("span", {class: "hint", text: k + ": "}), el("span", {text: v || "(none)"}));
+  const usedBy = (list) => list.length ? kv("used by", list.join(", ")) : el("div", {class: "warn", style: "font-size:12px", text: "unused: no step and no built-in step picks it"});
+  $("#sk-tree").replaceChildren(
+    el("div", {}, open("SKILL.md"), el("span", {class: "hint", text: " · used by: " + (users.join(", ") || "no agent or step (unused)")})),
+    el("ul", {style: "margin:4px 0 0; padding-left:18px"}, ...(jobs.length ? jobs.map((j) => el("li", {"data-job": j.name, style: "margin-bottom:4px"},
+      open("jobs/" + j.name + ".md"), el("span", {class: "hint", text: " " + j.ref}), kv("when", j.when), kv("input", j.input), kv("returns", j.returns), usedBy(used(j))))
+      : [el("li", {class: "hint", text: "No jobs. A step gets only SKILL.md."})])));
+}
+function skPaintProblems(view) {   // part 1 of the check (mush/skillcheck.py): errors first, then warnings
+  if (!view) return;
+  const [cls, label] = SKCHECK[view.state];
+  $("#sk-check-sum").replaceChildren("Check: ", el("span", {class: cls, text: label}), view.state === "ok" ? "" : " (" + view.summary + ")");
+  $("#sk-problems").replaceChildren(...(view.problems.length ? view.problems.map((x) => el("li", {class: x.level === "error" ? "err" : ""},
+    el("b", {text: x.level + ": "}), el("span", {class: "mono", text: x.file + (x.line ? ":" + x.line : "") + " "}), x.message))
+    : [el("li", {class: "hint", text: "The script check finds no problem."})]));
+  if (view.state === "errors") $("#sk-checkres").open = true;
+}
+// Part 2: the agent review (the skill-check flow, one model call). It shows findings; it never edits the skill.
+let skReview = null;
+function skReviewPaint(job) {
+  const running = job && job.state === "running";
+  $("#sk-review").disabled = !!running; $("#sk-review-stop").classList.toggle("hidden", !running);
+  $("#sk-review-status").textContent = !job ? "" : running ? (job.phase || "Working") + "… " + job.seconds + "s"
+    : job.state === "done" ? "Agent review by " + job.model + " in " + job.seconds + "s. It changed nothing." : job.state === "failed" ? "" : "Cancelled.";
+  $("#sk-review-out").classList.toggle("hidden", !job || job.state !== "done");
+  if (job && job.state === "done") $("#sk-review-out").innerHTML = mdRender(job.text || "");
+  if (job && job.state === "failed") $("#sk-err").textContent = "Agent review: " + (job.error || "failed");
+}
+$("#sk-review").addEventListener("click", async () => {
+  if (skDirty() && !confirm("The review reads the saved files, not your changes. Continue?")) return;
+  const ref = skcur.ref, res = await api("POST", "/api/skill/review", {ref});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  skReview = res.id; skReviewPaint({state: "running", seconds: 0, phase: "Starting"});
+  const poll = async () => {
+    if (skReview !== res.id) return;
+    const job = await api("GET", "/api/adapt/" + res.id);
+    if (skReview !== res.id || !skcur || skcur.ref !== ref) return;
+    skReviewPaint(job);
+    if (job.state === "running") setTimeout(poll, 1500); else skReview = null;
+  };
+  setTimeout(poll, 1000);
+});
+$("#sk-review-stop").addEventListener("click", () => { if (skReview) api("DELETE", "/api/adapt/" + skReview); });
+// New job (U5): jobs/<name>.md from the job template and its line in SKILL.md; then the editor opens it.
+$("#sk-jnew").addEventListener("click", async () => {
+  if (skDirty()) { $("#sk-err").textContent = "Save or cancel the changes first: a new job also changes SKILL.md."; return; }
+  const name = (prompt("Job name (lowercase letters, digits and -), for example find-cause:") || "").trim();
+  if (!name) return;
+  const when = prompt("When does a step pick this job? It completes: \"use when ...\"", "") ;
+  if (when === null) return;
+  const returns = prompt("What does the job return? It completes: \"Returns ...\"", "");
+  if (returns === null) return;
+  const res = await api("POST", skUrl("SKILL.md", "/job"), {name, when, returns});
+  if (!res.ok) { $("#sk-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  await load();
+  await openSkill(skcur.ref, true); await skOpenFile(res.file);
+  banner("ok", "Made " + res.file + " from the job template and added its line to SKILL.md. Fill in the Goal, Steps, Stop and Report.");
+});
+// Save (U5): the script check runs on the draft first. Problems: they show, and a second click saves anyway.
+let skChecked = null;   // the draft that the person saw the problems of
+const skDraft = () => JSON.stringify([Object.entries(skbuf).filter(([, b]) => b && b.text !== b.saved).map(([n, b]) => [n, b.text]), [...skdel]]);
+function skSaveLabel(text) { $("#sk-save").textContent = text || "Save"; }
+async function skPreCheck() {
+  const draft = skDraft();
+  if (skChecked === draft) return true;   // seen: save anyway
+  const files = skcur.writable ? Object.fromEntries(Object.entries(skbuf).filter(([, b]) => b && b.text !== b.saved).map(([n, b]) => [n, b.text]))
+    : {"SKILL.md": skbuf["SKILL.md"].text};
+  const res = await api("POST", "/api/skill/check?ref=" + encodeURIComponent(skcur.ref), {files, deleted: skcur.writable ? [...skdel] : []});
+  if (!res.ok) return true;   // the check could not run: Save shows its own errors
+  skPaintProblems(res);
+  if (res.state === "ok") return true;
+  skChecked = draft; $("#sk-checkres").open = true; $("#sk-checkres").scrollIntoView({block: "nearest"});
+  skSaveLabel(res.state === "errors" ? "Save anyway" : "Save with warnings");
+  $("#sk-err").textContent = "The check finds " + res.summary + ". Fix them, or click \"" + $("#sk-save").textContent + "\".";
+  return false;
 }
 // ---- Add document: a new file, a copy of a workspace file, or a file from this computer; then link to it
 let skaText = null, skaTimer = null;
@@ -3585,6 +3734,8 @@ $("#sk-cancel").addEventListener("click", () => {
 guardClose($("#skdlg"), skDirty);
 $("#sk-save").addEventListener("click", async () => {
   skKeep();
+  if (!(await skPreCheck())) return;
+  skChecked = null; skSaveLabel();
   const text = skbuf["SKILL.md"].text;
   if (skcur.writable) {   // every changed file, SKILL.md first
     const saved = [];
@@ -3612,6 +3763,86 @@ $("#sk-save").addEventListener("click", async () => {
   kopen.project = true;
   await load();
   banner("ok", "Saved a project copy of " + k.ref + " as skills/" + res.name + "/. The original is unchanged. An agent can use it as " + res.ref + "." + (k.in_use ? " It replaces " + k.ref + " in [skills].use." : ""));
+});
+// ---- Compare (U10): the blind test of a skill change. Pick saved steps, run, read A and B with the scores, then
+// see which one is new, then keep or revert. /api/skill-compare (mush/skilltest.py).
+let cmp = {ref: null, job: null, timer: null, shown: false};
+const cmpBtn = (id, on) => $(id).classList.toggle("hidden", !on);
+$("#sk-compare").addEventListener("click", async () => {
+  if (skDirty()) { $("#sk-err").textContent = "Save the changes first: the test compares the saved files with git HEAD."; return; }
+  cmp = {ref: skcur.ref, job: null, timer: null, shown: false};
+  $("#cmp-title").textContent = "Compare: " + skcur.ref;
+  $("#cmp-err").textContent = ""; $("#cmp-status").textContent = "Loading the saved steps…"; $("#cmp-out").replaceChildren();
+  $("#cmp-pick").classList.remove("hidden"); for (const id of ["#cmp-reveal", "#cmp-keep", "#cmp-revert", "#cmp-stop"]) cmpBtn(id, false);
+  cmpBtn("#cmp-start", true); $("#cmp-start").disabled = true;
+  $("#cmp-model").replaceChildren(el("option", {value: "", text: "The model of each step"}), ...(S.models || []).map((m) => el("option", {value: m.name, text: m.name})));
+  $("#skcmp").showModal();
+  const res = await api("GET", "/api/skill-compare?ref=" + encodeURIComponent(cmp.ref));
+  if (!res.ok) { $("#cmp-status").textContent = ""; $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  $("#cmp-problem").textContent = res.problem || ""; $("#cmp-problem").classList.toggle("hidden", !res.problem);
+  const list = res.candidates || [];
+  $("#cmp-list").replaceChildren(...(list.length ? list.map((c) => el("label", {class: "inline", style: "display:block"},
+    el("input", {type: "checkbox", value: c.id}), " ", el("span", {class: "mono", text: c.id}),
+    el("span", {class: "hint", text: " · " + [c.node, c.job, c.model, (c.time || "").replace("T", " ").slice(0, 16), c.task].filter(Boolean).join(" · ")})))
+    : [el("div", {class: "hint", text: "No saved step of a past run used this skill."})]));
+  $("#cmp-list").onchange = (e) => {   // at most res.max ticks
+    if ($("#cmp-list").querySelectorAll("input:checked").length > res.max) { e.target.checked = false; $("#cmp-err").textContent = "At most " + res.max + " steps."; }
+  };
+  $("#cmp-status").textContent = list.length + " saved step(s).";
+  $("#cmp-start").disabled = !list.length || !!res.problem;
+});
+function cmpStop() { clearTimeout(cmp.timer); cmp.timer = null; }
+$("#cmp-start").addEventListener("click", async () => {
+  const runs = [...$("#cmp-list").querySelectorAll("input:checked")].map((x) => x.value);
+  $("#cmp-err").textContent = "";
+  const res = await api("POST", "/api/skill-compare", {ref: cmp.ref, runs, model: $("#cmp-model").value || null});
+  if (!res.ok) { $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  cmp.job = res.id; cmpBtn("#cmp-start", false); cmpBtn("#cmp-stop", true); $("#cmp-pick").classList.add("hidden");
+  $("#cmp-out").replaceChildren(el("div", {class: "hint", text: "Plan:"}), el("ul", {}, ...(res.plan || []).map((l) => el("li", {text: l}))));
+  const poll = async () => {
+    const id = cmp.job, job = await api("GET", "/api/skill-compare/" + id);
+    if (id !== cmp.job) return;
+    if (job.state === "running") { $("#cmp-status").textContent = (job.phase || "Working") + "… " + job.seconds + "s"; cmp.timer = setTimeout(poll, 1500); return; }
+    cmpStop(); cmpBtn("#cmp-stop", false);
+    if (job.state !== "done") { $("#cmp-status").textContent = ""; $("#cmp-err").textContent = job.error || "The test was " + job.state + "."; return; }
+    cmp.result = job; cmpPaint();
+  };
+  cmp.timer = setTimeout(poll, 1000);
+});
+$("#cmp-stop").addEventListener("click", () => { if (cmp.job) api("DELETE", "/api/adapt/" + cmp.job); });
+function cmpPaint() {   // A and B side by side, the scores and the judge text; which one is new only after "Show"
+  const job = cmp.result, rec = job.record, sum = rec.summary;
+  $("#cmp-status").textContent = "Done in " + job.seconds + "s. Judge: " + rec.judge + ". Saved to " + job.file + "." + (job.decision !== "undecided" ? " Decision: " + job.decision + "." : "");
+  const out = (text) => { const b = el("div", {class: "md", style: "max-height:320px; overflow:auto"}); b.innerHTML = mdRender(text || ""); return b; };
+  const who = (r, label) => cmp.shown ? " (" + r.labels[label] + ")" : "";
+  $("#cmp-out").replaceChildren(...rec.inputs.map((r) => el("details", {class: "pv", open: true},
+    el("summary", {text: r.id + " · " + r.model + " · winner: " + (r.winner || "unknown") + (r.winner && r.winner !== "TIE" ? who(r, r.winner) : "")}),
+    el("div", {style: "display:grid; grid-template-columns:1fr 1fr; gap:10px"}, ...["A", "B"].map((label) => el("div", {},
+      el("b", {text: label + who(r, label) + " · score " + ((r.totals || {})[label] ?? "?") + " (" + ((r.scores || {})[label] || []).join(", ") + ")"}), out((r.outputs || {})[label])))),
+    el("details", {}, el("summary", {class: "hint", text: "Judge text"}), out(r.judge_text)))),
+    ...(cmp.shown ? [el("div", {style: "margin-top:8px"}, el("b", {text: "The new version: " + sum.new_wins + " win(s), " + sum.old_wins + " loss(es), " + sum.ties + " tie(s). Score " + sum.new_total + " (new) vs " + sum.old_total + " (old)."}))] : []));
+  const open = job.decision === "undecided";
+  cmpBtn("#cmp-reveal", !cmp.shown); cmpBtn("#cmp-keep", cmp.shown && open); cmpBtn("#cmp-revert", cmp.shown && open);
+}
+$("#cmp-reveal").addEventListener("click", () => { cmp.shown = true; cmpPaint(); });
+async function cmpDecide(decision) {
+  const body = {decision};
+  if (decision === "revert") {
+    if (!confirm("Revert runs this command:\n\n" + cmp.result.revert + "\n\nIt puts back the files of the skill that git tracks, as they are at HEAD. Your changes to them are lost, and this cannot be undone. A new file stays. Run it?")) return;
+    body.confirm = true;
+  }
+  const res = await api("POST", "/api/skill-compare/" + cmp.job + "/decision", body);
+  if (!res.ok) { $("#cmp-err").textContent = (res.errors || []).map(message).join("; "); return; }
+  cmp.result.decision = res.decision; cmpPaint();
+  banner("ok", decision === "revert" ? "Reverted " + cmp.ref + " to git HEAD." : "Kept the change to " + cmp.ref + ". The decision is in " + cmp.result.file + ".");
+  if (decision === "revert") { await load(); if ($("#skdlg").open && skcur && skcur.ref === cmp.ref) await openSkill(cmp.ref); }
+}
+$("#cmp-keep").addEventListener("click", () => cmpDecide("keep"));
+$("#cmp-revert").addEventListener("click", () => cmpDecide("revert"));
+$("#cmp-close").addEventListener("click", () => {
+  if (cmp.timer && !confirm("The test is running. Close and cancel it?")) return;
+  if (cmp.timer) { api("DELETE", "/api/adapt/" + cmp.job); cmpStop(); }
+  $("#skcmp").close();
 });
 $("#sk-delete").addEventListener("click", async () => {
   if (!confirm("Delete the folder of skill '" + skcur.ref + "'? This cannot be undone.")) return;
@@ -4801,10 +5032,12 @@ function renderPalette() {
     d.append(el("summary", {class: "palh", text: t + " (" + items.length + ")"}), ...items);
     pal.append(d);
   };
-  // One blank Agent: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
-  const blank = item("Agent", {kind: "agent", name: "agent"});
+  // One blank Step: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
+  const blank = item("Step", {kind: "agent", name: "agent"});
   blank.querySelector("small").textContent = "Blank: set it up on the node";
   group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
+  // The agents of [agents.*]: dragging one makes a step that uses it.
+  group("Agents", (S.agents || []).map((a) => { const d = item(a.name, {kind: "agent", name: a.name}); d.querySelector("small").textContent = "A step that uses this agent"; return d; }));
   // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
@@ -5153,12 +5386,13 @@ function drawFlow() {
     if (k === "agent") {
       // An icon tile on the left (pencil: writes, eye: reads, star: text only), the agent name, and one line under it.
       const tk = n.tools || toolsOf(n.agent), tip = sv("title", {});
-      tip.textContent = n.id + (n.agent !== "agent" ? " · preset " + n.agent : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
+      tip.textContent = n.id + (n.agent !== "agent" ? " · uses agent " + n.agent : "") + (tk ? " · " + TOOL_TIP[tk] : " · text only");
       const tile = sv("g", {class: "ntile", transform: `translate(${n.x + 8},${n.y + 8})`}, tip, sv("rect", {width: 24, height: 24, rx: 6}));
       if (tk) tile.append(toolIcon(tk, 6.5, 6.5));
       else { const st = sv("text", {x: 12, y: 16.5, "text-anchor": "middle", class: "tglyph"}); st.textContent = "✦"; tile.append(st); }
       g.append(tile);
       const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.id, 13); g.append(nmt);   // the id is the name
+      if (n.agent && n.agent !== "agent") { const ua = sv("text", {x: n.x + 4, y: n.y - 5, class: "sub"}); ua.textContent = trim("uses agent: " + n.agent, 26); g.append(ua); }
       if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
         const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
         if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
@@ -5367,7 +5601,7 @@ document.addEventListener("keydown", (e) => {
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
-const KIND_NAME = {start: "Start", agent: "Agent", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
+const KIND_NAME = {start: "Start", agent: "Step", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
 const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
 const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
 const FLOW_HINT = {
@@ -6747,6 +6981,9 @@ function renderStep() {
     ...(s.output && s.kind !== "tool" && skippedList(s.output) ? [(() => { const list = skippedList(s.output);
       return el("div", {class: "act-skipped"}, el("strong", {text: "Skipped steps of the job"}),
         list.length ? el("ul", {}, ...list.map((x) => el("li", {text: x}))) : el("span", {class: "hint", text: ": none"})); })()] : []),
+    ...(s.kind === "prompt" && jobRefs(s.output).length ? [el("div", {class: "act-kv"}, el("span", {text: "Job"}), el("span", {},
+      ...jobRefs(s.output).flatMap((r, i) => [i ? " · " : "", el("a", {href: "#skills", class: "mono", text: r, title: "Open the job on the Skills tab",
+        onclick: (e) => { e.preventDefault(); openJob(r); }})])))] : []),
     ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
       s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
     el("div", {class: "row", style: "margin-top:12px"},
@@ -6762,6 +6999,13 @@ function actResult(s) {
   if (!actMd[actMdKey(s)]) return el("pre", {text: s.output});
   const box = el("div", {class: "md"});
   box.innerHTML = mdRender(s.output);
+  if (s.kind === "prompt") {   // the reference line of a job under "## Your job" opens it on the Skills tab
+    const refs = new Set(jobRefs(s.output));
+    for (const p of box.querySelectorAll("p")) if (refs.has(p.textContent.trim())) {
+      const r = p.textContent.trim();
+      p.replaceChildren(el("a", {href: "#skills", class: "mono", text: r, title: "Open the job on the Skills tab", onclick: (e) => { e.preventDefault(); openJob(r); }}));
+    }
+  }
   return box;
 }
 function actShowBar(s) {

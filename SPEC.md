@@ -393,9 +393,9 @@ Set `timeout` (seconds) and `tool_cap` (tool calls) on an `[agents.<name>]` tabl
 
 A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
 
-### Agents (the agent node)
+### Agents (the step)
 
-An agent is a node in a flow: a container that holds everything about one step (plan: `plans/agent-containers.md`). There are no presets: a new Agent node starts empty, with safe defaults (the workspace default model, read only, no skills, reply style to agents, no type). Reuse is Duplicate node, or copy and paste.
+A step is a node in a flow that calls an agent: a container that holds everything about one step (plan: `plans/agent-containers.md`). The UI calls this node kind "Step"; "Agent" is only the container in `[agents.*]`, and a step card shows "uses agent: <name>". The toml key stays `agent = "..."`. There are no presets: a new Step starts empty, with safe defaults (the workspace default model, read only, no skills, reply style to agents, no type). Reuse is Duplicate node, or copy and paste.
 
 | Node key | Meaning |
 |---|---|
@@ -416,9 +416,9 @@ The prompt is built in this order: the type's contract, the input sections, the 
 
 ### System flows
 
-`note`, `triage`, `digest` and `learn` are built-in flows (`mush/flows/builtin/<name>.toml`), customizable like build and fix: a fetch node (GitHub merged PR comments, task sources, agent sessions), the agent node, Approve, and a save node (`memory`: notes, tasks, memory log). Their commands (`mush note`, `mush next`, `mush sessions`, `mush learn`) fetch the data in code and take the agent's type, task, role, skills, jobs, model and style from the flow. The memory log (`.mush/memory/<kind>.jsonl`) keeps one summary line per saved result.
+`note`, `triage`, `digest` and `learn` are built-in flows (`mush/flows/builtin/<name>.toml`), customizable like build and fix: a fetch node (GitHub merged PR comments, task sources, agent sessions), the step, Approve, and a save node (`memory`: notes, tasks, memory log). Their commands (`mush note`, `mush next`, `mush sessions`, `mush learn`) fetch the data in code and take the agent's type, task, role, skills, jobs, model and style from the flow. The memory log (`.mush/memory/<kind>.jsonl`) keeps one summary line per saved result.
 
-`skill-check` is the fifth system flow (see Skills, The skill check): a script node (`skills`: skill files, script check), the agent node (type `skill-check`, job `skill#check`) and Approve. It has no save node: the person reads the findings and changes the skill. `mush skills check --review` runs it.
+`skill-check` is the fifth system flow (see Skills, The skill check): a script node (`skills`: skill files, script check), the step (type `skill-check`, job `skill#check`) and Approve. It has no save node: the person reads the findings and changes the skill. `mush skills check --review` runs it.
 
 ### Memory
 
@@ -561,11 +561,11 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
 
 2. **The agent review:** one call with the job `skill#check`, in the system flow `skill-check`. It gets the skill files and the script result. It returns findings with a suggested change, or none. It never edits the skill.
 
-`mush skills check <ref>` runs part 1; `--review` adds part 2. `mush doctor` runs part 1 for each skill that `mush.toml` names (`[skills].use`, the `skills` of each agent and of each flow step): an error fails, warnings are listed. Every built-in skill passes part 1 with no problem (a test checks it).
+`mush skills check <ref>` runs part 1; `--review` adds part 2. In `mush ui`, the Skills tab shows each skill as a map: `SKILL.md`, then each job with its `when`, `input`, `returns` and the agents and steps that use it (a skill or job that nothing uses is marked unused; an agent never picks a job, a step or a built-in step does). The list shows the job count and the part 1 state of each skill. Save runs part 1 on the draft first; with problems, a second click saves anyway. "Run agent review" runs part 2. "New job" makes `jobs/<name>.md` from the job template and adds its line to `SKILL.md`. A job reference in a prompt of the run view opens the job. `mush doctor` runs part 1 for each skill that `mush.toml` names (`[skills].use`, the `skills` of each agent and of each flow step): an error fails, warnings are listed. Every built-in skill passes part 1 with no problem (a test checks it).
 
 - The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security, compare) and `skill` (from-source, check). An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
 
-**The blind test.** A skill change must make the output better, not only different. The test runs only on request, because it costs model calls: `mush skills compare <ref>`, or Compare in the skill editor (`/api/skill-compare`).
+**The blind test.** A skill change must make the output better, not only different. The test runs only on request, because it costs model calls: `mush skills compare <ref>`, or Compare in the skill editor (`/api/skill-compare`): the person ticks saved steps, reads A and B side by side with the scores and the judge text, then "Show which one is new", then Keep or Revert (a confirm dialog shows the exact git command first).
 
 1. **Inputs.** 1-5 saved steps of past runs that used the skill: their prompt names the skill in its skills line or a job of it under `## Your job` (`.mush/runs/<id>/steps.jsonl`). `--runs <run-id>/<step>,...` picks them; without it, the newest 5. No new task is invented.
 2. **Versions.** The old version is the skill folder at git `HEAD`; the new one is the working tree. A skill that is not in git (a global skill, often), has no file at `HEAD` or has no change stops the test with a message.
@@ -648,7 +648,7 @@ The agents and models that the example names (`check`, `check-judge`) are set in
 | Kind | Key | What it does |
 |---|---|---|
 | Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll <flow>`. |
-| Agent | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
+| Step | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
 | If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
 | Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
 | Approve | `approve = true` | The person approves the plan: the plan, the checks that are missing, the group and the areas are shown. `--yes` approves, except a "not checked" job or a high finding. |
@@ -656,7 +656,7 @@ The agents and models that the example names (`check`, `check-judge`) are set in
 | Connect | `connect = "<service>"` | A service: `trello`, `slack`, `notion`, `github`, `docker`. Keys: `access` (`"read"` or `"write"`), `read` and `write` (the items the node uses), `target`. At run, only the Trello card and GitHub work, each after a yes; mush never posts to Slack or Notion on its own. |
 | End | `end = true` | Ends the run. `outcome` is `"done"` (default), `"failed"` or `"person"` (needs a person: the run waits). |
 
-Keys of an Agent node:
+Keys of a Step:
 
 - `model`: one model name (solo), `"winner"` (a write agent), or a list of 2 to 8 names (a council: one call per name; a name may repeat). With no `model`, the default `model` of the agent applies (see Agents).
 - `jobs`: one job per member, in the order of `model`; `""` is no job. With one model, a list of one job. A job is a job reference, `skill#job` or a short `job`, of the skills of the step (see Skills). With a pool of the agent and no `model` list, the members are drawn from the pool, rotated by run id.
@@ -672,7 +672,7 @@ Keys of an Agent node:
 Rules of the graph:
 
 - Exactly one Start node. At least one End node. Every other node is reachable from Start. A node that nothing leads to is an error: "not connected".
-- Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or Agent node run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
+- Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or a Step run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
 - An If node has exactly one yes arrow and one no arrow. A radio Ask has one arrow per option, each with `when = "<option>"`. A check or text Ask has exactly one arrow, with no `when`.
 - The If tests are `group` (`NC`, `C`), `gate` (`passed`, `failed`), `review` (`LGTM`, `findings`), `risky` (`yes`, `no`) with `==` or `!=`, and `diff_lines`, `diff_files` with `>`, `<` or `==` and a whole number. The tests, the services and the triggers are tables in `mush/flows/conditions.py`; the engine and the UI read the same tables.
 - Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). See Hooks.

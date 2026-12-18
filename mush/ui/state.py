@@ -118,6 +118,17 @@ def state(path: Path) -> dict[str, Any]:
                           **{f'{t}:pr': prompts.type_skills(t, None, True) for t in ('review',)}}
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
+    # the skill map (U4, U6): the part 1 check of each skill, and who uses each skill and job
+    from mush.ui.skills import check_view, skill_dir, skill_usage
+    usage = skill_usage(parsed.data, [(f["name"], f["spec"]) for f in out["flows"]], path.parent)
+    for item in out["skill_items"]:
+        folder = None if item.get("hidden_by") else skill_dir(item["ref"], path.parent)[0]
+        view = check_view(folder) if folder is not None else None
+        item["check"] = {"state": view["state"], "summary": view["summary"]} if view else None
+        used = usage.get(item["ref"], {"users": [], "jobs": {}})
+        item["used_by"] = used["users"]
+        for job in item["jobs"]:
+            job["used_by"] = used["jobs"].get(job["name"], [])
     return out
 
 
