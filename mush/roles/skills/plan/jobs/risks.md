@@ -21,7 +21,7 @@ Make the risks of a change visible before anyone builds it (a pre-mortem with FM
    - security: new inputs, network exposure, permissions;
    - people and process: which area leads must change what, and what they do not know yet.
 3. **Look upstream** when you can search the web: known issues, breaking changes and migration guides for the exact versions. Cite the URL. Done when each upstream claim has a URL, or the step is in `Skipped:` with the reason (for example: no web access).
-4. **Name the evidence.** Each risk names a `path:line`, a note path or a URL. Without evidence, label it `ASSUMPTION` and give the cheapest way to confirm or rule it out. Where you can predict it, name the error that a user or a log would show. Done when each risk has evidence or the label.
+4. **Name the evidence.** Each risk names a `path:line`, a note path or a URL. Without evidence, label it `ASSUMPTION` and give the cheapest way to confirm or rule it out. Where you can predict it, name the error that a user or a log would show. For a new failure path, also name the error class, the handler that catches it (or "none") and what the user then sees; a path with no handler is a risk of its own. Done when each risk has evidence or the label.
 5. **Score and rank.** Give each risk severity 1-5 (5: data loss, outage, wrong results in production), likelihood 1-5 and detection 1-5 (5: nothing notices before users do). Rank by severity, then likelihood. An unknown is never low risk. Done when the table is sorted by severity, then likelihood.
 6. **Find the spikes.** For the top unknowns, write the smallest experiment that settles each one before building, with the result that means go and the result that means stop. Done when each top unknown has a spike.
 
@@ -36,7 +36,7 @@ The output format of your role, when the input gives one, wins. Otherwise:
 ```
 ## Contract
 ## Risks
-ID | Category | Failure story | Symptom or error | S | L | D | Evidence | Mitigation | Check that would catch it
+ID | Category | Failure story | Symptom or error | Handler | User sees | S | L | D | Evidence | Mitigation | Check that would catch it
 ## Spikes
 ## Not checked
 Skipped: none

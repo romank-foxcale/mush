@@ -1,0 +1,31 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Target, code, tests, docs", "detail": "The target (module, feature, project or list of gaps), its code and tests, and the existing docs."},
+    {"id": "d1", "kind": "decision", "label": "Docs exist already?", "detail": "When the target already has docs that cover it, this is the update job."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Use docs#update", "detail": "The target already has docs. Write nothing new; report that docs#update is the job."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Name target + readers"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Read the whole surface"},
+    {"id": "d3", "kind": "decision", "step": 3, "label": "More than 5 pages?"},
+    {"id": "x1", "kind": "step", "side": true, "label": "Ask the person first", "detail": "Show the page plan with each mode and title. Continue with the pages the person approves."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Order the concepts"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Write, reference first"},
+    {"id": "d6", "kind": "decision", "step": 6, "label": "Examples run?"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Link every page"},
+    {"id": "e1", "kind": "end", "label": "Report: pages + examples", "detail": "The pages with their modes, the concept homes, the examples run, the links, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "d1"],
+    ["d1", "e2", "yes"],
+    ["d1", "s1", "no"],
+    ["s1", "s2"],
+    ["s2", "d3"],
+    ["d3", "x1", "yes"],
+    ["d3", "s4", "no"],
+    ["x1", "s4"],
+    ["s4", "s5"],
+    ["s5", "d6"],
+    ["d6", "s5", "no: fix"],
+    ["d6", "s7", "yes / untested"],
+    ["s7", "e1"]
+  ]
+}

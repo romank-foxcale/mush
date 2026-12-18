@@ -1,0 +1,17 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Scope + suite + code"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Set scope and budget"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Shortlist by pattern"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Knock out functions"},
+    {"id": "d1", "kind": "decision", "step": 4, "label": "Passes the value bar?"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Fill the card + verdict"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Group into batches"},
+    {"id": "e1", "kind": "end", "label": "Report: batches to approve", "detail": "Read-only. Each batch with its cards and the test and production lines it removes, the retained tests, the cards not ready, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "d1"],
+    ["d1", "s6", "yes: retain"], ["d1", "s5", "no"],
+    ["s5", "s6"], ["s6", "e1"]
+  ]
+}

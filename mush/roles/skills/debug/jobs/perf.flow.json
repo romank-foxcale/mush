@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Slow path + target + workload"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "State target and workload"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Measure the baseline"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Find the limiter"},
+    {"id": "d0", "kind": "decision", "label": "Limiter in the code?", "detail": "The network, the disk, an outside service or a physical limit cannot be changed here: report it with the arithmetic."},
+    {"id": "f0", "kind": "fail", "side": true, "label": "Out of reach: report limit", "detail": "The limiter and the arithmetic that shows the target cannot be met in this code."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Pick a mantra, cheapest first"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "One change, then measure"},
+    {"id": "d1", "kind": "decision", "label": "Gain > range, tests pass?", "detail": "Keep the change only then. Otherwise revert it in full."},
+    {"id": "d2", "kind": "decision", "step": 6, "label": "Target met?"},
+    {"id": "e1", "kind": "end", "label": "Report: before -> after", "detail": "Baseline and new median with run count and range, the limiter, each change with its mantra, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No change worth its cost", "detail": "Report the numbers reached and the best idea left."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "d0"], ["d0", "s4", "yes"], ["d0", "f0", "no"],
+    ["s4", "s5"], ["s5", "d1"], ["d1", "d2", "yes: keep"], ["d1", "s4", "no: revert"],
+    ["d2", "e1", "yes"], ["d2", "s3", "no: next limiter"], ["d2", "f1", "nothing left"]
+  ]
+}

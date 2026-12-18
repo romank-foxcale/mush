@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Topic + the person's aim"},
+    {"id": "d0", "kind": "decision", "step": 1, "label": "Purpose known?"},
+    {"id": "a1", "kind": "step", "side": true, "label": "Ask one question", "detail": "Ask what the person will do with it and wait. When you cannot ask, state the purpose you assume."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Gather cited facts"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Smallest complete answer"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Diagram, one part a step"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Detail the purpose needs"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Threads to follow"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "One check question"},
+    {"id": "e1", "kind": "end", "label": "The explanation itself", "detail": "Smallest answer, step-by-step diagram, detail, threads, check question with its answer, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "d0"], ["d0", "s2", "yes"], ["d0", "a1", "no"], ["a1", "s2"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "e1"]
+  ]
+}

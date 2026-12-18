@@ -2,20 +2,20 @@
   "nodes": [
     {"id": "in", "kind": "input", "label": "Task, plan, handoff, diff", "detail": "The task, the plan, the handoff note and the diff."},
     {"id": "s1", "kind": "step", "step": 1, "label": "List the requirements"},
-    {"id": "s2", "kind": "step", "step": 2, "label": "Trace each requirement"},
-    {"id": "s3", "kind": "step", "step": 3, "label": "Check each plan step"},
-    {"id": "s4", "kind": "step", "step": 4, "label": "Check the handoff note"},
-    {"id": "d1", "kind": "decision", "label": "Meets the task?"},
-    {"id": "e1", "kind": "end", "label": "Report: findings + fixes", "detail": "One block per finding: path:line, what is wrong, the quoted task text or plan step, the evidence and a one-line fix, then the Skipped: list."},
-    {"id": "e2", "kind": "end", "side": true, "label": "Report: None", "detail": "The change meets the task: write None, then the Skipped: list."}
+    {"id": "s2", "kind": "step", "step": 2, "label": "Add the plan steps"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Trace + give a status", "detail": "DONE, PARTIAL, NOT DONE, CHANGED or UNVERIFIABLE."},
+    {"id": "d1", "kind": "decision", "label": "Partial or not done?"},
+    {"id": "x4", "kind": "step", "step": 4, "side": true, "label": "Give the likely reason", "detail": "Scope cut, stopped halfway, misread, blocked or forgotten, with evidence."},
+    {"id": "s5", "kind": "step", "step": 5, "label": "List scope creep"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Check the handoff note"},
+    {"id": "d2", "kind": "decision", "label": "Meets the task?"},
+    {"id": "e1", "kind": "end", "label": "Report: findings + statuses", "detail": "Findings by kind (missing, wrong implementation, scope creep) with the quoted task text and the reason, then the item statuses, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: None + statuses", "detail": "Every item is DONE or CHANGED: write None, the item statuses, then the Skipped: list."}
   ],
   "edges": [
-    ["in", "s1"],
-    ["s1", "s2"],
-    ["s2", "s3"],
-    ["s3", "s4"],
-    ["s4", "d1"],
-    ["d1", "e1", "no"],
-    ["d1", "e2", "yes"]
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "d1"],
+    ["d1", "x4", "yes"], ["d1", "s5", "no"], ["x4", "s5"],
+    ["s5", "s6"], ["s6", "d2"],
+    ["d2", "e1", "no"], ["d2", "e2", "yes"]
   ]
 }

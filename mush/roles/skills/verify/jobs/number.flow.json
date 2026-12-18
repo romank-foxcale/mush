@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Claim + script + sides"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Write the claim first"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Why not double? Limiter"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Tuned like production?"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Did it break a limit?"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Did it error?"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Reproduces: 5+ alternating"},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Matters end to end?"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Did the work happen?"},
+    {"id": "d1", "kind": "decision", "step": 9, "label": "Gap > range, limiter known?"},
+    {"id": "e1", "kind": "end", "label": "Faster or slower", "detail": "The number with unit, run count, range and limiter, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "label": "No measurable difference", "detail": "The gap is inside the run-to-run range."},
+    {"id": "e3", "kind": "end", "side": true, "label": "Inconclusive: name the gap", "detail": "No limiter, an untuned side, no error count, no proof that the work ran, or not run."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "s7"], ["s7", "s8"], ["s8", "d1"],
+    ["d1", "e1", "yes"], ["d1", "e2", "gap inside range"], ["d1", "e3", "cannot tell"]
+  ]
+}

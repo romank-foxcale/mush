@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Checkpoint or run trail"},
+    {"id": "d0", "kind": "decision", "step": 1, "label": "Trail found?"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check the drift"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Apply decisions, reversals"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Diff done vs pending"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Check inherited claims"},
+    {"id": "d1", "kind": "decision", "label": "A claim is wrong?", "detail": "Report it before any work: the plan may need to change."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Give the first action"},
+    {"id": "e1", "kind": "end", "label": "Resume point + first action", "detail": "Drift, binding decisions, claims checked, done vs pending, first action, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Report the wrong claim", "detail": "Name what is true now. The plan may need to change before work starts."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No trail: use catchup", "detail": "Say so in one line and rebuild the state with explain#catchup."}
+  ],
+  "edges": [
+    ["in", "d0"], ["d0", "s2", "yes"], ["d0", "f1", "no"],
+    ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "d1"],
+    ["d1", "e2", "yes"], ["d1", "s6", "no"], ["s6", "e1"]
+  ]
+}

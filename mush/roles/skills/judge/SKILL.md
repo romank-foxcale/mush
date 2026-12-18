@@ -38,3 +38,5 @@ The input names your job under `## Your job`, with its text. Do that job first a
 - findings: use when you verify the findings of several reviews of a change or a pull request. Returns the confirmed findings, the refuted ones and the lessons.
 - security: use when you merge several security reviews of one diff. Returns the confirmed findings with their severity, and the refuted ones.
 - compare: use when you score two outputs of one step against the fixed rubric of a skill's blind test. Returns the better output or a tie, and the scores of each output.
+
+Methods adapted from cursor/plugins pstack (interrogate, poteto-mode eval playbook), MIT License.

@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Question + git history"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Fix the target"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the adding commit"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Read each later change"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Read PRs and notes"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Record vs inference"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Name the gaps"},
+    {"id": "d1", "kind": "decision", "label": "Any record found?", "detail": "No history or a squashed import leaves no record."},
+    {"id": "e1", "kind": "end", "label": "Cited reasons + gaps", "detail": "The answer, the record, the marked inferences and what the record does not answer, then the Skipped: list."},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No record: inferences only", "detail": "Say in the first line that the record is empty, and give only marked inferences."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "d1"],
+    ["d1", "e1", "yes"], ["d1", "f1", "no"]
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Code to reshape + reason", "detail": "The code or module to reshape, the reason, its tests and its callers."},
+    {"id": "d1", "kind": "decision", "step": 1, "label": "Pin catches a break?"},
+    {"id": "f1", "kind": "fail", "side": true, "label": "No pin: stop", "detail": "No pin is possible. Report what would pin the behaviour. A type check or a lint is not a pin."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Name the target shape"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Subtract first, own commit"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Small steps, pin green"},
+    {"id": "d5", "kind": "decision", "step": 5, "label": "Same behaviour?"},
+    {"id": "d6", "kind": "decision", "step": 6, "label": "Reader load dropped?"},
+    {"id": "f2", "kind": "fail", "side": true, "label": "Undone: no gain", "detail": "The reshape did not lower the reader load. Undo it and report the numbers."},
+    {"id": "s7", "kind": "step", "step": 7, "label": "Order the commits"},
+    {"id": "e1", "kind": "end", "label": "Report: shape, pin, proof", "detail": "The shape before and after, the pin, the proof, the reader load, the callers migrated, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "d1"],
+    ["d1", "f1", "no"],
+    ["d1", "s2", "yes"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "d5"],
+    ["d5", "s4", "no: fix the step"],
+    ["d5", "d6", "yes"],
+    ["d6", "f2", "no"],
+    ["d6", "s7", "yes"],
+    ["s7", "e1"]
+  ]
+}

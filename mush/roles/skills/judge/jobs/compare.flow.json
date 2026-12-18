@@ -2,18 +2,15 @@
   "nodes": [
     {"id": "in", "kind": "input", "label": "Input, returns, outputs A + B", "detail": "The step's input, what its job returns, and two outputs with neutral labels."},
     {"id": "s1", "kind": "step", "step": 1, "label": "Know a good output"},
-    {"id": "s2", "kind": "step", "step": 2, "label": "Score both on 5 questions"},
-    {"id": "s3", "kind": "step", "step": 3, "label": "Give a reason per low score"},
-    {"id": "d1", "kind": "decision", "step": 4, "label": "Totals equal?", "detail": "Pick the output with the higher total; equal totals are a tie."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Score A then B"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Score again: B then A"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Give a reason per low score"},
+    {"id": "d1", "kind": "decision", "step": 5, "label": "Both passes agree?", "detail": "Both passes pick the same output: that is the winner. Different picks or equal totals: a tie."},
     {"id": "e1", "kind": "end", "label": "Report: winner + scores", "detail": "The verdict line, the two score lines, then one reason line per score that is not 2, then the Skipped: list."},
-    {"id": "e2", "kind": "end", "side": true, "label": "Report: tie + scores", "detail": "WINNER: TIE, the two score lines and the reasons, then the Skipped: list."}
+    {"id": "e2", "kind": "end", "side": true, "label": "Report: tie + scores", "detail": "WINNER: TIE, the two score lines, the reasons and the Order line, then the Skipped: list."}
   ],
   "edges": [
-    ["in", "s1"],
-    ["s1", "s2"],
-    ["s2", "s3"],
-    ["s3", "d1"],
-    ["d1", "e1", "no: pick higher"],
-    ["d1", "e2", "yes"]
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "d1"],
+    ["d1", "e1", "yes"], ["d1", "e2", "no"]
   ]
 }

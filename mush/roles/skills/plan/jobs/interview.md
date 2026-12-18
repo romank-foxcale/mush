@@ -14,7 +14,7 @@ Reach a shared understanding with the person before anyone writes code. A wrong 
 2. **Split facts from decisions.** A fact is in the code, the notes, the risk register or the earlier answers: read it. A decision belongs to the person: a behaviour the task leaves open, a trade-off, or a fact outside the code (a production value, a deadline, who uses it). Done when no question in your list has an answer in the code or in the answers so far.
 3. **Find the frontier.** The frontier is every open decision whose prerequisites are settled. Done when each decision on the frontier has all its prerequisites settled, and no two questions in it depend on each other.
 4. **Ask the whole frontier in one round.** Ask no more and no fewer questions than the frontier holds. Give your recommended answer with each question. Word each question so that "yes" accepts the recommendation. Done when each question has one recommended answer.
-5. **After each round, compute the frontier again.** A settled decision unblocks the questions that depend on it. When an answer changes an earlier decision, open that branch again. Done when every answer is placed in the tree.
+5. **After each round, compute the frontier again.** A settled decision unblocks the questions that depend on it. When an answer changes an earlier decision, open that branch again. When an answer settles what a term means and the repo has a glossary file, give the entry in the shape of `design#domain`, so the next session uses the same word. Done when every answer is placed in the tree.
 
 ## Stop
 

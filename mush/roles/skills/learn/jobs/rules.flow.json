@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Accepted comments + rules"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "Match existing rules"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find candidates (2+)"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Pick area and route"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Drop what is not a rule"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Write the lessons"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Flag stale, conflicting"},
+    {"id": "d1", "kind": "decision", "step": 7, "label": "Candidate survives?", "detail": "Its own comments count as violations, and correct code passes it."},
+    {"id": "n1", "kind": "step", "side": true, "label": "Narrow or drop it"},
+    {"id": "e1", "kind": "end", "label": "Matches, candidates, flags", "detail": "Matches, candidates with route, lessons, STALE and CONFLICT flags, then the Skipped: list. The person decides on each."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "d1"],
+    ["d1", "e1", "yes"], ["d1", "n1", "no"], ["n1", "d1", "again"]
+  ]
+}

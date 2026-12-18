@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Diff, commits, docs"},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List changed public items"},
+    {"id": "d1", "kind": "decision", "label": "Public surface changed?", "detail": "A command, flag, option, environment variable, endpoint, exported function, config key or user-edited file."},
+    {"id": "e2", "kind": "end", "side": true, "label": "Docs: no public change", "detail": "The change touched no public surface. Edit nothing."},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Find the docs"},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Build the coverage map"},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Search for drift"},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Sort: fact or judgment"},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Apply factual fixes"},
+    {"id": "d7", "kind": "decision", "step": 7, "label": "Examples run?"},
+    {"id": "s8", "kind": "step", "step": 8, "label": "Check across docs"},
+    {"id": "s9", "kind": "step", "step": 9, "label": "Gaps + asks to report"},
+    {"id": "e1", "kind": "end", "label": "Report: fixes, map, asks", "detail": "The fixes made, the coverage map, the gaps, the drift and the questions, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"],
+    ["s1", "d1"],
+    ["d1", "e2", "no"],
+    ["d1", "s2", "yes"],
+    ["s2", "s3"],
+    ["s3", "s4"],
+    ["s4", "s5"],
+    ["s5", "s6"],
+    ["s6", "d7"],
+    ["d7", "s6", "no: fix"],
+    ["d7", "s8", "yes / untested"],
+    ["s8", "s9"],
+    ["s9", "e1"]
+  ]
+}

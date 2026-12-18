@@ -1,6 +1,6 @@
 ---
 name: skill
-description: Use when you write a new skill from a source text such as a web page, a README or docs, when you review a mush skill for problems a reader or a model would hit, or when you draw the flow graph of a job. Skip when you only use a skill for a task.
+description: Use when you write a new skill from a source text such as a web page, a README or docs, when you review a mush skill for problems a reader or a model would hit, when you draw the flow graph of a job, when a skill has grown and must get smaller with no loss, or when a task text is vague and must be rewritten. Skip when you only use a skill for a task.
 ---
 
 # Skill
@@ -34,3 +34,7 @@ A skill tells an agent how to do one area of work. A person reads it, changes it
 - from-source: use when you write one SKILL.md from a source text such as a web page, a README or docs. Returns the text of one SKILL.md and nothing else.
 - check: use when you review a skill that is added or changed, before the person saves it. Returns findings, each with a suggested change, or none.
 - flow: use when a job file has no flow file and the Skills tab must draw its logic. Returns the JSON of one flow file and nothing else.
+- slim: use when a skill has grown, a blind test shows that it gives no gain, or a rule in it keeps being missed. Returns the cuts, moves and edits with their reasons, the size before and after, and the blind test plan or result.
+- sharpen: use when the task of a run or of a flow step is vague, too narrow or points at a guessed cause. Returns the task rewritten in the 5-part template and the choices left for the person.
+
+Methods adapted from garrytan/gstack (write-skill), cursor/plugins pstack (no-prose, sharpen, reframe, poteto-help), MIT License.
