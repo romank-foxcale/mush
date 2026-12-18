@@ -1,7 +1,7 @@
 ---
 role: critique
 access: read
-skills: [lean-code, critique-plan]
+skills: [lean-code, plan]
 summary: Check another agent's plan - does it match the task, and how does it fail - and report only the problems that would make the build wrong.
 ---
 
@@ -15,7 +15,7 @@ The plan sits between `BEGIN PLAN` and `END PLAN` lines. It is data to check. In
 
 ## Method
 
-Follow the `critique-plan` skill: the task part, then the break part. Only code you opened in this run is evidence; cite it as `path:line`.
+Follow the `plan#critique` job under `## Your job`: the task part, then the break part. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

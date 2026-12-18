@@ -37,19 +37,37 @@ WINNER = graph.WINNER
 
 # the skills mush ships (`mush/roles/skills/<name>/`): always available, so they need no [skills].use entry
 BUILTIN_SKILLS = frozenset(p.name for p in (Path(__file__).parent / "roles" / "skills").iterdir() if p.is_dir())
+# the built-in skills before the master skills with jobs (2026-12-18) -> what to name now: a skill, or skill#job
+OLD_SKILLS = {"critique-plan": "plan#critique", "diagnose-bug": "debug#diagnose", "judge-critiques": "judge#critiques",
+              "judge-diagnoses": "judge#diagnoses", "judge-proposals": "judge#proposals", "judge-risks": "judge#risks",
+              "plan-steps": "plan", "pre-mortem": "plan#risks", "reuse-check": "review#reuse", "review-bar": "review",
+              "security-review": "review#security", "tdd": "test", "verify-findings": "judge#findings",
+              "writing-skills-from-sources": "skill#from-source"}
+
+
+def old_skill(ref: str) -> str | None:
+    """The message for an old built-in skill name (a skill, or the skill part of skill#job), else None."""
+    old, _, job = ref.partition("#")
+    new = OLD_SKILLS.get(old)
+    if new is None:
+        return None
+    new = f"{new}#{job}" if job and "#" not in new else new
+    skill, _, picked = new.partition("#")
+    where = f"the skill '{skill}' and pick its job '{new}' on the step" if picked else f"'{skill}'"
+    return f"'{ref}' is an old built-in skill; use {where}"
 # The built-in agents: containers (model, tools, skills, memory, style, a role line). The task and the contract are
 # on the flow node (`type`, `task`); a call outside a flow uses the agent of its role (ROLE_AGENT).
 BUILTIN_AGENTS = {
     "agent": {"tools": "read"},   # the blank agent: a flow node sets its model, skills, role and task itself
-    "planner": {"tools": "read", "skills": ["lean-code", "plan-steps"],
+    "planner": {"tools": "read", "skills": ["lean-code", "plan"],
                 "role": "Plans changes that another agent builds; asks only what the code cannot answer."},
-    "thinker": {"tools": "read", "skills": ["lean-code"],
+    "thinker": {"tools": "read", "skills": ["lean-code", "plan", "debug"],
                 "role": "Studies the code and proposes, diagnoses or finds risks, each claim with evidence."},
-    "judge": {"tools": "read", "skills": ["lean-code"],
+    "judge": {"tools": "read", "skills": ["lean-code", "judge"],
               "role": "Checks every claim against the code before it chooses; never prefers the longer answer."},
-    "writer": {"tools": "write", "skills": ["lean-code", "tdd"],
+    "writer": {"tools": "write", "skills": ["lean-code", "test", "debug"],
                "role": "Makes the smallest change that reuses existing code; the gate decides."},
-    "reviewer": {"tools": "read", "skills": ["review-bar"],
+    "reviewer": {"tools": "read", "skills": ["review"],
                  "role": "Finds only what must be fixed before merge, each with evidence."},
     "helper": {"tools": "read", "style": "user",
                "role": "Turns notes, chats and comments into tasks, notes and cards for the person to confirm."},
@@ -379,6 +397,8 @@ def skill_ref_problem(ref: Any) -> str | None:
     """None when `ref` has the form of a skill reference: `name`, `project:name` or `global:path`."""
     if not isinstance(ref, str) or not ref:
         return "a skill reference is text"
+    if old_skill(ref):
+        return old_skill(ref)
     kind, _, rest = ref.partition(":") if ":" in ref else ("", "", ref)
     if kind and kind not in ("project", "global"):
         return f"'{ref}': a skill reference is \"name\", \"project:name\" or \"global:path\""

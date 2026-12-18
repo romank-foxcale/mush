@@ -42,9 +42,9 @@ LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment
 SEVERITY = ["none", "low", "medium", "high"]
 GROUPS = ("NC", "C")  # NC: no critic, one reviewer; C: one critic, two reviewers
 # the jobs (`skill#job`, SPEC: Skills) the built-in steps use when the step names none
-CRITIC_JOB = "critique-plan#critique"  # one critic: does the plan meet the task, and how does it fail?
-CHECK_JOBS = ("review-bar#break", "review-bar#task")  # an NC change gets only the first
-TASK_JOB, RECHECK_JOB = CHECK_JOBS[1], "review-bar#recheck"
+CRITIC_JOB = "plan#critique"  # one critic: does the plan meet the task, and how does it fail?
+CHECK_JOBS = ("review#break", "review#task")  # an NC change gets only the first
+TASK_JOB, RECHECK_JOB = CHECK_JOBS[1], "review#recheck"
 # a diff on a risky path, or a large diff, is reviewed as C whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
 # `composer.json` and `author.md` risky.
@@ -58,7 +58,7 @@ LARGE = (25, 800)  # files, changed lines
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
-# the names in a switch line: `3. REVIEW (review-bar#break): Cursor: grok-4.7 -> Codex: gpt-6.1-sol high. REASON: ...`
+# the names in a switch line: `3. REVIEW (review#break): Cursor: grok-4.7 -> Codex: gpt-6.1-sol high. REASON: ...`
 SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": "Anthropic API", "openai": "OpenAI API"}
 TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
          "test-first": "TEST FIRST"}
@@ -272,7 +272,10 @@ class Flow:
 
     def build(self, role: str, sections: list[tuple[str, str]], **kw) -> str:
         """A prompt for a call of this node: the role's text and sections, then the node's own parts (the agent's
-        role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them."""
+        role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them.
+        A node that names its jobs gets those, each call one (`nodes.requests`), not the role's own."""
+        if self.own_role(role) and self.node.get('jobs'):
+            kw.setdefault('jobs', ())
         return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
 
     def find_job(self, ref: str, prompt: str) -> str:
@@ -286,16 +289,20 @@ class Flow:
         """The text under `## Your job`: the job file, inline for every kind of call."""
         return skill_files.job_text(full, self.config.root)
 
-    def node_sections(self, role: str) -> list[tuple[str, str]]:
+    def own_role(self, role: str) -> bool:
+        """True for a call of the node's own agent (not of a judge of the node)."""
         node = getattr(self, 'node', None) or {}
-        own = getattr(self, 'agent_name', None)
-        if not node.get('agent') or role not in (getattr(self, 'role', None), own):
+        return bool(node.get('agent')) and role in (getattr(self, 'role', None), getattr(self, 'agent_name', None))
+
+    def node_sections(self, role: str) -> list[tuple[str, str]]:
+        if not self.own_role(role):
             return []
+        own = getattr(self, 'agent_name', None)
         out = []
         line = self.config.agents.get(own, {}).get('role') if own else None
         if line:
             out.append(("Your role", line.strip()))
-        return out + inputs.sections(node, self.source)
+        return out + inputs.sections(self.node, self.source)
 
     def source(self, name) -> str:
         """The text of an input source: the person's task, the diff, the PR, or an earlier node's output. For a list,
@@ -721,7 +728,7 @@ class Flow:
         labelled = self.labelled(replies)
         reviews = "\n\n".join(prompts.block("REVIEW", label, r["text"]) for label, r in labelled)
         prompt = self.build(judge_role, [("Diff", prompts.block("DIFF", "", diff)), ("Reviews", reviews)],
-                               first="# Security summary", skills_extra=("security-review",))
+                               first="# Security summary", jobs=(prompts.JUDGE_JOB["security"],))
         agent = self.agents_for(judge_role)[0]
         _, reply = self.call(judge_role, agent, prompt, self.access(agent))
         if not reply.ok:

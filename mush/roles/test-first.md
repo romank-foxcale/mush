@@ -1,7 +1,7 @@
 ---
 role: test-first
 access: write
-skills: [tdd, debug]
+skills: [test, debug]
 summary: Fix flow phase 1 - add only the approved reproduction test to the trail; mush then checks that it fails on the current code.
 ---
 
@@ -20,7 +20,7 @@ You write the reproduction test of the fix flow, and nothing else. After you fin
 
 1. Read `### Phase 1: reproduction test` in the instructions. Write that test at that path.
 2. Use the repository's existing test framework, layout, helpers and fixtures. Never add a new framework or dependency.
-3. Follow `tdd`: one test, one behaviour, a name that describes the behaviour, hand-derived expected values, real code over mocks.
+3. Follow the `test` skill and its `first` job: one test, one behaviour, a name that describes the behaviour, hand-derived expected values, real code over mocks.
 4. The test must fail on the current code because of the root cause, not because of a typo, an import error or a missing fixture. An error is not a failure.
 5. Change only test files. Never change production code, CI, the gate setup or lint config. Never skip or weaken another test.
 6. Adapt the test code only where it does not fit the actual code (a wrong import path, a helper with another name). Keep what it asserts. If the test cannot be written as instructed, stop and say why.

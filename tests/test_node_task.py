@@ -75,7 +75,7 @@ def test_a_node_gets_its_task_inputs_role_line_and_type_and_the_user_text_skips_
 
 
 def test_a_typed_container_node_gets_the_type_skill_the_agent_skills_and_its_own(tmp_path):
-    """fix.judge: judge (lean-code) + type judge (diagnoses: judge-diagnoses) + node (tdd). build.review: review-bar."""
+    """fix.judge: type judge (judge) + node (lean-code, test). build.review: review."""
     import tomllib
     from types import SimpleNamespace
     from mush.agents import skills
@@ -83,9 +83,9 @@ def test_a_typed_container_node_gets_the_type_skill_the_agent_skills_and_its_own
     from mush.flows import nodes, prompts
 
     config = Config(tmp_path / 'mush.toml', {'agents': prompts.agent_defaults({})})
-    for flow_name, node_id, expected in (('fix', 'judge', ['lean-code', 'judge-diagnoses', 'tdd']),
-                                         ('build', 'review', ['review-bar']),
-                                         ('plan', 'interview', ['lean-code', 'plan-steps'])):
+    for flow_name, node_id, expected in (('fix', 'judge', ['judge', 'lean-code', 'test']),
+                                         ('build', 'review', ['review']),
+                                         ('plan', 'interview', ['lean-code', 'plan'])):
         definition = tomllib.loads((prompts.ROLES.parent / 'flows' / 'builtin' / f'{flow_name}.toml').read_text())
         node = next(n for n in definition['nodes'] if n['id'] == node_id)
         flow = SimpleNamespace(config=config, data={}, graph=graph.Graph(definition))

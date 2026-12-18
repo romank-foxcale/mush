@@ -57,8 +57,15 @@ JUDGE_OF = {'propose': 'judge', 'investigate': 'judge', 'critique': 'plan-judge'
             'check': 'check-judge', 'review': 'review-judge', 'security': 'judge'}
 
 
-# the skill of what a judge judges: its method (the role file has only the contract)
-JUDGE_SKILL = {'proposals': 'judge-proposals', 'diagnoses': 'judge-diagnoses', 'security': 'security-review'}
+# the job a call of a role does when its caller gives none: its method, inline under `## Your job` (the role file
+# has the contract). The engine gives the critic and the reviewers their jobs itself.
+ROLE_JOB = {'planner': ('plan#interview', 'plan#steps'), 'draft': ('plan#steps',), 'assess': ('plan#risks',),
+            'investigate': ('debug#diagnose',), 'review': ('review#pr',), 'security': ('review#security',),
+            'judge': ('judge#proposals',), 'plan-judge': ('judge#critiques',), 'assess-judge': ('judge#risks',),
+            'check-judge': ('judge#findings',), 'review-judge': ('judge#findings',)}
+# what a judge of the `judge` role judges -> its job; the engine sets it on the agent (JOB) for the call
+JUDGE_JOB = {'proposals': 'judge#proposals', 'diagnoses': 'judge#diagnoses', 'security': 'judge#security'}
+JOB = '_job'  # set by the engine on the agent of a `judge` call: the JUDGE_JOB of what it judges (never saved)
 # a council's members -> what their judge judges
 JUDGES_OF = {'propose': 'proposals', 'investigate': 'diagnoses', 'security': 'security'}
 
@@ -69,12 +76,9 @@ def types() -> list[str]:
 
 
 def type_skills(kind: str, judges: str | None = None, pr: bool = False) -> list[str]:
-    """The skills a node type brings: its role file's front matter, and for a judge the skill of what it judges."""
-    role = type_role(kind, judges, pr)
-    path = ROLES / f'{role}.md'
-    names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
-    extra = JUDGE_SKILL.get(judges or 'proposals') if kind == 'judge' else None
-    return list(dict.fromkeys([*names, *([extra] if extra else [])]))
+    """The skills a node type brings: its role file's front matter."""
+    path = ROLES / f'{type_role(kind, judges, pr)}.md'
+    return re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
 
 
 def step_skills(node: dict, agents: dict, root: Path | None = None) -> list[str]:
@@ -143,11 +147,25 @@ def role_text(role: str, config: Config | None = None, extra: tuple[str, ...] = 
     return "\n\n".join(part for part in (body, skills.marker(names)) if part)
 
 
+def role_jobs(role: str, config: Config | None = None) -> tuple[str, ...]:
+    """The jobs of a call of this role when its caller gives none (ROLE_JOB); a judge's agent may name its own."""
+    agent = config.agents.get(role_agent(config.agents, role)) if config is not None else None
+    if role == 'judge' and isinstance(agent, dict) and agent.get(JOB):
+        return (agent[JOB],)
+    return ROLE_JOB.get(role, ())
+
+
 def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##",
-          config: Config | None = None, skills_extra: tuple[str, ...] = ()) -> str:
+          config: Config | None = None, skills_extra: tuple[str, ...] = (), jobs: tuple[str, ...] | None = None) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
-    inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line."""
+    inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line. The jobs (default: those of the
+    role) come last under `## Your job`, unless a section has that title; their skills join the skills marker."""
     from mush.config import LIMITS
+    jobs = role_jobs(role, config) if jobs is None else jobs
+    if jobs and not any(title == "Your job" for title, _ in sections):
+        root = config.root if config is not None else None
+        sections = [*sections, ("Your job", "\n\n".join(skills.job_text(j, root) for j in jobs))]
+        skills_extra = (*skills_extra, *(j.rpartition("#")[0] for j in jobs))
     seconds, cap = config.limits(role) if config is not None else LIMITS["read"]
     limits = (f"{'#' if heading == '#' else '##'} Limits\n\nThis call has at most {cap} tool calls and "
               f"{seconds} seconds. Plan your work to finish inside them; "

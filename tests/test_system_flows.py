@@ -23,12 +23,12 @@ def test_a_customized_learn_flow_changes_the_prompt_model_and_style():
     flow = system.definition(Config(None, {}), "learn")
     node = next(n for n in flow["nodes"] if n.get("type") == "learn")
     node.update({"task": "Only keep comments about {{comments}} security.", "role": "A strict editor.",
-                 "skills": ["review-bar"], "model": "m2", "style": "user"})
+                 "skills": ["review"], "model": "m2", "style": "user"})
     config = Config(None, {"models": {"m1": {"cli": "claude"}, "m2": {"cli": "codex"}}, "flows": {"learn": flow}})
     text = system.prompt(config, "learn", [("Comments", "BEGIN COMMENT\nx\nEND COMMENT")])
     assert text.startswith(prompts.role_text("learn").splitlines()[0])   # the contract of the type stays first
     assert "## Your role\n\nA strict editor." in text and "Only keep comments about `COMMENTS` (above) security." in text
-    assert "review-bar" in text.split("---")[0]   # the node's skill is named in the skills line
+    assert "review" in text.split("---")[0].split("[[mush-skills: ")[1]   # the node's skill is named in the skills line
     assert system.model(config, "learn", "judge") == "m2"
     assert system.style(config, "learn") == "to_user"
 

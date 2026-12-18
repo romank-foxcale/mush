@@ -42,7 +42,7 @@ def test_a_timeout_goes_to_the_stronger_agent_before_the_fallback(space):
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "critique")] == ["a", "a/escalate"]
-    assert run.data["switches"][0] == ("2. CRITIQUE (critique-plan#critique): Claude: sonnet medium -> Claude: opus max. "
+    assert run.data["switches"][0] == ("2. CRITIQUE (plan#critique): Claude: sonnet medium -> Claude: opus max. "
                                        "REASON: stuck: timed out after 900 s")
 
 

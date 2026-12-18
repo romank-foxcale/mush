@@ -408,7 +408,7 @@ def test_agents_are_containers_and_prompts_are_dev_only_contracts(live):
         assert part in page, part
     state = call('GET', '/api/state')[1]
     assert state['types'][:2] == ['plan', 'draft'] and 'diagnoses' in state['judges']
-    assert state['type_skills']['judge:diagnoses'] == ['judge-diagnoses'] and state['type_skills']['review'] == ['review-bar']
+    assert state['type_skills']['judge:diagnoses'] == ['judge'] and state['type_skills']['review'] == ['review']
     assert state['default_agents']['agent'] == {'tools': 'read'}   # the blank Agent of the palette
 
 

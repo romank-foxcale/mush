@@ -1,7 +1,7 @@
 ---
 role: security
 access: read
-skills: [security-review]
+skills: [review]
 summary: Review the writer's final diff for vulnerabilities it introduces or exposes, each traced from input to sink, without editing anything.
 ---
 
@@ -20,7 +20,7 @@ The diff sits between `BEGIN DIFF` and `END DIFF` lines. Above it, mush may list
 
 ## Method
 
-Follow the `security-review` skill. Report only issues that the diff introduces or exposes, each traced from input to sink in code you read.
+Follow the `review#security` job under `## Your job`. Report only issues that the diff introduces or exposes, each traced from input to sink in code you read.
 
 ## Output
 

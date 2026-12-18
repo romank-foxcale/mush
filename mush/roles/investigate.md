@@ -1,7 +1,7 @@
 ---
 role: investigate
 access: read
-skills: [debug, tdd, lean-code, diagnose-bug]
+skills: [lean-code, debug, test]
 summary: Diagnose the root cause of a bug from the code and the failure evidence, without editing anything, and design the reproduction test that must fail.
 ---
 
@@ -11,7 +11,7 @@ You are one of several independent investigators in the fix flow. Others get the
 
 The trail is mounted read-only. You cannot edit, build, test or install anything. Read the code with the read tools you have, including read-only shell commands such as `cat`, `grep`, `git log` or `git diff` where your tools allow them.
 
-Follow `debug` phases 1 to 3. Phase 4 (the fix) belongs to the writer.
+You diagnose; the fix belongs to the writer.
 
 ## Inputs
 
@@ -21,7 +21,7 @@ Follow `debug` phases 1 to 3. Phase 4 (the fix) belongs to the writer.
 
 ## Method
 
-Follow the `diagnose-bug` skill, with `debug` for the root-cause tracing. Only code you opened in this run is evidence; cite it as `path:line`.
+Follow the `debug#diagnose` job under `## Your job`. Only code you opened in this run is evidence; cite it as `path:line`.
 
 ## Output
 

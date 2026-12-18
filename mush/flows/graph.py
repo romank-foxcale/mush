@@ -34,7 +34,7 @@ OUTCOMES = ("done", "failed", "person")
 ACCESS = ("read", "write")
 ON_WAIT_KEYS = ("hook", "remind_every")
 REMIND_RANGE = (1, 1440)
-INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan-steps)
+INTERVIEW_RANGE = (1, 10)  # rounds of the planner's interview (plan#interview)
 WINNER = "winner"  # the model of a write agent: the council winner, else the least-used writer
 
 Problems = list[tuple[str, str | None]]
@@ -129,13 +129,16 @@ def job_problems(n: dict[str, Any], agents: dict[str, Any], root: Any = None) ->
     if not isinstance(given, list) or not all(isinstance(j, str) for j in given) or not any(given):
         return []
     from mush.agents import skills
+    from mush.config import old_skill
     from mush.flows import prompts
     names = prompts.step_skills(n, agents, root)
     if root is None and any(":" in s for s in names):
         return None
     out = []
     for j in given:
-        if j:
+        if j and old_skill(j):
+            out.append(str(old_skill(j)))
+        elif j:
             try:
                 skills.find_job(j, names, root)
             except ValueError as error:

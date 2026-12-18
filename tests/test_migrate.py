@@ -100,10 +100,10 @@ ROWS = [
     ("note and digest are read by the person", lambda d: d["agents"]["note"]["style"] == "user"
      and d["agents"]["digest"]["style"] == "user" and "style" not in d["agents"]["writer"]),
     ("prompt, tools, output from the role file", lambda d: d["agents"]["writer"] == {
-        "prompt": "builtin:write", "skills": ["lean-code", "tdd"], "output": "RESULT:", "tools": "write",
+        "prompt": "builtin:write", "skills": ["lean-code", "test"], "output": "RESULT:", "tools": "write",
         "model": "claude"}
      and d["agents"]["propose"]["output"] == "PROPOSAL:" and d["agents"]["review"]["tools"] == "read"),
-    ("skills of the front matter go to [skills].use", lambda d: set(d["skills"]["use"]) >= {"lean-code", "tdd", "debug"}),
+    ("skills of the front matter go to [skills].use", lambda d: set(d["skills"]["use"]) >= {"lean-code", "test", "debug"}),
     ("a role that is not set gives no block", lambda d: "learn" not in d["agents"] and "sceptic" not in d["agents"]),
     ("[flows] build = {...}", lambda d: d["flows"]["build"] == {"council": False, "solo_model": "gpt"}),
     ("[flows] review = {...}", lambda d: d["flows"]["review"] == {"comments": "Japanese"}),
@@ -363,6 +363,6 @@ def test_spaced_puts_one_blank_line_between_blocks():
 def test_the_builtin_skill_names_are_real_folders():
     for agent in ("write", "propose", "debug"):
         assert agent  # the migrate table names these built-in skills; each must exist
-    for names in (["lean-code", "tdd"], ["debug", "tdd", "lean-code"], ["tdd", "debug"]):
+    for names in (["lean-code", "test"], ["debug", "test", "lean-code"], ["test", "debug"]):
         for name in names:
             assert skills.locate(name, None) is not None, name

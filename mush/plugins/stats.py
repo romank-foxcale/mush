@@ -52,7 +52,7 @@ JOB_FIELDS = ("calls", "confirmed", "input", "output", "seconds")
 
 
 def jobs(workspace: Workspace, flow: str | None = None) -> dict[str, dict[str, float]]:
-    """Per review job and agent (`check review-bar#break · a`): calls, findings the judge confirmed, tokens and time.
+    """Per review job and agent (`check review#break · a`): calls, findings the judge confirmed, tokens and time.
     Confirmed findings per 1,000 tokens show which job and model earn their cost."""
     table: dict[str, dict[str, float]] = {}
     for run in runs.all_runs(workspace):

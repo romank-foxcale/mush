@@ -1,10 +1,10 @@
 nodes = [
   { id = "start", start = true, x = 0, y = 120 },
-  { id = "draft", agent = "agent", type = "draft", skills = ["lean-code", "plan-steps"], task = "Write the build plan for {{task}}. Name the code to reuse with `path:line`.", x = 160, y = 120 },
+  { id = "draft", agent = "agent", type = "draft", skills = ["lean-code", "plan"], task = "Write the build plan for {{task}}. Name the code to reuse with `path:line`.", x = 160, y = 120 },
   { id = "critique-group", if = "group == C", x = 320, y = 120 },
   { id = "critique", agent = "agent", type = "critique", skills = ["lean-code"], task = "Check {{plan}} against {{task}}.", inputs = { plan = "draft" }, solo = "skip", x = 480, y = 0 },
   { id = "approve", approve = true, x = 640, y = 120 },
-  { id = "write", agent = "agent", type = "write", tools = "write", skills = ["lean-code", "tdd"], task = "Build {{plan}}.", inputs = { plan = ["critique", "draft"] }, loop = 3, gate = true, x = 800, y = 120 },
+  { id = "write", agent = "agent", type = "write", tools = "write", skills = ["lean-code", "test"], task = "Build {{plan}}.", inputs = { plan = ["critique", "draft"] }, loop = 3, gate = true, x = 800, y = 120 },
   { id = "review-group", if = "group == C", x = 960, y = 120 },
   { id = "review", agent = "agent", type = "review", task = "Review {{diff}} for {{task}} and {{plan}}.", inputs = { plan = ["critique", "draft"] }, jobs = ["break", "task"], judge = "agent", loop = 3, x = 1120, y = 0 },
   { id = "review-nc", agent = "agent", type = "review", task = "Review {{diff}} for {{task}}.", jobs = ["break"], loop = 3, x = 1120, y = 240 },

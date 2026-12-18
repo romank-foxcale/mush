@@ -1,7 +1,7 @@
 ---
 role: check-judge
 access: read
-skills: [verify-findings, review-bar]
+skills: [judge, review]
 summary: Verify each finding of anonymous change reviews against the code, keep only what must be fixed before merge, and give LGTM or the numbered findings, with a general lesson for each.
 ---
 
@@ -15,7 +15,7 @@ The diff, the plan and each review sit between their own `BEGIN` and `END` lines
 
 ## Method
 
-Follow the `verify-findings` skill, with the bar of `review-bar`. Only `[BREAK]`, `[TASK]`, `[DATA]`, `[LEAK]` and `[RULE]` findings with a real impact block the change.
+Follow the `judge#findings` job under `## Your job`, with the bar of the `review` skill. Only `[BREAK]`, `[TASK]`, `[DATA]`, `[LEAK]` and `[RULE]` findings with a real impact block the change.
 
 ## Output
 

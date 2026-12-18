@@ -305,13 +305,13 @@ def one_node(node: str) -> str:
 
 
 @pytest.mark.parametrize("node, error", [
-    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["review-bar#break", "task"], merge = "all" }', None),
+    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["review#break", "task"], merge = "all" }', None),
     ('{ id = "w", agent = "check", model = "a", jobs = ["recheck"] }', None),
     ('{ id = "w", agent = "check", model = "a", jobs = ["break", "task"] }', "with one model, 'jobs' is a list of one job"),
-    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["critique-plan#critique", ""], merge = "all" }',
-     "unknown job 'critique-plan#critique' (jobs of the skills of this step: review-bar#break, review-bar#recheck, "
-     "review-bar#task)"),
-    ('{ id = "w", agent = "check", skills = ["critique-plan"], model = ["a", "b"], jobs = ["critique-plan#critique", '
+    ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["plan#critique", ""], merge = "all" }',
+     "unknown job 'plan#critique' (jobs of the skills of this step: review#break, review#pr, review#recheck, "
+     "review#reuse, review#security, review#task)"),
+    ('{ id = "w", agent = "check", skills = ["plan"], model = ["a", "b"], jobs = ["plan#critique", '
      '"break"], merge = "all" }', None),   # the step's own skills add their jobs
     ('{ id = "w", agent = "agent", type = "review", model = ["a", "b"], jobs = ["break", "task"], merge = "all" }', None),
 ])

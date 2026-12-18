@@ -52,11 +52,14 @@ def test_builtin_skills_change_only_in_dev_mode(monkeypatch, tmp_path):
     assert skillfiles.writable("mush") and not skillfiles.writable("global")
 
 
-def test_a_text_only_call_is_told_the_reference_files_are_not_there():
+def test_a_text_only_call_is_told_the_reference_files_are_not_there(tmp_path):
     from mush.agents import skills
-    text = skills.inline(["tdd"])
-    assert "honest-tests.md, mocks.md, mutation-check.md) are not available" in text
-    assert "not available" not in skills.inline(["writing-skills-from-sources"])
+    (tmp_path / "skills" / "deep" / "references").mkdir(parents=True)
+    (tmp_path / "skills" / "deep" / "SKILL.md").write_text("---\nname: deep\ndescription: d\n---\n\nBody\n")
+    (tmp_path / "skills" / "deep" / "references" / "long.md").write_text("Long\n")
+    text = skills.inline(["project:deep"], tmp_path)
+    assert "(references/long.md) are not available" in text
+    assert "not available" not in skills.inline(["test"])   # its job files are not reference files
 
 
 def test_a_workspace_file_is_copied_in_recorded_and_refreshed(ws):

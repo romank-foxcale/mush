@@ -114,7 +114,8 @@ def inline(names: list[str], root: Path | None = None) -> str:
 def listing(names: list[str], root: Path | None = None) -> str:
     lines = ["# Skills", "",
              "Read a skill's SKILL.md before you do work it covers. Do not read the ones the task does not need. "
-             "Other files next to a SKILL.md may be read when the SKILL.md points to them.", ""]
+             "Other files next to a SKILL.md may be read when the SKILL.md points to them. A job line "
+             "`- <job>: use when ...` in a SKILL.md is the file jobs/<job>.md next to it.", ""]
     for name in names:
         description = split(folder_of(name, root) / "SKILL.md")[0].get("description", "").strip().strip("\"'")
         lines.append(f"- {name}: {description} File: {MOUNT}/{slug(name)}/SKILL.md")

@@ -103,7 +103,7 @@ model    = "<another codex model>"
 
 [agents.draft]                         # a container: a prompt, skills, a reply format, tools and a default model
 prompt = "builtin:draft"               # "builtin:<name>" (mush/roles) or a file next to mush.toml
-skills = ["lean-code", "tdd"]          # see Skills
+skills = ["lean-code", "test"]         # see Skills
 output = "PLAN:"                       # the first line of the reply; for a custom prompt this is a prefix
 tools  = "read"                        # read | write
 model  = "gpt"                         # writes the build plan (and the plan of `mush plan`)
@@ -130,7 +130,7 @@ style  = "user"                        # the reply is read by the person: see St
 model  = "glm"                         # cheap model: turns meeting notes and messages into tasks
 
 [skills]
-use = ["lean-code", "tdd"]             # the skills the agents of this workspace may name
+use = ["lean-code", "test"]            # the skills the agents of this workspace may name
 
 [hooks.format]                         # a command mush runs at a point of a flow (runs on the host; see Hooks)
 run     = "ruff format ."
@@ -398,7 +398,7 @@ An agent is a node in a flow: a container that holds everything about one step (
 | Node key | Meaning |
 |---|---|
 | `type` | The contract: what mush parses from the reply. `plan`, `draft`, `propose`, `diagnose`, `assess`, `critique`, `judge`, `write`, `write-test`, `review`, `security`; the system flows use `note`, `triage`, `digest`, `learn`. Each type is a role file in `mush/roles/` (contract only; the Contracts page in dev mode). No type: a free reply. |
-| `judges` | For `type = "judge"`: `proposals`, `diagnoses`, `critiques`, `risks`, `findings` or `security`. It picks the reply format and adds the matching skill (`judge-proposals`, ...). |
+| `judges` | For `type = "judge"`: `proposals`, `diagnoses`, `critiques`, `risks`, `findings` or `security`. It picks the reply format and the job of the `judge` skill (`judge#proposals`, ...). |
 | `task` | Free text, what to do in this step. `{{name}}` names an input. |
 | `inputs` | `name = "<node id>"`, `"user"`, `"diff"` or `"pr"`, or a list (the first node that ran wins). `{{task}}`, `{{diff}}`, `{{pr}}` need no row. Each input reaches the agent between BEGIN and END lines, as data. |
 | `skills` | The node's skills, added to the type's skills. Built-in skills need no `[skills].use` entry. |
@@ -484,7 +484,7 @@ A failed call must not stop a run when another model can do the job. `fallback` 
   Every run in every hub skips a subscription that is down, without a call, while the chain has another entry. A successful call clears its subscription's mark. `mush health` lists the marks; `mush health clear [subscription]` ends one or all.
 - The last entry of the chain keeps the old handling: its failure counts as a failed call.
 - Each switch is one line in the run log and again at the end of the run:
-  `5. REVIEW (review-bar#break): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`
+  `5. REVIEW (review#break): Cursor: grok-4.7-high -> Codex: gpt-6.1-sol high. REASON: usage limit reached (down until 14:00)`
 - **Escalation.** `escalate` names one stronger model. It is `{ effort = "max" }` (the same model with a higher `effort`) or a full entry (`{ cli = "claude", model = "claude-opus-5-5", effort = "max" }`). mush names it `<model>/escalate`. It gets the step when the model is stuck:
   - the call timed out or hit the tool-call cap: the stronger model goes before the fallbacks;
   - the gate failed on every write attempt but the last: the stronger writer does the last attempt and keeps the change;
@@ -512,12 +512,13 @@ A skill is a plain folder with a `SKILL.md` (the Agent Skills format). A referen
 
 **Jobs.** A skill can have jobs. A job is one file, `jobs/<job>.md`, in the skill folder, and nothing else. Its front matter has three lines: `when` (when to use it), `input` (what it gets) and `returns` (what it gives back). `SKILL.md` holds what every job needs and one line per job: `- <job>: use when <trigger>. Returns <what>.`
 
-- A step picks jobs with `jobs` (see The graph). A job reference is `skill#job`, for example `review-bar#break`, `project:review#break` or `global:my-skill#job`. A short `job` is valid when only one skill of the step has a job of that name.
+- A step picks jobs with `jobs` (see The graph). A job reference is `skill#job`, for example `review#break`, `project:review#break` or `global:my-skill#job`. A short `job` is valid when only one skill of the step has a job of that name.
 - The skills of a step are the skills of its type (or of its agent's prompt), of its agent and its own. The config check resolves each reference against them. An unknown skill or job is an error that lists the valid jobs.
 - The text of the picked job is always inline under `## Your job`, for every kind of call: the reference on the first line, then the body of the job file. A run must not depend on the model opening the right file.
 - A skill with no job picked gives only its `SKILL.md`. A call that can read files can open a job file by its line; an inline call cannot. So a step on an api model whose skills have jobs should name one. Without one, `mush ui` shows a warning.
 - An agent has no `jobs` key. The jobs of an agent are the job files of its skills. `jobs` on `[agents.<name>]` is a config error that names the new place.
-- The built-in steps use these jobs when the step names none: `critique-plan#critique` (the plan critic), `review-bar#break` and `review-bar#task` (the review), `review-bar#recheck` (the recheck of a fix).
+- The built-in steps use these jobs when the step names none: `plan#critique` (the plan critic), `review#break` and `review#task` (the review), `review#recheck` (the recheck of a fix). Every other built-in role has its own job (`prompts.ROLE_JOB`), for example `debug#diagnose` for a diagnosis, `plan#risks` for a risk assessment and `judge#findings` for the review judge; a judge of the `judge` role takes `judge#proposals`, `judge#diagnoses` or `judge#security` by what it judges. A step that names jobs gets those instead.
+- The built-in skills are `lean-code` (no jobs), `plan` (interview, steps, critique, risks), `debug` (diagnose, trace, flaky, harden), `test` (first, honest, mocks, mutation), `review` (task, break, recheck, pr, security, reuse), `judge` (proposals, diagnoses, critiques, risks, findings, security) and `skill` (from-source, check). An old built-in name (`tdd`, `review-bar`, `judge-risks`, ...) is a config error that names the new skill or `skill#job`.
 
 ### Style
 
@@ -655,7 +656,7 @@ Each call record keeps `agent` as the model name and adds `node` and `as` for th
 One agent plans, other agents check the plan, a different agent writes, and fresh agents review the result. The same agents fill every step; only their job changes. No agent reviews its own work in the context it wrote it in.
 
 1. **Plan.** The `draft` agent (`[agents.draft] model`) writes the plan and its group: `NC` (no critic, one reviewer: text only, or one small change on no risky path) or `C` (one critic, two reviewers: everything else). `--group` sets it instead.
-2. **Critique.** The first model of the `critique` agent checks the plan for one job, `critique-plan#critique`: does the plan do what the task asks, and how does it fail? `NC`: no critique.
+2. **Critique.** The first model of the `critique` agent checks the plan for one job, `plan#critique`: does the plan do what the task asks, and how does it fail? `NC`: no critique.
 3. **Final plan.** No judge call. When the critic reports problems, the writer gets the plan with the problems under `## Plan critique`. The writer checks each against the code, applies the ones that hold, and refutes the rest with a `path:line`. The person sees the plan and the problems at approval. A workspace that wants a plan judge adds `{ judge = "plan-judge" }` after the critique in its own `build` flow.
 4. **Approve**, then **write**: the writer is never the planner when another agent can write. The writer's reply ends with a handoff note (assumptions, places it is not sure of).
 5. **Gate.** Review starts only on a change that passes the gate.
@@ -663,18 +664,18 @@ One agent plans, other agents check the plan, a different agent writes, and fres
 
    | Job | Sees | Answers |
    |---|---|---|
-   | `review-bar#break` | diff, code | How does this break, lose data or leak? It is also the security review: injection, secrets, trust boundaries, authorization, unsafe defaults, dependencies. |
-   | `review-bar#task` | task, plan, handoff note, diff | Does this do what the task asks (read the task first: a plan can misread it)? Is every plan step done, and done right? |
-   | `review-bar#recheck` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
+   | `review#break` | diff, code | How does this break, lose data or leak? It is also the security review: injection, secrets, trust boundaries, authorization, unsafe defaults, dependencies. |
+   | `review#task` | task, plan, handoff note, diff | Does this do what the task asks (read the task first: a plan can misread it)? Is every plan step done, and done right? |
+   | `review#recheck` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
 
-   - `NC`: one `review-bar#break`. `C`: both jobs. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `C`. Which agent gets which job changes from run to run.
+   - `NC`: one `review#break`. `C`: both jobs. A diff on a risky path (a path word such as `auth`, `secret`, `migration`, `payment`, `deploy`, or a CI or compose file) or a large diff (more than 25 files or 800 changed lines) is reviewed as `C`. Which agent gets which job changes from run to run.
    - **Senior bar.** A finding must be fixed before merge: it breaks (`[BREAK]`), it misses the task (`[TASK]`), it loses or corrupts data or damages the codebase (`[DATA]`), it leaks or opens a security hole (`[LEAK]`), or it breaks a rule (`[RULE]`). Each needs a real impact. Everything smaller is a nit: listed, never blocking. `LGTM` is a normal result.
    - When every reviewer says `LGTM`, there is no judge call. Otherwise the judge verifies each finding against the code, drops the refuted ones, and numbers the rest (`F1`, `F2`) with the reviews that found them.
    - **Fixes.** The writer of the change gets the confirmed findings, each with the judge's `Fix:` line, and fixes them; then the gate runs. The reviewers do not propose or check fixes: that cascade cost up to a third of a build's tokens, and the gate and the recheck catch a wrong fix.
    - Round 2 and later: the first finder rechecks only the fix diff. The loop ends at `LGTM`, or stops after `rounds` (default 3) with the open findings in the run's `review.md`; the edits stay in the trail.
    - **A job that drops out is not an agreement.** When a critic's or reviewer's call fails or times out, its job goes once more to another agent of the list. A job that still has no reply is listed as `not checked` at plan approval, and at the end of the build the person must accept the change without it; `--yes` never does.
-   - Solo: the one agent plans, writes and reviews (`review-bar#break`, then `review-bar#recheck`), with no judge.
-   - **No separate security step.** The `review-bar#break` job covers security, and a `[LEAK]` finding that is still open after the last round stops the run like any other. A workspace that wants a separate security review adds `{ ask = "security", judge = "judge" }` to its own `build` flow; then a `high` finding needs the person, also with `--yes`.
+   - Solo: the one agent plans, writes and reviews (`review#break`, then `review#recheck`), with no judge.
+   - **No separate security step.** The `review#break` job covers security, and a `[LEAK]` finding that is still open after the last round stops the run like any other. A workspace that wants a separate security review adds `{ ask = "security", judge = "judge" }` to its own `build` flow; then a `high` finding needs the person, also with `--yes`.
 
 **Tokens and time.** Every reviewer of a round gets the same context pack first (rules, napkin, areas, changed files, diff) and its job last, so the providers can cache the shared part. Independent calls run in parallel. A clean review ends the loop at once. `mush stats` shows, per job and agent, the findings the judge confirmed per 1,000 tokens, so a job that never finds anything can be dropped with evidence.
 

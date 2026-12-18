@@ -46,9 +46,12 @@ def bind(flow, node, name=None, model=None):
         if node.get(key):
             spec[key] = node[key]
     flow.config.agents[name] = spec
+    spec.pop(prompts.JOB, None)
+    job = node.get(prompts.JOB) or (prompts.JUDGE_JOB.get(node.get('judges', 'proposals'))
+                                    if node.get('type') == 'judge' else None)
+    if job:   # what a judge judges picks its job (`prompts.role_jobs`)
+        spec[prompts.JOB] = job
     added = list(node.get('skills') or [])
-    if node.get('type') == 'judge' and prompts.JUDGE_SKILL.get(node.get('judges', 'proposals')):
-        added.append(prompts.JUDGE_SKILL[node.get('judges', 'proposals')])
     if added:
         base = spec['skills'] if 'skills' in spec else prompts.front_skills(flow.config, name)
         spec['skills'] = list(dict.fromkeys([*base, *added]))
@@ -208,8 +211,8 @@ def merge(flow, node, result):
         if name:
             judge = copy(flow)
             judge._local_result = result
-            judged = prompts.JUDGE_SKILL.get(prompts.JUDGES_OF.get(flow.role, ''))
-            role = (bind(judge, {'skills': [judged]} if judged else {}, name, node.get('judge_model'))
+            judged = prompts.JUDGE_JOB.get(prompts.JUDGES_OF.get(flow.role, ''))
+            role = (bind(judge, {prompts.JOB: judged} if judged else {}, name, node.get('judge_model'))
                     or prompts.JUDGE_OF.get(flow.role))
             if role in ('judge', 'plan-judge', 'assess-judge', 'review-judge', 'check-judge'):
                 return result | judge.judge(node['id'], {'judge': role})
