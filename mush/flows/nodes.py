@@ -63,7 +63,8 @@ def bind(flow, node, name=None, model=None):
     if node.get('judge'):
         judge_name = node['judge']
         judge_role = prompts.agent_role(flow.config, judge_name) or prompts.JUDGE_OF.get(role)
-        legacy = holder(flow.config.agents, judge_name, judge_role)
+        # only the built-in judge gives way to an agent of the earlier shape; any other named agent keeps its settings
+        legacy = holder(flow.config.agents, judge_name, judge_role) if judge_name == ROLE_AGENT.get(judge_role) else None
         judge_spec = deepcopy(flow.config.agents[legacy or judge_name])
         if node.get('judge_model'):
             judge_spec['model'] = node['judge_model']

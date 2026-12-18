@@ -322,6 +322,26 @@ def test_named_custom_judge_receives_anonymous_replies_and_its_own_model(tmp_pat
     assert result.data['nodes']['read']['result']['verdict'] == 'DECISION: yes'
 
 
+def test_a_built_in_agent_named_as_the_judge_keeps_its_own_settings(tmp_path):
+    duo_skill(tmp_path)
+    definition = line({'id': 'p', 'type': 'propose', 'agent': 'thinker', 'model': ['a', 'b'], 'merge': 'judge',
+                       'judge': 'helper'})
+    workspace = space(tmp_path, definition, {'helper': {'model': 'c', 'skills': ['project:duo']}, 'judge': {'model': 'a'}},
+                      extra='[skills]\nuse = ["project:duo"]\n')
+    seen = []
+
+    def call(model, request):
+        seen.append((model, request.prompt, request.style))
+        text = 'VERDICT: PICK A\n\nUse A.' if 'BEGIN PROPOSAL A' in request.prompt else 'PROPOSAL: RUNG 1\n\nDo it.'
+        return Reply(model, text, '', None, 0, 0, [])
+
+    result = engine.start(runtime(workspace, call), 'plan', 'x', Options())
+    assert result.data['status'] == 'done', result.data['reason']
+    model, prompt, style = seen[-1]   # the helper's model, skills and style, not the built-in judge's
+    assert 'BEGIN PROPOSAL A' in prompt and model == 'c' and 'project:duo' in prompt and style == 'to_user'
+    assert result.data['calls'][-1]['as'] == 'helper'
+
+
 def test_custom_prompt_role_keeps_the_contract_and_agent_name(tmp_path):
     (tmp_path / 'custom.md').write_text('---\nrole: draft\n---\n# Custom planner\nWrite a plan.', encoding='utf-8')
     workspace = space(tmp_path, line({'id': 'plan-it', 'agent': 'architect', 'model': 'a'}),
