@@ -387,6 +387,8 @@ Every call is a new container with an empty context, has a tool-call cap and a t
 
 Set `timeout` on a model or fallback entry to its time limit in seconds. The default is 900 seconds.
 
+Set `timeout` (seconds) and `tool_cap` (tool calls) on an `[agents.<name>]` table to the limits of each call of that agent in a flow. The default is 900 s and 100 tool calls; a writing agent gets 1800 s and 250 tool calls. When the model also has a `timeout`, the longer one is used.
+
 A model entry has these keys: `cli` or `api` (exactly one), `model` (required), `base_url`, `key_env` (api only), `login` (cli only), `effort`, `escalate` and `fallback`. A model name is letters, digits, `-` and `_`. The name `winner` is reserved.
 
 ### Agents (the agent node)
@@ -430,7 +432,7 @@ Every call starts empty; state lives on disk. No summary is made at a token thre
 - **Input = note + file (C16).** A node output longer than 6,000 characters reaches the next node as its first line and its handoff section; the full text is in `.mush-context/<node>.md` in the working folder (ignored by git). The diff and the PR text stay inline.
 - **Loops keep a ledger (C17).** A write retry gets the last attempt in full and one line per earlier attempt; a recheck gets one line per finding of the earlier rounds.
 - **Chat = the brief (C18).** See Memory.
-- **Real limits (C19).** Every prompt states the tool-call cap (100) and the timeout (900 s).
+- **Real limits (C19).** Every prompt states the tool-call cap and the timeout of its agent (by default 100 and 900 s; 250 and 1800 s for a writer).
 
 ### Storage
 
@@ -466,6 +468,7 @@ A failed call must not stop a run when another model can do the job. `fallback` 
 - After a timeout, mush skips escalation to the same model at a different effort and tries the fallback instead.
 - A fallback keeps the flow rules. It must be able to do the call (only claude and codex write; an api model only gets text). The writer does not review its own change, the planner does not critique its own plan, and the planner writes only when no other model in the chain can. An entry that is the same entry as the writer's model counts as the writer.
 - A failed writer's edits are undone before its fallback writes (files that git ignores stay). The fallback writer keeps the change: it also gets the review's fixes.
+- Only a writer that ran out of time or hit the tool-call cap keeps its edits. Its fallback gets the list of changed files in a "Partial work in the trail" section and continues that work. When the last writer of the chain stops that way, the next attempt also continues the edits.
 - A model that failed once is not asked again in that run while it has a fallback.
 - **Health, shared by every hub** (`~/.mush/health.json`). A subscription is a CLI and its login (two claude models with other model names share one), or an api and its key. Each failed call gets a class:
 

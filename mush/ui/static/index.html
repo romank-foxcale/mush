@@ -2775,6 +2775,7 @@ async function openAgent(mode, name, view = false, builtin = false) {
     S.agents.find((a) => a.name === name) || (S.builtin_agents[name] ? {name, spec: S.builtin_agents[name], comment: "", builtin: true} : null)) : null;
   aedit = {mode: item?.builtin ? "add" : mode, orig: item ? item.name : null, builtin: !!item?.builtin};
   const s = item ? item.spec : {};
+  aedit.limits = {timeout: s.timeout, tool_cap: s.tool_cap};
   $("#a-model").value = Array.isArray(s.model) ? s.model.join(", ") : s.model || "";
   $("#a-models").replaceChildren(...[...S.models.map((m) => m.name), "winner"].map((name) => el("option", {value: name})));
   $("#a-title").textContent = mode === "add" ? "Add agent" : (view ? "Agent: " : "Edit agent: ") + item.name;
@@ -2816,6 +2817,7 @@ function acollect() {
   const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
   if (models.length) spec.model = models.length === 1 ? models[0] : models;
   if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
+  for (const key of ["timeout", "tool_cap"]) if (aedit.limits?.[key] != null) spec[key] = aedit.limits[key];  // no field yet: keep them
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
   return body;
 }

@@ -147,7 +147,7 @@ def job_users(data: dict[str, Any], agent: str) -> dict[str, list[str]]:
 
 
 def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    from mush.tomledit import AGENT_KEYS, _err
+    from mush.tomledit import AGENT_KEYS, WHOLE, _err
     spec: dict[str, Any] = {}
     errors: list[dict[str, Any]] = []
     if not isinstance(raw, dict):
@@ -174,6 +174,15 @@ def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             names = [v.strip() for v in value if v.strip()]
             if names:
                 spec[key] = names
+        elif key in ("timeout", "tool_cap"):
+            if isinstance(value, str) and WHOLE.fullmatch(value.strip()):
+                value = int(value)
+            if value is None or value == "":
+                continue
+            if type(value) is not int or value < 1:
+                errors.append(_err(f"spec.{key}", "a positive whole number", None, key))
+            else:
+                spec[key] = value
         elif value is None or (isinstance(value, str) and not value.strip()):
             continue
         elif not isinstance(value, str):

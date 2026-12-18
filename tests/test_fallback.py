@@ -82,6 +82,61 @@ def test_a_failed_writer_is_undone_and_its_fallback_writes(space):
                                     "REASON: exit code 1: API Error 529"]
 
 
+def test_a_writer_that_ran_out_of_time_keeps_its_edits_and_the_fallback_continues_them(space):
+    def write(agent, request, n):
+        name = "part1.txt" if agent == "a" else "feature.txt"
+        (request.trail / name).write_text("done", encoding="utf-8")
+        return "RESULT: DONE\n\n## Changes\n\npart1.txt, feature.txt\n"
+    agents = team(write=write)
+    run = engine.start(runtime(space, failing(agents, {("write", "a"): "timed out after 1800 s"})),
+                       "build", "add the feature", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    diff = run.data["nodes"]["write"]["result"]["diff"]
+    assert "part1.txt" in diff and "feature.txt" in diff  # the stuck writer's work is not thrown away
+    (_, first), (_, second) = calls(agents, "write")
+    assert "Partial work in the trail" not in first.prompt
+    assert "## Partial work in the trail" in second.prompt and "- part1.txt" in second.prompt
+
+
+def test_a_writer_stopped_at_the_tool_cap_with_no_edits_is_not_a_partial(space):
+    def write(agent, request, n):
+        if agent != "a":  # a only read, then hit the cap
+            (request.trail / "feature.txt").write_text("done", encoding="utf-8")
+        return "RESULT: DONE\n\n## Changes\n\nfeature.txt\n"
+    agents = team(write=write)
+    run = engine.start(runtime(space, failing(agents, {("write", "a"): "stopped at the cap of 250 tool calls"})),
+                       "build", "add the feature", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert "Partial work" not in calls(agents, "write")[-1][1].prompt
+
+
+def test_the_limits_come_from_the_agent_and_a_writer_gets_more():
+    import tomllib
+    from mush.config import Config
+    from mush.flows import prompts
+    data = tomllib.loads('[models]\na = { cli = "claude", model = "m" }\n'
+                        '[agents.reviewer]\ntimeout = 1200\ntool_cap = 150\n')
+    config = Config(None, data)
+    assert config.limits("write") == (1800, 250)
+    assert config.limits("test-first") == (1800, 250)
+    assert config.limits("review") == (1200, 150)
+    assert config.limits("judge") == (900, 100)
+    assert "at most 250 tool calls and 1800 seconds" in prompts.build("write", [("Task", "x")], config=config)
+    assert not validate(data)
+    for bad in ("timeout = 0", 'tool_cap = "lots"'):
+        errors = validate(tomllib.loads(f'[models]\na = {{ cli = "claude", model = "m" }}\n[agents.writer]\n{bad}\n'))
+        assert any("positive whole number" in e for e in errors), errors
+
+
+def test_the_flow_call_gets_the_role_limits_and_a_model_timeout_only_adds_time(space):
+    agents = team()
+    engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
+    (_, write), *_ = calls(agents, "write")
+    (_, check), *_ = calls(agents, "check")
+    assert (write.timeout, write.tool_cap, write.agent_limits) == (1800, 250, True)
+    assert (check.timeout, check.tool_cap) == (900, 100)
+
+
 def test_an_agent_that_failed_once_goes_straight_to_its_fallback(space):
     agents = team()
     run = engine.start(runtime(space, failing(agents, {("critique", "a"): "timed out after 900 s"})),

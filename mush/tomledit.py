@@ -280,7 +280,7 @@ MODEL_KEYS = config.MODEL_KEYS
 KEY_ORDER = ("cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout", "escalate", "fallback")
 
 
-AGENT_ORDER = ("model", "prompt", "skills", "output", "tools", "style")
+AGENT_ORDER = ("model", "prompt", "skills", "output", "tools", "style", "timeout", "tool_cap")
 
 
 AGENT_KEYS = config.AGENT_KEYS

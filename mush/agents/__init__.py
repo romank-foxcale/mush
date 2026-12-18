@@ -61,6 +61,7 @@ class Request:
     env: dict[str, str] = field(default_factory=dict)  # extra container variables (tests put a fake CLI on PATH)
     style: str = "to_agents"  # the [style] slot at the end of the prompt: to_agents, or to_user for a reply the person reads
     on_step: Callable[[dict], None] | None = None  # each step of the agent, as it happens (the Activity feed)
+    agent_limits: bool = False  # timeout and tool_cap come from the agent (Config.limits): a model timeout only adds time
 
 
 @dataclass
@@ -237,8 +238,8 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
     request = styled(config, request)
     assert not skills.pending(request.prompt), "a skills marker reached a model"
     spec = config.models[agent]
-    if "timeout" in spec:
-        request = replace(request, timeout=spec["timeout"])
+    if "timeout" in spec:  # the model's own timeout; an agent's longer timeout ([agents.<name>] timeout) wins
+        request = replace(request, timeout=max(spec["timeout"], request.timeout) if request.agent_limits else spec["timeout"])
     if "api" in spec:
         return api.call(config, eng, image, agent, request)
     cli, kind = spec["cli"], KINDS[request.access]
