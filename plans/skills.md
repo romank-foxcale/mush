@@ -1,6 +1,6 @@
 # Plan: master skills with jobs, the skill check, the skill map
 
-Status: approved 2026-12-18. Part of `plans/agent-containers.md` (decision C6, "Method = skills"). This plan replaces §3 of `plans/builtin-set.md`. All decisions S1-S11 are approved.
+Status: approved 2026-12-18. Part of `plans/agent-containers.md` (decision C6, "Method = skills"). This plan replaces §3 of `plans/builtin-set.md`. All decisions S1-S12 are approved.
 
 ## What mush is (the frame for every decision here)
 
@@ -26,10 +26,11 @@ mush is a harness to manage agents and to show what they do. Most settings live 
 | S5 | **Group by action:** `plan`, `debug`, `test`, `review`, `judge`, `skill`, plus `lean-code` with no jobs. `judge` is one skill, as the `judge` type in `plans/builtin-set.md` is one type with a "judges" setting. (approved 2026-12-18) | Group by topic, for example a judge job in `debug`: the same judge method is then written five times. |
 | S6 | **A job reference is `skill#job`**, for example `review#break`, `project:review#break`, `global:my-skill#job`. A short `break` is valid when only one skill of the agent has that job. (approved 2026-12-18) | `review:break`: the `:` already means `project:` and `global:`. `review/break`: reads as a path. |
 | S7 | **Remove the costly style in the same pass.** Each file is rewritten anyway. (approved 2026-12-18) | A second pass later: every file is rewritten twice. |
-| S8 | **A new skill or job needs a reason.** That is a failure seen in a real run, or a step in a built-in flow that needs it. A rejected idea gets one line in "Out of scope" below, with the reason. | Add skills on idea: the set grows and overlaps again. |
+| S8 | **The built-in skills cover almost every user need, as well as the best public skill sets.** The references are gstack, pstack and mattpocock/skills. A need that one of them covers is reason enough for a job. Each job must be as good as the best reference skill for that need: not a copy, the same quality. The map of needs, gaps and the target set is `plans/skills-coverage.md`. (approved 2026-12-18; it replaces the first S8, "a new skill needs an observed failure") | Add a skill only after a failure: the user must write the common skills, and mush does not reach its goal. |
 | S9 | **Every skip has a reason.** A step the engine skips, and a part of a job the agent does not do, are recorded with the reason and shown in the run (see "Skip reasons"). (approved 2026-12-18) | A skip with no reason: the person cannot tell a correct skip from a bug. |
 | S10 | **One task template in 5 parts:** goal, known, constraints, done when, proof. It is used for the run task, the chat brief and a step's task (see "The task template"). (approved 2026-12-18) | Free text only: the done check and the proof are often missing. |
 | S11 | **A blind test for a skill change.** The old and the new version run on the same saved inputs. A judge scores both under neutral labels, and the person reads both (see "The blind test"). (approved 2026-12-18) | `claude plugin eval` only: it works only for Claude Code and tests the choice of a skill, not the quality of the output. |
+| S12 | **Every job has a logic graph.** A flow file next to the job holds the nodes and arrows; the UI draws it as a flowchart with short labels, decisions and loops, and the text stays in the job file. (approved 2026-12-18) | Draw the prose as boxes: a wall of text, not the logic. |
 
 ## The built-in set: 16 skills become 7
 
@@ -55,6 +56,11 @@ The new built-in agents (`plans/builtin-set.md` §2) use them like this:
 | `writer` | lean-code, test, debug |
 | `reviewer` | review |
 | `helper` | none |
+
+## Phase 7: coverage and logic graphs (added 2026-12-18)
+
+1. **Logic graph.** Each job has `jobs/<job>.flow.json` (a skill with no jobs: `SKILL.flow.json`): nodes with short labels (input, step, decision, end, fail) and arrows with labels. The Skills tab draws it as a flowchart, and a click on a node shows the step text and its "Done when". The skill check agent writes the file for a user skill (`skill#flow`), and the script check validates it. (S12, approved 2026-12-18)
+2. **Coverage.** The built-in set grows from 7 skills and 31 jobs to 14 skills and 64 jobs (`plans/skills-coverage.md`, section C). The weaker jobs get better, and the new master skills are `design`, `verify`, `ship`, `docs`, `explain`, `cleanup` and `learn`. Every job gets a flow file and passes the skill check.
 
 ## The format
 
@@ -233,7 +239,6 @@ All places are in `mush/ui/static/index.html` unless named otherwise.
 - A blind test for every skill in CI: cost. It stays on request.
 - `claude plugin eval`: it works only for Claude Code. The blind test covers output quality for every agent.
 - A pstack-style router, where the model picks a playbook at run time: in mush the playbook is the flow, and the person sees and picks it.
-- More built-in skills (for example from gstack, pstack or mattpocock/skills): each one needs a reason under S8. They are a separate plan after this one.
 
 ## Sources
 
