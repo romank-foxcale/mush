@@ -14,6 +14,7 @@ import pytest
 
 HERE = Path(__file__).parent
 from tests.ui import support as server
+from mush.agents.skills import jobs_of
 
 MOCK = (HERE / "mock_mush.toml").read_bytes().decode("utf-8")
 
@@ -363,8 +364,7 @@ def test_state_gives_the_jobs_of_each_skill_and_warns_of_an_api_step_with_no_job
     call, path = live
     status, state = call("GET", "/api/state")
     review = next(k for k in state["skill_items"] if k["ref"] == "review")
-    assert [j["ref"] for j in review["jobs"]] == ["review#break", "review#pr", "review#recheck", "review#reuse",
-                                                 "review#security", "review#task"]
+    assert [j["ref"] for j in review["jobs"]] == jobs_of(["review"]) and "review#break" in jobs_of(["review"])
     assert all(j["when"] for j in review["jobs"]) and next(k for k in state["skill_items"] if k["ref"] == "lean-code")["jobs"] == []
     assert not [w for w in state["warnings"] if w["field"] == "jobs"]
     text = path.read_text(encoding="utf-8").replace('[models.claude]', '[models.api]\napi = "anthropic"\nmodel = "m"\n\n[models.claude]', 1)
@@ -373,8 +373,7 @@ def test_state_gives_the_jobs_of_each_skill_and_warns_of_an_api_step_with_no_job
     path.write_text(text, encoding="utf-8")
     warned = [w for w in call("GET", "/api/state")[1]["warnings"] if w["field"] == "jobs"]
     assert [w["message"] for w in warned] == ["node 'critique' runs on an api model, which cannot open a job file, and "
-                                              "names no job; pick one of plan#critique, plan#interview, plan#risks, "
-                                              "plan#steps"]
+                                              f"names no job; pick one of {', '.join(sorted(jobs_of(['plan'])))}"]
 
 
 def test_an_agent_with_jobs_is_refused_with_the_new_place():

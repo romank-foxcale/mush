@@ -64,6 +64,18 @@ def links(text: str) -> list[str]:
     return out
 
 
+SKILL_DIRS = ("jobs", "references", "scripts", "assets")   # folders a skill keeps its own files in
+
+
+def skill_relative(link: str, folder: Path) -> bool:
+    """A link that must be a file of the skill: a path under one of its folders, or a bare lower-case `.md` name.
+    A repo file a skill only names (`pyproject.toml`, `src/app.py`, `README.md`) is not one, so it is never missing."""
+    head, sep, _ = link.partition("/")
+    if sep:
+        return head in SKILL_DIRS or (folder / head).is_dir()
+    return link.lower().endswith(".md") and not link[:-3].isupper()
+
+
 def link_check(folder: Path) -> dict[str, list[str]]:
     """Links to files that do not exist, and text files that no file of the skill links to. A job file
     (`jobs/<job>.md`) is named by its line in SKILL.md, not linked, so it is never an orphan."""
@@ -71,7 +83,8 @@ def link_check(folder: Path) -> dict[str, list[str]]:
     texts = {n: (folder / n).read_text(encoding="utf-8", errors="replace") for n in names
              if n.lower().endswith(TEXT_SUFFIXES) and (folder / n).is_file()}
     linked = {link: source for source, text in texts.items() for link in links(text)}
-    return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items() if link not in names),
+    return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items()
+                              if link not in names and skill_relative(link, folder)),
             "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked
                               and not (n.startswith("jobs/") and n.count("/") == 1 and n.endswith(".md"))
                               and not flow_owner(n))}

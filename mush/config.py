@@ -59,13 +59,15 @@ def old_skill(ref: str) -> str | None:
 # on the flow node (`type`, `task`); a call outside a flow uses the agent of its role (ROLE_AGENT).
 BUILTIN_AGENTS = {
     "agent": {"tools": "read"},   # the blank agent: a flow node sets its model, skills, role and task itself
-    "planner": {"tools": "read", "skills": ["lean-code", "plan"],
+    # each agent has the skills its roles use (plans/skills-coverage.md, section C); a file-reading call sees one line
+    # per skill and opens a job itself, a call with no file access gets the SKILL.md bodies, so keep the lists short
+    "planner": {"tools": "read", "skills": ["lean-code", "plan", "design"],
                 "role": "Plans changes that another agent builds; asks only what the code cannot answer."},
-    "thinker": {"tools": "read", "skills": ["lean-code", "plan", "debug"],
+    "thinker": {"tools": "read", "skills": ["lean-code", "plan", "debug", "design"],
                 "role": "Studies the code and proposes, diagnoses or finds risks, each claim with evidence."},
     "judge": {"tools": "read", "skills": ["lean-code", "judge"],
               "role": "Checks every claim against the code before it chooses; never prefers the longer answer."},
-    "writer": {"tools": "write", "skills": ["lean-code", "test", "debug"],
+    "writer": {"tools": "write", "skills": ["lean-code", "test", "debug", "cleanup"],
                "role": "Makes the smallest change that reuses existing code; the gate decides."},
     "reviewer": {"tools": "read", "skills": ["review"],
                  "role": "Finds only what must be fixed before merge, each with evidence."},

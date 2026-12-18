@@ -1,6 +1,7 @@
 """Agent adapters without a container: parsers on real CLI streams, commands, access rules, api, diff."""
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -313,8 +314,15 @@ def test_a_collect_call_mounts_nothing(tmp_path, monkeypatch):
 
 
 def test_a_prompt_without_skills_is_unchanged(tmp_path, monkeypatch):
-    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, role_prompt("note"))
+    call = sent_calls(tmp_path, monkeypatch, "claude", Access.READ, role_prompt("triage"))
     assert call.skills is None and "# Skills" not in call.stdin
+
+
+def test_a_dash_line_in_a_fenced_template_does_not_end_the_role_part():
+    from mush.agents import skills
+
+    assert skills.pending("Role.\n```\n---\nkind: rule\n---\n```\n\n[[mush-skills: learn]]\n---\n# Input\n")
+    assert not skills.pending("Role.\n---\n# Input\n\n[[mush-skills: learn]]\n")   # a marker in the input is data
 
 
 def test_the_marker_sits_before_the_input_in_every_role():
@@ -355,8 +363,9 @@ def test_a_job_resolves_by_its_full_or_its_short_name_and_its_text_names_it():
 
     assert skills.find_job("break", ["lean-code", "review"]) == "review#break"
     assert skills.find_job("review#task", ["review"]) == "review#task"
-    with pytest.raises(ValueError, match=r"unknown job 'review#task' \(jobs of the skills of this step: "
-                                         r"skill#check, skill#from-source\)"):
+    valid = ", ".join(skills.jobs_of(["skill"]))
+    assert valid.startswith("skill#check, ")
+    with pytest.raises(ValueError, match=re.escape(f"unknown job 'review#task' (jobs of the skills of this step: {valid})")):
         skills.find_job("review#task", ["skill"])   # the skill is not a skill of the step
     with pytest.raises(ValueError, match=r"job 'risks' is in more than one skill; name one of plan#risks, judge#risks"):
         skills.find_job("risks", ["plan", "judge"])

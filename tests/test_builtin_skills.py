@@ -1,4 +1,4 @@
-"""The built-in skills: the 7 master skills pass the skill check (mush.skillcheck), and every built-in role still
+"""The built-in skills: the 14 master skills pass the skill check (mush.skillcheck), and every built-in role still
 gets its method inline."""
 
 import tomllib
@@ -9,10 +9,12 @@ from mush import config as cfg, skillcheck
 from mush.agents import skills
 from mush.flows import graph, prompts
 
-FOLDERS = ["debug", "judge", "lean-code", "plan", "review", "skill", "test"]
+# the guard: a new built-in skill is added here on purpose (plans/skills-coverage.md, section C)
+FOLDERS = ["cleanup", "debug", "design", "docs", "explain", "judge", "lean-code", "learn", "plan", "review", "ship",
+           "skill", "test", "verify"]
 
 
-def test_the_builtin_skills_are_the_seven_master_skills():
+def test_the_builtin_skills_are_the_master_skills():
     assert sorted(p.name for p in skills.SKILLS.iterdir() if p.is_dir()) == FOLDERS
 
 
@@ -25,7 +27,8 @@ def test_a_builtin_skill_passes_the_skill_check(name):
 def test_every_builtin_job_has_a_valid_flow_and_lean_code_has_a_skill_flow():
     """The logic graph of the Skills tab draws each built-in job from its flow file (SPEC: Skills, flow files)."""
     jobs = sorted(skills.SKILLS.glob("*/jobs/*.md"))
-    assert len(jobs) == 28
+    assert len(jobs) >= 64   # plans/skills-coverage.md, section C: 64 jobs at least
+    assert {j.parent.parent.name for j in jobs} == set(FOLDERS) - {"lean-code"}   # lean-code has no jobs
     for job in jobs:
         flow = job.with_suffix(".flow.json")
         assert flow.is_file(), flow
@@ -38,7 +41,8 @@ def test_every_builtin_job_has_a_valid_flow_and_lean_code_has_a_skill_flow():
 
 def test_the_licences_move_with_their_text():
     for name, licence in (("lean-code", "LICENSE-ponytail"), ("plan", "LICENSE-grilling"),
-                          ("debug", "LICENSE-superpowers"), ("test", "LICENSE-superpowers")):
+                          ("debug", "LICENSE-superpowers"), ("test", "LICENSE-superpowers"),
+                          ("design", "LICENSE-codebase-design")):
         assert (skills.SKILLS / name / licence).is_file()
         assert f"see {licence}" in (skills.SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
 
@@ -52,6 +56,14 @@ def test_every_builtin_role_gets_its_method_inline(role, jobs):
         assert f"{job}\n\n## Goal" in mine, job
         assert f"# Skill: {job.partition('#')[0]}\n" in text, job
     assert text.count("\n## Your job\n") == 1
+
+
+@pytest.mark.parametrize("role", ["learn", "digest", "note"])
+def test_the_learning_roles_get_the_learn_skill_inline(role):
+    """Their method moved into the skill learn: an inline call (no files) gets its rules, and learn its job too."""
+    text, _ = skills.resolve(prompts.build(role, [("Input", "x")]), False)
+    assert "# Skill: learn\n" in text and "Never record secrets" in text
+    assert ("learn#rules\n\n## Goal" in text) == (role == "learn")
 
 
 def test_a_caller_job_and_a_your_job_section_replace_the_role_job():

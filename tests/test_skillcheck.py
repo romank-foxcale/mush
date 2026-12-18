@@ -163,6 +163,13 @@ def test_a_missing_link_is_an_error_and_an_orphan_file_a_warning(tmp_path):
                                 "warning: notes.md: no file of the skill links to it"]
 
 
+def test_a_repo_file_the_skill_only_names_is_not_a_missing_link(tmp_path):
+    named = "`pyproject.toml`, `src/app.py`, `README.md`, `CHANGELOG.md`"
+    folder = make(tmp_path, SKILL.replace("`notes.md`", f"`notes.md`, {named}, `jobs/gone.md`, `references/x.md`"))
+    assert messages(folder, "error") == ["error: SKILL.md: links to jobs/gone.md, which does not exist",
+                                         "error: SKILL.md: links to references/x.md, which does not exist"]
+
+
 def flow_messages(folder: Path, flow) -> list[str]:
     import json
     (folder / "jobs" / "alpha.flow.json").write_text(flow if isinstance(flow, str) else json.dumps(flow), encoding="utf-8")

@@ -124,9 +124,17 @@ def listing(names: list[str], root: Path | None = None) -> str:
 
 
 def pending(prompt: str) -> re.Match[str] | None:
-    """The skills marker in the role part of a prompt (before the first `---` line), or None. The input comes
-    after that line, so text in it is never read as a marker."""
-    return MARKER.search(prompt.split("\n---\n", 1)[0])
+    """The skills marker in the role part of a prompt (before the first `---` line outside a code fence), or None.
+    The input comes after that line, so text in it is never read as a marker. A `---` line in a fenced template of
+    the role (the note file of the note role) does not end the role part."""
+    fenced, end = False, len(prompt)
+    for m in re.finditer(r"^(```|---$)", prompt, re.M):
+        if m.group(1) == "```":
+            fenced = not fenced
+        elif not fenced:
+            end = m.start()
+            break
+    return MARKER.search(prompt[:end])
 
 
 def resolve(prompt: str, listed: bool, root: Path | None = None,

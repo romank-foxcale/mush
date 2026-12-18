@@ -7,6 +7,7 @@ import time
 import pytest
 
 from mush import skillcheck
+from mush.agents.skills import SKILLS
 from mush.ui import adapt, skillfiles, skills
 from tests.ui.test_agent_ui import live, toml_file  # noqa: F401  (fixtures)
 
@@ -132,10 +133,12 @@ def test_skill_info_gives_each_job_its_flow_and_steps(live):
     call, _ = live
     status, info = call("GET", "/api/skill?ref=debug")
     jobs = {j["name"]: j for j in info["jobs"]}
-    assert status == 200 and set(jobs) == {"diagnose", "flaky", "harden", "trace"}
-    flow = jobs["diagnose"]["flow"]
-    assert flow["nodes"][0]["kind"] == "input" and any(n.get("step") == 8 for n in flow["nodes"])
-    assert len(jobs["diagnose"]["steps"]) == 8 and jobs["diagnose"]["steps"][0]["done"].startswith("you can quote")
+    folder = SKILLS / "debug" / "jobs"
+    assert status == 200 and set(jobs) == {p.stem for p in folder.glob("*.md")} >= {"diagnose", "flaky", "harden", "trace"}
+    for name, job in jobs.items():   # each job has its flow and one entry per step of its file
+        count = len(skillcheck.steps((folder / f"{name}.md").read_text(encoding="utf-8")))
+        assert job["flow"]["nodes"][0]["kind"] == "input" and any(n.get("step") == count for n in job["flow"]["nodes"])
+        assert len(job["steps"]) == count >= 3 and all(step["done"] for step in job["steps"]), name
     assert info["flow"] is None and "logic" not in info
     lean = call("GET", "/api/skill?ref=lean-code")[1]
     assert lean["jobs"] == [] and lean["flow"]["nodes"][0]["kind"] == "input" and len(lean["steps"]) == 7
