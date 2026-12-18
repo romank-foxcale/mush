@@ -115,3 +115,53 @@ def test_the_agent_review_runs_the_skill_check_job_and_edits_nothing(api, monkey
     assert "skill#check" in seen[0][1] and "The demo skill." in seen[0][1]
     assert (folder / "SKILL.md").read_text(encoding="utf-8") == SKILL
     assert call("POST", "/api/skill/review", {"ref": "project:nope"})[0] == 404
+
+
+def test_logic_reads_goal_steps_with_done_when_decisions_stop_and_report():
+    from mush.ui.skills import logic
+    text = """---
+when: x
+input: y
+returns: z
+---
+
+## Goal
+
+Find it.
+
+## Steps
+
+1. **Read the error.** Read all of it. Done when you can quote the first bad line.
+2. Is it cached? Use the cache.
+
+## Rules
+
+- **No guess.** A guess is not a cause.
+
+## Stop
+
+Stop when one cause is left.
+
+## Report
+
+Write the cause. End with the `Skipped:` list.
+"""
+    lg = logic(text)
+    assert lg["goal"] == "Find it."
+    assert lg["stop"] == "Stop when one cause is left."
+    assert "Skipped:" in lg["report"]
+    steps, rules = lg["sections"]
+    assert steps["kind"] == "steps"
+    assert steps["items"][0] == {"do": "Read the error. Read all of it.", "lead": "Read the error",
+                                 "done": "you can quote the first bad line"}
+    assert steps["items"][1]["lead"] == "Is it cached?" and steps["items"][1]["done"] == ""
+    assert rules == {"title": "Rules", "kind": "list", "items": ["No guess"], "more": 0}
+
+
+def test_every_built_in_job_has_a_goal_steps_and_a_report_in_its_logic():
+    from mush.agents.skills import SKILLS
+    from mush.ui.skills import logic
+    for job in SKILLS.glob("*/jobs/*.md"):
+        lg = logic(job.read_text(encoding="utf-8"))
+        assert lg["goal"] and lg["report"], job
+        assert any(s["kind"] == "steps" for s in lg["sections"]), job

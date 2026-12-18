@@ -44,8 +44,49 @@ def skill_jobs(folder: Path, ref: str) -> list[dict[str, str]]:
     from mush.ui.common import read_small
     out = []
     for p in sorted((folder / "jobs").glob("*.md")):
-        meta = split_text(read_small(p) or "")[0]
-        out.append({"name": p.stem, "ref": f"{ref}#{p.stem}", **{k: meta.get(k, "").strip() for k in ("when", "input", "returns")}})
+        text = read_small(p) or ""
+        meta = split_text(text)[0]
+        out.append({"name": p.stem, "ref": f"{ref}#{p.stem}", **{k: meta.get(k, "").strip() for k in ("when", "input", "returns")},
+                    "logic": logic(text)})
+    return out
+
+
+def _plain(text: str) -> str:
+    """Markdown inline marks out, one line: what the logic graph shows."""
+    return re.sub(r"\s+", " ", re.sub(r"\*\*|__|`", "", text)).strip()
+
+
+def _lead(item: str) -> str:
+    """The short head of a list item: its bold lead, else its first sentence."""
+    bold = re.match(r"\*\*(.+?)\*\*", item.strip())
+    return _plain(bold.group(1) if bold else re.split(r"(?<=[.:?])\s", _plain(item), maxsplit=1)[0]).rstrip(".:")
+
+
+def logic(text: str) -> dict[str, Any]:
+    """The logic of a skill or job file for the page's logic graph: its `## ` sections in order. A numbered list is a
+    chain of steps ({do, done}: the text before and after "Done when"); bullets give their leads; other text gives its
+    first paragraph. `Goal`, `Stop` and `Report` are kept apart, so a job reads goal -> steps -> stop -> report."""
+    from mush.agents.skills import split_text
+    body = split_text(text)[1]
+    out: dict[str, Any] = {"goal": "", "stop": "", "report": "", "sections": []}
+    for title, chunk in re.findall(r"^## +(.+?)\s*$(.*?)(?=^## |\Z)", body, re.M | re.S):
+        para = _plain(next((b for b in re.split(r"\n\s*\n", chunk.strip()) if b.strip()), ""))
+        key = title.strip().lower()
+        if key in ("goal", "stop", "report"):
+            out[key] = para
+            continue
+        numbered = re.findall(r"^\d+\.\s+(.*?)(?=^\d+\.\s|^\S|\Z)", chunk, re.M | re.S)
+        if numbered:
+            steps = []
+            for item in numbered:
+                do, _, done = _plain(item).partition("Done when")
+                steps.append({"do": do.strip(), "lead": _lead(item), "done": done.strip(" .")})
+            out["sections"].append({"title": title.strip(), "kind": "steps", "items": steps})
+        elif re.search(r"^[-*] ", chunk, re.M):
+            leads = [_lead(b) for b in re.findall(r"^[-*] +(.+)$", chunk, re.M)]
+            out["sections"].append({"title": title.strip(), "kind": "list", "items": leads[:8], "more": max(0, len(leads) - 8)})
+        elif para:
+            out["sections"].append({"title": title.strip(), "kind": "text", "text": para})
     return out
 
 
@@ -192,7 +233,7 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
     return {"ref": ref, "source": source, "text": read_small(folder / "SKILL.md") or "",
             "files": [f for f in files if f != "SKILL.md"], "editable": source == "project",
             "writable": skillfiles.writable(source), "check": skillfiles.check(folder), "sources": skillfiles.sources(folder),
-            "skill_check": check_view(folder), "jobs": skill_jobs(folder, ref),
+            "skill_check": check_view(folder), "jobs": skill_jobs(folder, ref), "logic": logic(read_small(folder / "SKILL.md") or ""),
             "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 
