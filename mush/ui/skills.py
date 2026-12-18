@@ -38,8 +38,17 @@ def skill_description(text: str) -> str:
     return ""
 
 
+def skill_jobs(folder: Path, ref: str) -> list[dict[str, str]]:
+    """The jobs of a skill folder (`jobs/<job>.md`): {name, ref (`skill#job`), when}."""
+    from mush.agents.skills import split_text
+    from mush.ui.common import read_small
+    return [{"name": p.stem, "ref": f"{ref}#{p.stem}",
+             "when": split_text(read_small(p) or "")[0].get("when", "").strip()}
+            for p in sorted((folder / "jobs").glob("*.md"))]
+
+
 def skill_list(base: Path) -> list[dict[str, str]]:
-    """Every skill of the three sources: {name, ref, source, group, description}. A global one also has `root`
+    """Every skill of the three sources: {name, ref, source, group, description, jobs}. A global one also has `root`
     (its root, when there are two) and `hidden_by` (the earlier root that has the same path, else \"\")."""
     from mush.tomledit import SKILLS_DIR
     from mush.ui.common import read_small
@@ -47,7 +56,7 @@ def skill_list(base: Path) -> list[dict[str, str]]:
 
     def add(folder: Path, name: str, ref: str, source: str, group: str) -> None:
         out.append({"name": name, "ref": ref, "source": source, "group": group,
-                    "description": skill_description(read_small(folder / "SKILL.md") or "")})
+                    "description": skill_description(read_small(folder / "SKILL.md") or ""), "jobs": skill_jobs(folder, ref)})
 
     def kids(folder: Path) -> list[Path]:
         try:

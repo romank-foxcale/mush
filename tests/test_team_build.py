@@ -58,17 +58,17 @@ def test_m_one_planner_one_critic_another_writer_two_jobs_and_lgtm_without_a_jud
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "draft")] == ["b"]
     critics = calls(agents, "critique")
-    assert len(critics) == 1 and critics[0][0] == "a" and job(critics[0][1]) == "PLAN CHECK"
+    assert len(critics) == 1 and critics[0][0] == "a" and job(critics[0][1]) == "critique-plan#critique"
     assert "BEGIN PLAN" in critics[0][1].prompt and "the draft plan" in critics[0][1].prompt
     assert "plan-judge" not in agents.roles()
     assert "Another agent checked this plan" not in calls(agents, "write")[0][1].prompt  # the critic agrees
     assert run.data["nodes"]["write"]["result"]["writer"] == "a"  # the planner b never writes; c cannot write
     assert "the draft plan" in calls(agents, "write")[0][1].prompt
     checks = {job(r): (agent, r.prompt) for agent, r in calls(agents, "check")}
-    assert set(checks) == {"BREAK CHECK", "TASK CHECK"} and len(calls(agents, "check")) == 2
+    assert set(checks) == {"review-bar#break", "review-bar#task"} and len(calls(agents, "check")) == 2
     assert len({agent for agent, _ in checks.values()}) == 2
-    assert "## Task" not in checks["BREAK CHECK"][1] and "## Plan" not in checks["BREAK CHECK"][1]
-    task_check = checks["TASK CHECK"][1]
+    assert "## Task" not in checks["review-bar#break"][1] and "## Plan" not in checks["review-bar#break"][1]
+    task_check = checks["review-bar#task"][1]
     assert task_check.index("## Task") < task_check.index("## Plan") < task_check.index("## Handoff")
     assert all("+done" in p for _, p in checks.values())
     prefixes = {p.split("## Changed files")[0] for _, p in checks.values()}
@@ -84,7 +84,7 @@ def test_nc_skips_the_critique_and_has_one_break_check(space):
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert "critique" not in agents.roles() and "plan-judge" not in agents.roles()
-    assert [job(r) for _, r in calls(agents, "check")] == ["BREAK CHECK"]
+    assert [job(r) for _, r in calls(agents, "check")] == ["review-bar#break"]
 
 
 def test_a_risky_diff_is_reviewed_as_c_with_both_jobs_and_group_flag_wins(space):
@@ -93,7 +93,7 @@ def test_a_risky_diff_is_reviewed_as_c_with_both_jobs_and_group_flag_wins(space)
     run = engine.start(runtime(space, agents, gate), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     jobs = [job(r) for _, r in calls(agents, "check")]
-    assert sorted(jobs) == ["BREAK CHECK", "TASK CHECK"]  # no gap pass
+    assert sorted(jobs) == ["review-bar#break", "review-bar#task"]  # no gap pass
     agents = team(draft=plan("C"))
     run = engine.start(runtime(space, agents), "build", "y", Options(yes=True, group="NC"))
     assert run.data["status"] == "done", run.data["reason"]
@@ -128,7 +128,7 @@ def test_c_has_one_critic_and_the_writer_gets_its_problems_with_no_judge(space):
     said = []
     run = engine.start(runtime(space, agents, said=said), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert [job(r) for _, r in calls(agents, "critique")] == ["PLAN CHECK"]
+    assert [job(r) for _, r in calls(agents, "critique")] == ["critique-plan#critique"]
     assert "plan-judge" not in agents.roles()
     plan_text = calls(agents, "write")[0][1].prompt.split("## Instructions for the writer", 1)[1]
     assert plan_text.index("the draft plan") < plan_text.index("## Plan critique") < plan_text.index("THE PROBLEM")
@@ -152,7 +152,7 @@ def test_a_workspace_plan_judge_can_reject_the_plan(space):
 def finder_judge(lessons="- Check every caller after a change."):
     """A judge that confirms the finding of the review that reported one, by its anonymous label."""
     def judge(agent, request, n):
-        label = re.search(r"BEGIN CHECK ([A-Z])\nJob: [A-Z ]+\n\nCHECK: CHANGES", request.prompt).group(1)
+        label = re.search(r"BEGIN CHECK ([A-Z])\nJob: [\w#-]+\n\nCHECK: CHANGES", request.prompt).group(1)
         return (f"VERDICT: CHANGES 1\n\n## Findings\n\n### F1 [BREAK] feature.txt:1 · the bug\nImpact: it breaks.\n"
                 f"Fix: fix it.\nFound by: Check {label}\n\n## Nits\n\nNone\n\n## Refuted\n\nNone\n\n"
                 f"## Lessons\n\n{lessons}\n")
@@ -161,20 +161,20 @@ def finder_judge(lessons="- Check every caller after a change."):
 
 def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
     def check(agent, request, n):
-        return BUG if job(request) == "BREAK CHECK" and n <= 3 else LGTM
+        return BUG if job(request) == "review-bar#break" and n <= 3 else LGTM
 
     agents = team(check=check, check_judge=finder_judge(), write=writer(["done", "done!"]))
     gate = gate_on(lambda folder: (True, "ok"))
     said = []
     run = engine.start(runtime(space, agents, gate, said=said), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    finder = next(agent for agent, r in calls(agents, "check") if job(r) == "BREAK CHECK")
+    finder = next(agent for agent, r in calls(agents, "check") if job(r) == "review-bar#break")
     assert "fix-propose" not in agents.roles() and "fix-check" not in agents.roles()
     fix_prompt = calls(agents, "write")[1][1].prompt
     assert "## Review fixes" in fix_prompt and "### F1 [BREAK] feature.txt:1 · the bug" in fix_prompt
     assert "Fix: fix it." in fix_prompt
     assert calls(agents, "write")[1][0] == run.data["nodes"]["write"]["result"]["writer"]  # the same writer fixes
-    rechecks = [(agent, r) for agent, r in calls(agents, "check") if job(r) == "RECHECK"]
+    rechecks = [(agent, r) for agent, r in calls(agents, "check") if job(r) == "review-bar#recheck"]
     assert [agent for agent, _ in rechecks] == [finder]  # one recheck: the finder
     assert "## Fix diff" in rechecks[0][1].prompt and "+done!" in rechecks[0][1].prompt
     result = run.data["nodes"]["review"]["result"]
@@ -187,7 +187,7 @@ def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
 
 
 def test_open_findings_after_the_last_round_stop_the_run(space):
-    agents = team(check=lambda agent, request, n: BUG if job(request) in ("BREAK CHECK", "RECHECK") else LGTM,
+    agents = team(check=lambda agent, request, n: BUG if job(request) in ("review-bar#break", "review-bar#recheck") else LGTM,
                   check_judge=lambda agent, request, n: (
                       "VERDICT: CHANGES 1\n\n## Findings\n\n### F1 [BREAK] feature.txt:1 · still broken\n"
                       "Found by: Check A\n\n## Lessons\n\n- Same lesson.\n"),
@@ -234,7 +234,7 @@ def test_a_writer_retry_that_fixes_the_gate_leaves_a_lesson(space):
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     assert [x.text for x in napkin.load(space)] == ["Read the gate output before the next edit."]
-    task_check = next(r for _, r in calls(agents, "check") if job(r) == "TASK CHECK").prompt
+    task_check = next(r for _, r in calls(agents, "check") if job(r) == "review-bar#task").prompt
     assert "feature.txt:1 · unsure" in task_check
 
 
@@ -316,14 +316,14 @@ def test_napkin_verb_lists_adds_and_drops(space, monkeypatch, capsys):
 def test_stats_per_job_counts_confirmed_findings(space):
     from mush.plugins import stats
 
-    agents = team(check=lambda agent, request, n: BUG if job(request) == "BREAK CHECK" and n <= 3 else LGTM,
+    agents = team(check=lambda agent, request, n: BUG if job(request) == "review-bar#break" and n <= 3 else LGTM,
                   check_judge=finder_judge(), write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     table = stats.jobs(space)
-    finder = next(agent for agent, r in calls(agents, "check") if job(r) == "BREAK CHECK")
-    assert table[f"check BREAK CHECK · {finder}"]["confirmed"] == 1
-    assert sum(r["confirmed"] for r in table.values()) == 1 and len([k for k in table if "RECHECK" in k]) == 1
+    finder = next(agent for agent, r in calls(agents, "check") if job(r) == "review-bar#break")
+    assert table[f"check review-bar#break · {finder}"]["confirmed"] == 1
+    assert sum(r["confirmed"] for r in table.values()) == 1 and len([k for k in table if "review-bar#recheck" in k]) == 1
     assert any("per 1k tok" in line for line in stats.render_jobs(table))
 
 
@@ -337,7 +337,7 @@ def test_a_critic_that_drops_out_is_replaced_and_never_counts_as_agreement(space
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     jobs = [(agent, job(r)) for agent, r in calls(agents, "critique")]
-    assert jobs[0] == ("a", "PLAN CHECK") and jobs[-1] == ("c", "PLAN CHECK")  # c took the dropped job
+    assert jobs[0] == ("a", "critique-plan#critique") and jobs[-1] == ("c", "critique-plan#critique")  # c took the dropped job
     assert "missing" not in run.data
 
 
@@ -348,8 +348,8 @@ def test_a_check_that_no_agent_does_needs_the_person_even_with_yes(space):
     said = []
     agents = team(draft=plan("C"), critique=critique)
     run = engine.start(runtime(space, agents, said=said), "build", "x", Options(yes=True))
-    assert run.data["status"] == "waiting" and "these checks did not run: critique PLAN CHECK" in run.data["reason"]
-    assert any("not checked: critique PLAN CHECK" in s for s in said)
+    assert run.data["status"] == "waiting" and "these checks did not run: critique critique-plan#critique" in run.data["reason"]
+    assert any("not checked: critique critique-plan#critique" in s for s in said)
     run = engine.resume(runtime(space, agents, answers=[True]), "build", run.id, Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
 
@@ -358,7 +358,7 @@ def test_a_review_job_that_drops_out_is_done_by_another_reviewer(space):
     dropped = []
 
     def check(agent, request, n):
-        if job(request) == "TASK CHECK" and (not dropped or agent == dropped[0]):
+        if job(request) == "review-bar#task" and (not dropped or agent == dropped[0]):
             dropped.append(agent)
             return ""  # this agent never answers the task check, also not after the format reminder
         return LGTM
@@ -366,5 +366,5 @@ def test_a_review_job_that_drops_out_is_done_by_another_reviewer(space):
     agents = team(check=check)
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    task_checks = [agent for agent, r in calls(agents, "check") if job(r) == "TASK CHECK"]
+    task_checks = [agent for agent, r in calls(agents, "check") if job(r) == "review-bar#task"]
     assert task_checks[-1] != dropped[0] and "missing" not in run.data

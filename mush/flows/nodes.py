@@ -42,8 +42,6 @@ def bind(flow, node, name=None, model=None):
         spec = deepcopy(flow.config.agents[legacy]) if legacy else spec
         if not legacy or 'prompt' not in spec:
             spec['prompt'], spec[prompts.TYPED] = f"builtin:{role}", 'prompt' not in flow.config.agents[name]
-    if 'jobs' not in spec and spec.get('prompt') in graph.BUILTIN_JOBS:   # the jobs of the type (break, task)
-        spec['jobs'] = deepcopy(graph.BUILTIN_JOBS[spec['prompt']])
     for key in ('role', 'tools', 'style'):   # the node's own settings win over its agent (the preset)
         if node.get(key):
             spec[key] = node[key]
@@ -177,9 +175,9 @@ def requests(flow, role, prompt):
     if not flow.council:
         jobs = jobs[:1]
     offset = 0 if isinstance(flow.node.get('model'), list) else flow.offset()
-    spec = flow.config.agents[flow.agent_name]
-    return [(names[(offset + k) % len(names)], prompt + f"\n\n## Your job\n\n{spec.get('jobs', {}).get(j, '')}\n",
-             spec.get('jobs', {}).get(j) if j else None) for k, j in enumerate(jobs)]
+    full = [flow.find_job(j, prompt) if j else None for j in jobs]
+    return [(names[(offset + k) % len(names)], prompt + (f"\n\n## Your job\n\n{flow.job_text(j)}\n" if j else ""), j)
+            for k, j in enumerate(full)]
 
 
 def minimum(flow, node, replies):

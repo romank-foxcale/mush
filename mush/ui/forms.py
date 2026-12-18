@@ -95,58 +95,8 @@ def clean_entry(raw: Any, top: bool, where: str = "spec", fb: int | None = None)
     return spec, errors
 
 
-def parse_jobs(raw: Any) -> tuple[dict[str, str], dict[str, str], list[dict[str, Any]]]:
-    """The jobs of an agent as the page sends them: a list of rows `{id, text, was?}` (`was` is the id the row had
-    when the window opened) or a table {id: text}. Returns (jobs, {was: id}, errors); an error has the row index
-    in `fb`."""
-    from mush.tomledit import NAME, _err
-    if raw in (None, [], {}):
-        return {}, {}, []
-    if isinstance(raw, dict):
-        raw = [{"id": k, "text": v} for k, v in raw.items()]
-    if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
-        return {}, {}, [_err("spec.jobs", "a list of jobs", None, "jobs")]
-    jobs: dict[str, str] = {}
-    was: dict[str, str] = {}
-    errors: list[dict[str, Any]] = []
-
-    def bad(message: str, i: int) -> None:
-        errors.append(_err("spec.jobs", message, None, "jobs", i))
-
-    for i, row in enumerate(raw):
-        jid, text, old = row.get("id"), row.get("text"), row.get("was")
-        jid = jid.strip() if isinstance(jid, str) else ""
-        if not NAME.fullmatch(jid):
-            bad("a job id of letters, digits, '-' and '_'", i)
-            continue
-        if jid in jobs:
-            bad(f"the id '{jid}' is used twice", i)
-            continue
-        if not isinstance(text, str) or not text.strip():
-            bad(f"job '{jid}': the text is empty", i)
-            continue
-        jobs[jid] = text.strip()
-        if isinstance(old, str) and old and old not in was:
-            was[old] = jid
-    return jobs, was, errors
-
-
-def job_users(data: dict[str, Any], agent: str) -> dict[str, list[str]]:
-    """{job: ["flow 'build', node 'review'"]}: the flow nodes of this agent that list the job in `jobs`."""
-    out: dict[str, list[str]] = {}
-    flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
-    for fname, flow in flows.items():
-        for n in (flow["nodes"] if isinstance(flow, dict) and isinstance(flow.get("nodes"), list) else []):
-            if isinstance(n, dict) and n.get("agent") == agent and isinstance(n.get("jobs"), list):
-                for j in n["jobs"]:
-                    if isinstance(j, str) and j:
-                        place = f"flow '{fname}', node '{n.get('id')}'"
-                        if place not in out.setdefault(j, []):
-                            out[j].append(place)
-    return out
-
-
 def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    from mush.config import AGENT_JOBS_GONE
     from mush.tomledit import AGENT_KEYS, WHOLE, _err
     spec: dict[str, Any] = {}
     errors: list[dict[str, Any]] = []
@@ -154,12 +104,7 @@ def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         return spec, [_err("spec", "must be an object")]
     for key, value in raw.items():
         if key not in AGENT_KEYS:
-            errors.append(_err(f"spec.{key}", f"unknown key '{key}'", None, key))
-        elif key == "jobs":
-            jobs, _, found = parse_jobs(value)
-            errors += found
-            if jobs:
-                spec[key] = jobs
+            errors.append(_err(f"spec.{key}", AGENT_JOBS_GONE if key == "jobs" else f"unknown key '{key}'", None, key))
         elif key == "model":
             if isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value)):
                 spec[key] = value
@@ -340,7 +285,7 @@ def plan_files(sec: str, spec: dict[str, Any], payload: dict[str, Any], base: Pa
 
 def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, Any], base: Path = HERE) -> Result:
     """Apply add / edit / delete to the text. Nothing is written here; the result holds the new text."""
-    from mush.tomledit import HERE, NAME, ONE, ORDER, Result, SINGLE, _err, comment_text, get_items, head_of, job_changes, parse_text, put_new, refuse, rename_everywhere, rename_jobs, rename_keys, render_body, split_jobs, with_comment, with_eol
+    from mush.tomledit import HERE, NAME, ONE, ORDER, Result, SINGLE, _err, comment_text, get_items, head_of, parse_text, put_new, refuse, rename_everywhere, render_body, with_comment
     from mush.ui.common import check, context, skills_use
     from mush.ui.gates import ALLOWED, CLEAN
     from mush.ui.repos import describe_users
@@ -411,14 +356,6 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             if any(users.values()):
                 return refuse(409, _err(f"hooks.{name}", f"cannot rename: '{name}' is used by " + describe_users(users), name, "name"),
                               users=users, target=target)
-        renames: dict[str, str] = {}
-        if sec == "agents" and op == "edit":
-            renames, gone = job_changes(items[name].get("jobs"), spec.get("jobs"), payload.get("spec"))
-            used = job_users(data, name)
-            blocked = [f"job '{j}' is used by {'; '.join(used[j])}" for j in gone if j in used]
-            if blocked:
-                return refuse(409, _err(f"agents.{name}.jobs", "cannot remove: " + "; ".join(blocked), target, "jobs"),
-                              target=target)
         if op == "add":
             put_new(lines, parsed, sec, target, spec, comment)
             expected.setdefault(sec, {})
@@ -436,24 +373,8 @@ def run_op(text: str, sec: str, op: str, name: str | None, payload: dict[str, An
             else:  # keep the comment's old column when there is one
                 column = len(head_of(sec, name)) + len(old.tail) - len(old.tail.lstrip()) if old.comment else len(header) + 1
                 tail = with_comment(header, (column, f"# {comment}"))[len(header):] if comment else ""
-            keys_spec, jobs = split_jobs(spec)
-            old_keys, old_jobs = split_jobs(items[name])
             old_body = lines[old.start + 1:old.keys_end]
-            body = old_body if keys_spec == old_keys else render_body(ORDER[sec], keys_spec, old.eol, old_body)
-            if sec == "agents" and (jobs or old.jobs_start is not None):
-                body = with_eol(body, old.eol)
-                if jobs:
-                    had = old.jobs_start is not None
-                    gap = with_eol(lines[old.keys_end:old.jobs_start], old.eol) if had else [old.eol]
-                    head = f"[agents.{target}.jobs]" + (old.jobs_tail if had else "")
-                    old_jobs_body = lines[old.jobs_start + 1:old.end] if had else []
-                    if list(jobs.items()) == list(old_jobs.items()):
-                        jobs_body = old_jobs_body
-                    else:
-                        jobs_body = render_body(tuple(jobs), jobs, old.eol, rename_keys(old_jobs_body, renames))
-                    body = [*body, *gap, head + old.eol, *jobs_body]
-            if renames:
-                rename_jobs(lines, parsed, expected, name, renames)
+            body = old_body if spec == items[name] else render_body(ORDER[sec], spec, old.eol, old_body)
             block_lines = [f"{header}{tail}{old.eol}", *body]
             if old.end == len(lines) and not lines[-1].endswith("\n"):
                 block_lines[-1] = block_lines[-1].rstrip("\r\n")

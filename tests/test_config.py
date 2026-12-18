@@ -283,8 +283,7 @@ def agent_text(body: str, extra: str = "") -> str:
     ('model = "zz"\n', "", "agents.x.model: unknown model 'zz'"),
     ('model = "winner"\n', "", "\"winner\" is only for a Read and write agent"),
     ('tools = "write"\nmodel = ["a", "b"]\n', "", "has one model, or \"winner\""),
-    ('jobs = { "bad id" = "t" }\n', "", "job 'bad id'"),
-    ('jobs = { ok = " " }\n', "", "job 'ok': the text is empty"),
+    ('jobs = { ok = "t" }\n', "", "agents.x.jobs: 'jobs' is not an agent key any more: a job is a file jobs/<job>.md"),
 ])
 def test_agent_checks(body, extra, error):
     assert any(error in e for e in errors_of(agent_text(body, extra))), errors_of(agent_text(body, extra))

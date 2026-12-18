@@ -14,9 +14,9 @@ from mush.flows import engine, nodes, runs
 from mush.flows.engine import GateRun, Options, Runtime, Stop
 
 
-def space(tmp_path, graph, agents=None, hooks=None):
+def space(tmp_path, graph, agents=None, hooks=None, extra=''):
     (tmp_path / 'reader.md').write_text('# Reader\n\nRead the inputs.', encoding='utf-8')
-    text = config_text(MODELS)
+    text = config_text(MODELS) + extra
     text += '\n[agents.reader]\nprompt = "reader.md"\noutput = "ANSWER:"\nmodel = ["a", "b"]\n'
     text += '\n[style]\nto_agents = "none"\nto_user = "none"\n'
     for name, spec in (hooks or {}).items():
@@ -242,7 +242,7 @@ def test_snapshot_keeps_config_prompt_skill_and_style_after_a_save(tmp_path):
     assert result.data['status'] == 'done', result.data['reason']
     assert seen[0][0] == 'a' and '# Reader' in seen[0][1] and 'new prompt' not in seen[0][1]
     snapshot = result.folder / 'snapshot'
-    assert (snapshot / 'skills' / 'project-local' / 'SKILL.md').read_text() == 'old skill'
+    assert (snapshot / 'skills' / 'local' / 'SKILL.md').read_text() == 'old skill'
     assert (snapshot / 'style-to_agents.md').read_text() == 'old style'
     assert any('settings changed since the run started' in s for s in said)
 
@@ -338,14 +338,47 @@ def test_custom_prompt_role_keeps_the_contract_and_agent_name(tmp_path):
     assert (result.data['calls'][0]['agent'], result.data['calls'][0]['as']) == ('a', 'architect')
 
 
+def duo_skill(root):
+    """A project skill with two jobs, `first` and `second`."""
+    folder = root / 'skills' / 'duo'
+    (folder / 'jobs').mkdir(parents=True)
+    (folder / 'SKILL.md').write_text('---\nname: duo\ndescription: Use when testing jobs.\n---\n\nThe rules.\n',
+                                     encoding='utf-8')
+    for job in ('first', 'second'):
+        (folder / 'jobs' / f'{job}.md').write_text(f'---\nwhen: the {job} part\ninput: x\nreturns: y\n---\n\n'
+                                                   f'Do the {job} part.\n', encoding='utf-8')
+
+
 def test_explicit_members_pair_jobs_by_position_even_when_a_model_repeats(tmp_path):
-    definition = line({'id': 'c', 'agent': 'reader', 'model': ['b', 'b'], 'jobs': ['first', 'second'], 'merge': 'all'})
+    """A short job and a full `skill#job` reference both resolve; the job file text is inline under `## Your job`."""
+    duo_skill(tmp_path)
+    definition = line({'id': 'c', 'agent': 'reader', 'model': ['b', 'b'], 'jobs': ['first', 'project:duo#second'],
+                       'merge': 'all'})
     workspace = space(tmp_path, definition, {'reader': {'prompt': 'reader.md', 'output': 'ANSWER:',
-                                                       'jobs': {'first': 'FIRST', 'second': 'SECOND'}}})
-    result = engine.start(runtime(workspace), 'plan', 'x', Options())
+                                                       'skills': ['project:duo']}}, extra='[skills]\nuse = ["project:duo"]\n')
+    prompts = []
+
+    def call(model, request):
+        prompts.append(request.prompt)
+        return Reply(model, 'ANSWER: ok', '', None, 0, 0, [])
+
+    result = engine.start(runtime(workspace, call), 'plan', 'x', Options())
     assert result.data['status'] == 'done', result.data['reason']
-    assert sorted((c['agent'], c['job']) for c in result.data['calls']) == [('b', 'FIRST'), ('b', 'SECOND')]
+    assert sorted((c['agent'], c['job']) for c in result.data['calls']) == [
+        ('b', 'project:duo#first'), ('b', 'project:duo#second')]
     assert len({c['id'] for c in result.data['calls']}) == 2
+    assert sorted(p.split('## Your job\n\n', 1)[1].strip() for p in prompts) == [
+        'project:duo#first\n\nDo the first part.', 'project:duo#second\n\nDo the second part.']
+
+
+def test_an_unknown_job_stops_the_run_before_any_call(tmp_path):
+    duo_skill(tmp_path)
+    definition = line({'id': 'c', 'agent': 'reader', 'model': ['b', 'b'], 'jobs': ['first', 'third'], 'merge': 'all'})
+    workspace = space(tmp_path, definition, {'reader': {'prompt': 'reader.md', 'output': 'ANSWER:',
+                                                       'skills': ['project:duo']}}, extra='[skills]\nuse = ["project:duo"]\n')
+    with pytest.raises(engine.FlowError, match=r"unknown job 'third' \(jobs of the skills of this step: "
+                                               r"project:duo#first, project:duo#second\)"):
+        engine.start(runtime(workspace), 'plan', 'x', Options())
 
 
 @pytest.mark.parametrize('outcome, status', [('failed', 'failed'), ('person', 'waiting')])

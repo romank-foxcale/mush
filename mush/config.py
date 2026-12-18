@@ -49,7 +49,7 @@ BUILTIN_AGENTS = {
               "role": "Checks every claim against the code before it chooses; never prefers the longer answer."},
     "writer": {"tools": "write", "skills": ["lean-code", "tdd"],
                "role": "Makes the smallest change that reuses existing code; the gate decides."},
-    "reviewer": {"tools": "read", "jobs": {"break": "BREAK CHECK", "task": "TASK CHECK"},
+    "reviewer": {"tools": "read", "skills": ["review-bar"],
                  "role": "Finds only what must be fixed before merge, each with evidence."},
     "helper": {"tools": "read", "style": "user",
                "role": "Turns notes, chats and comments into tasks, notes and cards for the person to confirm."},
@@ -114,7 +114,10 @@ ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
-AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "jobs", "role", "timeout", "tool_cap"}
+AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "role", "timeout", "tool_cap"}
+# `jobs` on an agent is gone: a job is a file of a skill, and a step picks it (SPEC: Skills)
+AGENT_JOBS_GONE = ("'jobs' is not an agent key any more: a job is a file jobs/<job>.md in a skill folder. Give the "
+                   "agent that skill, and pick the job on the flow step: jobs = [\"skill#job\"]")
 # the limits of one agent call (seconds, tool calls); a write call does more, so it gets more by default.
 # `timeout` and `tool_cap` of an [agents.<name>] table set them for that agent.
 LIMITS = {"read": (900, 100), "write": (1800, 250)}
@@ -183,7 +186,7 @@ class Config:
 
     @property
     def agents(self) -> dict[str, dict[str, Any]]:
-        """The jobs: `[agents.<name>]` (prompt, skills, output, tools, style, model, jobs). Not the models."""
+        """The agents: `[agents.<name>]` (prompt, skills, output, tools, style, model). Not the models."""
         return self.data.get("agents", {})
 
     def model_of(self, *names: str) -> str | list[str] | None:
@@ -298,9 +301,6 @@ def agent_defaults(agents: dict[str, Any]) -> dict[str, Any]:
     security, review = out.get('security'), out.get('review')
     if isinstance(security, dict) and isinstance(review, dict) and 'model' in review and 'model' not in security:
         security['model'] = review['model']  # the earlier shape: security reviews use the reviewers' models
-    for spec in out.values():
-        if isinstance(spec, dict) and spec.get('prompt') in graph.BUILTIN_JOBS:
-            spec.setdefault('jobs', deepcopy(graph.BUILTIN_JOBS[spec['prompt']]))
     return out
 
 
@@ -661,17 +661,7 @@ def _agents(agents: dict[str, Any], models: dict[str, Any], use: list[str], bad:
             bad(where, "must be a table", name)
             continue
         for key in sorted(set(agent) - AGENT_KEYS):
-            bad(f"{where}.{key}", f"unknown key '{key}'", name, key)
-        if "jobs" in agent:
-            jobs = agent["jobs"]
-            if not isinstance(jobs, dict):
-                bad(f"{where}.jobs", "a table: a job id = the text of the job", name, "jobs")
-            else:
-                for jid, text in jobs.items():
-                    if not NAME.fullmatch(jid):
-                        bad(f"{where}.jobs", f"job '{jid}': an id of letters, digits, '-' and '_'", name, "jobs")
-                    elif not isinstance(text, str) or not text.strip():
-                        bad(f"{where}.jobs", f"job '{jid}': the text is empty", name, "jobs")
+            bad(f"{where}.{key}", AGENT_JOBS_GONE if key == "jobs" else f"unknown key '{key}'", name, key)
         prompt = agent.get("prompt")
         if "prompt" in agent and (not isinstance(prompt, str) or not prompt):
             bad(f"{where}.prompt", "\"builtin:<name>\" or a file path; leave it out for an agent whose nodes set "
@@ -862,6 +852,14 @@ def disk_problems(data: dict[str, Any], root: Path | None) -> list[Problem]:
     for ref in use if isinstance(use, list) else []:
         if missing(ref):
             out.append(Problem("skills.use", f"unknown skill '{ref}'", "", "use"))
+    flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
+    defaults = agent_defaults(agents)
+    for name, flow in flows.items():   # the jobs of a step with a project or global skill: `validate` reads no such file
+        nodes = flow.get("nodes") if isinstance(flow, dict) else None
+        for node in nodes if isinstance(nodes, list) and root is not None else []:
+            if isinstance(node, dict) and "agent" in node and graph.job_problems(node, defaults) is None:
+                for message in graph.job_problems(node, defaults, root) or []:
+                    out.append(Problem(f"flows.{name}", f"node '{node.get('id')}': {message}", name, "jobs"))
     return out
 
 

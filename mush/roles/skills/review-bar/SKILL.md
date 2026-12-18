@@ -9,15 +9,13 @@ A review answers one question: **must this be fixed before merge?** Zero finding
 
 ## Jobs
 
-The input names your job under `## Your job`. Do that job first and fully.
+The input names your job under `## Your job`, with its text. Do that job first and fully.
 
-- **TASK CHECK** (task, plan, handoff note, diff): does the change do what the task asks?
-  1. Read the task before the plan. Write down every requirement. Trace each one to the line that meets it. A plan can misread a task; you are the check against that.
-  2. Read the plan. Check that each step is done, and done correctly.
-  3. Check each point of the handoff note: what the writer did not do, assumed, or marked as risky.
-- **BREAK CHECK** (diff and code, not the task): how does the change break, and is it safe? Follow each changed line to its callers and to the unchanged code it depends on. Look for crashes, wrong results, lost data, broken callers; injection and unsafe deserialization; secrets or personal data in code, config or logs; missing validation at a trust boundary; auth gaps; unsafe file, process or network use; new or unpinned dependencies; tests removed or weakened around a risky path.
-- **RECHECK** (last round's findings and the fix diff): is each finding fixed? Does a fix break something that worked? Review only the fix diff and the code it touches.
-- **A pull request** (no job named): list every acceptance criterion and scope statement in the PR text and its cards, then trace each one to the line that meets it, through every function on the path, including code the PR does not change. Read the whole diff: config, migrations, tests and the last files hide breaks. Grep for every removed or renamed symbol.
+- task: use when the change is finished and you check that it does what the task asks. Returns findings or none.
+- break: use when the change is a diff and you look for how it breaks. Returns findings or none.
+- recheck: use when a later round checks the fix of the last findings. Returns the findings that are not fixed.
+
+**A pull request** (no job named): list every acceptance criterion and scope statement in the PR text and its cards, then trace each one to the line that meets it, through every function on the path, including code the PR does not change. Read the whole diff: config, migrations, tests and the last files hide breaks. Grep for every removed or renamed symbol.
 
 ## Design documents
 

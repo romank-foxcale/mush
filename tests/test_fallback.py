@@ -57,7 +57,7 @@ def test_a_failed_reviewer_goes_to_its_fallback_never_the_writer_and_is_not_aske
     checks = calls(agents, "check")
     used = [agent for agent, _ in checks]
     assert set(used) - {"c"} == {"c/fallback2"}  # a wrote the change: its twin c/fallback1 never reviews it
-    assert {job(r) for agent, r in checks if agent == "c/fallback2"} == {"BREAK CHECK", "TASK CHECK"}
+    assert {job(r) for agent, r in checks if agent == "c/fallback2"} == {"review-bar#break", "review-bar#task"}
     assert used.count("c") in (1, 2)  # the two jobs run in parallel: both may ask c before it is marked down
     switches = run.data["switches"]
     assert switches and all(s.startswith("5. REVIEW (") for s in switches)
@@ -145,7 +145,7 @@ def test_an_agent_that_failed_once_goes_straight_to_its_fallback(space):
     assert [agent for agent, _ in calls(agents, "critique")] == ["a", "a/fallback1"]
     assert [agent for agent, _ in calls(agents, "write")] == ["a/fallback1"]  # a is down: no second try
     assert run.data["switches"] == [
-        "2. CRITIQUE (PLAN CHECK): Claude: opus high -> Claude: sonnet medium. REASON: timed out after 900 s",
+        "2. CRITIQUE (critique-plan#critique): Claude: opus high -> Claude: sonnet medium. REASON: timed out after 900 s",
         "4. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: failed earlier in this run "
         "(timed out after 900 s)"]
 

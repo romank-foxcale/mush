@@ -14,7 +14,6 @@ from copy import deepcopy
 
 from mush.agents import skills, strip_fence
 from mush.config import Config, agent_defaults, role_agent
-from mush.flows.graph import BUILTIN_JOBS
 
 ROLES = Path(__file__).resolve().parents[1] / "roles"
 
@@ -76,6 +75,23 @@ def type_skills(kind: str, judges: str | None = None, pr: bool = False) -> list[
     names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
     extra = JUDGE_SKILL.get(judges or 'proposals') if kind == 'judge' else None
     return list(dict.fromkeys([*names, *([extra] if extra else [])]))
+
+
+def step_skills(node: dict, agents: dict, root: Path | None = None) -> list[str]:
+    """The skills a step has: those of its type (or of its agent's prompt, for a node with no type), of its agent
+    and its own. The jobs of the step are the jobs of these skills. `agents` has the built-in defaults."""
+    spec = agents.get(node.get('agent')) if isinstance(node.get('agent'), str) else None
+    spec = spec if isinstance(spec, dict) else {}
+    prompt = spec.get('prompt')
+    if node.get('type') in TYPES:
+        names = type_skills(node['type'], node.get('judges'))
+    elif isinstance(prompt, str) and (prompt.startswith('builtin:') or root is not None):
+        path = ROLES / f'{prompt[8:]}.md' if prompt.startswith('builtin:') else root / prompt
+        names = re.findall(r"[\w:./-]+", skills.split(path)[0].get("skills", "")) if path.is_file() else []
+    else:
+        names = []
+    own = [s for src in (spec, node) if isinstance(src.get('skills'), list) for s in src['skills'] if isinstance(s, str)]
+    return list(dict.fromkeys([*names, *own]))
 
 
 def type_role(kind: str, judges: str | None = None, pr: bool = False) -> str:

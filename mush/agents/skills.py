@@ -11,6 +11,10 @@ replaces that line, once the access and the agent kind are known:
   SKILL.md only when the task needs it;
 - every other call (TEXT, COLLECT, api agents) gets the full skill bodies inline.
 
+A skill can have jobs: one file `jobs/<job>.md` each, with `when`, `input` and `returns` in its front matter. A step
+picks a job by `skill#job` (or a short `job`, when only one skill of the step has it). The text of the picked job is
+always inline under `## Your job` (`job_text`), for every kind of call.
+
 Nothing here depends on a CLI's own skill loader, so it works for any model.
 """
 
@@ -99,7 +103,8 @@ def inline(names: list[str], root: Path | None = None) -> str:
     parts = []
     for name in names:
         folder = folder_of(name, root)
-        refs = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md") if p.name != "SKILL.md")
+        refs = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*.md")
+                      if p.name != "SKILL.md" and p.parent != folder / "jobs")  # the picked job is inline already
         note = (f"\n\n(This call has no file access: the reference files of this skill ({', '.join(refs)}) are not "
                 "available. Use the rules above.)") if refs else ""
         parts.append(f"# Skill: {name}\n\n{split(folder / 'SKILL.md')[1]}{note}")
@@ -131,3 +136,46 @@ def resolve(prompt: str, listed: bool, root: Path | None = None) -> tuple[str, b
     names = REF.findall(found.group(1))
     text = listing(names, root) if listed else inline(names, root)
     return prompt[:found.start()] + text + prompt[found.end():], listed
+
+
+# --- jobs: a job is a file `jobs/<job>.md` in a skill folder (SPEC: Skills). A step picks one with `skill#job`, or
+# with a short `job` when only one skill of the step has a job of that name.
+def job_files(ref: str, root: Path | None = None) -> dict[str, Path]:
+    """{job name: file} of a skill, sorted by name; empty when the skill is not found or has no jobs."""
+    folder = locate(ref, root)
+    return {p.stem: p for p in sorted((folder / "jobs").glob("*.md"))} if folder else {}
+
+
+def jobs_of(names: list[str], root: Path | None = None) -> list[str]:
+    """The full job references (`skill#job`) of these skills, in order."""
+    return [f"{name}#{job}" for name in names for job in job_files(name, root)]
+
+
+def find_job(ref: str, names: list[str], root: Path | None = None) -> str:
+    """The full reference of a job of these skills. ValueError (the message lists the valid jobs) when it is unknown,
+    or when a short name is in more than one skill."""
+    valid = jobs_of(names, root)
+    if "#" in ref:
+        if ref in valid:
+            return ref
+    else:
+        found = [v for v in valid if v.rpartition("#")[2] == ref]
+        if len(found) > 1:
+            raise ValueError(f"job '{ref}' is in more than one skill; name one of {', '.join(found)}")
+        if found:
+            return found[0]
+    raise ValueError(f"unknown job '{ref}' (jobs of the skills of this step: {', '.join(valid) or 'none'})")
+
+
+def job(full: str, root: Path | None = None) -> tuple[dict[str, str], str]:
+    """(front matter, body) of a job by its full reference: `when`, `input` and `returns` are in the front matter."""
+    skill, _, name = full.rpartition("#")
+    path = job_files(skill, root).get(name)
+    if path is None:
+        raise FileNotFoundError(f"unknown job '{full}'")
+    return split(path)
+
+
+def job_text(full: str, root: Path | None = None) -> str:
+    """The text under `## Your job`: the reference on the first line, then the body of the job file."""
+    return f"{full}\n\n{job(full, root)[1]}"

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from mush import agents, health, hooks, napkin, notes, trails
 from mush.agents import Access, Reply, Request
+from mush.agents import skills as skill_files
 from mush.config import WINNER, WRITING_CLIS, role_agent
 from mush.flows import graph, inputs, prompts, runs, scan, snapshots
 from mush.gates import source, stamps
@@ -40,8 +41,10 @@ LABEL = {"propose": "Proposal", "investigate": "Proposal", "assess": "Assessment
          "security": "Review", "critique": "Critique", "check": "Check"}
 SEVERITY = ["none", "low", "medium", "high"]
 GROUPS = ("NC", "C")  # NC: no critic, one reviewer; C: one critic, two reviewers
-CRITIC_JOB = "PLAN CHECK"  # one critic: does the plan meet the task, and how does it fail?
-CHECK_JOBS = ("BREAK CHECK", "TASK CHECK")  # an NC change gets only the first
+# the jobs (`skill#job`, SPEC: Skills) the built-in steps use when the step names none
+CRITIC_JOB = "critique-plan#critique"  # one critic: does the plan meet the task, and how does it fail?
+CHECK_JOBS = ("review-bar#break", "review-bar#task")  # an NC change gets only the first
+TASK_JOB, RECHECK_JOB = CHECK_JOBS[1], "review-bar#recheck"
 # a diff on a risky path, or a large diff, is reviewed as C whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
 # `composer.json` and `author.md` risky.
@@ -55,7 +58,7 @@ LARGE = (25, 800)  # files, changed lines
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
-# the names in a switch line: `3. REVIEW (BREAK CHECK): Cursor: grok-4.7 -> Codex: gpt-6.1-sol high. REASON: ...`
+# the names in a switch line: `3. REVIEW (review-bar#break): Cursor: grok-4.7 -> Codex: gpt-6.1-sol high. REASON: ...`
 SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": "Anthropic API", "openai": "OpenAI API"}
 TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
          "test-first": "TEST FIRST"}
@@ -147,7 +150,7 @@ def load_graph(workspace: Workspace, flow: str) -> dict:
             raise FlowError(f"no flow '{flow}'; flows are {', '.join(builtin_flows())}")
         value = tomllib.loads(path.read_text(encoding='utf-8-sig')) | configured
     errors = graph.flow_problems(value, prompts.defaults(workspace.config), workspace.config.models,
-                                 workspace.config.data.get('hooks', {}), WRITING_CLIS)
+                                 workspace.config.data.get('hooks', {}), WRITING_CLIS, workspace.config.root)
     if errors:
         raise FlowError(f"flow '{flow}': " + '; '.join(message for message, _ in errors))
     return value
@@ -271,6 +274,17 @@ class Flow:
         """A prompt for a call of this node: the role's text and sections, then the node's own parts (the agent's
         role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them."""
         return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
+
+    def find_job(self, ref: str, prompt: str) -> str:
+        """The full reference of a job the node names, among the skills of the prompt (its skills marker)."""
+        try:
+            return skill_files.find_job(ref, skill_files.refs(prompt), self.config.root)
+        except ValueError as error:
+            raise FlowError(f"node {self.node.get('id')}: {error}") from None
+
+    def job_text(self, full: str) -> str:
+        """The text under `## Your job`: the job file, inline for every kind of call."""
+        return skill_files.job_text(full, self.config.root)
 
     def node_sections(self, role: str) -> list[tuple[str, str]]:
         node = getattr(self, 'node', None) or {}
@@ -868,7 +882,7 @@ class Flow:
         same plan). The person sees the plan and the problems at approval."""
         agent = self.agents_for("critique")[0]
         sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
-                    ("Your job", CRITIC_JOB)]
+                    ("Your job", self.job_text(CRITIC_JOB))]
         others = [a for a in self.agents_for("critique") if a != agent]
         replies, missing = self.gather_jobs(label, "critique", [(agent, self.build("critique", sections),
                                                                  CRITIC_JOB)], others)
@@ -1180,12 +1194,12 @@ class Flow:
         task = ("Task", self.data["task"])
         plan = ("Plan", prompts.block("PLAN", "", self.latest("instructions") or ""))
         handoff = ("Handoff", prompts.block("HANDOFF", "", self.latest("handoff") or "None"))
-        return {"TASK CHECK": [task, plan, handoff]}.get(job, [])
+        return [task, plan, handoff] if job.rpartition("#")[2] == "task" else []
 
     def first_checks(self, tag: str, group: str, diff: str) -> list[dict]:
         who = self.reviewers()  # solo: the one agent
-        spec = self.config.agents[self.agent_name]
-        jobs = [spec.get('jobs', {}).get(j, '') for j in self.node.get('jobs', [])] or list(
+        bare = self.build("check", [])  # its skills marker: the skills whose jobs the node can name
+        jobs = [self.find_job(j, bare) if j else "" for j in self.node.get('jobs', [])] or list(
             CHECK_JOBS[:1 if group == 'NC' else len(who)])
         if not self.council:
             jobs = jobs[:1]
@@ -1193,7 +1207,8 @@ class Flow:
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
-            (agent, self.build("check", [*prefix, *self.job_sections(job), ("Your job", job)]), job)
+            (agent, self.build("check", [*prefix, *self.job_sections(job),
+                                         *([("Your job", self.job_text(job))] if job else [])]), job or None)
             for agent, job in pairs])
         if not replies:
             raise Stop("failed", f"no review job gave a usable reply at {tag}")
@@ -1216,9 +1231,9 @@ class Flow:
                         f"- round {k}: {f['id']} {first_line(f['text'])}" for k, r in enumerate(earlier, 1)
                         for f in r.get("findings", [])))] if earlier and any(r.get("findings") for r in earlier) else []),
                     ("Findings of the last round", prompts.block("FINDINGS", "", text)),
-                    ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", "RECHECK")]
+                    ("Fix diff", prompts.block("DIFF", "", fix_diff)), ("Your job", self.job_text(RECHECK_JOB))]
         prompt = self.build("check", sections)
-        return self.gather(tag, "check", [(agent, prompt, "RECHECK") for agent in pairs])
+        return self.gather(tag, "check", [(agent, prompt, RECHECK_JOB) for agent in pairs])
 
     def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
         """LGTM without a judge when every reviewer says so; else the judge verifies. Solo: the one review is it."""
@@ -1247,7 +1262,7 @@ class Flow:
         data = "\n\n".join(prompts.block("CHECK", letter, f"Job: {r.get('job', '?')}\n\n{r['text']}")
                            for letter, r in labelled)
         sections = [*self.check_prefix(diff), ("Task", self.data["task"]),
-                    *self.job_sections("TASK CHECK")[1:], ("Reviews", data)]
+                    *self.job_sections(TASK_JOB)[1:], ("Reviews", data)]
         agent = self.agents_for("check-judge")[0]
         self.event(tag, f"judging {len(labelled)} anonymous review(s)")
         _, reply = self.call("check-judge", agent, self.build("check-judge", sections), self.access(agent))

@@ -1011,11 +1011,9 @@
         <label>Skills <span class="hint">(the skills chosen on the Skills tab; tick the ones this agent uses)</span></label>
         <input type="text" id="a-skfilter" placeholder="Filter skills…">
         <div id="a-skills"></div>
-        <label>Jobs <span class="hint">(optional)</span></label>
-        <div class="hint">A job is one perspective a council member can take. Its text is added to the agent's prompt. Used by council nodes on the Flow tab.</div>
+        <label>Jobs from skills <span class="hint">(read only)</span></label>
+        <div class="hint">A job is a file jobs/&lt;job&gt;.md in a skill. A flow step picks a job for each of its models. Change the jobs on the Skills tab.</div>
         <div id="a-jobs" style="margin-top:6px"></div>
-        <button type="button" class="small" id="a-addjob">+ Add job</button>
-        <div class="err" id="a-jobs-err"></div>
         <label for="a-tools">Tools</label>
         <select id="a-tools"></select>
         <div class="hint">Read only: reads files and runs read-only commands; cannot change files (planner, reviewer, judge). Read and write: also edits files (writer, debugger). Write always includes read.</div>
@@ -1813,7 +1811,7 @@ async function showIssue(issue) {
   }
   await openAgent("edit", agentReview.agent, false);
   const field = where.includes("model") ? "#a-model" : where.includes("tool") || where.includes("access") ? "#a-tools" :
-    where.includes("output") ? "#a-output" : where.includes("style") ? "#a-style" : where.includes("skill") ? "#a-skills" : where.includes("job") ? "#a-jobs" : where.includes("prompt") ? "#a-text" : null;
+    where.includes("output") ? "#a-output" : where.includes("style") ? "#a-style" : where.includes("skill") ? "#a-skills" : where.includes("prompt") ? "#a-text" : null;
   if (field) markLocation($(field), issue);
   else $("#a-general").textContent = "Location: " + (issue.where || "agent") + ". Navigate to the relevant tab to make this change.";
 }
@@ -2649,7 +2647,7 @@ function skillGroups(box, items, q, row, open) {
 function skillRow(k) {
   const box = el("input", {type: "checkbox"});
   box.checked = askills.has(k.ref);
-  box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); });
+  box.addEventListener("change", () => { box.checked ? askills.add(k.ref) : askills.delete(k.ref); achanged(); drawJobs(); });
   const row = el("div", {class: "skrow", title: k.ref}, box, el("span", {class: "nm", text: k.name}), el("span", {class: "ds", text: k.description || "", title: k.description || ""}));
   if (!k.in_use) row.append(el("span", {class: "warn", title: "This skill is not chosen for the project. Choose it on the Skills tab.", text: "⚠ not in [skills].use"}));
   return row;
@@ -2678,7 +2676,7 @@ function drawSkills() {
   for (const r of [...askills].filter((r) => !known.has(r) && (!q || r.toLowerCase().includes(q)))) {
     const box2 = el("input", {type: "checkbox"});
     box2.checked = true;
-    box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); });
+    box2.addEventListener("change", () => { askills.delete(r); achanged(); drawSkills(); drawJobs(); });
     box.append(el("div", {class: "skrow"}, box2, el("span", {class: "nm", text: r}),
       el("span", {class: "warn", text: "⚠ not found"})));
   }
@@ -2686,54 +2684,29 @@ function drawSkills() {
 }
 $("#a-skfilter").addEventListener("input", drawSkills);
 
-// --- jobs: one row per job {id, text, was}; `was` is the id the row had when the window opened ---------------
-let ajobs = [], ajerr = {};
-
-function jobUsers(agent, job) {   // ["flow 'build', node 'review'"]: the nodes of this agent that list the job
-  const out = [];
-  for (const f of S.flows || [])
-    for (const n of (f.spec.nodes || []))
-      if (n.agent === agent && Array.isArray(n.jobs) && n.jobs.includes(job)) out.push("flow '" + f.name + "', node '" + n.id + "'");
-  return out;
-}
+// --- jobs: read only, the jobs of the skills the agent has ticked. A click opens the job on the Skills tab. -----
+const skillJobs = (ref) => ((S.skill_items || []).find((k) => k.ref === ref && !k.hidden_by) || {}).jobs || [];
 
 function drawJobs() {
   const box = $("#a-jobs");
-  box.replaceChildren();
-  ajobs.forEach((j, i) => {
-    const id = el("input", {type: "text", placeholder: "id", style: "width:130px;flex:none"});
-    id.value = j.id;
-    id.addEventListener("input", () => { j.id = id.value; achanged(); });
-    const ta = el("textarea", {rows: "2", placeholder: "The text added to the agent's prompt", style: "min-height:0;flex:1;resize:vertical"});
-    ta.value = j.text;
-    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.max(ta.scrollHeight + 2, 46) + "px"; };
-    ta.addEventListener("input", () => { j.text = ta.value; fit(); achanged(); });
-    const rm = el("button", {class: "small", type: "button", title: "Remove this job", text: "×"});
-    rm.addEventListener("click", () => {
-      const users = j.was && aedit.orig ? jobUsers(aedit.orig, j.was) : [];
-      if (users.length && !confirm("Job '" + j.was + "' is used by " + users.join("; ") + ". Remove it anyway? The save is refused until the flow no longer uses it.")) return;
-      ajobs.splice(i, 1); ajerr = {}; drawJobs(); achanged();
+  const rows = [...askills].flatMap((ref) => skillJobs(ref).map((j) => {
+    const link = el("a", {href: "#skills", text: j.ref});
+    link.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      if (JSON.stringify(acollect()) !== asnap && !confirm("Leave this window? Changes to the agent that are not saved are lost.")) return;
+      $("#adlg").close();
+      location.hash = "#skills";
+      await openSkill(ref);
+      await skOpenFile("jobs/" + j.name + ".md");
     });
-    box.append(el("div", {style: "display:flex;gap:6px;align-items:flex-start"}, id, ta, rm),
-      el("div", {class: "err", style: "margin-bottom:6px", text: ajerr[i] || ""}));
-    fit();
-  });
+    return el("div", {class: "skrow"}, el("span", {class: "nm"}, link), el("span", {class: "ds", text: j.when || "", title: j.when || ""}));
+  }));
+  box.replaceChildren(...(rows.length ? rows : [el("div", {class: "hint", style: "padding:4px 8px", text: "The skills of this agent have no jobs."})]));
 }
 
 function showAgentErrors(errors) {
-  ajerr = {};
-  const general = [], jobsOther = [];
-  for (const e of errors || []) {
-    if (e.field === "jobs" && e.fb !== null && e.fb !== undefined) ajerr[e.fb] = ajerr[e.fb] ? ajerr[e.fb] + "; " + e.message : e.message;
-    else if (e.field === "jobs") jobsOther.push(e);
-    else general.push(e);
-  }
-  $("#a-general").replaceChildren(...general.map((e) => el("div", {text: message(e)})));
-  $("#a-jobs-err").replaceChildren(...jobsOther.map((e) => el("div", {text: e.message})));
-  document.querySelectorAll("#a-jobs > .err").forEach((d, i) => { d.textContent = ajerr[i] || ""; });
+  $("#a-general").replaceChildren(...(errors || []).map((e) => el("div", {text: message(e)})));
 }
-
-$("#a-addjob").addEventListener("click", () => { ajobs.push({id: "", text: "", was: ""}); drawJobs(); achanged(); });
 
 // --- the prompt in the agent window: a select and a read-only preview. The Prompts tab edits prompts. ----------
 const promptValue = () => $("#a-prompt").value;
@@ -2785,8 +2758,6 @@ async function openAgent(mode, name, view = false, builtin = false) {
   $("#a-legacy").open = !!(s.prompt || s.output);
   askills = new Set(s.skills || []);
   $("#a-skfilter").value = "";
-  ajobs = Object.entries(s.jobs || {}).map(([id, text]) => ({id, text, was: item ? id : ""}));
-  ajerr = {}; $("#a-jobs-err").replaceChildren();
   drawSkills();
   $("#a-output").value = s.output || "";
   $("#a-tools").replaceChildren(el("option", {value: "read", text: "Read only"}), el("option", {value: "write", text: "Read and write"}));
@@ -2816,7 +2787,6 @@ function acollect() {
     output: $("#a-output").value.trim(), tools: $("#a-tools").value, style: $("#a-style").value};
   const models = $("#a-model").value.split(",").map((m) => m.trim()).filter(Boolean);
   if (models.length) spec.model = models.length === 1 ? models[0] : models;
-  if (ajobs.length) spec.jobs = ajobs.map((j) => ({id: j.id, text: j.text, was: j.was}));
   for (const key of ["timeout", "tool_cap"]) if (aedit.limits?.[key] != null) spec[key] = aedit.limits[key];  // no field yet: keep them
   const name = $("#a-name").value.trim(), body = {name, new_name: name, spec, comment: $("#a-comment").value.trim(), base: S.base};
   return body;
@@ -4678,7 +4648,8 @@ const hasSubs = (n) => canvas.id === "f-canvas" && nkind(n) === "agent" && !hasJ
 const conns = () => S.connections || {};
 const conds = () => S.conditions || {};
 const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a) => a.name === name) || {spec: {}}).spec;
-const agentJobs = (name) => (agentSpec(name) || {}).jobs || {};
+// The jobs a step can pick: those of the skills of the step (its type, its agent, its own), grouped by skill.
+const stepJobs = (n) => [...nodeSkills(n).keys()].map((ref) => [ref, skillJobs(ref)]).filter(([, js]) => js.length);
 const modelOf = (n) => n.model === undefined ? (agentSpec(n.agent) || {}).model : n.model;
 const isCouncil = (n) => Array.isArray(modelOf(n));
 // The tools of an agent: "write" (pencil), "read" (eye) or "" (text only: no icon).
@@ -5560,7 +5531,7 @@ function openSettings(id, openTab) {
     // The model part: one Model select, or (Council on) a table of members and the council settings.
     const cur = {council: Array.isArray(n.model), merge: n.merge || "judge", judge: n.judge || "", jm: n.judge_model || "",
       min: n.min_ok === undefined ? "" : String(n.min_ok),
-      members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: ""}]};
+      members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: (n.jobs || [])[0] || ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
       s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "winner", text: "winner"}));
@@ -5579,11 +5550,25 @@ function openSettings(id, openTab) {
     };
     const area = el("div", {class: "fgroup wide"});
     const isWriter = () => ((S.agents.find((a) => a.name === sel.value) || {spec: {}}).spec || {}).tools === "write";
+    // A job is `skill#job`; a short `job` names the one job of that name in the skills of the step.
+    const jobFull = (v, flat) => { const hit = v && !v.includes("#") ? flat.filter((j) => j.name === v) : []; return hit.length === 1 ? hit[0].ref : v; };
     sel.addEventListener("change", () => {   // the lock depends on the agent's tools; a job the new agent lacks is cleared
-      const own = agentJobs(sel.value);
-      for (const m of cur.members) if (m.job && !(m.job in own)) m.job = "";
+      const flat = stepJobs({...n, agent: sel.value}).flatMap(([, js]) => js);
+      for (const m of cur.members) if (m.job && !flat.some((j) => j.ref === jobFull(m.job, flat))) m.job = "";
       draw();
     });
+    const jobSel = (m, groups) => {   // a select grouped by skill, and the `when` line of the chosen job under it
+      const flat = groups.flatMap(([, js]) => js), value = jobFull(m.job, flat);
+      const s = el("select", {}, el("option", {value: "", text: "—"}),
+        ...groups.map(([ref, js]) => el("optgroup", {label: ref}, ...js.map((j) => el("option", {value: j.ref, text: j.ref})))));
+      if (value && !flat.some((j) => j.ref === value)) s.append(el("option", {value, text: value + " (not found)"}));
+      s.value = value || "";
+      const when = el("div", {class: "hint"});
+      const show = () => { const j = flat.find((x) => x.ref === s.value); when.textContent = j && j.when ? "When: " + j.when : ""; };
+      s.addEventListener("change", () => { m.job = s.value; show(); });
+      show();
+      return el("div", {}, s, when);
+    };
     const draw = () => {
       area.replaceChildren();
       const cb = el("input", {type: "checkbox"}); cb.checked = cur.council;
@@ -5599,27 +5584,31 @@ function openSettings(id, openTab) {
       cb.disabled = locked;
       area.append(el("label", {class: "inline" + (locked ? " muted" : "")}, cb, "Council: several models take the same step"));
       if (locked) area.append(el("div", {class: "hint", text: "Not for a Read and write agent: only one writer may change the files, so this step always has one model."}));
+      const groups = stepJobs({...n, agent: sel.value});
+      const jobWarnings = () => (S.warnings || []).filter((w) => w.field === "jobs" && w.item === F.name && w.message.startsWith("node '" + n.id + "'"))
+        .map((w) => el("div", {class: "warn", text: "Warning: " + w.message}));
       if (!cur.council) {
-        area.append(el("label", {text: "Model"}), modelSel(cur.members[0].model, (v) => { cur.members[0].model = v; }));
+        area.append(el("label", {text: "Model"}), modelSel(cur.members[0].model, (v) => { cur.members[0].model = v; draw(); }));
+        if (cur.members[0].model && groups.length) area.append(el("label", {text: "Job (optional)"}), jobSel(cur.members[0], groups));
+        area.append(...jobWarnings());
         return;
       }
       if (isWriter()) area.append(el("div", {class: "hint", style: "color:var(--bad)", text: "A Read and write agent cannot be a council: only one writer changes files."}));
       area.append(el("label", {text: "Members"}));
-      const own = agentJobs(sel.value);
-      const jobItems = [["", "—"], ...Object.keys(own).map((id) => [id, id])];
       cur.members.forEach((m, i) => {
         const rm = el("button", {class: "small", type: "button", title: "Remove this member", text: "×"});
         rm.disabled = cur.members.length <= 2;
         rm.addEventListener("click", () => { cur.members.splice(i, 1); draw(); });
         area.append(el("div", {style: "display:flex;gap:6px;align-items:center;margin-bottom:6px"},
           el("div", {style: "flex:1;min-width:0"}, modelSel(m.model, (v) => { m.model = v; })),
-          el("div", {style: "flex:1;min-width:0"}, plainSel(jobItems, m.job, (v) => { m.job = v; })), rm));
+          el("div", {style: "flex:1;min-width:0"}, jobSel(m, groups)), rm));
       });
       const add = el("button", {class: "small", type: "button", text: "+ Member"});
       add.disabled = cur.members.length >= 8;
       add.addEventListener("click", () => { cur.members.push({model: cur.members[cur.members.length - 1].model, job: ""}); draw(); });
-      area.append(add, el("div", {class: "hint", text: "Model and Job per member. The same model may repeat. A job adds a perspective of the agent to its prompt."}));
-      if (!Object.keys(own).length) area.append(el("div", {class: "hint", text: "This agent has no jobs. Add them on the Agents tab."}));
+      area.append(add, el("div", {class: "hint", text: "Model and Job per member. The same model may repeat. The text of the job goes into the member's prompt."}));
+      if (!groups.length) area.append(el("div", {class: "hint", text: "The skills of this agent have no jobs. Add a skill with jobs on the Agents tab."}));
+      area.append(...jobWarnings());
       const min = el("input", {type: "number", min: "1", max: String(cur.members.length), style: "width:80px", placeholder: "all"});
       min.value = cur.min;
       min.addEventListener("input", () => { cur.min = min.value; });
@@ -5682,7 +5671,7 @@ function openSettings(id, openTab) {
       const none = {jobs: undefined, min_ok: undefined, merge: undefined, judge: undefined, judge_model: undefined};
       if (!cur.council) {
         if (!cur.members[0].model) return {...out, model: undefined};
-        return {...out, ...none, model: cur.members[0].model};
+        return {...out, ...none, model: cur.members[0].model, jobs: cur.members[0].job ? [cur.members[0].job] : undefined};
       }
       if (isWriter()) return "A Read and write agent cannot be a council: only one writer changes files.";
       if (cur.members.some((m) => !m.model)) return "Members: choose a model for every row.";

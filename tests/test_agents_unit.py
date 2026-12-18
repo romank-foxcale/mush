@@ -338,6 +338,38 @@ def test_every_listed_skill_has_a_description():
         assert meta["name"] == folder.name and meta["description"].strip() and body
 
 
+def test_every_job_of_a_builtin_skill_has_its_front_matter_and_a_line_in_skill_md():
+    from mush.agents import skills
+
+    for folder in sorted(skills.SKILLS.iterdir()):
+        text = (folder / "SKILL.md").read_text(encoding="utf-8")
+        for name in skills.job_files(folder.name):
+            meta, body = skills.job(f"{folder.name}#{name}")
+            assert {"when", "input", "returns"} <= set(meta) and body, (folder.name, name)
+            assert f"- {name}: use when" in text, (folder.name, name)
+
+
+def test_a_job_resolves_by_its_full_or_its_short_name_and_its_text_names_it():
+    from mush.agents import skills
+
+    assert skills.find_job("break", ["lean-code", "review-bar"]) == "review-bar#break"
+    assert skills.find_job("review-bar#task", ["review-bar"]) == "review-bar#task"
+    with pytest.raises(ValueError, match=r"unknown job 'review-bar#task' \(jobs of the skills of this step: "
+                                         r"critique-plan#critique\)"):
+        skills.find_job("review-bar#task", ["critique-plan"])   # the skill is not a skill of the step
+    with pytest.raises(ValueError, match=r"jobs of the skills of this step: none"):
+        skills.find_job("break", ["lean-code"])
+    text = skills.job_text("review-bar#recheck")
+    assert text.startswith("review-bar#recheck\n\nIs each finding fixed?") and "when:" not in text
+
+
+def test_an_inline_skill_does_not_list_its_job_files_as_missing():
+    from mush.agents import skills
+
+    text = skills.inline(["review-bar"])
+    assert "# Skill: review-bar" in text and "jobs/" not in text and "- break: use when" in text
+
+
 def test_a_cli_call_sends_each_step_to_on_step(tmp_path, monkeypatch):
     from mush.sandbox.call import Result
     import json as _json

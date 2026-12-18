@@ -26,15 +26,23 @@ def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
     refs = {}
 
     def frozen_refs(own: list[str]) -> list[str]:
+        """A project or global skill is copied into the snapshot and named `project:<folder>` there; a project skill
+        keeps its name when it can. A built-in skill ships with mush and keeps its name (as the skills of a node
+        type do), so one skill never has two names in a prompt and a short job name stays unique."""
         for ref in own:
-            if ref not in refs:
-                base = skills.slug(ref)
+            if ':' in ref and ref not in refs:
+                base = ref[8:] if ref.startswith('project:') else skills.slug(ref)
                 target, count = base, 1
                 while target in refs.values():
                     count += 1
                     target = f'{base}-{count}'
                 refs[ref] = target
-        return [f'project:{refs[ref]}' for ref in own]
+        return [f'project:{refs[ref]}' if ':' in ref else ref for ref in own]
+
+    def frozen_job(ref: str) -> str:
+        """A job reference `skill#job` names the frozen skill."""
+        skill, _, job = ref.rpartition('#')
+        return f'{frozen_refs([skill])[0]}#{job}' if skill else ref
 
     for name in sorted(used):
         agent = data['agents'][name]
@@ -50,6 +58,8 @@ def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
     for node in graph['nodes']:
         if node.get('skills'):
             node['skills'] = frozen_refs(node['skills'])
+        if isinstance(node.get('jobs'), list):
+            node['jobs'] = [frozen_job(j) if isinstance(j, str) else j for j in node['jobs']]
     for ref, target in refs.items():
         shutil.copytree(skills.folder_of(ref, workspace.root), folder / 'skills' / target)
     data['style'] = {}

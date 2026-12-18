@@ -5,6 +5,10 @@ description: Checks another agent's build plan against the task and against how 
 
 # Critique a plan
 
+## Jobs
+
+- critique: use when a plan is written and nothing is built yet. Returns the problems that would make the build wrong, or none.
+
 ## Steps
 
 Do both parts, in this order:

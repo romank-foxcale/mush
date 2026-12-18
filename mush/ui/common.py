@@ -71,6 +71,34 @@ def gate_warnings(data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def job_warnings(data: dict[str, Any], root: Path | None = None) -> list[dict[str, Any]]:
+    """A step on an api model (no file access) whose skills have jobs, but that names none: the call gets only the
+    SKILL.md bodies and cannot open a job file. A warning, not an error (SPEC: Skills)."""
+    from mush.agents import skills
+    from mush.config import agent_defaults
+    from mush.flows import prompts
+    from mush.tomledit import _err
+    models = data.get("models") if isinstance(data.get("models"), dict) else {}
+    agents = agent_defaults(data.get("agents") if isinstance(data.get("agents"), dict) else {})
+    flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+    out = []
+    for name, flow in flows.items():
+        nodes = flow.get("nodes") if isinstance(flow, dict) and isinstance(flow.get("nodes"), list) else []
+        for n in nodes:
+            if not isinstance(n, dict) or not isinstance(n.get("agent"), str) or (
+                    isinstance(n.get("jobs"), list) and any(n["jobs"])):
+                continue
+            spec = agents.get(n["agent"]) if isinstance(agents.get(n["agent"]), dict) else {}
+            used = n.get("model", spec.get("model"))
+            api = any(isinstance(models.get(m), dict) and "api" in models[m]
+                      for m in (used if isinstance(used, list) else [used]) if isinstance(m, str))
+            found = skills.jobs_of(prompts.step_skills(n, agents, root), root) if api else []
+            if found:
+                out.append(_err(f"flows.{name}", f"node '{n.get('id')}' runs on an api model, which cannot open a job "
+                                f"file, and names no job; pick one of {', '.join(found)}", name, "jobs"))
+    return out
+
+
 def check(data: dict[str, Any], root: Path | None = None, writes=()) -> list[dict[str, Any]]:
     """Use the config checker, including files that this form will create."""
     from dataclasses import asdict

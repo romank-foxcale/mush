@@ -18,7 +18,7 @@ def state(path: Path) -> dict[str, Any]:
     from mush.ui.adapt import ADAPT_WRITER, runnable
     from mush.ui.catalog import model_list, models_for, read_catalog, with_cursor_list, with_codex_list, with_claude_list
     from mush.ui.discovery import cached_claude_models, cached_codex_models, cached_cursor_models, login_status
-    from mush.ui.common import check, context, gate_warnings, skills_use
+    from mush.ui.common import check, context, gate_warnings, job_warnings, skills_use
     from mush.ui.forms import hook_users
     from mush.ui.gates import gate_state, gates_text
     from mush.ui.prompts import prompt_list, style_info
@@ -31,8 +31,7 @@ def state(path: Path) -> dict[str, Any]:
     out: dict[str, Any] = {"path": str(path), "project": project(path), "base": digest(raw), "problem": parsed.problem,
                            "errors": [] if parsed.problem else check(parsed.data, path.parent),
                            "warnings": [] if parsed.problem else [
-                               
-                               *gate_warnings(parsed.data)],
+                               *gate_warnings(parsed.data), *job_warnings(parsed.data, path.parent)],
                            "gates": gate_state(parsed), "repos": repo_state(parsed), "mushers": musher_state(parsed),
                            "models": [], "agents": [], "flows": [], "hooks": [], "style": {"values": {}, "info": {}, "comment": ""},
                            "saved": {**{s: sec_text(text, s) for s in (*SECTIONS, *ONE)}, "gates": gates_text(text), "repos": repos_text(text),

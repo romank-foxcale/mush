@@ -65,12 +65,14 @@ def links(text: str) -> list[str]:
 
 
 def check(folder: Path) -> dict[str, list[str]]:
-    """Links to files that do not exist, and text files that no file of the skill links to."""
+    """Links to files that do not exist, and text files that no file of the skill links to. A job file
+    (`jobs/<job>.md`) is named by its line in SKILL.md, not linked, so it is never an orphan."""
     names = files(folder)
     texts = {n: (folder / n).read_text(encoding="utf-8", errors="replace") for n in names if n.lower().endswith(TEXT_SUFFIXES)}
     linked = {link: source for source, text in texts.items() for link in links(text)}
     return {"missing": sorted(f"{link} (in {src})" for link, src in linked.items() if link not in names),
-            "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked)}
+            "orphans": sorted(n for n in texts if n != "SKILL.md" and n not in linked
+                               and not (n.startswith("jobs/") and n.count("/") == 1 and n.endswith(".md")))}
 
 
 def read(folder: Path, rel: str) -> tuple[int, dict[str, Any]]:
