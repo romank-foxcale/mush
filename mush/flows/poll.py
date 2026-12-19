@@ -54,12 +54,33 @@ def github(rt, node):
         raise engine.FlowError(f'invalid GitHub trigger reply: {type(error).__name__}') from None
 
 
+def routine(rt, flow, event, text, opts=None):
+    """Start a routine (plans/triggers.md, step 4): a flow whose Start listens to routine.manual or routine.timer.
+    Only the person (`mush run`) or a timer (`mush poll`) starts it; an agent never does."""
+    from datetime import datetime
+    definition = engine.load_graph(rt.workspace, flow)
+    node = next(n for n in definition['nodes'] if 'start' in n)
+    if event not in (node.get('on') if isinstance(node.get('on'), list) else []):
+        raise engine.FlowError(f"{flow} is not a routine for {event}: its Start needs on = [\"{event}\"]")
+    when = datetime.now().isoformat(timespec='minutes')
+    task = text.strip() or f"routine {flow} ({event}, {when})"
+    return engine.start(rt, flow, task, replace(opts or engine.Options(), new=True),
+                        {'trigger': event, 'event': {'event': event, 'text': text.strip(), 'time': when}})
+
+
 def poll(rt, flow, opts=None, dry_run=False):
     definition = engine.load_graph(rt.workspace, flow)
     node = next(n for n in definition['nodes'] if 'start' in n)
     service = node.get('on', 'manual')
+    if isinstance(service, list):   # a routine on a timer: each pass starts one run (cron or Task Scheduler calls it)
+        if 'routine.timer' not in service:
+            raise engine.FlowError(f"mush poll {flow}: its Start listens to {', '.join(service)}, not routine.timer")
+        if dry_run:
+            rt.say(f'would start the routine {flow} once (routine.timer)')
+            return []
+        return [routine(rt, flow, 'routine.timer', '', opts)]
     if service == 'manual':
-        raise engine.FlowError('mush poll needs a Trello or GitHub Start trigger')
+        raise engine.FlowError('mush poll needs a Trello, GitHub or routine.timer Start trigger')
     if dry_run:
         rt.say(f'would poll {flow}: {service}; one pass, no writes or model calls')
         return []

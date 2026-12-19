@@ -38,7 +38,7 @@ def state(path: Path) -> dict[str, Any]:
                                      "mushers": mushers_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
-                           "triggers": TRIGGERS}
+                           "triggers": TRIGGERS, "events": _events()}
     out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", ""),
                        "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), dict) else "")
                        if spec.get("kind", name) == "slack" else spec.get("board", "") if spec.get("kind", name) == "trello"
@@ -291,3 +291,9 @@ def apply_flow_reset(path: Path, name: str, payload: dict[str, Any], dry: bool) 
             save(path, raw, bom, result.text or text)
             body["state"] = state(path)
         return (200 if result.ok else result.status), body
+
+
+def _events() -> dict:
+    """The events a Start node can listen to, and the match tests (mush.triggers)."""
+    from mush import triggers
+    return {"events": triggers.EVENTS, "match": list(triggers.MATCH_KEYS)}

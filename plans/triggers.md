@@ -209,11 +209,24 @@ The built-in `agent.stuck` flow climbs a ladder, using the `escalate` keys that 
 ## Steps
 
 1. Events in the engine: raise the 11 events at the borders and log them in the run record. No flow reacts yet. Done when: a build run's record lists its events in order, and the Activity tab shows them.
+   Done 2026-12-19: `mush/triggers.py`; the engine raises the events at the borders; each is in the run record (`triggers`) and the Activity feed. `before.push` is raised by `mush pr` for the run that made the trail (a failed trigger stops the push), and in free mode on `PUSH`.
 2. Triggers: `on` as a list, `match`, the event input, the end result, the no-loop rule; the built-in triggers. Done when: in a build run, `agent.done` starts `gate-on-done` and `review-on-done`, and the record shows why each ran.
+   Done 2026-12-19: `on` as a list, `match`, the event as the Start input, the result back (task.start stops the run, agent.done fails the attempt in a step flow), the no-loop rule. The built-in triggers run in free mode only, in code (not flow files): in a step flow the build already has its gate and review.
 3. Free mode: `mush do`, one session, the turn headers, the result back to the agent, the limits, `agent.stuck` and the ladder. Check session resume for Claude and Codex here. Done when: a small task runs in free mode, the gate fails once, the agent fixes it, and the person approves.
+   Done 2026-12-19: `mush do`, the `free` role, session resume (checked in Docker with Claude: one session file across 3 turns; the gate failed once, the agent asked, got the answer, fixed it, the gate passed). `yes-on-push` is the yes of `mush pr`; `yes-on-memory` asks the person before the free agent's lessons go to the napkin (with nobody to ask they stay in the run).
 4. Routines: `routine.manual` and `routine.timer`, the yes rule before an outside write, the nippo example as a template (not with real channels). Done when: a routine runs from `mush run` and from `mush poll`, and stops for the yes before it posts. This step also adds `since` and a Slack write at run time.
+   Done 2026-12-19: `mush run`, `mush poll` for routine.timer, Slack read and post in a Connect node (each post after the person's yes; checked with a fake model, not posted for real), `since = "last run"`. The config rule for a yes before an outside write is not needed: every Connect write asks the person at run time.
 5. UI: the start node shows its events and filter; the run view shows which triggers ran and why. Done when: the UI shows a trigger run next to the main run.
+   Done 2026-12-19: the Start editor has "Events" (event boxes and the match tests), the run view has an "Events and triggers" box, a trigger run shows under its run. Checked with a headless screenshot.
 6. Eval: the same 10 small tasks in a full flow and in free mode. Compare the result, the time and the tokens. Done when: the numbers are in this plan.
+   Done 2026-12-19: 10 small tasks (a function and its tests each; a hidden check run on the result afterwards), solo with Sonnet 5.5, `mush build` against `mush do`, 4 runs at a time:
+
+   | Mode | Done | Hidden check passed | Avg time | Avg calls | Avg tokens |
+   |---|---|---|---|---|---|
+   | `mush build` | 10/10 | 10/10 | 62 s | 3.0 | ~82,600 |
+   | `mush do` | 10/10 | 10/10 | 43 s | 2.0 | ~45,000 |
+
+   Free mode needed one turn for every task. The tasks are small, so this shows the cost of the flow's fixed steps (plan, write, review), not how the two modes compare on hard work, where the build flow's plan and critique may pay off. A harder set is a later eval.
 
 ## Decisions (2026-12-18)
 

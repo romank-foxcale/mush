@@ -138,4 +138,4 @@ def test_builtin_flows_lists_the_core_first_then_new_files(tmp_path):
     from mush.config import builtin_flows
     for name in ("build", "docs", "a-flow", "plan"):
         (tmp_path / f"{name}.toml").write_text("", encoding="utf-8")
-    assert builtin_flows(tmp_path) == ("plan", "build", "fix", "review", "a-flow", "docs")
+    assert builtin_flows(tmp_path) == ("plan", "build", "fix", "review", "do", "a-flow", "docs")

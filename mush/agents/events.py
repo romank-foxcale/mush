@@ -131,6 +131,7 @@ class Transcript:
         self.closing: list[str] = []  # cursor: what it said after its last tool call
         self.error = ""
         self.limits: dict[str, Any] | None = None  # the subscription's windows, when the CLI reported them (mush.usage)
+        self.session: str | None = None  # the session id the CLI reports (claude: init; codex: thread.started)
 
     def feed(self, line: str) -> None:
         event, activity = self.parse(line)
@@ -140,6 +141,10 @@ class Transcript:
         if (reported := usage(self.cli, event)) is not None:
             self.used = reported if self.used is None else self.used.add(reported)
         kind = event.get("type")
+        if kind == "thread.started" and event.get("thread_id"):
+            self.session = str(event["thread_id"])
+        elif kind == "system" and event.get("subtype") == "init" and event.get("session_id"):
+            self.session = str(event["session_id"])
         if kind == "result":
             self.result = str(event.get("result", ""))
             if event.get("is_error"):

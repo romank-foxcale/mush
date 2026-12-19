@@ -17,10 +17,10 @@ from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGG
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
-NODE_ORDER = ("id", "start", "on", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style", "model", "jobs", "min_ok",
+NODE_ORDER = ("id", "start", "on", "match", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style", "model", "jobs", "min_ok",
               "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
-              "connect", "access", "read", "write", "target", "channels", "if", "ask", "answer", "options", "default", "end",
-              "outcome", "after", "gate", "loop", "x", "y")
+              "connect", "access", "read", "write", "target", "channels", "since", "if", "ask", "answer", "options", "default", "end",
+              "outcome", "after", "gate", "loop", "free", "turns", "x", "y")
 EDGE_ORDER = ("from", "to", "when")
 FLOW_KEYS = ("council", "solo_model", "comments", "on_wait", "on_end", "nodes", "edges")
 GRAPH_KEYS = ("on_wait", "on_end", "nodes", "edges")
@@ -196,6 +196,10 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
         ids.add(nid)
         for key in sorted(set(n) - set(NODE_ORDER)):
             bad(f"{label}: unknown key '{key}'")
+        if "free" in n and (n["free"] is not True or "agent" not in n or node_tools(n, agents or {}) != "write"):
+            bad(f"{label}: free = true is only for a write agent node (tools = \"write\")")
+        if "turns" in n and ("free" not in n or type(n["turns"]) is not int or not 1 <= n["turns"] <= 200):
+            bad(f"{label}: turns is a whole number from 1 to 200, only with free = true")
         kind = [k for k in NODE_KINDS if k in n]
         if len(kind) != 1:
             bad(f"{label}: set exactly one of {', '.join(NODE_KINDS)}")
@@ -386,7 +390,7 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
     if kind == "start":
         _trigger(n, bad, label)
     else:
-        for key in ("on", *TRIGGER_KEYS):
+        for key in ("on", "match", *TRIGGER_KEYS):
             if key in n:
                 bad(f"{label}: '{key}' is only for the Start node")
     if kind == "end":
@@ -590,6 +594,16 @@ def _council_rest(n: dict[str, Any], label: str, agent: Any, agents: dict[str, A
 
 def _trigger(n: dict[str, Any], bad: Any, label: str) -> None:
     on = n.get("on", "manual")
+    if isinstance(on, list):  # events (mush.triggers): the flow runs when an event of a run matches
+        from mush import triggers
+        for problem in triggers.problems(n):
+            bad(f"{label}: {problem}")
+        for key in TRIGGER_KEYS:
+            if key in n:
+                bad(f"{label}: '{key}' is not for an event trigger")
+        return
+    if "match" in n:
+        bad(f"{label}: 'match' is only for an event trigger (on is a list of events)")
     if not isinstance(on, str) or on not in TRIGGERS:
         bad(f"{label}: on is one of {list(TRIGGERS)}")
         return
@@ -617,6 +631,8 @@ def _connect(n: dict[str, Any], bad: Any, label: str) -> None:
         bad(f"{label}: access is \"read\" or \"write\"")
     if "target" in n and (not isinstance(n["target"], str) or not n["target"].strip()):
         bad(f"{label}: target is text")
+    if "since" in n and (n["since"] != "last run" or access != "read"):
+        bad(f"{label}: since = \"last run\" is only for a read (only the items an earlier run did not see)")
     if "channels" in n:
         channels = n["channels"]
         if n["connect"] != "slack":

@@ -46,7 +46,7 @@ TYPED = '_typed'  # set by the engine on an agent whose node type gave it its co
 # node type -> the role whose contract it uses (reply format, handler). `judge` and `review` depend on the node.
 TYPES = {'plan': 'planner', 'draft': 'draft', 'propose': 'propose', 'diagnose': 'investigate', 'assess': 'assess',
          'critique': 'critique', 'judge': None, 'write': 'write', 'write-test': 'test-first', 'review': None,
-         'security': 'security'}
+         'security': 'security', 'free': 'free'}
 # what a judge node judges -> its role; findings: of a change in the trail, or of a pull request
 JUDGES = {'proposals': 'judge', 'diagnoses': 'judge', 'critiques': 'plan-judge', 'risks': 'assess-judge',
           'findings': ('check-judge', 'review-judge'), 'security': 'judge'}
@@ -115,6 +115,7 @@ HEADERS = {
     "investigate": r"DIAGNOSIS: (HIGH|MEDIUM|LOW|NONE)",
     "judge": r"VERDICT: (PICK [A-Z]|HYBRID|REJECT)",
     "write": r"RESULT: (DONE|PARTIAL|STOPPED)",
+    "free": r"(DONE|PUSH|ASK:.*|STUCK:.*)",
     "test-first": r"RESULT: (DONE|STOPPED)",
     "security": r"SEVERITY: (none|low|medium|high)",
     "review": r"FINDINGS: \d+",

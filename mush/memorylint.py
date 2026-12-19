@@ -74,7 +74,7 @@ def runs_since(workspace: Workspace) -> int:
     if base.is_dir():
         for path in base.iterdir():
             data = runs.read_state(path) if runs.has_state(path) else None
-            if not data or data.get("flow") in NOT_WORK or data.get("status") not in ENDED:
+            if not data or data.get("flow") in NOT_WORK or data.get("trigger_of") or data.get("status") not in ENDED:
                 continue
             if str(data.get("updated") or data.get("started") or "") > since:
                 count += 1

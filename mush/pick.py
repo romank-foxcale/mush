@@ -34,7 +34,7 @@ MAX_FALLBACKS = 3
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 # the built-in agents (config.ROLE_AGENT) and roles, by job class
 AGENT_CLASS = {"planner": "plan", "thinker": "plan", "draft": "plan", "writer": "write", "write": "write",
-               "test-first": "write", "reviewer": "review", "critique": "review", "judge": "judge", "helper": "light"}
+               "test-first": "write", "free": "write", "reviewer": "review", "critique": "review", "judge": "judge", "helper": "light"}
 
 
 @lru_cache(maxsize=1)

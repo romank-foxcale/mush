@@ -52,7 +52,7 @@ def dependencies(workspace: Workspace, repo: str, checked: dict[str, Path]) -> l
 
 def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict[str, str] | None = None,
           use_cache: bool = True, engine: Engine | None = None, say: Callable[[str], None] = print,
-          stamp: bool = True, outcomes: list[RepoOutcome] | None = None) -> bool:
+          stamp: bool = True, outcomes: list[RepoOutcome] | None = None, only: set[str] | None = None) -> bool:
     """Run everything; True when every checked tree is stamped and the notes are valid.
 
     stamp=False (a flow that has not finished, M07): run and report, but write no stamp and ignore blocks; the
@@ -68,6 +68,8 @@ def check(workspace: Workspace, cwd: Path, trail: str | None = None, skips: dict
         say(f"warn {warning}")
 
     checked = folders(workspace, cwd, trail)
+    if only is not None:  # free mode: only the repos that changed (and what depends on them is in `after`)
+        checked = {repo: folder for repo, folder in checked.items() if repo in only}
     lock_text = lock.text(workspace)
     eng = engine
     for repo, folder in checked.items():

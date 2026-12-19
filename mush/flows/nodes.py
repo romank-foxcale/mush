@@ -76,6 +76,11 @@ def bind(flow, node, name=None, model=None):
 def start(flow, node, upstream):
     if node.get('on', 'manual') != 'manual' and not flow.data.get('trigger'):
         raise Stop('failed', f"use mush poll {flow.data['flow']} for this trigger")
+    event = flow.data.get('event')
+    if isinstance(node.get('on'), list) and isinstance(event, dict):   # an event trigger: the event is the input
+        from mush import triggers
+        return {'trigger': event.get('event'), 'event': event, 'files': event.get('files', []),
+                'text': (triggers.summary(event['event'], event) + "\n\n" + str(event.get('text') or '')).strip()}
     return {'trigger': node.get('on', 'manual')}
 
 
@@ -109,8 +114,12 @@ def validate_answer(node, value):
 def apply_answers(flow):
     pending = flow.data.get('pending', {})
     supplied = {}
+    asking = (flow.data.get('free') or {}).get('ask')   # a free agent waits for an answer: `--answer [node=]text`
+    free_nodes = {nid for nid, n in flow.graph.nodes.items() if n.get('free')}
     for answer in flow.opts.answer:
         nid, sep, value = answer.partition('=')
+        if asking and ((sep and nid in free_nodes) or (not sep and not pending)):
+            continue   # the free node reads it (Flow.free_answer)
         if not sep:
             if len(pending) != 1:
                 raise FlowError('name the node in --answer node=value when several Asks are waiting')
@@ -247,6 +256,8 @@ def agent(flow, node, upstream):
         return flow.draft(nid, node)
     if role == 'planner' and 'interview' in node:
         return flow.interview(nid, {'interview': role, 'rounds': node['interview']})
+    if node.get('free'):   # free mode: one agent session does the whole task; mush checks at the borders
+        return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 3)})
     if role in ('write', 'test-first') or flow.config.agents[flow.agent_name].get('tools') == 'write':
         return flow.write(nid, {'write': role or flow.agent_name, 'retries': node.get('loop', 1) - 1,
                                 **{k: node[k] for k in ('gate', 'red', 'keep_test') if k in node}})
@@ -276,8 +287,19 @@ def writer_fix(flow, write_id, instructions, key, model):
 
 
 def connect(flow, node, upstream):
+    result = _connect(flow, node)
+    if node.get('since') == 'last run' and isinstance(result.get('items'), list):
+        from mush.flows.connections import only_new
+        result = only_new(flow, node, result)
+    return result
+
+
+def _connect(flow, node):
     # No connector may turn --yes into consent to publish.
     service = node['connect']
+    if service == 'slack':   # through the configured Slack source, as `mush next` reads it
+        from mush.flows.connections import slack_read, slack_write
+        return slack_write(flow, node) if node.get('write') else slack_read(flow, node)
     if service not in ('trello', 'github'):
         raise Stop('failed', f"node {node['id']}: {service} has no runtime in phase 2")
     from mush.flows.connections import run

@@ -20,6 +20,8 @@ VERBS = {
     "plan": ("risk audit by the team, then an agreed plan", "WP5"),
     "build": ("open a trail, run the build flow, gate the result", "WP5"),
     "fix": ("diagnose, add a failing test, fix, gate", "WP5"),
+    "do": ("free mode: one agent does the whole task in a trail; mush checks at the borders (gate, review, your yes)",
+           "triggers"),
     "review": ("the team reviews a pull request; the judge verifies each finding", "WP11"),
     "pr": ("push a trail's branch and open its pull request; asks first whether to run extra checks", "PR"),
     "check": ("run the gates; a pass stamps the tree", "WP6"),
@@ -40,11 +42,13 @@ VERBS = {
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
-    "poll": ("poll a flow trigger once; no daemon", "graph"),
+    "poll": ("poll a flow trigger once, or start a routine.timer routine once; no daemon", "graph"),
+    "run": ("start a routine: a flow whose Start listens to routine.manual; the text after the name is its input",
+            "triggers"),
     "skills": ("`check <ref>`: the script check of a skill (no model); --review adds the agent review. "
                "`compare <ref>`: the blind test of a skill change on saved steps (old = git HEAD)", "skills"),
 }
-FLOW_VERBS = {"plan", "build", "fix", "review"}
+FLOW_VERBS = {"plan", "build", "fix", "review", "do"}
 
 
 def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
@@ -134,7 +138,7 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             else:
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
-                if verb == "build":
+                if verb in ("build", "do"):
                     sub.add_argument("--group", choices=["NC", "C"],
                                      help="the group of the change instead of the planner's: NC (no critic, one "
                                           "reviewer) or C (one critic, two reviewers)")
@@ -1025,6 +1029,20 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         except (flows.FlowError, workspace.WorkspaceError) as error:
             print(error, file=sys.stderr)
             return 1
+    if args.verb == 'run':
+        from mush.flows.poll import routine
+
+        if config.root is None or not args.args:
+            print('mush run needs a workspace and a routine name: mush run <flow> ["<input>"]', file=sys.stderr)
+            return 1
+        try:
+            run = routine(flows.real_runtime(workspace.Workspace(config.root, config)), args.args[0],
+                          'routine.manual', " ".join(args.args[1:]))
+        except (flows.FlowError, workspace.WorkspaceError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        print(f"run {run.id}: {run.data['status']}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+        return 0 if run.data["status"] == "done" else 3 if run.data["status"] == "waiting" else 1
     if args.verb == "team":
         return team_command(config, args)
     if args.verb in ("check", "lock"):
@@ -1040,7 +1058,7 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return flow_command(config, args)
     if args.verb not in VERBS:
         return plugin_command(config, args.verb, args)
-    if args.verb in ("plan", "build", "fix"):
+    if args.verb in ("plan", "build", "fix", "do"):
         return flow_command(config, args)
     if args.verb == "pr":
         return pr_command(config, args)
