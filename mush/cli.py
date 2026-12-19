@@ -43,7 +43,7 @@ VERBS = {
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
     "poll": ("poll a flow trigger once, or start a routine.timer routine once; no daemon", "graph"),
-    "run": ("start a routine: a flow whose Start listens to routine.manual; the text after the name is its input",
+    "run": ("start a routine: a hook with a flow on routine.manual (its name or its flow's name); the text after the name is its input",
             "triggers"),
     "skills": ("`check <ref>`: the script check of a skill (no model); --review adds the agent review. "
                "`compare <ref>`: the blind test of a skill change on saved steps (old = git HEAD)", "skills"),

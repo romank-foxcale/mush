@@ -157,8 +157,9 @@ PR_KEYS = {"extra_checks", "max_rounds", "reviewers"}
 EXTRA_CHECKS = ("ask", "always", "never")
 MUSHER_KEYS = {"github"}
 AREA_KEYS = {"repo", "in", "paths", "lead"}
-HOOK_KEYS = {"run", "repo", "timeout"}
+HOOK_KEYS = {"run", "flow", "repo", "timeout", "on", "match", "remind_every", "off"}
 HOOK_TIMEOUT = (1, 3600)  # seconds
+REMIND_RANGE = (1, 1440)  # minutes: remind_every of a run.wait hook
 PROTECT_MAX = 50
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -492,8 +493,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
 
     hooks = table("hooks")
     repos = table("repos")
+    flow_names = set(builtin_flows()) | {f for f, v in table("flows").items() if isinstance(v, dict) and "nodes" in v}
     for name, hook in hooks.items():
-        _hook(name, hook, repos, bad)
+        _hook(name, hook, repos, flow_names, bad)
 
     for flow, value in table("flows").items():
         if flow == "pr":  # `mush pr`: extra checks before a PR is ready for review
@@ -794,20 +796,53 @@ def _agent_model(name: str, agent: dict[str, Any], models: dict[str, Any], bad: 
                        f"{sorted(TEXT_ONLY_AGENTS)}", name, "model")
 
 
-def _hook(name: str, hook: Any, repos: dict[str, Any], bad: Any) -> None:
+def _hook(name: str, hook: Any, repos: dict[str, Any], flows: set[str], bad: Any) -> None:
+    """A hook: When (`on`, `match`) -> Does (`run`: a host command, or `flow`: a flow). plans/hooks-ui.md."""
+    from mush import triggers
     where = f"hooks.{name}"
     if not NAME.fullmatch(name):
         bad(where, "a name of letters, digits, '-' and '_'", where, "name")
     if not isinstance(hook, dict):
         bad(where, "must be a table", where)
         return
+    if "off" in hook and not isinstance(hook["off"], bool):
+        bad(f"{where}.off", "off is true or false", where, "off")
+    if name in triggers.BUILTIN_HOOKS:  # a built-in hook: mush owns the When and the Does; only `off` is yours
+        for key in sorted(set(hook) - {"off"}):
+            bad(f"{where}.{key}", f"'{name}' is a built-in hook: only `off` can be set", where, key)
+        if hook.get("off") is True and name in triggers.ALWAYS_ON:
+            bad(f"{where}.off", f"'{name}' cannot be turned off", where, "off")
+        return
     for key in sorted(set(hook) - HOOK_KEYS):
         bad(f"{where}.{key}", f"unknown key '{key}'", where, key)
-    run = hook.get("run")
-    if not (isinstance(run, str) and run.strip()):
+    run, flow = hook.get("run"), hook.get("flow")
+    if run is not None and flow is not None:
+        bad(where, "a hook has run (a command) or flow (a flow), not both", where, "flow")
+    elif flow is not None:
+        if not (isinstance(flow, str) and flow in flows):
+            bad(f"{where}.flow", f"flow '{flow}' is not a flow; the flows are {', '.join(sorted(flows))}", where, "flow")
+        if "on" not in hook:
+            bad(f"{where}.on", "a flow hook needs on: the events that start it", where, "on")
+        for key in ("repo", "timeout", "remind_every"):
+            if key in hook:
+                bad(f"{where}.{key}", f"{key} is only for a command hook (run)", where, key)
+    elif not (isinstance(run, str) and run.strip()):
         bad(f"{where}.run", "run is the command to run, e.g. \"ruff format .\"", where, "run")
     elif "\n" in run or "\r" in run:
         bad(f"{where}.run", "run is one line", where, "run")
+    if "on" in hook or "match" in hook:
+        for message in triggers.problems(hook):
+            bad(f"{where}.on" if message.startswith(("on ", "unknown event")) else f"{where}.match", message, where,
+                "on" if message.startswith(("on ", "unknown event")) else "match")
+        on = hook.get("on") if isinstance(hook.get("on"), list) else []
+        if run is not None and {"routine.manual", "routine.timer"} & set(on):
+            bad(f"{where}.on", "a routine is a flow hook: set flow, not run", where, "on")
+    if "remind_every" in hook:
+        value, (low, high) = hook["remind_every"], REMIND_RANGE
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            bad(f"{where}.remind_every", f"remind_every is a whole number of minutes from {low} to {high}", where, "remind_every")
+        elif "run.wait" not in (hook.get("on") or []):
+            bad(f"{where}.remind_every", "remind_every needs on = [\"run.wait\"]", where, "remind_every")
     if "repo" in hook and not (isinstance(hook["repo"], str) and hook["repo"] in repos):
         bad(f"{where}.repo", f"repo '{hook['repo']}' is not a repo of [repos]", where, "repo")
     if "timeout" in hook:

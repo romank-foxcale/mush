@@ -38,7 +38,7 @@ def state(path: Path) -> dict[str, Any]:
                                      "mushers": mushers_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
-                           "triggers": TRIGGERS, "events": _events()}
+                           "triggers": TRIGGERS, "events": _events(), "gate_where": [] if parsed.problem else gate_where(parsed.data)}
     out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", ""),
                        "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), dict) else "")
                        if spec.get("kind", name) == "slack" else spec.get("board", "") if spec.get("kind", name) == "trello"
@@ -293,7 +293,25 @@ def apply_flow_reset(path: Path, name: str, payload: dict[str, Any], dry: bool) 
         return (200 if result.ok else result.status), body
 
 
+def gate_where(data: dict) -> list[dict]:
+    """Where each repo's gate runs, for the Docker / Host badge of a Check node: [{repo, target, env, where}]."""
+    from mush.gates import _targets
+    repos = data.get("repos") if isinstance(data.get("repos"), dict) else {}
+    gates = data.get("gates") if isinstance(data.get("gates"), dict) else {}
+    out = []
+    for repo in list(repos) or ["workspace"]:
+        gate = gates.get(repo) or data.get("gate")
+        try:
+            found = _targets(repo, gate) if isinstance(gate, dict) else []
+        except (KeyError, TypeError):
+            found = []
+        out += [{"repo": repo, "target": t.name, "env": t.env, "where": "docker" if t.env == "docker" else "host"} for t in found]
+    return out
+
+
 def _events() -> dict:
-    """The events a Start node can listen to, and the match tests (mush.triggers)."""
+    """The events a hook can listen to, the match tests, and the built-in hooks (mush.triggers)."""
     from mush import triggers
-    return {"events": triggers.EVENTS, "match": list(triggers.MATCH_KEYS)}
+    return {"events": triggers.EVENTS, "match": list(triggers.MATCH_KEYS),
+            "builtin": [{"name": n, "event": e, "text": t, "always_on": n in triggers.ALWAYS_ON}
+                        for n, (e, t) in triggers.BUILTIN_HOOKS.items()]}

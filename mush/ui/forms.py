@@ -27,11 +27,19 @@ def hook_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
     return {"flows": out}
 
 
+def flow_hooks_of(data: dict[str, Any], name: str) -> list[str]:
+    """The hooks that run this flow (`flow = "<name>"`)."""
+    hooks = data.get("hooks", {}) if isinstance(data.get("hooks"), dict) else {}
+    return sorted(h for h, v in hooks.items() if isinstance(v, dict) and v.get("flow") == name)
+
+
 def used_by(data: dict[str, Any], sec: str, name: str) -> dict[str, list[str]]:
     """The flows with a node that names a model (`model`) or an agent (`agent`); for a hook, see `hook_users`."""
     from mush.tomledit import _names
     if sec == "hooks":
         return hook_users(data, name)
+    if sec == "flows":
+        return {"hooks": flow_hooks_of(data, name)}
     flows = data.get("flows", {}) if isinstance(data.get("flows"), dict) else {}
     keys = {"models": ("model", "judge_model"), "agents": ("agent", "judge")}.get(sec)
     if keys is None:
@@ -197,13 +205,48 @@ def flow_hooks(raw: dict[str, Any], spec: dict[str, Any], errors: list[dict[str,
 
 
 def clean_hook(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The values of the hook dialog: {run, repo?, timeout?}, in the order they are written."""
+    """The values of the hook dialog: When (on, match) -> Does (run, or flow), in the order they are written.
+    The meaning (run or flow, known events) is checked by config.problems, as for a hand edit."""
     from mush.tomledit import HOOK_KEYS, HOOK_ORDER, WHOLE, _err
     if not isinstance(raw, dict):
         return {}, [_err("spec", "must be an object")]
     errors = [_err(f"spec.{k}", f"unknown key '{k}'", None, k) for k in sorted(set(raw) - HOOK_KEYS)]
     spec: dict[str, Any] = {}
-    for key in ("run", "repo"):
+    on = raw.get("on")
+    if on not in (None, [], ""):
+        if isinstance(on, list) and all(isinstance(e, str) and e for e in on):
+            spec["on"] = on
+        else:
+            errors.append(_err("spec.on", "a list of events", None, "on"))
+    match = raw.get("match")
+    if isinstance(match, dict):
+        kept = {}
+        for key, value in match.items():
+            if key == "try" and isinstance(value, str) and WHOLE.fullmatch(value.strip()):
+                value = int(value)
+            if isinstance(value, str):
+                value = [v.strip() for v in value.split(",") if v.strip()]
+                value = value[0] if len(value) == 1 else value
+            if value not in (None, "", []):
+                kept[key] = value
+        if kept:
+            spec["match"] = kept
+    elif match not in (None, ""):
+        errors.append(_err("spec.match", "a table of tests", None, "match"))
+    for key in ("remind_every",):
+        value = raw.get(key)
+        if isinstance(value, str) and WHOLE.fullmatch(value.strip()):
+            value = int(value)
+        if value not in (None, ""):
+            if isinstance(value, bool) or not isinstance(value, int):
+                errors.append(_err(f"spec.{key}", "a whole number of minutes", None, key))
+            else:
+                spec[key] = value
+    if raw.get("off") is True:
+        spec["off"] = True
+    elif raw.get("off") not in (None, False):
+        errors.append(_err("spec.off", "true or false", None, "off"))
+    for key in ("run", "flow", "repo"):
         value = raw.get(key)
         value = "" if value is None else value
         if not isinstance(value, str):

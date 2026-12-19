@@ -352,7 +352,7 @@ FLOW_KEYS = graph.FLOW_KEYS
 ON_WAIT_ORDER = ("hook", "remind_every")
 
 
-HOOK_ORDER = ("run", "repo", "timeout")
+HOOK_ORDER = ("run", "flow", "on", "match", "remind_every", "repo", "timeout", "off")
 
 
 HOOK_KEYS = config.HOOK_KEYS
@@ -371,7 +371,8 @@ ORDER = {"models": KEY_ORDER, "agents": AGENT_ORDER, "flows": FLOW_KEYS, "style"
          "skills": SKILLS_ORDER, "hooks": HOOK_ORDER}
 
 
-INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER, "on_wait": ON_WAIT_ORDER}
+INLINE_ORDER = {"fallback": KEY_ORDER, "escalate": KEY_ORDER, "nodes": NODE_ORDER, "edges": EDGE_ORDER, "on_wait": ON_WAIT_ORDER,
+                "match": ("flow", "area", "files", "model", "try")}
 
 
 SECTIONS = ("models", "agents", "flows", "hooks")

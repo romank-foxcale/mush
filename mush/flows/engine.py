@@ -252,15 +252,29 @@ class Flow:
             except Exception as error:
                 self.event('hook', f'{name} hook failed: {type(error).__name__}: {error}')
 
-    def prompt(self, callback, question):
-        """Reminders exist only for the lifetime of a terminal prompt."""
+    def reminder(self):
+        """(minutes, repeat) for a terminal prompt: a run.wait command hook with remind_every that matches this run,
+        else the old flow key `on_wait = { hook, remind_every }`."""
+        from mush import triggers
+        context = {"flow": self.data.get("flow"), "areas": self.data.get("areas") or []}
+        for name, hook in triggers.hooks_for(self.config, "run.wait"):
+            if hook.get("run") and hook.get("remind_every") and triggers.matches(hook.get("match") or {}, context)[0]:
+                return hook["remind_every"], lambda name=name: hooks.run(self, [name], allow_prompt=False)
         setting = self.graph.flow.get('on_wait', {})
         minutes = setting.get('remind_every') if isinstance(setting, dict) else None
+        return minutes, lambda: self.lifecycle('on_wait', reminder=True)
+
+    def prompt(self, callback, question):
+        """Reminders exist only for the lifetime of a terminal prompt."""
+        minutes, repeat = self.reminder()
         stop = threading.Event()
 
         def remind():
             while not stop.wait(minutes * 60):
-                self.lifecycle('on_wait', reminder=True)
+                try:
+                    repeat()
+                except Exception as error:
+                    self.event('hook', f'reminder failed: {type(error).__name__}: {error}')
 
         thread = None
         if minutes and self.rt.terminal:

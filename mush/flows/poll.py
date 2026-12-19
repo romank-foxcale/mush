@@ -54,27 +54,44 @@ def github(rt, node):
         raise engine.FlowError(f'invalid GitHub trigger reply: {type(error).__name__}') from None
 
 
+def resolve(rt, name):
+    """A routine by its hook name or its flow name -> (flow, hook name or None)."""
+    hook = rt.workspace.config.data.get('hooks', {}).get(name)
+    if isinstance(hook, dict) and hook.get('flow'):
+        return hook['flow'], name
+    return name, None
+
+
 def routine(rt, flow, event, text, opts=None):
-    """Start a routine (plans/triggers.md, step 4): a flow whose Start listens to routine.manual or routine.timer.
-    Only the person (`mush run`) or a timer (`mush poll`) starts it; an agent never does."""
+    """Start a routine (plans/hooks-ui.md): a hook with `flow` on routine.manual or routine.timer. `flow` is the
+    hook's name or its flow's name. Only the person (`mush run`) or a timer (`mush poll`) starts it; an agent never does."""
     from datetime import datetime
-    definition = engine.load_graph(rt.workspace, flow)
-    node = next(n for n in definition['nodes'] if 'start' in n)
-    if event not in (node.get('on') if isinstance(node.get('on'), list) else []):
-        raise engine.FlowError(f"{flow} is not a routine for {event}: its Start needs on = [\"{event}\"]")
+    from mush import triggers
+    flow, hook = resolve(rt, flow)
+    names = [hook] if hook else triggers.routine_hooks(rt.workspace.config, flow, event)
+    if hook and hook not in triggers.routine_hooks(rt.workspace.config, flow, event):
+        raise engine.FlowError(f"hook {hook} is off or does not listen to {event}")
+    if not names:
+        raise engine.FlowError(f"{flow} is not a routine for {event}: add a hook with flow = \"{flow}\" and "
+                               f"on = [\"{event}\"]")
     when = datetime.now().isoformat(timespec='minutes')
     task = text.strip() or f"routine {flow} ({event}, {when})"
     return engine.start(rt, flow, task, replace(opts or engine.Options(), new=True),
-                        {'trigger': event, 'event': {'event': event, 'text': text.strip(), 'time': when}})
+                        {'trigger': event, 'hook': names[0], 'event': {'event': event, 'text': text.strip(), 'time': when}})
 
 
 def poll(rt, flow, opts=None, dry_run=False):
+    from mush import triggers
+    name = flow
+    flow, hook = resolve(rt, flow)
     definition = engine.load_graph(rt.workspace, flow)
     node = next(n for n in definition['nodes'] if 'start' in n)
     service = node.get('on', 'manual')
-    if isinstance(service, list):   # a routine on a timer: each pass starts one run (cron or Task Scheduler calls it)
-        if 'routine.timer' not in service:
-            raise engine.FlowError(f"mush poll {flow}: its Start listens to {', '.join(service)}, not routine.timer")
+    timer = triggers.routine_hooks(rt.workspace.config, flow, 'routine.timer')
+    if hook or timer or isinstance(service, list):   # a routine on a timer: each pass starts one run (cron or Task Scheduler calls it)
+        if not (hook in timer if hook else timer):
+            raise engine.FlowError(f"mush poll {name}: no hook starts it on routine.timer")
+        flow = name if hook else flow
         if dry_run:
             rt.say(f'would start the routine {flow} once (routine.timer)')
             return []
