@@ -31,6 +31,10 @@ from mush.sandbox import clean, logins
 from mush.sandbox.engine import AGENT_PLATFORM, AGENT_REPO, IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
 
 HOME = "/home/node"
+SESSION_DIRS = {"claude": ".claude/projects", "codex": ".codex/sessions"}  # where each CLI keeps its sessions
+# free mode: the session folder is mounted here, and the command links the CLI's folder to it after the login is in
+# place (a mount inside the home would make docker create ~/.claude as root, and the login copy would fail)
+SESSION_MOUNT = "/run/mush/session"
 SKILLS_MOUNT = "/mush/skills"
 INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
                  "index.crates.io", "proxy.golang.org", "sum.golang.org"]
@@ -74,6 +78,7 @@ class Call:
     services_network: str | None = None  # gate only
     output: Path | None = None  # gate only: a writable folder mounted at /out
     skills: Path | None = None  # the skills folder, mounted read-only at /mush/skills (not in a collect call or a gate)
+    session: Path | None = None  # free mode: a host folder for the CLI's sessions (SESSION_DIRS), kept between calls
     timeout: float = 600
     limits: Limits = field(default_factory=Limits)
     stdin: str | None = None  # sent to the command's standard input
@@ -153,6 +158,10 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
         if call.kind in (Kind.COLLECT, Kind.GATE):
             raise SandboxError(f"a {call.kind.value} call mounts no skills")
         args += ["-v", f"{call.skills}:{SKILLS_MOUNT}:ro"]
+    if call.session is not None:
+        if call.cli not in SESSION_DIRS:
+            raise SandboxError(f"{call.cli} keeps no session mush can resume")
+        args += ["-v", f"{call.session}:{SESSION_MOUNT}"]
     if call.output is not None:
         if call.kind is not Kind.GATE:
             raise SandboxError("only a gate has an output folder")

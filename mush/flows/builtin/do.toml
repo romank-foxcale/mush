@@ -1,0 +1,9 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "work", agent = "agent", type = "free", tools = "write", free = true, turns = 30, loop = 3, skills = ["lean-code", "test"], task = "{{task}}", x = 160, y = 120 },
+  { id = "end", end = true, x = 320, y = 120 },
+]
+edges = [
+  { from = "start", to = "work" },
+  { from = "work", to = "end" },
+]

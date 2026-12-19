@@ -25,7 +25,7 @@ FLOWS = {"plan", "build", "fix", "review"}  # the core flows; builtin_flows() ad
 
 def builtin_flows(folder: Path | None = None) -> tuple[str, ...]:
     """The built-in flows: the core four first, then each other mush/flows/builtin/<name>.toml (added in dev mode)."""
-    core = ("plan", "build", "fix", "review")
+    core = ("plan", "build", "fix", "review", "do")
     folder = folder or Path(__file__).parent / "flows" / "builtin"
     return core + tuple(sorted(p.stem for p in folder.glob("*.toml") if p.stem not in core))
 ENVS = {"none", "mise", "pixi", "nix", "docker"}
@@ -79,7 +79,7 @@ BUILTIN_AGENTS = {
 ROLE_AGENT = {
     "propose": "thinker", "investigate": "thinker", "assess": "thinker", "critique": "thinker",
     "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "plan-judge": "judge", "check-judge": "judge",
-    "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer",
+    "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer", "free": "writer",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
     "skill-compare": "judge", "memory-lint": "helper"}
@@ -134,6 +134,7 @@ SECTIONS = {
     "storage": None,  # checked by mush.storage.problems
     "usage": None,  # checked by mush.pick.problems
     "rank": None,  # checked by mush.pick.problems
+    "triggers": None,  # checked by mush.triggers.settings_problems; free mode: the built-in triggers turned off, the paths that are docs (mush.triggers)
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
 MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
@@ -634,6 +635,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         bad(where, message)
     from mush import pick
     for where, message in pick.problems(data):
+        bad(where, message)
+    from mush import triggers
+    for where, message in triggers.settings_problems(data):
         bad(where, message)
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1

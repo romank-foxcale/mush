@@ -62,6 +62,9 @@ class Request:
     style: str = "to_agents"  # the [style] slot at the end of the prompt: to_agents, or to_user for a reply the person reads
     on_step: Callable[[dict], None] | None = None  # each step of the agent, as it happens (the Activity feed)
     agent_limits: bool = False  # timeout and tool_cap come from the agent (Config.limits): a model timeout only adds time
+    # free mode: {"dir": host folder, "cli": the CLI, "id": the session id or None, "resume": bool}; used only when the
+    # model's CLI is that CLI (a fallback of another CLI starts fresh)
+    session: dict | None = None
 
 
 @dataclass
@@ -77,6 +80,7 @@ class Reply:
     login: str = ""
     proxy_log: list[str] = field(default_factory=list)
     limits: dict | None = None  # the subscription's windows, when the CLI reported them (mush.usage)
+    session: str | None = None  # free mode: the session id to resume next time
 
     @property
     def ok(self) -> bool:
@@ -102,25 +106,34 @@ CODEX_LIMITS = ('codex "$@"; rc=$?; '
                 '[ -n "$log" ] && grep \'"rate_limits"\' "$log" | tail -n 1; exit $rc')
 
 
+def linked(cli: str, script: str) -> str:
+    """A shell script that first links the CLI's session folder to the mounted session folder (free mode)."""
+    from mush.sandbox.call import SESSION_DIRS, SESSION_MOUNT
+    folder = f'"$HOME/{SESSION_DIRS[cli]}"'
+    return f'mkdir -p "$(dirname {folder})" && rm -rf {folder} && ln -s {SESSION_MOUNT} {folder} && {script}'
+
+
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
-            effort: str | None = None) -> list[str]:
+            effort: str | None = None, session: str | None = None, resume: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
     reasoning effort (`effort` of the model); none: the CLI's default."""
     if cli == "claude":
-        argv = ["claude", "--print", "--model", model, "--no-session-persistence", "--setting-sources", "user",
+        keep = (["--resume", session] if resume else ["--session-id", session]) if session else ["--no-session-persistence"]
+        argv = ["claude", "--print", "--model", model, *keep, "--setting-sources", "user",
                 "--settings", '{"disableAllHooks": true}', "--output-format", "stream-json", "--verbose",
                 *(["--effort", effort] if effort else [])]
         if access is Access.COLLECT:
             return [*argv, "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools]
         mode = "acceptEdits" if access is Access.WRITE else "dontAsk"
-        return [*argv, "--strict-mcp-config", "--permission-mode", mode,
+        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode,
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
+        return ["sh", "-c", linked("claude", 'exec claude "$@"'), *argv] if session else argv
     if cli == "codex":
         # Not --ephemeral: the session log holds the subscription's windows (`rate_limits`), and `codex exec --json`
         # does not. The home is a tmpfs, so the log goes with the container; after codex ends, the shell prints the
         # last line with `rate_limits` for mush.usage, and keeps codex's exit code.
-        return ["sh", "-c", CODEX_LIMITS, "codex", "exec", "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+        return ["sh", "-c", linked("codex", CODEX_LIMITS) if session else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
@@ -254,6 +267,9 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
     cli, kind = spec["cli"], KINDS[request.access]
     net = sandbox.network_for(config, eng, kind, agent)
     transcript = Transcript(cli)
+    session = request.session if request.session and request.session.get("cli") == cli else None
+    if session:
+        Path(session["dir"]).mkdir(parents=True, exist_ok=True)
 
     def on_line(line: str) -> bool:
         transcript.feed(line)
@@ -272,10 +288,11 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         if request.access in (Access.READ, Access.WRITE) and trail is None:
             raise AgentError(f"a {request.access.value} call needs a trail")
         result = sandbox.run(sandbox.Call(
-            kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort")), image,
+            kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
+                          session["id"] if session else None, bool(session and session.get("resume"))), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
-            skills=Path(staged) if mounted else None), eng)
+            skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:
@@ -292,4 +309,5 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         except OSError:
             pass  # the usage file is a view; a call never fails for it
     return Reply(agent, transcript.reply(), changed, transcript.used, transcript.tool_calls, result.seconds,
-                 transcript.activity, error, result.login, result.proxy_log, transcript.limits)
+                 transcript.activity, error, result.login, result.proxy_log, transcript.limits,
+                 (transcript.session or (session or {}).get("id")) if session else None)

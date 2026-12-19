@@ -37,6 +37,7 @@ KINDS = {
                         "slack_read_user_profile"], False),
 }
 CARD_TOOLS = {"trello": ["trelloReadBoard", "trelloReadList", "trelloWriteCard"]}
+POST_TOOLS = {"slack": ["slack_search_channels", "slack_send_message"]}
 OWN_KEYS = {"via", "kind", "tools", "allow_agents", "members", "add_list"}  # mush's keys; the rest goes to the agent
 REQUIRED = {"id", "title", "link", "source", "status"}
 OPTIONAL = {"area", "assignee", "due", "text"}
@@ -387,6 +388,24 @@ def write_card(workspace: Workspace, call: Caller, name: str, spec: dict, task: 
     link = data.get("link")
     if not isinstance(link, str) or not link.startswith("https://"):
         raise SourceError(f"{name}: the card call gave no link: {str(data.get('error', ''))[:200]}")
+    return link
+
+
+def post_message(workspace: Workspace, call: Caller, name: str, spec: dict, channel: str, text: str) -> str:
+    """Post one Slack message with only the send tool (after the person's yes). Returns its link."""
+    if kind_of(name, spec) not in POST_TOOLS:
+        raise SourceError(f"{name}: mush posts messages only to slack")
+    if not allowed(spec, spec["via"]):
+        raise SourceError(f"{name}: model '{spec['via']}' is not in allow_agents")
+    prompt = prompts.build("post", [("Message", f"channel: {json.dumps(channel)}\ntext: {json.dumps(text)}")])
+    reply = call(spec["via"], Request(prompt, None, Access.COLLECT, timeout=300, tool_cap=10,
+                                      allowed_tools=tools(name, spec, POST_TOOLS)))
+    if not reply.ok:
+        raise SourceError(f"{name}: the post call failed: {reply.error[:300]}")
+    data = parse_json(reply.text)
+    link = data.get("link")
+    if not isinstance(link, str) or not link.startswith("https://"):
+        raise SourceError(f"{name}: the post call gave no link: {str(data.get('error', ''))[:200]}")
     return link
 
 

@@ -928,6 +928,7 @@
           <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
           <div id="act-map"></div>
           <div class="hint" id="act-skips"></div>
+          <details class="act-usage" id="act-trig-box"><summary>Events and triggers <span class="hint" id="act-trig-sum"></span></summary><div id="act-trig"></div></details>
           <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
         </details>
         <div class="act-panel act-detail" id="act-detail"></div>
@@ -5142,6 +5143,7 @@ const OUTCOME_HINT = {
 };
 const outcomeOf = (n) => (OUTCOME_HINT[n.outcome] ? n.outcome : "done");
 function triggerText(n) {
+  if (Array.isArray(n.on)) return "on " + n.on.join(", ");
   if (n.on === "trello") return "Trello: " + (n.list || "?");
   if (n.on === "github") return "GitHub: " + (n.event === "label added" ? "label " + (n.label || "?") : n.event || "?");
   return "manual";
@@ -6471,14 +6473,32 @@ function openSettings(id, openTab) {
         channels: n.connect === "slack" && names.length ? names : undefined};
     };
   } else if (k === "start") {
-    const trig = triggers(), cur = {on: trig[n.on] ? n.on : "manual"}, vals = {};
+    const trig = triggers(), cur = {on: Array.isArray(n.on) ? "events" : trig[n.on] ? n.on : "manual"}, vals = {};
     for (const key of TRIGGER_KEYS) vals[key] = n[key] || "";
-    const onSel = el("select", {}, ...Object.entries(trig).map(([key, t]) => el("option", {value: key, text: t.label})));
+    const EV = (S.events || {events: {}, match: []}), picked = new Set(Array.isArray(n.on) ? n.on : []), match = {...(n.match || {})};
+    const onSel = el("select", {}, ...Object.entries(trig).map(([key, t]) => el("option", {value: key, text: t.label})),
+      el("option", {value: "events", text: "Events (a trigger or a routine)"}));
     onSel.value = cur.on;
     const area = el("div", {class: "fgroup"}), inputs = {};
+    const showEvents = () => {   // on = [events], match = { tests }: mush starts the flow when an event of a run matches
+      area.append(el("label", {text: "Events"}), ...Object.entries(EV.events).map(([name, what]) => {
+        const box = el("input", {type: "checkbox"}); box.checked = picked.has(name);
+        box.addEventListener("change", () => { box.checked ? picked.add(name) : picked.delete(name); });
+        return el("div", {style: "font-size:13px"}, box, " ", el("b", {text: name}), el("span", {class: "hint", text: " " + what}));
+      }));
+      area.append(el("label", {text: "Match (optional): all tests must pass"}));
+      for (const key of EV.match) {
+        const input = el("input", {type: "text", placeholder: key === "files" ? "src/** or a list: a, b" : key === "try" ? "a number" : ""});
+        input.value = Array.isArray(match[key]) ? match[key].join(", ") : match[key] ?? "";
+        input.addEventListener("input", () => { match[key] = input.value; });
+        area.append(el("div", {class: "row", style: "margin:2px 0"}, el("span", {style: "width:60px", text: key}), input));
+      }
+      area.append(el("div", {class: "hint", style: "margin-top:6px", text: "routine.manual and routine.timer make a routine: only you (mush run) or a timer (mush poll) start it. An agent never does."}));
+    };
     const show = () => {
       const t = trig[cur.on] || {keys: [], events: [], hint: ""};
       area.replaceChildren();
+      if (cur.on === "events") return showEvents();
       for (const key of t.keys) {
         if (key === "label" && vals.event !== "label added") continue;
         let input;
@@ -6507,7 +6527,18 @@ function openSettings(id, openTab) {
     show();
     body.append(el("label", {text: "Starts when"}), onSel, area);
     fields.collect = () => {
-      const t = trig[cur.on] || {keys: []}, out = {on: cur.on === "manual" ? undefined : cur.on};
+      if (cur.on === "events") {
+        if (!picked.size) return "Tick at least one event.";
+        const m = {};
+        for (const [key, raw] of Object.entries(match)) {
+          const v = String(raw ?? "").trim(); if (!v) continue;
+          m[key] = key === "try" ? Number(v) : v.includes(",") ? v.split(",").map((x) => x.trim()).filter(Boolean) : v;
+        }
+        const out = {on: [...picked], match: Object.keys(m).length ? m : undefined};
+        for (const key of TRIGGER_KEYS) out[key] = undefined;
+        return out;
+      }
+      const t = trig[cur.on] || {keys: []}, out = {on: cur.on === "manual" ? undefined : cur.on, match: undefined};
       for (const key of TRIGGER_KEYS) {
         const used = t.keys.includes(key) && !(key === "label" && vals.event !== "label added");
         const v = used ? String(vals[key] || "").trim() : "";
@@ -7173,7 +7204,7 @@ function renderRuns() {
     el("span", {class: "act-run-name"},
       r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
       r.task || r.id),
-    el("span", {class: "hint"}, r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
+    el("span", {class: "hint"}, (r.trigger ? "trigger on " + r.trigger + " · " : "") + r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
   box.replaceChildren(...ACT.runs.filter((r) => !r.parent || !ACT.runs.some((p) => p.id === r.parent))
     .flatMap((r) => [row(r, false), ...kids(r.id).map((k) => row(k, true))]));
 }
@@ -7340,7 +7371,18 @@ function renderMap() {
 
 const kTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
 const secs = (n) => (n == null ? "" : n >= 60 ? Math.floor(n / 60) + "m " + Math.round(n % 60) + "s" : Math.round(n) + "s");
+function renderTriggers() {   // the events of the run, and each trigger: ran or not, and why (mush.triggers)
+  const list = (ACT.run && ACT.run.triggers) || [];
+  const ran = list.flatMap((e) => e.triggers || []).filter((t) => t.status !== "skipped");
+  $("#act-trig-sum").textContent = list.length ? list.length + " events · " + ran.length + " trigger(s) ran" : "none";
+  $("#act-trig").replaceChildren(...list.map((e) => el("div", {style: "margin:4px 0"},
+    el("div", {}, el("span", {class: "hint", text: hhmm(e.time) + "  "}), el("b", {text: e.event}), " " + (e.summary || "").replace(e.event + ": ", "")),
+    ...(e.triggers || []).map((t) => el("div", {style: "margin-left:18px;font-size:12px"},
+      el("span", {class: STATUS_CLASS[t.status] || "", text: (t.status || "") + " "}), el("b", {text: t.flow + (t.builtin ? " (built-in)" : "")}),
+      ": " + (t.why || ""), ...(t.run ? [" · ", el("a", {href: "#activity", text: "open its run", onclick: (ev) => { ev.preventDefault(); openRun(t.run); }})] : []))))));
+}
 function renderUsage(flow) {
+  renderTriggers();
   const u = ACT.usage;
   if (!u) return;
   const t = u.total;

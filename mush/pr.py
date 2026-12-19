@@ -268,6 +268,17 @@ def real_flow(rt: engine.Runtime, yes: bool) -> Callable[[Pr, str, str], tuple[b
     return run
 
 
+def guarded_push(rt: engine.Runtime, pr: Pr, tools: "Tools", yes: bool = False) -> None:
+    """Push after the before.push triggers of the trail's run pass (mush.triggers); a failed one stops the push."""
+    from mush import triggers
+    failed = triggers.before_push(rt, pr.trail, {"text": f"push {pr.branch} into {pr.base} of {pr.repo}",
+                                                 "files": [], "model": None}, yes)
+    if failed:
+        raise WorkspaceError(f"not pushed: the {failed['flow']} trigger failed on before.push: "
+                             f"{str(failed.get('output', ''))[:800]}")
+    tools.push(pr)
+
+
 def real_push(pr: Pr) -> None:
     """A normal push: the pre-push hook checks the stamp of the tip."""
     result = git(pr.folder, "push", "--quiet", "-u", "origin", f"HEAD:refs/heads/{pr.branch}", check=False)
@@ -393,7 +404,7 @@ def loop(rt: engine.Runtime, pr: Pr, tools: Tools, rounds: int, who: list[str]) 
                     raise Stop(f"the {f.decision} run {what} changed nothing")
                 changed = True
             if fixes:
-                tools.push(pr)
+                guarded_push(rt, pr, tools)
             if not changed:
                 break  # every finding is refuted or accepted, or there were none
         return ready(rt, pr, tools, who)
@@ -465,7 +476,7 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
         if not answer:
             rt.say("not pushed" + ("; run again in a terminal, or with --yes" if answer is None else ""))
             return "not pushed"
-    tools.push(pr)
+    guarded_push(rt, pr, tools, opts.yes)
     found = existing(pr, tools.gh)
     if found:
         pr.number, pr.url = found["number"], found["url"]

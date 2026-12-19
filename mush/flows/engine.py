@@ -10,6 +10,7 @@ import re
 import secrets
 import threading
 import time
+import uuid
 import tomllib
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -28,7 +29,7 @@ from mush.workspace import Workspace, git_out
 
 BUILTIN = Path(__file__).parent / "builtin"
 FLOWS = ("plan", "build", "fix", "review")
-WRITE_ROLES = {"write", "test-first"}
+WRITE_ROLES = {"write", "test-first", "free"}
 
 
 def partial(paths: list[str]) -> str:
@@ -62,7 +63,8 @@ INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
 SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": "Anthropic API", "openai": "OpenAI API"}
 TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
          "test-first": "TEST FIRST"}
-RESUMABLE = ("waiting", "running", "blocked")  # running: the process ended without a status
+RESUMABLE = ("waiting", "running", "blocked")
+NO_PROGRESS = 3  # free mode: turns with no change in the trail before the agent counts as stuck  # running: the process ended without a status
 TAIL = 6000
 
 
@@ -230,6 +232,17 @@ class Flow:
         with self.lock:
             self.run.event(step, text, self.rt.say)
 
+    def signal(self, name: str, data: dict | None = None) -> list[dict]:
+        """Raise an event (mush.triggers): record it and run the trigger flows that match. Never breaks the run."""
+        from mush import triggers
+        try:
+            return triggers.fire(self, name, data)
+        except Stop:
+            raise
+        except Exception as error:
+            self.event("event", f"{name}: the triggers could not run: {type(error).__name__}: {error}")
+            return []
+
     def lifecycle(self, name, reminder=False):
         value = self.graph.flow.get(name)
         hook = value.get('hook') if isinstance(value, dict) else value
@@ -380,7 +393,8 @@ class Flow:
                 value = [name for name in value if not self.same(name, self.planner())] or value
         names = [value] if isinstance(value, str) else list(value)
         if names and self.auto(role):   # an auto council: the writer does not review, the planner does not critique
-            own = self.latest("writer") if role in ("check", "review", "security") else self.planner() if role == "critique" else None
+            own = (self.latest("writer") or self.data.get("session_writer")) if role in ("check", "review", "security") \
+                else self.planner() if role == "critique" else None
             names = [n for n in names if not self.same(n, own)] or names
         if not names:
             raise Stop('failed', f'no model for {role}')
@@ -401,7 +415,8 @@ class Flow:
 
         return one == other or key(one) == key(other)
 
-    def call(self, role: str, agent: str, prompt: str, access: Access, job: str | None = None) -> tuple[str, Reply]:
+    def call(self, role: str, agent: str, prompt: str, access: Access, job: str | None = None,
+             session: dict | None = None) -> tuple[str, Reply]:
         """One call, with the model's fallbacks (`fallback` in [models.<name>]): a failed call goes to the next agent of the
         chain, and the person sees one switch line for it. A subscription that is down (`mush.health`: a usage
         limit or a broken login, in any hub) is skipped; a transient error gets one more try first. An agent that
@@ -427,7 +442,7 @@ class Flow:
                 self.switch(role, job, candidate, chain[n + 1], limit)
                 continue
             before = agents.snapshot(self.folder) if access is Access.WRITE else None
-            invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
+            invocation, reply = self.call_once(role, candidate, prompt, access, job, agent, session)
             kind = health.classify(reply.error) if not reply.ok else ""
             if kind == "transient":
                 self.event("retry", f"{candidate}: {' '.join(reply.error.split())[:160]}; one more try in "
@@ -435,7 +450,7 @@ class Flow:
                 if before is not None:
                     agents.restore(self.folder, before)
                 time.sleep(health.TRANSIENT_WAIT)
-                invocation, reply = self.call_once(role, candidate, prompt, access, job, agent)
+                invocation, reply = self.call_once(role, candidate, prompt, access, job, agent, session)
                 kind = health.classify(reply.error) if not reply.ok else ""
             if reply.ok:
                 health.ok(key)
@@ -452,6 +467,7 @@ class Flow:
                 if (old.get("cli"), old.get("api"), old.get("model")) == (new.get("cli"), new.get("api"), new.get("model")):
                     stronger = None
             if stronger and stronger not in chain[:n + 1]:
+                self.signal("agent.stuck", {"text": reason, "model": candidate})
                 chain.insert(n + 1, stronger)  # a stuck agent needs a stronger one, not only another one
                 last = False
                 reason = f"stuck: {reason}"
@@ -529,7 +545,7 @@ class Flow:
         self.event("switch", line)
 
     def call_once(self, role: str, agent: str, prompt: str, access: Access, job: str | None,
-                  asked: str) -> tuple[str, Reply]:
+                  asked: str, session: dict | None = None) -> tuple[str, Reply]:
         invocation = f"{role}-{agent}-{secrets.token_hex(3)}"  # unique even for the same agent twice (M15)
         trail = None if access is Access.TEXT else self.folder
         try:
@@ -545,7 +561,7 @@ class Flow:
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             seconds, cap = self.config.limits(role)
             reply = self.rt.call(agent, Request(prompt, trail, access, timeout=seconds, tool_cap=cap, agent_limits=True,
-                                                on_step=on_step,
+                                                on_step=on_step, session=session,
                                                 style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
@@ -661,7 +677,7 @@ class Flow:
             out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
         return out
 
-    def learn(self, items: list[str], source: str) -> None:
+    def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
         if not items:
             return
@@ -673,6 +689,8 @@ class Flow:
             if key not in learned:
                 learned.append(key)
         self.event("napkin", f"{len(items)} lesson(s) from {source}")
+        if signal:
+            self.signal("memory.change", {"text": "\n".join(items), "kind": "lesson", "source": source})
         for lesson in reached:
             self.data.setdefault("suggest", []).append(napkin.suggestion(lesson))
 
@@ -1084,6 +1102,8 @@ class Flow:
             stronger = self.stronger(role, writer, Access.WRITE) if attempts and len(attempts) == retries else None
             if stronger:  # the last attempt: the gate failed each time, so a stronger writer tries
                 self.switch(role, None, writer, stronger, f"stuck: the gate failed after {len(attempts)} attempt(s)")
+                self.signal("agent.stuck", {"text": f"the gate failed after {len(attempts)} attempt(s)", "model": writer,
+                                            "try": len(attempts) + 1})
                 writer = stronger
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
             _, reply = self.call(role, writer, self.build(role, sections), Access.WRITE)
@@ -1121,8 +1141,15 @@ class Flow:
             note = head or (f"the writer failed: {reply.error[:300]}" if not reply.ok else "no RESULT line")
             if not reply.ok and own.strip() and health.classify(reply.error) == "stuck":
                 note += "; its partial edits stay in the trail: continue them, do not start again"
+            from mush import triggers
+            done = None
+            if hook_ok and not install_error and own.strip() and head and head.endswith("DONE"):
+                done = triggers.failed(self.signal("agent.done", {"text": reply.text[:4000], "files": scan.files(own),
+                                                                  "model": writer, "try": len(attempts) + 1}))
             if not hook_ok:
                 gate = GateRun(False, hook_output)
+            elif done:   # a trigger on agent.done failed: its output is this attempt's gate output
+                gate = GateRun(False, f"the {done['flow']} trigger failed on agent.done:\n{done.get('output', '')}")
             elif install_error:
                 gate = GateRun(False, install_error)
             elif not own.strip():
@@ -1150,6 +1177,194 @@ class Flow:
                         "gate_status": "passed", "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
             self.event(label, "the gate failed" if own.strip() else "nothing changed")
         raise Stop("failed", f"the gate failed after {len(attempts)} attempt(s); the edits stay in the trail")
+
+    # ------------------------------------------------------------ free mode (plans/triggers.md, step 3)
+
+    def free(self, i: str, step: dict) -> dict:
+        """One agent session does the whole task, turn by turn (`mush do`). Each turn ends with a header: DONE runs
+        the checks (the built-in gate-on-done and review-on-done, then the workspace's agent.done triggers) and a
+        failed check goes back to the agent as its next input; ASK asks the person; PUSH is DONE plus a note to push
+        with `mush pr`; STUCK, a check that failed `loop` times, or no change for NO_PROGRESS turns climbs the stuck
+        ladder: the same model with more effort, a stronger model, then the person."""
+        from mush import triggers
+        label = f"{self.label(i)} work"
+        state = self.data.setdefault("free", {"turns": [], "fails": {}, "session": None, "cli": None, "ladder": 0,
+                                              "idle": 0, "writer": None})
+        writer = state["writer"] or self.choose_writer()
+        state["writer"] = writer
+        self.data["session_writer"] = writer
+        turns, limit = int(step.get("turns", 30)), int(step.get("loop", 3))
+        folder = self.run.folder / "session"
+        message = state.pop("next", None)   # what mush tells the agent this turn (None: the first turn)
+        handoff = None
+        if state.get("ask"):   # resumed after an ASK that nobody answered: ask again
+            answer = self.free_answer(i) or (self.rt.ask(state["ask"]) if self.rt.ask else None)
+            if answer is None:
+                raise Stop("waiting", f"the agent asks: {state['ask']} Resume with `mush do --resume {self.run.id}` "
+                                      "in a terminal to answer")
+            message = f"The person's answer to your question ({state.pop('ask')}):\n\n{answer}"
+        while len(state["turns"]) < turns:
+            n = len(state["turns"]) + 1
+            cli = self.config.models[writer].get("cli")
+            resume = bool(state["session"] and state["cli"] == cli)
+            session = {"dir": str(folder / cli), "cli": cli, "id": state["session"] if resume else None, "resume": resume}
+            if cli == "claude" and not session["id"]:
+                session["id"] = str(uuid.uuid4())
+            if resume and message:   # the agent remembers the task: only the news
+                prompt = message
+            else:                    # a new session: the whole prompt, and the news at the end
+                prompt = self.build("free", [*self.base_sections(), *([("Handoff", handoff)] if handoff else []),
+                                             *([("From mush", message)] if message else [])])
+            before = agents.snapshot(self.folder)
+            self.event(label, f"turn {n} of at most {turns} ({writer})")
+            _, reply = self.call("free", writer, prompt, Access.WRITE, session=session)
+            if reply.agent != writer:   # a fallback took the turn: it keeps the work, with its own session
+                writer = state["writer"] = self.data["session_writer"] = reply.agent
+            reply_cli = self.config.models.get(reply.agent, {}).get("cli")
+            if reply.session:
+                state["session"], state["cli"] = reply.session, reply_cli
+            own = agents.diff(self.folder, since=before)
+            head = prompts.header("free", reply.text) if reply.ok else None
+            word = (head or "").split(":")[0]
+            state["turns"].append({"n": n, "model": writer, "head": head or ("failed" if not reply.ok else "no header"),
+                                   "files": scan.files(own)})
+            state["idle"] = 0 if own.strip() or word == "ASK" else state["idle"] + 1
+            self.run.save()
+            if hits := scan.secrets(agents.diff(self.folder)):
+                raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
+            if reply.ok:
+                self.propose_lessons(napkin.items(prompts.section(reply.text, "Lesson")))
+            stuck = ""
+            if not reply.ok:
+                stuck = f"the call failed: {reply.error[:300]}"
+            elif word in ("DONE", "PUSH"):
+                failed = triggers.failed(self.free_checks(label, writer, reply.text, n))
+                if failed is None:
+                    if word == "PUSH":
+                        self.signal("before.push", {"text": "the agent asks to push", "model": writer})
+                    self.ask_person("free", "the agent says the task is done and every check passed; accept the change?",
+                                    self.opts.yes)
+                    diff = agents.diff(self.folder)
+                    return {"writer": writer, "diff": diff, "turns": n, "gate_status": state.get("gate", "skipped"),
+                            "summary": prompts.section(reply.text, "Changes") or (reply.text.splitlines()[1:2] or [""])[0],
+                            **({"push": f"push it with `mush pr {self.data['trail']}`"} if word == "PUSH" else {})}
+                key = failed["flow"]
+                state["fails"][key] = state["fails"].get(key, 0) + 1
+                if state["fails"][key] >= limit:
+                    stuck = f"the {key} check failed {state['fails'][key]} times"
+                else:
+                    message = (f"mush ran its checks after your {word}. The {key} check failed "
+                              f"({state['fails'][key]} of {limit}):\n\n{failed.get('output', '')}\n\n"
+                              "Fix the cause, then end the turn with DONE again.")
+            elif word == "ASK":
+                question = head.split(":", 1)[1].strip()
+                answer = self.free_answer(i) or (self.rt.ask(question) if self.rt.ask else None)
+                if answer is None:
+                    state["ask"] = question
+                    raise Stop("waiting", f"the agent asks: {question} Resume with `mush do --resume {self.run.id}` "
+                                          "in a terminal to answer")
+                message = f"The person's answer to your question ({question}):\n\n{answer}"
+            elif word == "STUCK":
+                stuck = head.split(":", 1)[1].strip() or "the agent says it is stuck"
+            else:
+                message = ("Your reply has no first line mush knows. The first line must be exactly one of: DONE, PUSH, "
+                          "ASK: <question>, STUCK: <why>. Go on with the task, then end the turn that way.")
+            if not stuck and state["idle"] >= NO_PROGRESS:
+                stuck = f"no change in the trail for {state['idle']} turns"
+            if stuck:
+                writer, handoff = self.stuck_ladder(label, state, writer, stuck)
+                message = None
+                self.data["session_writer"] = writer
+        raise Stop("stopped", f"the agent used all {turns} turns; the edits stay in the trail")
+
+    def propose_lessons(self, lessons: list[str]) -> None:
+        """Free mode: the built-in yes-on-memory (it cannot be turned off). The person keeps the agent's lessons, or
+        not; `--yes` keeps them; with nobody to ask they stay in the run (`proposed_lessons`), not in the napkin."""
+        from mush import triggers
+        if not lessons:
+            return
+
+        def ask() -> tuple[str, str, str]:
+            if self.opts.yes:
+                return "done", "kept (--yes)", ""
+            answer = self.rt.confirm("keep these lessons in the napkin?\n- " + "\n- ".join(lessons))
+            if answer:
+                return "done", "the person said yes", ""
+            if answer is None:
+                self.data.setdefault("proposed_lessons", []).extend(lessons)
+                return "failed", "nobody to ask: kept in the run, not in the napkin", ""
+            return "failed", "the person said no", ""
+        results = self.signal("memory.change", {"text": "\n".join(lessons), "kind": "lesson", "source": "the free agent",
+                                                "builtin": [("yes-on-memory", ask)]})
+        if results and not triggers.failed(results):
+            self.learn(lessons, "the free agent", signal=False)
+
+    def free_answer(self, i: str) -> str | None:
+        """An answer given on the command line (`--answer <node>=<text>` or `--answer <text>`), used once."""
+        for item in list(self.opts.answer or []):
+            node, sep, value = item.partition("=")
+            if (sep and node == i) or not sep:
+                self.opts.answer.remove(item)
+                return value if sep else item
+        return None
+
+    def free_checks(self, label: str, writer: str, text: str, n: int) -> list[dict]:
+        """agent.done in free mode: the built-in gate-on-done and review-on-done (unless `[triggers] off`), then the
+        workspace's agent.done triggers. A failed one stops the rest."""
+        from mush import triggers
+        diff = agents.diff(self.folder)
+        files = scan.files(diff)
+        state = self.data["free"]
+
+        def gate() -> tuple[str, str, str]:
+            docs = triggers.docs(self.config.data)
+            if files and all(triggers.is_doc(f, docs) for f in files):
+                state["gate"] = "skipped"
+                return "done", "only docs changed: no gate", ""
+            only = triggers.changed_repos(self.data.get("repos", {}), Path(self.data["folder"]), files)
+            run = self.gate_run(label, block=True, only=only)
+            state["gate"] = "passed" if run.ok else "failed"
+            repos = f" ({', '.join(sorted(only))})" if only else ""
+            return ("done" if run.ok else "failed"), f"code changed{repos}", tail(run.output)
+
+        def review() -> tuple[str, str, str]:
+            if not diff.strip():
+                return "done", "nothing changed: no review", ""
+            if files and all(triggers.is_doc(f, triggers.docs(self.config.data)) for f in files):
+                return "done", "only docs changed: no review", ""
+            tag = f"{label} review"
+            group = self.opts.group or diff_group(diff)
+            replies = self.first_checks(tag, group, diff)
+            verdict = self.check_verdict(tag, replies, diff)
+            if verdict["lgtm"]:
+                return "done", f"group {group}: LGTM", ""
+            text = "\n\n".join(f["text"] for f in verdict["findings"]) or verdict.get("text", "")
+            return "failed", f"group {group}: {len(verdict['findings'])} finding(s)", text
+
+        return self.signal("agent.done", {"text": text[:4000], "files": files, "model": writer, "try": n,
+                                          "builtin": [("gate-on-done", gate), ("review-on-done", review)]})
+
+    def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str]:
+        """The built-in agent.stuck handling: the same model with more effort, then a stronger model (a new session
+        with a handoff), then the person."""
+        from mush import pick
+        self.signal("agent.stuck", {"text": reason, "model": writer})
+        state["ladder"] += 1
+        state["fails"], state["idle"] = {}, 0
+        new = self.stronger("free", writer, Access.WRITE) if state["ladder"] == 1 else None
+        if new is None and state["ladder"] <= 2:
+            ranked = [m for m in pick.order(self.config, "plan") if not self.same(m, writer)]
+            new = next((m for m in ranked if pick._can(self.config, m, True)), None)
+        if new is None:
+            raise Stop("waiting", f"stuck: {reason}. The person decides: resume with `mush do --resume {self.run.id}` "
+                                  "after a change, or stop the run; the edits stay in the trail")
+        self.switch("free", None, writer, new, f"stuck: {reason}")
+        if self.config.models[new].get("cli") != state["cli"]:
+            state["session"] = None
+        diff = agents.diff(self.folder)
+        return new, (f"Another agent worked on this task and got stuck: {reason}.\n\nIts edits are in the trail "
+                     f"({len(scan.files(diff))} file(s): {', '.join(scan.files(diff)[:20])}). Continue from them; do "
+                     "not start again.")
 
     def install(self, label: str, lines: list[str], diff: str) -> tuple[list[str], list[str], str]:
         """Update the lockfile of each manifest a `DEPENDENCY:` line names, in an install container that reaches
@@ -1429,7 +1644,7 @@ class Flow:
             raise Stop("failed", "the gate failed")
         return {"gate_status": "passed", "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
 
-    def gate_run(self, label: str, block: bool) -> GateRun:
+    def gate_run(self, label: str, block: bool, only: set[str] | None = None) -> GateRun:
         if block:  # no stamp, and no `mush check` by hand, while the flow runs (M07)
             for path in self.data["repos"].values():
                 tree = source.tree(Path(path))
@@ -1440,10 +1655,13 @@ class Flow:
             self.run.save()
         self.event(label, "running the gate")
         try:
-            gate = self.rt.gate(self.ws, self.data["trail"])
+            gate = self.rt.gate(self.ws, self.data["trail"], only=only) if only is not None else \
+                self.rt.gate(self.ws, self.data["trail"])
         except Exception as error:
             gate = GateRun(False, f"the gate could not run: {error}")
         self.event(label, "gate passed" if gate.ok else "gate failed")
+        self.signal("gate.pass" if gate.ok else "gate.fail",
+                    {"text": tail(gate.output), "files": scan.files(agents.diff(self.folder))})
         return gate
 
     def unblock(self) -> None:
@@ -1508,6 +1726,13 @@ class Flow:
         from mush.flows.nodes import apply_answers
 
         apply_answers(self)
+        from mush import triggers
+        if not any(t.get("event") == "task.start" for t in self.data.get("triggers", [])):
+            bad = triggers.failed(self.signal("task.start", {"text": self.data["task"]}))
+            if bad:
+                self.run.finish("stopped", f"the {bad['flow']} trigger failed on task.start: {bad.get('output', '')[:1000]}")
+                self.event("stopped", self.data["reason"])
+                return self.run
         try:
             return self._execute()
         except KeyboardInterrupt:
@@ -1519,8 +1744,10 @@ class Flow:
             return self.run
         finally:
             if self.data['status'] == 'waiting':
+                self.signal("run.wait", {"text": self.data.get("reason", "")})
                 self.lifecycle('on_wait')
             elif self.data['status'] in ('done', 'failed', 'stopped', 'rejected', 'blocked'):
+                self.signal("run.end", {"text": f"{self.data['status']}: {self.data.get('reason', '')}".strip(": ")})
                 self.lifecycle('on_end')
 
     def map_graph(self) -> None:
@@ -1644,10 +1871,12 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     if rt.lint:
         from mush import memorylint
         from mush.flows import system
-        if flow not in system.SYSTEM and memorylint.start_auto(ws):
+        if flow not in system.SYSTEM and not (extra or {}).get("trigger_of") and memorylint.start_auto(ws):
             rt.say("the memory lint is due: it runs in the background; see `mush memory lint --last`")
     definition = load_graph(ws, flow)
     trigger = next(n for n in definition['nodes'] if 'start' in n).get('on', 'manual')
+    if isinstance(trigger, list) and not (extra or {}).get('trigger'):
+        raise FlowError(f"{flow} runs on the events {', '.join(trigger)}: mush starts it when a run raises one")
     if trigger != 'manual' and not (extra or {}).get('trigger'):
         raise FlowError(f'use mush poll {flow} for the {trigger} trigger')
     # S10: a task the person wrote (a PR review or a trigger has none) with no "Done when", in the task or the brief
@@ -1660,7 +1889,7 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     agent = None if council else solo_agent(ws, flow, definition, opts)
     extra = dict(extra or {})
     trail = None
-    if flow in ("build", "fix"):
+    if flow in ("build", "fix", "do"):
         trail = opts.trail or f"{flow}-{slug(task)}-{secrets.token_hex(2)}"
         opened = trails.open_trail(ws, trail)
         folder = trails.root(ws, trail) if ws.hub else next(iter(opened.values()))

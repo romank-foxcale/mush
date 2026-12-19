@@ -25,13 +25,13 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module 'mush.flows' has no attribute {name!r}")
 
 
-def real_gate(workspace: Workspace, trail: str) -> GateRun:
+def real_gate(workspace: Workspace, trail: str, only: set[str] | None = None) -> GateRun:
     from mush.flows.engine import GateRun
     from mush.gates import check
 
     lines: list[str] = []
     outcomes: list[check.RepoOutcome] = []
-    ok = check.check(workspace, workspace.root, trail, say=lines.append, stamp=False, outcomes=outcomes)
+    ok = check.check(workspace, workspace.root, trail, say=lines.append, stamp=False, outcomes=outcomes, only=only)
     return GateRun(ok, "\n".join(lines), outcomes)
 
 

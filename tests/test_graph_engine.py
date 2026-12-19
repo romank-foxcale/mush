@@ -409,12 +409,15 @@ def test_end_outcomes(tmp_path, outcome, status):
     assert result.data['status'] == status
 
 
-@pytest.mark.parametrize('service, item', [('slack', 'message'), ('notion', 'page'), ('docker', 'run gate')])
-def test_unsupported_connections_are_validated_but_never_run(tmp_path, service, item):
+@pytest.mark.parametrize('service, item, reason', [('notion', 'page', 'no runtime in phase 2'),
+                                                  ('docker', 'run gate', 'no runtime in phase 2'),
+                                                  ('slack', 'reply', 'a reply has no runtime'),
+                                                  ('slack', 'message', 'Slack source')])
+def test_unsupported_connections_are_validated_but_never_run(tmp_path, service, item, reason):
     definition = line({'id': 'publish', 'connect': service, 'access': 'write', 'write': [item]})
     result = engine.start(runtime(space(tmp_path, definition), call=lambda *a: pytest.fail('no agent call')),
                           'plan', 'x', Options(yes=True))
-    assert result.data['status'] == 'failed' and 'no runtime in phase 2' in result.data['reason']
+    assert result.data['status'] == 'failed' and reason in result.data['reason']
 
 
 @pytest.mark.parametrize('service, target, item', [('github', 'https://github.com/acme/app/pull/7', 'comment'),

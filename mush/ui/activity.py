@@ -87,7 +87,9 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
         out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
                     "status": data.get("status", ""), "reason": str(data.get("reason", ""))[:300],
                     "started": data.get("started", ""), "updated": data.get("updated", ""),
-                    "parent": data.get("branch_of", {}).get("run") if isinstance(data.get("branch_of"), dict) else None,
+                    "parent": data.get("trigger_of") or (data.get("branch_of", {}).get("run")
+                                                          if isinstance(data.get("branch_of"), dict) else None),
+                    "trigger": (data.get("event") or {}).get("event") if data.get("trigger_of") else None,
                     "detailed": (path / "steps.jsonl").is_file()})
     return out
 
@@ -137,6 +139,8 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
     return 200, {"ok": True, "run": {"id": data.get("id", run_id), "flow": data.get("flow", ""), "task": data.get("task", ""),
                                      "status": data.get("status", ""), "reason": data.get("reason", ""),
                                      "started": data.get("started", ""), "detailed": (folder / "steps.jsonl").is_file(),
+                                     # the events of the run and the triggers each one started, with why (mush.triggers)
+                                     "triggers": [t for t in data.get("triggers", []) if isinstance(t, dict)],
                                      "graph": data.get("graph") if isinstance(data.get("graph"), dict) else None,
                                      "states": {k: v.get("status", "") for k, v in states.items()},
                                      # S9: why a step was skipped, and the steps of a job the agent did not do
