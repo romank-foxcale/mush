@@ -1,8 +1,10 @@
-"""Events and triggers (plans/triggers.md, steps 1 and 2).
+"""Events and hooks (plans/triggers.md, plans/hooks-ui.md).
 
 An event is a thing that happens at a border that mush controls. The list is closed: a flow cannot invent one.
-A trigger is a flow whose Start node has `on = [<event>, ...]` and an optional `match` filter; when an event of a run
-matches, mush runs that flow in the run's folder and waits for its result:
+A hook is When -> Does: `[hooks.<name>]` with `on = [<event>, ...]`, an optional `match` filter, and `run` (a command
+on the host) or `flow` (a flow; its agents run in Docker). When an event of a run matches, mush runs the hook in the
+run's folder and waits for its result. (Before hooks, a flow's Start node held `on` and `match`; that still works for
+one release, and `mush migrate` moves it.)
 
 | result | what |
 |---|---|
@@ -34,7 +36,14 @@ EVENTS: dict[str, str] = {
     "routine.timer": "a timer starts a routine",
 }
 MATCH_KEYS = ("flow", "area", "files", "model", "try")
-BUILTIN = ("gate-on-done", "review-on-done")  # free mode: the checks on agent.done that `[triggers] off` can turn off
+BUILTIN = ("gate-on-done", "review-on-done")  # free mode: the checks on agent.done that can be turned off
+BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); only `off` can be set
+    "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),
+    "review-on-done": ("agent.done", "a review council checks the change after the gate passes"),
+    "yes-on-push": ("before.push", "ask the person before a push or a pull request"),
+    "yes-on-memory": ("memory.change", "ask the person before a fact, a lesson or a word is saved"),
+}
+ALWAYS_ON = ("yes-on-push", "yes-on-memory")
 DOCS = ("*.md", "docs/*", "plans/*", "memory/*", "notes/*")  # changed files that are docs: no gate, no review
 LEGACY = ("manual", "trello", "github")  # `on` as one text: the triggers that exist before events
 
@@ -122,9 +131,30 @@ def is_doc(path: str, patterns: tuple[str, ...]) -> bool:
 
 
 def turned_off(data: dict[str, Any]) -> set[str]:
+    """The built-in hooks that are off: `off = true` in `[hooks.<name>]`, or the old `[triggers] off` list."""
     table = data.get("triggers") if isinstance(data.get("triggers"), dict) else {}
     value = table.get("off")
-    return {v for v in value if isinstance(v, str)} if isinstance(value, list) else set()
+    out = {v for v in value if isinstance(v, str)} if isinstance(value, list) else set()
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    return out | {n for n, h in hooks.items() if n in BUILTIN and isinstance(h, dict) and h.get("off") is True}
+
+
+def hooks_for(config, event: str) -> list[tuple[str, dict[str, Any]]]:
+    """(hook name, hook) of each hook that listens to the event and is on, in name order. A flow whose Start node
+    still holds `on` (the shape before hooks) counts as a hook with the flow's name."""
+    data = config.data
+    table = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    out = {name: hook for name, hook in table.items()
+           if name not in BUILTIN_HOOKS and isinstance(hook, dict) and not hook.get("off")
+           and event in (hook.get("on") if isinstance(hook.get("on"), list) else [])}
+    for name, start in listeners(config, event):
+        out.setdefault(name, {"flow": name, "on": start.get("on"), "match": start.get("match") or {}, "legacy": True})
+    return sorted(out.items())
+
+
+def routine_hooks(config, flow: str, event: str) -> list[str]:
+    """The hooks that start this flow on a routine event (`mush run` and `mush poll` use them)."""
+    return [name for name, hook in hooks_for(config, event) if hook.get("flow") == flow]
 
 
 def settings_problems(data: dict[str, Any]) -> list[tuple[str, str]]:
@@ -193,7 +223,7 @@ def fire(flow, event: str, data: dict[str, Any] | None = None) -> list[dict[str,
         entry = {"flow": name, "builtin": True}
         record["triggers"].append(entry)
         if name in off:
-            entry.update(status="skipped", why="turned off in [triggers] off")
+            entry.update(status="skipped", why="turned off")
             flow.event("trigger", f"{name} not run: turned off")
             continue
         flow.event("trigger", f"{name} runs on {event}")
@@ -209,23 +239,35 @@ def fire(flow, event: str, data: dict[str, Any] | None = None) -> list[dict[str,
         if status != "done":
             flow.run.save()
             return results
-    for name, start in listeners(flow.config, event):
-        ok, why = matches(start.get("match") or {}, context)
-        entry = {"flow": name, "why": why, "status": "skipped" if not ok else "running"}
+    for name, hook in hooks_for(flow.config, event):
+        ok, why = matches(hook.get("match") or {}, context)
+        target = hook.get("flow")
+        entry = {"hook": name, "flow": target or name, "why": why, "status": "skipped" if not ok else "running"}
+        if not target:
+            entry["command"] = True
         record["triggers"].append(entry)
         if not ok:
             flow.event("trigger", f"{name} not run: {why}")
             continue
         flow.event("trigger", f"{name} runs on {event}: {why}")
         flow.run.save()
-        task = f"{record['summary']}\n\n{data.get('text') or ''}".strip()
-        try:
-            sub = engine.start(flow.rt, name, task, engine.Options(yes=flow.opts.yes, new=True),
-                               extra={"folder": flow.data["folder"], "repos": flow.data.get("repos", {}),
-                                      "trigger": event, "trigger_of": flow.run.id, "event": {**data, "event": event}})
-            entry.update(run=sub.id, status=sub.data["status"], output=output(sub))
-        except Exception as error:  # a broken trigger fails, it does not crash the run
-            entry.update(status="failed", output=f"{type(error).__name__}: {error}")
+        if not target:  # a command hook: on the host, with the trust rule of mush.hooks
+            from mush import hooks as commands
+            try:
+                done, text = commands.run(flow, [name])
+                entry.update(status="done" if done else "failed", output=text)
+            except Exception as error:
+                entry.update(status="failed", output=f"{type(error).__name__}: {error}")
+        else:
+            task = f"{record['summary']}\n\n{data.get('text') or ''}".strip()
+            try:
+                sub = engine.start(flow.rt, target, task, engine.Options(yes=flow.opts.yes, new=True),
+                                   extra={"folder": flow.data["folder"], "repos": flow.data.get("repos", {}),
+                                          "trigger": event, "trigger_of": flow.run.id, "hook": name,
+                                          "event": {**data, "event": event}})
+                entry.update(run=sub.id, status=sub.data["status"], output=output(sub))
+            except Exception as error:  # a broken hook fails, it does not crash the run
+                entry.update(status="failed", output=f"{type(error).__name__}: {error}")
         flow.event("trigger", f"{name}: {entry['status']}" + (f": {entry['output'][:200]}" if entry["status"] != "done" else ""))
         results.append(entry)
         if entry["status"] != "done":
@@ -240,9 +282,11 @@ class Host:
     def __init__(self, rt, run, yes: bool = False):
         import threading
         from mush.flows import engine
+        from pathlib import Path
         self.rt, self.run, self.data = rt, run, run.data
-        self.config = rt.workspace.config
-        self.lock = threading.Lock()
+        self.config, self.ws = rt.workspace.config, rt.workspace
+        self.folder = Path(run.data.get("folder") or rt.workspace.root)
+        self.lock, self.question_lock = threading.Lock(), threading.Lock()
         self.node: dict[str, Any] = {}
         self.opts = engine.Options(yes=yes)
 

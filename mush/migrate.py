@@ -12,6 +12,7 @@ before anything is written.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import json
 import os
@@ -27,6 +28,7 @@ from mush.agents import skills as skill_files
 from mush.flows import prompts, runs
 
 BACKUP = "mush.toml.pre-migrate.bak"
+HOOKS_BACKUP = "mush.toml.pre-hooks.bak"  # the move to [hooks] alone (plans/hooks-ui.md)
 ACTIVE = ("waiting", "running", "blocked")  # runs that cannot resume after the switch (plan U12)
 # the old [roles] key -> the agents that now hold its model (plan: Format map)
 AGENTS_OF = {
@@ -50,6 +52,7 @@ class Result:
     text: str
     notes: list[str] = field(default_factory=list)  # for the person: what mush could not do alone
     changed: bool = False
+    backup: str = BACKUP
 
 
 def _entry(spec: dict[str, Any]) -> dict[str, Any]:
@@ -141,7 +144,8 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
     nl = parsed.newline
     flat_flows = any(b.path == ("flows",) and any(ln.kind == "kv" for ln in b.lines) for b in parsed.blocks)
     if not cfg.old_format(data) and not flat_flows:
-        return Result(text)  # already the new shape: not one byte changes
+        moved, notes = hooks_text(text)
+        return Result(moved, notes, moved != text, HOOKS_BACKUP)  # nothing to move: not one byte changes
     notes: list[str] = []
     old_agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
     models = {n: s for n, s in old_agents.items() if isinstance(s, dict) and ({"cli", "api"} & set(s))}
@@ -195,7 +199,110 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
     for found in sorted((root / ".mush" / "flows").glob("*.toml")) if root is not None else []:
         notes.append(f"{found}: a flow override with `steps`. Flows are graphs from the next phase; no migration of "
                      "steps yet. Keep the file; it is read as before until then")
-    return Result(new_text, notes, new_text != text)
+    moved, more = hooks_text(new_text)
+    return Result(moved, notes + more, moved != text)
+
+
+def _one(names: list[str]) -> Any:
+    return names[0] if len(names) == 1 else names
+
+
+def hooks_plan(data: dict[str, Any]) -> tuple[dict[str, dict], dict[str, dict], list[str], list[str]]:
+    """What moves to `[hooks]` (plans/hooks-ui.md): (flows changed, hooks changed or new, built-ins turned off,
+    notes). The When of a flow's Start node (`on`, `match`) becomes a flow hook; `on_wait` and `on_end` become
+    `on = ["run.wait"]` and `on = ["run.end"]` of their command hook, with `match.flow`."""
+    from mush import triggers
+    flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+    hooks = {n: dict(h) for n, h in (data.get("hooks") or {}).items() if isinstance(h, dict)}
+    new_flows: dict[str, dict] = {}
+    changed: dict[str, dict] = {}
+    notes: list[str] = []
+    uses: dict[str, dict[str, list[str]]] = {}  # hook -> event -> flows
+    remind: dict[str, int] = {}
+    for name, value in flows.items():
+        if not isinstance(value, dict) or not isinstance(value.get("nodes"), list):
+            continue
+        flow = copy.deepcopy(value)
+        start = next((n for n in flow["nodes"] if isinstance(n, dict) and "start" in n), None)
+        if start is not None and isinstance(start.get("on"), list):
+            hook = name if name not in hooks else f"{name}-hook"
+            changed[hook] = {"flow": name, "on": start.pop("on"), **({"match": start.pop("match")} if start.get("match") else {})}
+            start.pop("match", None)
+            new_flows[name] = flow
+        for key, event in (("on_wait", "run.wait"), ("on_end", "run.end")):
+            if key not in flow:
+                continue
+            setting = flow.pop(key)
+            hook = setting.get("hook") if isinstance(setting, dict) else setting
+            if isinstance(setting, dict) and setting.get("remind_every"):
+                remind[hook] = setting["remind_every"]
+            if isinstance(hook, str) and hook in hooks:
+                uses.setdefault(hook, {}).setdefault(event, []).append(name)
+            new_flows[name] = flow
+    for hook, events in uses.items():
+        groups = list(events.items())
+        first_flows = sorted(groups[0][1])
+        same = all(sorted(f) == first_flows for _, f in groups)
+        parts = [(hook, [e for e, _ in groups], first_flows)] if same else \
+                [(hook if i == 0 else f"{hook}-{e.split('.')[1]}", [e], sorted(f)) for i, (e, f) in enumerate(groups)]
+        for name, on, names in parts:
+            base = hooks[hook] if name == hook else {k: v for k, v in hooks[hook].items() if k in ("run", "repo", "timeout")}
+            spec = {**base, "on": sorted(set(base.get("on", [])) | set(on)), "match": {"flow": _one(names)}}
+            if hook in remind and "run.wait" in on:
+                spec["remind_every"] = remind[hook]
+            if name in hooks and name != hook:
+                notes.append(f"hooks.{name} exists; the {on[0]} part of hook {hook} was not moved")
+                continue
+            changed[name] = spec
+    off = triggers.turned_off({"triggers": data.get("triggers")}) if isinstance(data.get("triggers"), dict) else set()
+    for name in sorted(off):
+        changed[name] = {**hooks.get(name, {}), "off": True}
+    return new_flows, changed, sorted(off), notes
+
+
+def hooks_text(text: str) -> tuple[str, list[str]]:
+    """The text with the When of flows and the `[triggers] off` list moved to `[hooks]`; comments stay."""
+    try:
+        data = tomllib.loads(text.removeprefix(te.BOM))
+    except tomllib.TOMLDecodeError:
+        return text, []
+    flows, hooks, off, notes = hooks_plan(data)
+    if not flows and not hooks and not off:
+        return text, []
+    bom = text.startswith(te.BOM)
+    body = text.removeprefix(te.BOM)
+    parsed = te.parse_text(body)
+    if parsed.problem:
+        return text, [f"the move to [hooks] needs the editor layout: {parsed.problem}; nothing moved"]
+    lines = parsed.lines
+    edits = [("flows", n, s) for n, s in flows.items()] + [("hooks", n, s) for n, s in hooks.items() if n in parsed.blocks["hooks"]]
+    for sec, name, spec in sorted(edits, key=lambda e: parsed.blocks[e[0]][e[1]].start, reverse=True):
+        block = parsed.blocks[sec][name]
+        lines[block.start + 1:block.keys_end] = te.render_body(te.ORDER[sec], spec, block.eol, lines[block.start + 1:block.keys_end])
+    for name, spec in hooks.items():
+        if name not in parsed.blocks["hooks"]:
+            again = te.parse_text("".join(lines))
+            te.put_new(lines, again, "hooks", name, spec, "moved from a flow's Start node" if "flow" in spec else "")
+    if off:
+        lines = te.split_lines("".join(lines))
+        where = te.section(lines, "triggers")
+        if where:
+            start, end = where
+            keep = [ln for ln in lines[start + 1:end] if not re.match(r"\s*off\s*=", ln)]
+            if any(ln.strip() and not ln.lstrip().startswith("#") for ln in keep):
+                lines[start + 1:end] = keep
+            else:
+                del lines[start:end]
+    out = "".join(lines)
+    try:
+        if tomllib.loads(out) == data:
+            return text, []
+    except tomllib.TOMLDecodeError as error:
+        return text, [f"the move to [hooks] made invalid TOML ({error}); nothing moved. This is a bug in mush migrate"]
+    said = [f"the When moved to [hooks]: {', '.join(sorted(hooks))}"]
+    if flows:
+        said.append(f"flows without on, match, on_wait or on_end now: {', '.join(sorted(flows))}")
+    return (te.BOM if bom else "") + out, [*said, *notes]
 
 
 def _dedupe_blank(blocks: list[te.Block]) -> list[te.Block]:
@@ -350,8 +457,8 @@ def run(path: Path, dry_run: bool = False, stop: bool = False, yes: bool = False
         for problem in found:
             say(f"- {problem}")
         return 1
-    active = active_runs(path.parent)
-    backup = path.with_name(BACKUP)
+    active = active_runs(path.parent) if result.backup == BACKUP else []  # moving the When does not break a run
+    backup = path.with_name(result.backup)
     if dry_run:
         say(f"would write {path} and keep the old file as {backup.name}")
         if active:

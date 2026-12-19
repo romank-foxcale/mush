@@ -63,9 +63,9 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | `mush health` | The subscriptions that are down after a usage limit or a broken login, in every hub (see Fallback). `mush health clear [subscription]` ends a mark. |
 | `mush usage [models [days]]` | How much of each subscription is used: the 5-hour and 7-day windows, the pace and the reset times, in every hub (see Usage). `models`: how each model did each job class in this workspace over the last days (default 30), and the ranking changes the numbers suggest (see Model choice). |
 | `mush migrate [--dry-run] [--stop-runs]` | Rewrite an old `mush.toml` in the new shape (see Agents: Migration of the file). Shows the diff, asks, keeps `mush.toml.pre-migrate.bak`. |
-| `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item; for a routine with `routine.timer`, start it once. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
+| `mush poll <flow>` | Read the flow's Trello or GitHub trigger once and start one run per new item; for a routine (a hook name, or the flow of a hook) on `routine.timer`, start it once. One pass, no daemon; run it from cron or Task Scheduler. `--dry-run` only says what it would poll. |
 | `mush do "<task>"` | Free mode: one agent does the whole task in a trail, turn by turn; mush checks at the borders (see Free mode). |
-| `mush run <routine> ["<input>"]` | Start a routine: a flow whose Start listens to `routine.manual` (see Events and triggers). |
+| `mush run <routine> ["<input>"]` | Start a routine: a hook with `flow` on `routine.manual`, by the hook's name or its flow's name (see Events and hooks). |
 | `mush ui [--port 8790] [--dev]` | Edit the workspace's `mush.toml` in a local browser. Active runs keep their settings. `--dev` enables the development reload supervisor. |
 | `mush skills check <ref> [--review]` | The skill check of one skill (see Skills): `<ref>` is a name, `project:name`, `global:path` or a folder. It prints each problem of the script check and exits with 1 when there is an error. `--review` also runs the agent review (one model call); it never edits the skill. |
 | `mush skills compare <ref> [--runs <run-id>/<step>,...] [--runs-per-input K] [--model <name>] [--yes] [--dry-run]` | The blind test of a skill change (see Skills): the old version (git `HEAD`) and the new one (the working tree) run K times (default 2) on 1-5 saved steps that used the skill; a judge scores the outputs under neutral labels, and a negative control (old vs old) checks the judge. It shows both, the scores, then which one is new, and asks keep or revert. The result goes to `.mush/skill-tests/`. |
@@ -141,9 +141,14 @@ model  = "glm"                         # cheap model: turns meeting notes and me
 [skills]
 use = ["lean-code", "test"]            # the skills the agents of this workspace may name
 
-[hooks.format]                         # a command mush runs at a point of a flow (runs on the host; see Hooks)
+[hooks.format]                         # a hook: When (on, match) -> Does (run: a host command, or flow: a flow); see Events and hooks
 run     = "ruff format ."
 timeout = 120                          # seconds; default 300
+
+[hooks.sec]                            # a flow hook: a second review of login code
+flow  = "review"
+on    = ["agent.done"]
+match = { files = "auth/**" }
 
 [flows.build]                          # settings of a built-in flow; council on or off per flow
 council    = true
@@ -739,7 +744,7 @@ The agents and models that the example names (`check`, `check-judge`) are set in
 
 | Kind | Key | What it does |
 |---|---|---|
-| Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll <flow>`. `on` as a list of events (with an optional `match`) makes the flow a trigger or a routine (see Events and triggers). |
+| Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll <flow>`. The events that start a flow are in a hook (`[hooks.<name>] flow = "<flow>"`, see Events and hooks); `on` as a list of events in the Start node is the shape before hooks: it still works for one release, and `mush migrate` moves it. |
 | Step | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
 | If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
 | Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
@@ -767,9 +772,9 @@ Rules of the graph:
 - Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or a Step run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
 - An If node has exactly one yes arrow and one no arrow. A radio Ask has one arrow per option, each with `when = "<option>"`. A check or text Ask has exactly one arrow, with no `when`.
 - The If tests are `group` (`NC`, `C`), `gate` (`passed`, `failed`), `review` (`LGTM`, `findings`), `risky` (`yes`, `no`) with `==` or `!=`, and `diff_lines`, `diff_files` with `>`, `<` or `==` and a whole number. The tests, the services and the triggers are tables in `mush/flows/conditions.py`; the engine and the UI read the same tables.
-- Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` (a hook name, or `{ hook = "ping", remind_every = 15 }`) and `on_end` (a hook name). See Hooks.
+- Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` and `on_end` (the shape before hooks: a run.wait or run.end hook replaces them, and `mush migrate` moves them). See Hooks.
 
-**Hooks.** A `[hooks.<name>]` command runs on the host in the trail folder of its `repo` (else of each repo the step changed), with its `timeout` (default 300 s). `after` runs after an agent step and before the gate: the gate sees the files the hook formatted, and a failing hook fails the attempt like a failing gate (its output goes to the attempts log). `on_wait` runs once when a run stops as `waiting`. `on_end` runs once when a run ends as `done`, `failed`, `stopped`, `rejected` or `blocked`, also after a crash in a node; a failing `on_wait` or `on_end` hook is only logged. **Trust:** a hook is code from `mush.toml`, so the first run of each hook asks once on a terminal. The yes is stored in `.mush/hooks-ok` (local, git-ignored), keyed by a hash of the hook's `run`, `repo` and `timeout`; a change asks again. With no terminal a hook does not run and the run says so. `remind_every` repeats `on_wait` only while mush waits at a terminal prompt; a stopped run has no process, so it gets no reminder.
+**Hooks.** (When → Does: see Events and hooks.) A command hook (`[hooks.<name>] run = ...`) runs on the host in the trail folder of its `repo` (else of each repo the step changed), with its `timeout` (default 300 s). `after` runs after an agent step and before the gate: the gate sees the files the hook formatted, and a failing hook fails the attempt like a failing gate (its output goes to the attempts log). `on_wait` runs once when a run stops as `waiting`. `on_end` runs once when a run ends as `done`, `failed`, `stopped`, `rejected` or `blocked`, also after a crash in a node; a failing `on_wait` or `on_end` hook is only logged. **Trust:** a hook is code from `mush.toml`, so the first run of each hook asks once on a terminal. The yes is stored in `.mush/hooks-ok` (local, git-ignored), keyed by a hash of the hook's `run`, `repo` and `timeout`; a change asks again. With no terminal a hook does not run and the run says so. `remind_every` repeats `on_wait` only while mush waits at a terminal prompt; a stopped run has no process, so it gets no reminder.
 
 **Protect.** After each writer step mush compares the writer's own diff with the repo's `protect` paths. A hit fails the attempt, mush restores only the protected paths, and the rest of the diff stays. In a one-repo workspace `mush.toml` is protected by default.
 
@@ -842,9 +847,9 @@ One agent plans, other agents check the plan, a different agent writes, and fres
 
 **One provider only.** A council does not need several providers: `[agents.propose] model = ["sol", "luna"]` with `[agents.judge] model = "luna"` mixes models of one provider. `model = ["sol", "sol"]` runs independent calls of the same model, with the least diversity.
 
-## Events and triggers
+## Events and hooks
 
-Plan: `plans/triggers.md`. An event is a thing that happens at a border that mush controls; the list is closed:
+Plans: `plans/triggers.md`, `plans/hooks-ui.md`. An event is a thing that happens at a border that mush controls; the list is closed:
 
 | Event | When |
 |---|---|
@@ -857,18 +862,22 @@ Plan: `plans/triggers.md`. An event is a thing that happens at a border that mus
 | `agent.stuck` | a writer is stuck (a stronger writer takes over, or the free-mode ladder) |
 | `routine.manual`, `routine.timer` | the person (`mush run`) or a timer (`mush poll`) starts a routine |
 
-A flow whose Start has `on = ["<event>", ...]` is a **trigger**. `match` narrows it: `flow`, `area`, `files` (globs over the changed files), `model` (text or a list) and `try` (at least that try). When an event of a run matches, mush runs the flow in the run's folder and waits; the matching flows run in name order, and the first that does not end `done` stops the rest. The Start node gives the event (its text, files, model, try) to the flow as its input. A failed trigger on `task.start` stops the run; on `agent.done` in a step flow its output is the gate output of that attempt (the writer tries again); in free mode it goes back to the agent. A trigger run never starts another trigger. A trigger or a routine flow cannot be started by its name (`mush <flow>`). The run record keeps every event and every trigger with why it ran or not (`triggers`); the Activity feed shows them, the run view has an "Events and triggers" box, and a trigger run shows under its run.
+A **hook** is When → Does: `[hooks.<name>]` with `on = ["<event>", ...]`, an optional `match`, and either `run` (a **command hook**: one line on the host, with `repo` and `timeout`, and the trust rule below) or `flow` (a **flow hook**: a flow; its agents run in Docker). `match` narrows it: `flow`, `area`, `files` (globs over the changed files), `model` (text or a list) and `try` (at least that try). `off = true` turns a hook off. When an event of a run matches, mush runs the hook in the run's folder and waits; the matching hooks run in name order, and the first that does not end `done` stops the rest. A flow hook's Start node gives the event (its text, files, model, try) to the flow as its input. A failed hook on `task.start` stops the run; on `agent.done` in a step flow its output is the gate output of that attempt (the writer tries again); in free mode it goes back to the agent; on `run.wait` and `run.end` it is only logged. A hook run never starts another hook. One flow can serve several hooks with different When parts. The run record keeps every event and every hook with why it ran or not (`triggers`); the Activity feed shows them, the run view has an "Events and triggers" box, and a flow hook's run shows under its run.
+
+The **built-in hooks** are mush's own: `gate-on-done` and `review-on-done` (free mode, see below), `yes-on-push` and `yes-on-memory`. Only `off` can be set on them (`[hooks.review-on-done] off = true`); `yes-on-push` and `yes-on-memory` cannot be turned off. The old `[triggers] off = [...]` list still works; `mush migrate` moves it.
+
+**The move (`mush migrate`).** The When of the shape before hooks moves into `[hooks]`, comments kept, the old file as `mush.toml.pre-hooks.bak`: a Start node's `on` and `match` become a flow hook named after the flow; `on_wait = "<hook>"` (or `{ hook, remind_every }`) adds `on = ["run.wait"]`, `match.flow` (and `remind_every`) to that command hook; `on_end` adds `on = ["run.end"]`. A hook used by both with different flows is split (`<hook>-end`). Moving the When does not stop runs that wait.
 
 A failed `before.push` trigger stops the push (`mush pr` says why); `mush pr` finds the run that made the trail (the newest one), and a trail that no run made has no triggers.
 
-A **routine** is a flow with `routine.manual` and/or `routine.timer`: only the person (`mush run <flow> "<input>"`) or a timer (`mush poll <flow>`) starts it, never an agent. A Connect node that writes outside always asks the person, and `--yes` is never that yes. A Slack Connect node uses a configured Slack source (`target`, or the only one): a read gives ids, titles and links; a write posts the run's latest text to each of its `channels`, each after the person's yes, through the source's model with only `slack_search_channels` and `slack_send_message` (role `post`). `since = "last run"` on a read keeps the ids it saw in `.mush/routines/<flow>-<node>.json` and gives only new items.
+A **routine** is a flow hook on `routine.manual` and/or `routine.timer`: only the person (`mush run <hook> "<input>"`, or "Run now" in the Hooks tab, which opens a terminal) or a timer (`mush poll <hook>`) starts it, never an agent. A routine is always a flow hook, never a command hook. A Connect node that writes outside always asks the person, and `--yes` is never that yes. A Slack Connect node uses a configured Slack source (`target`, or the only one): a read gives ids, titles and links; a write posts the run's latest text to each of its `channels`, each after the person's yes, through the source's model with only `slack_search_channels` and `slack_send_message` (role `post`). `since = "last run"` on a read keeps the ids it saw in `.mush/routines/<flow>-<node>.json` and gives only new items.
 
 ### Free mode
 
 `mush do "<task>"` runs the built-in `do` flow: one agent node with `free = true` (a write agent; `turns`, default 30; `loop`, default 3) and the `free` role. One agent session does the whole task in a trail. Each reply starts with `DONE`, `PUSH`, `ASK: <question>` or `STUCK: <why>`.
 
 - **Session.** Claude and Codex continue one session between turns: the session folder of the run (`session/<cli>`) is mounted at `/run/mush/session` and linked to the CLI's own session folder after the login is in place; Claude gets `--session-id`, then `--resume`; Codex `exec resume <thread id>`. A resumed turn gets only the news; a new session (the first turn, another CLI, a stronger model) gets the whole prompt with the news at the end.
-- **DONE.** The checks run in this order, and the first failure stops the rest: the built-in `gate-on-done` (no gate when only docs changed: `[triggers] docs`, default `*.md`, `docs/*`, `plans/*`, `memory/*`, `notes/*`; in a hub only the repos that changed), the built-in `review-on-done` (a review council as in the build flow, without the writer; none for docs only), then the workspace's `agent.done` triggers. A failed check goes back to the agent as its next input. All pass: the person accepts the change (`--yes` accepts). `[triggers] off = ["review-on-done"]` turns a built-in check off.
+- **DONE.** The checks run in this order, and the first failure stops the rest: the built-in `gate-on-done` (no gate when only docs changed: `[triggers] docs`, default `*.md`, `docs/*`, `plans/*`, `memory/*`, `notes/*`; in a hub only the repos that changed), the built-in `review-on-done` (a review council as in the build flow, without the writer; none for docs only), then the workspace's `agent.done` triggers. A failed check goes back to the agent as its next input. All pass: the person accepts the change (`--yes` accepts). `[hooks.review-on-done] off = true` turns a built-in check off.
 - **PUSH** is DONE with a note to push with `mush pr <trail>`. **ASK** asks the person (`--answer work=<text>` on resume, or a terminal); nobody there: the run waits.
 - **Stuck.** `STUCK`, a check that failed `loop` times, a failed call, or no change for 3 turns climbs a ladder: the same model with more effort (its `escalate`, or for an auto step a higher-effort entry), then the best other writer of the plan ranking (a new session with a handoff), then the person (the run waits).
 - Lessons in a `## Lesson` section raise `memory.change` with the built-in `yes-on-memory` (it cannot be turned off): the person keeps them in the napkin or not; `--yes` keeps them; with nobody to ask they stay in the run (`proposed_lessons`). Lessons of the step flows go to the napkin on their own, as before.

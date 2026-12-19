@@ -104,7 +104,7 @@ def test_a_routine_starts_only_by_the_person_or_a_timer(tmp_path):
     timed = poll.poll(rt, "nippo")
     assert len(timed) == 1 and timed[0].data["event"]["event"] == "routine.timer"
     assert timed[0].data["task"].startswith("routine nippo (routine.timer, ")
-    with pytest.raises(engine.FlowError, match="not routine.timer"):
+    with pytest.raises(engine.FlowError, match="no hook starts it on routine.timer"):
         poll.poll(rt, "handmade")
     with pytest.raises(engine.FlowError, match="is not a routine for routine.manual"):
         poll.routine(rt, "build", "routine.manual", "")

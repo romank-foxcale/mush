@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -142,6 +143,25 @@ def open_login(cli: str, logout: bool = False) -> tuple[int, dict[str, Any]]:
         return 422, {"ok": False, "errors": [{"message": f"open a terminal and run: {command}"}], "command": command}
     shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
     subprocess.Popen([shell, "-NoExit", "-Command", command], creationflags=subprocess.CREATE_NEW_CONSOLE)
+    return 200, {"ok": True, "command": command}
+
+
+def open_routine(base: Path, data: dict[str, Any], name: str) -> tuple[int, dict[str, Any]]:
+    """"Run now" of a routine: open PowerShell with `mush run <hook>` in the workspace. The person sees the run and
+    answers its questions there (a post to Slack waits for a yes)."""
+    hook = (data.get("hooks") or {}).get(name)
+    if not isinstance(hook, dict) or not hook.get("flow") or "routine.manual" not in (hook.get("on") or []):
+        return 404, {"ok": False, "errors": [{"message": f"'{name}' is not a routine that starts by hand (routine.manual)"}]}
+    if hook.get("off"):
+        return 422, {"ok": False, "errors": [{"message": f"the routine '{name}' is off"}]}
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        return 422, {"ok": False, "errors": [{"message": "a hook name is letters, digits, '-' and '_'"}]}
+    command = f"mush run {name}"
+    if sys.platform != "win32":
+        return 422, {"ok": False, "errors": [{"message": f"open a terminal and run: {command}"}], "command": command}
+    shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+    run = f"Set-Location -LiteralPath '{str(base).replace(chr(39), chr(39) * 2)}'; & '{sys.executable}' -m mush run {name}"
+    subprocess.Popen([shell, "-NoExit", "-Command", run], creationflags=subprocess.CREATE_NEW_CONSOLE)
     return 200, {"ok": True, "command": command}
 
 

@@ -308,6 +308,12 @@
   svg .loopbadge path.tip { fill:#667085; }
   svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
   svg .hookbadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
+  svg .wbadge rect { stroke-width:1; }
+  svg .wbadge text { font-size:9.5px; font-weight:600; letter-spacing:.2px; }
+  svg .wbadge.docker rect { fill:#e8f1ff; stroke:#84adff; } svg .wbadge.docker text { fill:#1849a9; }
+  svg .wbadge.host rect { fill:#fef0c7; stroke:#fec84b; } svg .wbadge.host text { fill:#93370d; }
+  svg .wbadge.both rect { fill:#f4ebff; stroke:#b692f6; } svg .wbadge.both text { fill:#53389e; }
+  svg .wbadge.you rect { fill:#ecfdf3; stroke:#75e0a7; } svg .wbadge.you text { fill:#067647; }
   svg .hookbadge path.hk { fill:none; stroke:#667085; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   svg .toolicon path, svg .toolicon circle { fill:none; stroke:#667085; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
   svg .toolicon circle.pupil { fill:#667085; stroke:none; }
@@ -519,6 +525,26 @@
   .dev-task.done .pill { background:#ecfdf3; color:var(--ok); }
   .dev-task pre { white-space:pre-wrap; font-size:11.5px; margin-top:4px; }
   .act-warn { background:#fef3f2; border:1px solid #fda29b; color:var(--bad); border-radius:6px; padding:6px 8px; font-size:12px; margin:8px 0; }
+  /* Hooks tab: three groups, each with its own color and icon, so a routine is easy to tell apart */
+  .hk-group { border:1px solid var(--line); border-left:5px solid var(--hk); border-radius:8px; margin:0 0 14px; background:#fff; }
+  .hk-group > h3 { margin:0; padding:8px 12px; display:flex; gap:8px; align-items:center; font-size:14px; background:var(--hkbg); border-radius:0 7px 0 0; }
+  .hk-group > h3 .ic { font-size:16px; color:var(--hk); }
+  .hk-group > h3 .hint { font-weight:400; }
+  .hk-group table { margin:0; }
+  .hk-builtin { --hk:#667085; --hkbg:#f2f4f7; }
+  .hk-user { --hk:#2457d6; --hkbg:#eef2ff; }
+  .hk-routine { --hk:#7a3ee8; --hkbg:#f4eefe; }
+  .hk-when { font-size:13px; }
+  .hk-when b { font-weight:600; }
+  .hk-off td:not(.hk-sw) { opacity:.45; }
+  .hk-kind { display:inline-block; font-size:11px; padding:1px 7px; border-radius:9px; margin-right:6px; background:#f2f4f7; color:#344054; }
+  .hk-kind.flow { background:#e8f1ff; color:#1849a9; }
+  .hk-kind.cmd { background:#fef0c7; color:#93370d; }
+  .switch { appearance:none; width:34px; height:20px; border-radius:10px; background:#d0d5dd; position:relative; cursor:pointer; vertical-align:middle; margin:0; transition:background .15s; }
+  .switch::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; box-shadow:0 1px 2px rgba(16,24,40,.2); }
+  .switch:checked { background:var(--ok, #12b76a); }
+  .switch:checked::after { left:16px; }
+  .switch:disabled { opacity:.6; cursor:not-allowed; }
 </style>
 </head>
 <body>
@@ -537,7 +563,6 @@
   <a href="#activity" data-tab="activity" title="Activity"><span class="ic">▶</span><span class="lbl">Activity</span></a>
   <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
-  <a href="#agents" data-tab="agents" title="Agents"><span class="ic">✦</span><span class="lbl">Agents</span></a>
   <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a node type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
@@ -876,20 +901,19 @@
   </section>
 
   <section class="tab hidden" id="tab-hooks">
-    <div class="phead"><h2>Hooks</h2><span class="hint">Commands mush runs at a point in a flow</span></div>
+    <div class="phead"><h2>Hooks</h2><span class="hint">When something happens in a run, mush runs a command or a flow</span></div>
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is a hook?</summary>
 <div class="pop">
       <ul class="help">
-        <li>A hook is a command that mush runs at a point you choose in a flow.</li>
-        <li>After a step: for example, format the code after the writer. Set it on a step of the Flow tab.</li>
-        <li>mush runs a hook the same way for every agent, because mush runs it, not the agent.</li>
-        <li>A hook that fails after a step fails that step. A hook on wait or end only logs its failure.</li>
-        <li>The run-end hook runs always: done, failed, stopped or crashed (like <code>finally</code>).</li>
-        <li>Hooks run on your machine with your permissions: only add commands you trust.</li>
-        <li>This tab only sets hooks up. mush does not run them yet.</li>
+        <li>A hook is <b>When → Does</b>. When: one or more events, for example "the agent says DONE", and optional tests, for example "only if files match <code>src/**</code>".</li>
+        <li>Does: a <b>command</b> on your machine (fast, no tokens, no agent), or a <b>flow</b> (its agents run in Docker).</li>
+        <li>A hook that fails on an agent event sends its output back to the agent. A hook on wait or end only logs its failure.</li>
+        <li>A <b>routine</b> is a flow hook that only you (Run now, or <code>mush run &lt;name&gt;</code>) or a timer (<code>mush poll &lt;name&gt;</code>) starts. An agent never does.</li>
+        <li>Built-in hooks are mush's own checks. You can turn them off, except the two that ask you before a push and before memory changes.</li>
+        <li>Commands run with your permissions. mush asks once before the first run of each command.</li>
+        <li>These are mush hooks. They are not the tool hooks of Claude Code or Codex.</li>
       </ul></div>
-
     </details>
     <div class="bar">
       <span class="hint" id="h-count"></span>
@@ -897,10 +921,7 @@
         <button class="primary" id="h-add">+ Hook</button>
       </span>
     </div>
-    <table>
-      <thead><tr><th>Hook</th><th>Command</th><th>Repo</th><th>Timeout</th><th>Used by</th><th></th></tr></thead>
-      <tbody id="h-rows"></tbody>
-    </table>
+    <div id="h-groups"></div>
     <details class="pv" data-key="h-saved">
       <summary>[hooks] as saved</summary>
       <pre id="h-saved"></pre>
@@ -1003,6 +1024,8 @@
         <input type="text" id="f-name">
         <div class="err" id="err-name"></div>
         <div id="main"></div>
+        <details id="m-override" class="pv" style="margin-top:10px">
+        <summary>Override: fallback and escalation <span class="hint">(mush builds both lists; set them only to override)</span></summary>
         <label>Fallback <span class="hint">(tried in order when this model fails)</span></label>
         <div id="fallbacks"></div>
         <button type="button" id="add-fb">+ Add fallback</button>
@@ -1019,6 +1042,7 @@
           <div id="esc-other-wrap" class="two hidden"><input id="esc-other" placeholder="model name"><select id="esc-provider"></select></div>
         </div>
         <div class="err" id="err-escalate"></div>
+        </details>
         <label for="f-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="f-comment">
         <details class="pv" data-key="m-preview">
@@ -1119,6 +1143,12 @@
         <input type="text" id="h-name" placeholder="format">
         <div class="hint">Letters, digits, - and _. A rename works only when no flow uses the hook.</div>
         <div class="err" data-herr="name"></div>
+        <label>Does</label>
+        <div class="row" style="margin:0">
+          <label class="inline"><input type="radio" name="h-kind" id="h-kind-run" value="run" checked> A command <span class="hint">(on your machine)</span></label>
+          <label class="inline"><input type="radio" name="h-kind" id="h-kind-flow" value="flow"> A flow <span class="hint">(agents in Docker)</span></label>
+        </div>
+        <div id="h-run-box">
         <label for="h-run">Command</label>
         <input type="text" id="h-run" placeholder="ruff format .">
         <div class="hint">Required. One line. mush runs it on your machine, with your permissions.</div>
@@ -1131,6 +1161,23 @@
         <input type="number" id="h-timeout" min="1" max="3600" step="1" placeholder="300" style="width:120px">
         <div class="hint">A whole number from 1 to 3600. Not set: 300 seconds.</div>
         <div class="err" data-herr="timeout"></div>
+        </div>
+        <div id="h-flow-box" class="hidden">
+        <label for="h-flow">Flow</label>
+        <select id="h-flow"></select>
+        <div class="hint">The flow mush runs. Make or change it in the Flows tab.</div>
+        <div class="err" data-herr="flow"></div>
+        </div>
+        <label>When</label>
+        <div id="h-when"></div>
+        <div class="hint" id="h-when-text"></div>
+        <div class="err" data-herr="on"></div>
+        <div class="err" data-herr="match"></div>
+        <div id="h-remind-box">
+        <label for="h-remind">Remind every <span class="hint">(optional, minutes; only with "a run waits for you")</span></label>
+        <input type="number" id="h-remind" min="1" max="1440" step="1" style="width:120px">
+        <div class="err" data-herr="remind_every"></div>
+        </div>
         <label for="h-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
         <input type="text" id="h-comment">
         <details class="pv" data-key="h-preview">
@@ -2585,6 +2632,7 @@ async function openModel(mode, name, view = false) {
   $("#fallbacks").replaceChildren();
   for (const entry of s.fallback || []) addFallback(entry);
   syncEscalate(s.escalate || {});
+  $("#m-override").open = !!((s.fallback || []).length || s.escalate);   // open only when this model overrides
   $("#f-comment").value = item ? item.comment : "";
   setViewMode($("#dlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
   msnap = JSON.stringify(mcollect());
@@ -4939,30 +4987,135 @@ $("#g-comment").addEventListener("input", gchanged);
 let hedit = null;        // {mode: "add" | "edit", orig: the hook name}
 let hseq = 0, htimer = null, hlastOk = false, hsnap = "";
 
-function renderHooks() {
-  const hooks = S.hooks || [];
-  $("#h-saved").textContent = S.saved.hooks || "";
-  $("#h-count").textContent = hooks.length ? hooks.length + " hook(s)" : "No hooks yet.";
-  const rows = $("#h-rows");
-  rows.replaceChildren();
-  if (!hooks.length) rows.append(el("tr", {}, el("td", {colspan: "6", class: "muted", text: "No hooks yet."})));
-  for (const h of hooks) {
-    const s = h.spec, used = h.users.flows;
-    const errs = (S.errors || []).filter((e) => e.item === "hooks." + h.name).map((e) => el("div", {class: "err", text: message(e)}));
-    rows.append(el("tr", {},
-      el("td", {class: "mono"}, h.name, h.comment ? el("div", {class: "hint", text: h.comment}) : "", ...errs),
-      el("td", {class: "mono", text: s.run || ""}),
-      el("td", {class: "mono"}, s.repo || el("span", {class: "muted", text: "(the repos the step changed)"})),
-      el("td", {class: "mono"}, s.timeout !== undefined ? String(s.timeout) : el("span", {class: "muted", text: "300"})),
-      el("td", {}, used.length ? el("div", {class: "hint", text: "Used by: " + used.join(", ")}) : el("div", {class: "hint", text: "Used by: nothing"})),
-      el("td", {class: "actions"},
-        el("button", {text: "View", onclick: () => openHook("edit", h.name, true)}), " ",
-        el("button", {class: "danger", text: "Delete", onclick: () => remove("hooks", h.name, "hook")}))));
+const EVENT_TEXT = {"task.start": "a task starts", "agent.done": "the agent says DONE", "gate.fail": "the gate fails",
+  "gate.pass": "the gate passes", "before.push": "a push or a PR is about to go out", "memory.change": "a fact, a lesson or a word is proposed",
+  "run.wait": "a run waits for you", "run.end": "a run ends", "agent.stuck": "the agent is stuck",
+  "routine.manual": "you start it", "routine.timer": "a timer starts it"};
+const ROUTINE = ["routine.manual", "routine.timer"];
+const isRoutine = (spec) => (spec.on || []).some((e) => ROUTINE.includes(e));
+const many = (v) => (Array.isArray(v) ? v.join(" or ") : String(v));
+// The When of a hook as one plain sentence: "When the agent says DONE, only if files match src/**".
+function whenText(spec) {
+  const on = spec.on || [];
+  if (!on.length) return "No event: it runs only where a flow step names it (after a step)";
+  const tests = Object.entries(spec.match || {}).map(([k, v]) =>
+    k === "flow" ? "in the flow " + many(v) : k === "files" ? "files match " + many(v) : k === "area" ? "the area is " + many(v) :
+    k === "model" ? "the model is " + many(v) : k === "try" ? "from try " + v : k + " " + many(v));
+  return "When " + on.map((e) => EVENT_TEXT[e] || e).join(" or ") + (tests.length ? ", only if " + tests.join(" and ") : "")
+    + (spec.remind_every ? "; again every " + spec.remind_every + " min while you are asked" : "");
+}
+function hookRow(h, routine) {
+  const s = h.spec, off = !!s.off;
+  const errs = (S.errors || []).filter((e) => e.item === "hooks." + h.name).map((e) => el("div", {class: "err", text: message(e)}));
+  const sw = el("input", {type: "checkbox", class: "switch", title: off ? "Off: turn it on" : "On: turn it off"});
+  sw.checked = !off;
+  sw.addEventListener("change", () => toggleHook(h, !sw.checked));
+  const does = s.flow ? el("span", {}, el("span", {class: "hk-kind flow", text: "flow"}),
+      el("a", {href: "#flow", class: "mono", text: s.flow, onclick: () => setTimeout(() => openFlow(s.flow), 0)}))
+    : el("span", {}, el("span", {class: "hk-kind cmd", text: "command"}), el("span", {class: "mono", text: s.run || ""}),
+      s.repo ? el("span", {class: "hint", text: " in " + s.repo}) : "");
+  const used = (h.users.flows || []);
+  const extra = [];
+  if (routine) {
+    if ((s.on || []).includes("routine.manual")) extra.push(el("button", {class: "small", text: "▶ Run now", disabled: off || null, onclick: () => runRoutine(h.name)}));
+    if ((s.on || []).includes("routine.timer")) extra.push(el("div", {class: "hint", text: "Timer: Task Scheduler or cron runs  mush poll " + h.name}));
   }
+  return el("tr", {class: off ? "hk-off" : ""},
+    el("td", {class: "hk-sw"}, sw),
+    el("td", {class: "mono"}, h.name, h.comment ? el("div", {class: "hint", text: h.comment}) : "", ...errs),
+    el("td", {class: "hk-when", text: whenText(s)}),
+    el("td", {}, does, used.length ? el("div", {class: "hint", text: "Also after a step: " + used.join(", ")}) : ""),
+    el("td", {class: "actions"}, ...extra, extra.length ? " " : "",
+      el("button", {text: "View", onclick: () => openHook("edit", h.name, true)}), " ",
+      el("button", {class: "danger", text: "Delete", onclick: () => remove("hooks", h.name, "hook")})));
+}
+function hookGroup(cls, icon, title, hint, head, rows, empty) {
+  return el("div", {class: "hk-group " + cls},
+    el("h3", {}, el("span", {class: "ic", text: icon}), title, el("span", {class: "hint", text: hint})),
+    el("table", {}, el("thead", {}, el("tr", {}, ...head.map((t) => el("th", {text: t})))),
+      el("tbody", {}, ...(rows.length ? rows : [el("tr", {}, el("td", {colspan: String(head.length), class: "muted", text: empty}))]))));
+}
+function renderHooks() {
+  const hooks = S.hooks || [], builtin = (S.events || {}).builtin || [];
+  const mine = hooks.filter((h) => !builtin.some((b) => b.name === h.name));
+  $("#h-saved").textContent = S.saved.hooks || "";
+  const routines = mine.filter((h) => isRoutine(h.spec)), plain = mine.filter((h) => !isRoutine(h.spec));
+  $("#h-count").textContent = mine.length ? mine.length + " hook(s) of your own, " + routines.length + " of them routine(s)" : "No hooks of your own yet.";
+  const brows = builtin.map((b) => {
+    const h = hooks.find((x) => x.name === b.name), off = !!(h && h.spec.off);
+    const sw = el("input", {type: "checkbox", class: "switch", title: b.always_on ? "Always on" : off ? "Off: turn it on" : "On: turn it off"});
+    sw.checked = !off; sw.disabled = b.always_on;
+    sw.addEventListener("change", () => toggleBuiltin(b.name, !sw.checked, !!h));
+    return el("tr", {class: off ? "hk-off" : ""}, el("td", {class: "hk-sw"}, sw),
+      el("td", {class: "mono", text: b.name}),
+      el("td", {class: "hk-when", text: "When " + (EVENT_TEXT[b.event] || b.event)}),
+      el("td", {text: b.text}),
+      el("td", {class: "hint", text: b.always_on ? "cannot be turned off" : ""}));
+  });
+  $("#h-groups").replaceChildren(
+    hookGroup("hk-user", "⚓", "Your hooks", "commands and flows on run events", ["On", "Hook", "When", "Does", ""],
+      plain.map((h) => hookRow(h, false)), "No hooks yet. + Hook adds one."),
+    hookGroup("hk-routine", "⏰", "Routines", "only you or a timer start them", ["On", "Routine", "When", "Does", ""],
+      routines.map((h) => hookRow(h, true)), "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."),
+    hookGroup("hk-builtin", "⛨", "Built-in", "mush's own checks", ["On", "Hook", "When", "Does", ""], brows, ""));
+}
+async function hookSaved(res, what) {
+  if (res.ok) { S = res.state; render(); banner("ok", what + " " + OLD_FILE); return; }
+  banner("bad", "Not saved", (res.errors || []).map(message)); render();
+}
+async function toggleBuiltin(name, off, exists) {
+  const res = off ? await api(exists ? "PUT" : "POST", exists ? "/api/hooks/" + encodeURIComponent(name) : "/api/hooks",
+                              {name, spec: {off: true}, comment: ""})
+                  : await api("DELETE", "/api/hooks/" + encodeURIComponent(name) + "?base=" + S.base);
+  hookSaved(res, "Turned " + (off ? "off" : "on") + " the built-in hook '" + name + "'.");
+}
+async function toggleHook(h, off) {
+  const spec = {...h.spec}; delete spec.off; if (off) spec.off = true;
+  const res = await api("PUT", "/api/hooks/" + encodeURIComponent(h.name), {spec, comment: h.comment || ""});
+  hookSaved(res, "Turned " + (off ? "off" : "on") + " the hook '" + h.name + "'.");
+}
+async function runRoutine(name) {
+  const res = await api("POST", "/api/providers/routine", {name});
+  if (res.ok) banner("ok", "Started the routine '" + name + "' in a new window: " + res.command);
+  else banner("bad", "Not started", (res.errors || []).map(message));
+}
+
+// The When editor of the hook dialog: event checkboxes with their plain text, and the optional tests.
+let hwhen = {on: new Set(), match: {}};
+function drawWhen() {
+  const EV = (S.events || {events: {}, match: []}), box = $("#h-when");
+  box.replaceChildren(...Object.keys(EV.events).map((name) => {
+    const c = el("input", {type: "checkbox"}); c.checked = hwhen.on.has(name);
+    c.addEventListener("change", () => { c.checked ? hwhen.on.add(name) : hwhen.on.delete(name); whenChanged(); });
+    return el("label", {class: "inline", style: "display:block; font-size:13px"}, c, " " + (EVENT_TEXT[name] || name) + " ",
+      el("span", {class: "hint mono", text: name}));
+  }), el("div", {class: "hint", style: "margin:6px 0 2px", text: "Only if (optional; all tests must pass; a list: a, b)"}),
+  ...EV.match.map((key) => {
+    const input = el("input", {type: "text", placeholder: key === "files" ? "src/**" : key === "try" ? "a number" : key === "flow" ? "build" : ""});
+    input.value = Array.isArray(hwhen.match[key]) ? hwhen.match[key].join(", ") : hwhen.match[key] ?? "";
+    input.addEventListener("input", () => { hwhen.match[key] = input.value; whenChanged(); });
+    return el("div", {class: "row", style: "margin:2px 0"}, el("span", {style: "width:60px", text: key}), input);
+  }));
+  whenChanged(false);
+}
+function whenChanged(dry = true) {
+  $("#h-when-text").textContent = whenText({on: [...hwhen.on], match: Object.fromEntries(Object.entries(hwhen.match).filter(([, v]) => String(v ?? "").trim()))});
+  $("#h-remind-box").classList.toggle("hidden", !(hwhen.on.has("run.wait") && $("#h-kind-run").checked));
+  if (dry) hchanged();
+}
+function hkind() {
+  const flow = $("#h-kind-flow").checked;
+  $("#h-run-box").classList.toggle("hidden", flow); $("#h-flow-box").classList.toggle("hidden", !flow);
+  whenChanged(false);
 }
 
 function hcollect() {
-  const spec = {run: $("#h-run").value.trim(), repo: $("#h-repo").value, timeout: $("#h-timeout").value.trim()};
+  const flow = $("#h-kind-flow").checked;
+  const spec = flow ? {flow: $("#h-flow").value} : {run: $("#h-run").value.trim(), repo: $("#h-repo").value, timeout: $("#h-timeout").value.trim()};
+  spec.on = [...hwhen.on];
+  spec.match = hwhen.match;
+  if (!flow && hwhen.on.has("run.wait")) spec.remind_every = $("#h-remind").value.trim();
+  if (hedit.off) spec.off = true;
   const name = $("#h-name").value.trim();
   const out = {spec, comment: $("#h-comment").value.trim(), base: S.base};
   if (hedit.mode === "add") out.name = name; else out.new_name = name;
@@ -4975,19 +5128,28 @@ async function openHook(mode, name, view = false) {
   await load();
   const item = mode === "edit" ? ((S.hooks || []).find((h) => h.name === name) || null) : null;
   if (mode === "edit" && !item) return;
-  hedit = {mode, orig: name || ""};
-  $("#h-title").textContent = mode === "add" ? "Add a hook" : (view ? "The hook " : "Edit the hook ") + name;
   const s = item ? item.spec : {};
+  hedit = {mode, orig: name || "", off: !!s.off};
+  $("#h-title").textContent = mode === "add" ? "Add a hook" : (view ? "The hook " : "Edit the hook ") + name;
   $("#h-name").value = name || "";
   $("#h-run").value = s.run || "";
   $("#h-timeout").value = s.timeout === undefined ? "" : s.timeout;
+  $("#h-remind").value = s.remind_every === undefined ? "" : s.remind_every;
   $("#h-comment").value = item ? item.comment : "";
+  $("#h-kind-flow").checked = !!s.flow; $("#h-kind-run").checked = !s.flow;
+  const flows = (S.flows || []).map((f) => f.name);
+  const fsel = $("#h-flow");
+  fsel.replaceChildren(el("option", {value: "", text: "Select a flow"}), ...flows.map((f) => el("option", {value: f, text: f})));
+  if (s.flow && !flows.includes(s.flow)) fsel.append(el("option", {value: s.flow, text: s.flow + " (not found)"}));
+  fsel.value = s.flow || "";
   const repos = S.repos.items.map((r) => r.name);
   const sel = $("#h-repo");
   sel.replaceChildren(el("option", {value: "", text: repos.length ? "(every repo the step changed)" : "(the workspace)"}),
     ...repos.map((r) => el("option", {value: r, text: r})));
   if (s.repo && !repos.includes(s.repo)) sel.append(el("option", {value: s.repo, text: s.repo + " (not found)"}));
   sel.value = s.repo || "";
+  hwhen = {on: new Set(s.on || []), match: {...(s.match || {})}};
+  drawWhen(); hkind();
   const why = S.problem ? "This file cannot be edited here: " + S.problem : "";
   setViewMode($("#hdlg"), view, why);
   hsnap = JSON.stringify(hcollect());
@@ -5044,8 +5206,9 @@ $("#h-close").addEventListener("click", () => $("#hdlg").close());
 $("#h-edit").addEventListener("click", () => { $("#h-title").textContent = "Edit the hook " + hedit.orig; setViewMode($("#hdlg"), false); hchanged(); });
 guardClose($("#hdlg"), () => JSON.stringify(hcollect()) !== hsnap);
 $("#h-save").addEventListener("click", hsave);
-for (const id of ["#h-name", "#h-run", "#h-timeout", "#h-comment"]) $(id).addEventListener("input", hchanged);
-$("#h-repo").addEventListener("change", hchanged);
+for (const id of ["#h-name", "#h-run", "#h-timeout", "#h-comment", "#h-remind"]) $(id).addEventListener("input", hchanged);
+for (const id of ["#h-repo", "#h-flow"]) $(id).addEventListener("change", hchanged);
+for (const id of ["#h-kind-run", "#h-kind-flow"]) $(id).addEventListener("change", () => { hkind(); hchanged(); });
 
 // =====================================================================================================
 // Tab 4: Flow (a simple canvas)
@@ -5136,6 +5299,40 @@ const triggers = () => S.triggers || {};
 const TRIGGER_KEYS = ["board", "list", "repo", "event", "label"];
 const OUTCOME_NAME = {done: "Done", failed: "Failed", person: "Needs a person"};
 const OUTCOME_SHORT = {done: "done", failed: "failed", person: "needs a person"};
+// What a flow is, from the hooks that run it: a command (you type it), a hook (a run event starts it) or a routine.
+const AGENT_EVENTS = ["agent.done", "gate.fail", "gate.pass", "agent.stuck"];
+const hooksOfFlow = (name) => (S.hooks || []).filter((h) => h.spec.flow === name);
+function flowKind(name) {
+  const hs = hooksOfFlow(name), legacy = F && F.name === name ? (F.nodes.find((n) => "start" in n) || {}).on : null;
+  const on = hs.flatMap((h) => h.spec.on || []).concat(Array.isArray(legacy) ? legacy : []);
+  if (!on.length) return "command";
+  return on.every((e) => ROUTINE.includes(e)) ? "routine" : "hook";
+}
+// Where a node runs (the badge on the canvas): Docker, Host, Docker + Host, or You. Start, If and End run in mush itself.
+function whereOf(n) {
+  const k = nkind(n);
+  if (k === "agent") return {cls: "docker", text: "Docker", tip: "Runs in a Docker container. Reads the trail; writes it only with tools = write. Network: only the model host."};
+  if (k === "conn") {
+    if (n.connect === "github") return {cls: "host", text: "Host", tip: "Runs gh on your machine, with your GitHub login. A write waits for your yes."};
+    if (n.connect === "docker") return null;
+    return {cls: "docker", text: "Docker", tip: "An agent call in Docker with only the " + n.connect + " tools. Network: the model host and the " + n.connect + " connector. A write waits for your yes."};
+  }
+  if (k === "check") {
+    const g = S.gate_where || [], kinds = [...new Set(g.map((x) => x.where))];
+    const tip = g.length ? g.map((x) => x.repo + " (" + x.target + "): " + (x.where === "docker" ? "Docker" : "your machine, env " + x.env)).join("\n") : "No gate is set.";
+    if (!kinds.length) return {cls: "host", text: "No gate", tip};
+    return kinds.length > 1 ? {cls: "both", text: "Docker + Host", tip} : kinds[0] === "docker" ? {cls: "docker", text: "Docker", tip} : {cls: "host", text: "Host", tip};
+  }
+  if (k === "ask" || k === "approve") return {cls: "you", text: "You", tip: "Waits for you: in the terminal, or with mush answer."};
+  return null;
+}
+function whereBadge(n, x, y) {
+  const w = whereOf(n);
+  if (!w) return null;
+  const width = w.text.length * 5.8 + 12, tip = sv("title", {}), t = sv("text", {x: width / 2, y: 10.5, "text-anchor": "middle"});
+  tip.textContent = w.tip; t.textContent = w.text;
+  return sv("g", {class: "wbadge " + w.cls, transform: `translate(${x(width)},${y})`}, tip, sv("rect", {width, height: 15, rx: 7.5}), t);
+}
 const OUTCOME_HINT = {
   done: "The run finished. mush writes the gate stamps and sends the final report.",
   failed: "The run stopped without a result. mush keeps the run folder and reports why.",
@@ -5168,7 +5365,11 @@ const flowTag = (f) => (f && f.builtin ? " (built-in)" : f && f.customized ? " (
 function renderFlow() {
   const sel = $("#f-select"), names = S.flows.map((f) => f.name);
   if (F && F.isNew && !names.includes(F.name)) names.push(F.name);
-  sel.replaceChildren(...names.map((n) => el("option", {value: n, text: flowLabel(n, S.flows.find((f) => f.name === n))})));
+  const groups = {command: "Command flows: you start them", hook: "Hook flows: a run event starts them", routine: "Routines: you or a timer start them"};
+  sel.replaceChildren(...Object.entries(groups).map(([kind, label]) => {
+    const own = names.filter((n) => flowKind(n) === kind);
+    return own.length ? el("optgroup", {label}, ...own.map((n) => el("option", {value: n, text: flowLabel(n, S.flows.find((f) => f.name === n))}))) : null;
+  }).filter(Boolean));
   if (!names.length) sel.append(el("option", {value: "", text: "(no flow)"}));
   if (!F || (!fdirty && !F.isNew) || !names.includes(F.name)) {
     const first = F && names.includes(F.name) ? F.name : names[0];
@@ -5654,8 +5855,28 @@ function drawFlow() {
     }
     else if (k === "if") { line("if", 10, "question"); line(trim(n.if, 20), SR + 14, "sub"); }
     else if (k === "ask") { line("?", 10, "question"); line("Ask", SR + 14, "sub"); }
-    else if (k === "start") { line("Start", 4, "", n.x + SR); line(trim(triggerText(n), 24), SR + 14, "sub", n.x + SR); }
-    else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
+    else if (k === "start") {
+      const kind = F ? flowKind(F.name) : "command", hs = F ? hooksOfFlow(F.name) : [];
+      const tip = sv("title", {});
+      tip.textContent = kind === "command" ? (Array.isArray(n.on) || n.on === undefined || n.on === "manual" ? "You start it: mush " + (F ? F.name : "<flow>") + " \"<task>\"" : triggerText(n))
+        : hs.map((h) => h.name + ": " + whenText(h.spec)).join("\n") || "on " + (n.on || []).join(", ");
+      g.append(tip);
+      line(kind === "command" ? "Start" : kind === "routine" ? "Routine" : "Hook", 4, "", n.x + SR);
+      const sub = kind === "command" ? (n.on && n.on !== "manual" && !Array.isArray(n.on) ? triggerText(n) : "mush " + (F ? F.name : ""))
+        : hs.length ? (hs[0].spec.on || []).map((e) => e.replace("routine.", "")).join(", ") + (hs.length > 1 ? " +" + (hs.length - 1) : "") : "on " + (n.on || []).join(", ");
+      line(trim(sub, 24), SR + 14, "sub", n.x + SR);
+    }
+    else {
+      const back = F && flowKind(F.name) === "hook" && hooksOfFlow(F.name).some((h) => (h.spec.on || []).some((e) => AGENT_EVENTS.includes(e)));
+      if (back) {
+        const tip = sv("title", {}); tip.textContent = "Back to agent. Pass (done): the agent goes on. Fail: this output goes to the agent as its next input.";
+        g.append(tip); line("Back", 0); line("to agent", 12); line(outcomeOf(n) === "done" ? "pass: agent goes on" : "fail: output to agent", 26 + 14, "sub");
+      } else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
+    }
+    {
+      const wb = whereBadge(n, (w) => (["agent", "conn"].includes(k) ? n.x + NW - w : cx - w / 2), ["agent", "conn"].includes(k) ? n.y - 31 : cy - SR - 19);
+      if (wb) g.append(wb);
+    }
     if (hasJudge(n)) g.append(judgeNode(n));
     const ip = inPt(n), op = outPt(n);
     // A port with an arrow on it is hidden; the OUT port comes back on hover, to draw one more arrow.
@@ -6034,7 +6255,7 @@ function openSettings(id, openTab) {
       members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: (n.jobs || [])[0] || ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
-      s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "winner", text: "winner"}));
+      s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "auto", text: "auto: mush picks (Usage tab)"}), el("option", {value: "winner", text: "winner"}));
       for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
       if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
       s.value = value || "";
@@ -6210,7 +6431,9 @@ function openSettings(id, openTab) {
     };
     // An old node points to an agent of the earlier shape. Detach copies its values into the node, so the node holds them.
     const oldText = el("span"), detach = el("button", {type: "button", class: "small", text: "Detach: copy its settings into this node"});
-    const oldBox = el("div", {class: "warn wide", style: "padding:6px 8px;margin:6px 0"}, oldText, " ", detach);
+    const editOld = el("button", {type: "button", class: "small", text: "Edit this agent",
+      onclick: () => openAgent("edit", sel.value, false)});
+    const oldBox = el("div", {class: "warn wide", style: "padding:6px 8px;margin:6px 0"}, oldText, " ", detach, " ", editOld);
     detach.addEventListener("click", () => {
       const p = preset();
       if (!role.value && p.role) role.value = p.role;
@@ -6477,7 +6700,16 @@ function openSettings(id, openTab) {
     for (const key of TRIGGER_KEYS) vals[key] = n[key] || "";
     const EV = (S.events || {events: {}, match: []}), picked = new Set(Array.isArray(n.on) ? n.on : []), match = {...(n.match || {})};
     const onSel = el("select", {}, ...Object.entries(trig).map(([key, t]) => el("option", {value: key, text: t.label})),
-      el("option", {value: "events", text: "Events (a trigger or a routine)"}));
+      ...(cur.on === "events" ? [el("option", {value: "events", text: "Events (the old shape: mush migrate moves it to a hook)"})] : []));
+    {   // the hooks that run this flow: the When lives in the hook (plans/hooks-ui.md), not here
+      const hs = F ? hooksOfFlow(F.name) : [];
+      const add = el("button", {type: "button", class: "small", text: "+ Add a hook that runs this flow",
+        onclick: async () => { location.hash = "#hooks"; await openHook("add", ""); $("#h-kind-flow").checked = true; hkind(); $("#h-flow").value = F.name; hchanged(); }});
+      body.append(el("label", {text: "Started by hooks"}), hs.length
+        ? el("div", {}, ...hs.map((h) => el("div", {style: "font-size:13px; margin:2px 0"}, el("a", {href: "#hooks", class: "mono", text: h.name,
+            onclick: () => setTimeout(() => openHook("edit", h.name, true), 0)}), el("span", {text: ": " + whenText(h.spec) + (h.spec.off ? " (off)" : "")}))))
+        : el("div", {class: "hint", text: "No hook runs this flow. You start it with mush " + (F ? F.name : "<flow>") + " \"<task>\"."}), add);
+    }
     onSel.value = cur.on;
     const area = el("div", {class: "fgroup"}), inputs = {};
     const showEvents = () => {   // on = [events], match = { tests }: mush starts the flow when an event of a run matches
@@ -7510,7 +7742,6 @@ window.addEventListener("hashchange", activityShown);
 activityShown();
 
 dockDialog($("#dlg"), $("#m-dock"));
-dockDialog($("#adlg"), $("#a-dock"));
 dockDialog($("#skdlg"), $("#k-dock"));
 {
   const fold = $("#m-fold"), split = fold.closest(".split");

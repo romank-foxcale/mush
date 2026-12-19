@@ -150,6 +150,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(*prov.save_api(path.parent, data, payload))
                 if method == "POST" and payload is not None and parts[2:] == ["remove-api"]:
                     return self.reply(*prov.remove_api(path.parent, data, str(payload.get("env", ""))))
+                if method == "POST" and payload is not None and parts[2:] == ["routine"]:
+                    return self.reply(*prov.open_routine(path.parent, data, str(payload.get("name", ""))))
                 if method == "POST" and payload is not None and parts[2:] == ["check"]:
                     return self.reply(*prov.check_api(path.parent, data, str(payload.get("api", "")), str(payload.get("env", ""))))
                 if payload is None and method == "POST":
