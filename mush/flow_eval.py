@@ -146,7 +146,10 @@ def prepare(hub: Path, task: Task, out: Path) -> Path:
     copy = out / "hub"
     if copy.exists():
         unlink_env(copy)
-        shutil.rmtree(copy, onerror=_writable)
+        try:
+            shutil.rmtree(copy, onerror=_writable)
+        except OSError:   # Windows still holds a file of a stopped run: leave it, use a new folder
+            copy = out / f"hub-{time.strftime('%H%M%S')}"
     copy.mkdir()
     for name in COPY:
         source = hub / name
