@@ -37,6 +37,17 @@ def tree(folder: Path) -> str:
         return _git(folder, "write-tree", env=env).strip()
 
 
+def _long(path: Path) -> Path:
+    """On Windows, a path longer than 260 characters needs the `\\\\?\\` form, or Python reports that it does not
+    exist. A deep hub copy (the eval) has such paths; the gate then left those files out with no error."""
+    if os.name != "nt":
+        return path
+    text = os.path.abspath(path)
+    if text.startswith("\\\\"):
+        return path
+    return Path("\\\\?\\" + text)
+
+
 def files(folder: Path) -> list[str]:
     listed = _git(folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     return [name for name in listed.split("\0") if name]
@@ -54,9 +65,9 @@ def copy(folder: Path, target: Path) -> str:
     the tracked files (`git ls-files`, `git status`) works; the marker and dependencies stay out of it."""
     target.mkdir(parents=True, exist_ok=True)
     for name in files(folder):
-        source = folder / name
+        source = _long(folder / name)
         if source.is_file():  # a deleted file is still listed until it is staged
-            destination = target / name
+            destination = _long(target / name)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
     _commit_copy(target)
