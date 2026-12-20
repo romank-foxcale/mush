@@ -45,7 +45,9 @@ BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); 
                                     "(fixed, or left with a reason); one not named goes back to the agent"),
     "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),
     "proof-on-done": ("agent.done", "check the result against the fixed test goals; a goal not met goes back to the agent"),
-    "review-on-done": ("agent.done", "a review council checks the change after the gate passes"),
+    "review-on-done": ("agent.done", "after the gate passes, one reviewer checks the change against the task and its "
+                                      "\"Done when\"; a risky change also gets a reviewer of the other model family; "
+                                      "the judge verifies each finding"),
     "yes-on-push": ("before.push", "ask the person before a push or a pull request"),
     "ship-check": ("before.push", "the gate result is for the commit that goes out (else the gate runs again), no "
                                   "secret in the branch, the files outside the task's areas, the evidence in the PR body"),

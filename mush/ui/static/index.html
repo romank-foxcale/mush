@@ -4141,8 +4141,8 @@ function renderMushers() {
     rows.append(el("tr", {},
       el("td", {class: "mono"}, u.id, u.comment ? el("div", {class: "hint", text: u.comment}) : "", ...errs(u.id)),
       el("td", {class: "mono", text: u.github}),
-      el("td", {}, u.leads.length ? u.leads.map((l) => el("div", {class: "mono", text: l.area + " (" + (l.repo ? "repo " + l.repo : l.where) + ")"}))
-        : el("span", {class: "muted", text: "nothing"})),
+      el("td", {}, ...(u.leads.length ? u.leads.map((l) => el("div", {class: "mono", text: l.area + " (" + (l.repo ? "repo " + l.repo : l.where) + ")"}))
+        : [el("span", {class: "muted", text: "nothing"})])),
       el("td", {text: u.workspace_lead ? "yes" : ""}),
       el("td", {class: "actions"},
         el("button", {text: "View", onclick: () => openMusher("edit", u.id, true)}), " ",
@@ -4787,7 +4787,7 @@ function runsWhen(name) {
   const f = S.flows.find((x) => x.name === name), start = ((F && F.name === name ? F.nodes : f && f.spec.nodes) || []).find((n) => "start" in n);
   if (start && start.on && start.on !== "manual" && !Array.isArray(start.on)) return triggerText(start);
   if (isSystemFlow(name)) return "mush starts it itself";
-  return "you start it: mush " + name + " \"<task>\"";
+  return "you start it: mush " + name + (name === "review" ? " <pr>" : " \"<task>\"");
 }
 function paintWhen() { $("#f-when").replaceChildren(...(F ? [el("b", {text: "Runs when: "}), runsWhen(F.name)] : [])); }
 // Open a flow on the canvas below the groups and scroll to it.
