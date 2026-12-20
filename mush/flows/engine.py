@@ -115,6 +115,32 @@ class Options:
     new: bool = False
     chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
     goals: str | None = None  # a goals.toml the person gives (--goals): fixed before the first step (plans/proof.md)
+    task: str | None = None  # the task id (--task T042); else mush finds or makes the task (mush.tasks)
+
+
+def debts_message(missing: list[str]) -> str:
+    return ("mush checks that you answer each open debt and issue in your prompt. These are not named: "
+            + ", ".join(missing) + ". For each one: if your change fixes it, put its id in `## Fixes`; if not, write a "
+            "line with its id and why you leave it (under `## Not done`, or `## Debt` to carry it as a debt). Then end "
+            "the turn the same way again.")
+
+
+def link_task(rt, ws: Workspace, run, wanted: str | None) -> None:
+    """The run's task (plans/core.md, A): given, the same trail, a title match or a new one."""
+    from mush import tasks
+    try:
+        task, how = tasks.link_run(ws, run.data, wanted)
+    except tasks.TaskError as error:
+        raise FlowError(str(error)) from None
+    except OSError as error:   # a task file that cannot be written does not stop the work
+        rt.say(f"warning: no task for this run: {error}")
+        return
+    if task is None:
+        return
+    run.data["task_id"] = task.id
+    run.save()
+    rt.say(f"task {task.id}: {task.title}" + {"new": " (new)", "same trail": " (same trail)", "same PR": " (same PR)",
+                                               "title match": " (its title matches; mush tasks move to change)"}.get(how, ""))
 
 
 def diff_group(diff: str) -> str:
@@ -204,8 +230,24 @@ def file_hash(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
+def counted(run: runs.Run, kind: str, fn: Callable | None) -> Callable | None:
+    """Count each time the run asks the person and gets an answer (plans/core.md, C: talks per task)."""
+    if fn is None:
+        return None
+
+    def wrapped(question: str):
+        answer = fn(question)
+        if answer is not None:
+            run.data["person"] = run.data.get("person", 0) + 1
+            run.data.setdefault("person_asks", []).append({"kind": kind, "question": " ".join(str(question).split())[:120],
+                                                           "time": runs.now()})
+        return answer
+    return wrapped
+
+
 class Flow:
     def __init__(self, rt: Runtime, run: runs.Run, definition: dict, opts: Options):
+        rt = replace(rt, confirm=counted(run, "confirm", rt.confirm), ask=counted(run, "ask", rt.ask))
         self.rt, self.run, self.opts = rt, run, opts
         self.graph = graph.Graph(definition)
         self.node = {}
@@ -307,7 +349,47 @@ class Flow:
         A node that names its jobs gets those, each call one (`nodes.requests`), not the role's own."""
         if self.own_role(role) and self.node.get('jobs'):
             kw.setdefault('jobs', ())
+        sections = [*sections, *self.pack_sections(role)]
+        try:   # what this step knew, for the person (plans/core.md, D)
+            from mush import context
+            context.save(self.run.folder, str((getattr(self, 'node', None) or {}).get('id') or role), role, sections)
+        except OSError:
+            pass
         return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
+
+    def pack_items(self, diff: str | None = None) -> list:
+        """The open debts and issues of this task (mush.context), per diff."""
+        from mush import context
+        memo = self.__dict__.setdefault("_pack", {})
+        if diff not in memo:
+            areas = list(self.data.get("areas") or [])
+            parents = [a for x in areas for a in self.team.chain(x) if a] if areas else []
+            files = [f for f in scan.files(diff)] if diff else []
+            try:
+                memo[diff] = context.open_items(self.ws, self.data.get("task_id") or "", areas, files,
+                                                self.query_text(diff), parents)
+            except (OSError, ValueError):
+                memo[diff] = []
+        return memo[diff]
+
+    def pack_sections(self, role: str) -> list[tuple[str, str]]:
+        """The open debts and issues, and the related tasks, that this role gets (mush.context)."""
+        from mush import context
+        want_debts, n_related = context.profile(self.config.data, role)
+        out = []
+        diff = self.data.get("diff") if role in context.REVIEW else None
+        if want_debts:
+            items = self.pack_items(diff)
+            if items:
+                out.append((context.DEBT_TITLE, context.render_items(items)))
+        if n_related:
+            try:
+                found = context.related(self.ws, self.data.get("task_id") or "", self.data["task"], n_related)
+            except (OSError, ValueError):
+                found = []
+            if found:
+                out.append((context.RELATED_TITLE, context.render_related(found)))
+        return out
 
     def find_job(self, ref: str, prompt: str) -> str:
         """The full reference of a job the node names, among the skills of the prompt (its skills marker)."""
@@ -649,7 +731,9 @@ class Flow:
         return memo[key]
 
     def rules(self, diff: str | None = None) -> str:
-        return notes.render(self.recalled(diff)[0], self.team)
+        """The recalled notes, without the debts and issues that have an id: the pack lists those (mush.context)."""
+        chosen = [n for n in self.recalled(diff)[0] if not (n.get("kind") in ("debt", "issue") and n.get("id"))]
+        return notes.render(chosen, self.team)
 
     def areas_text(self) -> str:
         named = self.data["areas"]
@@ -922,6 +1006,13 @@ class Flow:
                               "recommended answer.")]
             text = self.planner_reply(label, agent, self.build("planner", sections))
             head = prompts.header("planner", text)
+            if head == "PLAN: READY" and (missing := self.debts_unanswered(text)):   # debts-on-done, for the plan
+                self.event(label, "the plan does not answer " + ", ".join(missing) + "; asking once more")
+                text = self.planner_reply(label, agent, self.build("planner", sections) + "\n\n" + debts_message(missing))
+                head = prompts.header("planner", text)
+                if head == "PLAN: READY" and (missing := self.debts_unanswered(text)):
+                    raise Stop("failed", "the plan does not answer the open debts and issues " + ", ".join(missing)
+                               + " (the built-in debts-on-done; `[hooks.debts-on-done] off = true` turns it off)")
             if head == "PLAN: READY":
                 path = self.run.folder / "plan.md"
                 path.write_text(f"# Plan: {self.data['task']}\n\n" + text.split("\n", 1)[-1].strip() + "\n",
@@ -1184,7 +1275,11 @@ class Flow:
                 proved, why = self.proof(label, writer)
                 if not proved:
                     gate = GateRun(False, "the proof check failed: the result does not meet the fixed test goals\n" + why)
-            attempts.append({"n": len(attempts) + 1, "result": note, "gate": tail(gate.output)})
+            if gate.ok and own.strip():   # the built-in debts-on-done: each open debt and issue is answered
+                missing = self.debts_unanswered(reply.text)
+                if missing:
+                    gate = GateRun(False, debts_message(missing))
+            attempts.append({"n": len(attempts) + 1, "result": note, "gate": tail(gate.output), "gate_ok": gate.ok})
             self.run.save()
             if gate.ok:
                 flags = scan.weakened(diff)
@@ -1195,6 +1290,7 @@ class Flow:
                     self.event(label, "the diff leaves the named areas: " + ", ".join(outside))
                 if len(attempts) > 1:  # a later attempt fixed what an earlier one broke
                     self.learn(napkin.items(prompts.section(reply.text, "Lesson")), "a fixed gate failure")
+                self.found_debts(reply.text, "the writer")
                 return {"writer": writer, "diff": diff, "flags": flags, "outside": outside,
                         "handoff": "\n\n".join(f"{title}:\n{prompts.section(reply.text, title)}"
                                                for title in ("Handoff", "Not done")
@@ -1267,6 +1363,7 @@ class Flow:
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
             if reply.ok:
                 self.propose_lessons(napkin.items(prompts.section(reply.text, "Lesson")))
+                self.found_debts(reply.text, "the free agent")
             if reply.ok and state["goals"] == "on" and word in ("GOALS", "DONE", "PUSH"):
                 message = self.free_goals(label, state, head, reply.text, before, writer)
                 state["idle"] = 0
@@ -1335,6 +1432,82 @@ class Flow:
                                                 "builtin": [("yes-on-memory", ask)]})
         if results and not triggers.failed(results):
             self.learn(lessons, "the free agent", signal=False)
+
+    def found_debts(self, text: str, source: str) -> None:
+        """`## Issue`, `## Debt` and `## Fixes` of a reply (plans/core.md, B). An issue is saved on its own; a debt
+        after the person's yes (the built-in yes-on-memory); the ids in `## Fixes` are closed when the run ends done."""
+        from mush import debts, triggers
+        task_id = self.data.get("task_id")
+        found_issues = debts.items(prompts.section(text, "Issue"))
+        found_debts = debts.items(prompts.section(text, "Debt"))
+        fixed = debts.fixes(prompts.section(text, "Fixes"))
+        left = debts.items(prompts.section(text, "Left for later"))
+        if left:   # parts of the task left on purpose: they become debts when `mush pr` opens the PR
+            kept = {x["summary"] for x in self.data.get("left", [])}
+            self.data.setdefault("left", []).extend(
+                {"summary": i.summary, "why": i.why, "fix_when": i.fix_when, "files": i.files} for i in left
+                if i.summary not in kept)
+        if fixed:
+            self.data["fixes"] = sorted(set(self.data.get("fixes", [])) | set(fixed))
+        if not task_id or not (found_issues or found_debts):
+            return
+        area = (self.data.get("areas") or [""])[0]
+        seen = self.data.setdefault("debt_texts", [])   # a free agent may repeat a section in a later turn
+        found_issues = [i for i in found_issues if i.summary not in seen]
+        found_debts = [d for d in found_debts if d.summary not in seen]
+        for item in found_issues:
+            try:
+                new = debts.add(self.ws, "issue", item, task_id, "agent", area, f"Found by {source} in run {self.run.id}.",
+                                [f"run:{self.run.id}"])
+            except (debts.DebtError, ValueError, OSError) as error:
+                self.event("issue", f"not saved: {error}")
+                continue
+            seen.append(item.summary)
+            self.data.setdefault("issues", []).append(new)
+            self.event("issue", f"{new}: {item.summary[:120]}")
+        if found_issues:
+            self.signal("memory.change", {"text": "\n".join(i.summary for i in found_issues), "kind": "issue",
+                                          "source": source})
+        if not found_debts:
+            return
+        listing = "\n- ".join(d.summary + (f" (fix when: {d.fix_when})" if d.fix_when else "") for d in found_debts)
+
+        def ask() -> tuple[str, str, str]:
+            if self.opts.yes:
+                return "done", "kept (--yes)", ""
+            answer = self.rt.confirm(f"keep these debts of task {task_id} (fix later)?\n- " + listing)
+            if answer:
+                return "done", "the person said yes", ""
+            if answer is None:
+                self.data.setdefault("proposed_debts", []).extend(d.summary for d in found_debts)
+                return "failed", "nobody to ask: kept in the run, not in the memory", ""
+            return "failed", "the person said no", ""
+        results = self.signal("memory.change", {"text": listing, "kind": "debt", "source": source,
+                                                "builtin": [("yes-on-memory", ask)]})
+        seen.extend(d.summary for d in found_debts)
+        if results and not triggers.failed(results):
+            for item in found_debts:
+                try:
+                    new = debts.add(self.ws, "debt", item, task_id, "agent", area,
+                                    f"Found by {source} in run {self.run.id}." + (f" Fix when: {item.fix_when}" if item.fix_when else ""),
+                                    [f"run:{self.run.id}"])
+                except (debts.DebtError, ValueError, OSError) as error:
+                    self.event("debt", f"not saved: {error}")
+                    continue
+                self.data.setdefault("debts", []).append(new)
+                self.event("debt", f"{new}: {item.summary[:120]}")
+
+    def close_fixed(self) -> None:
+        """The debts and issues the run said it fixes (`## Fixes`) are closed as fixed by the run's task."""
+        from mush import debts
+        task_id = self.data.get("task_id")
+        for item_id in self.data.get("fixes", []):
+            try:
+                debts.close(self.ws, item_id, "fixed", task_id or "", f"run {self.run.id}")
+            except (debts.DebtError, OSError) as error:
+                self.event("fixes", f"{item_id}: {error}")
+                continue
+            self.event("fixes", f"{item_id} is fixed by {task_id or 'this run'}")
 
     def free_goals(self, label: str, state: dict, head: str, text: str, before, writer: str) -> str:
         """A turn of the goals phase of free mode: the agent's goals, or a DONE before them. Returns what mush tells
@@ -1533,6 +1706,20 @@ class Flow:
                                    "files": record["changed"] or None})
         return False, text
 
+    def debts_unanswered(self, text: str) -> list[str]:
+        """The ids of the pack's open debts and issues that the plan or this reply does not name (none when
+        `debts-on-done` is off). A plan of this run counts too."""
+        from mush import context
+        if not context.check_on(self.config.data):
+            return []
+        plan = self.run.folder / "plan.md"
+        known = text + "\n" + str(self.latest("instructions") or "") + (
+            "\n" + plan.read_text(encoding="utf-8", errors="replace") if plan.is_file() else "")
+        missing = context.unanswered(self.pack_items(), known)
+        if missing:
+            self.event("debts", "not answered: " + ", ".join(missing))
+        return missing
+
     def free_checks(self, label: str, writer: str, text: str, n: int) -> list[dict]:
         """agent.done in free mode: the built-in gate-on-done and review-on-done (unless `[triggers] off`), then the
         workspace's agent.done triggers. A failed one stops the rest."""
@@ -1549,6 +1736,8 @@ class Flow:
             only = triggers.changed_repos(self.data.get("repos", {}), Path(self.data["folder"]), files)
             run = self.gate_run(label, block=True, only=only)
             state["gate"] = "passed" if run.ok else "failed"
+            if not run.ok:   # kept for the task log: a gate fail that repeats becomes an issue (mush.detect)
+                state.setdefault("gate_outputs", []).append(tail(run.output)[-2000:])
             repos = f" ({', '.join(sorted(only))})" if only else ""
             return ("done" if run.ok else "failed"), f"code changed{repos}", tail(run.output)
 
@@ -1573,9 +1762,15 @@ class Flow:
             text = "\n\n".join(f["text"] for f in verdict["findings"]) or verdict.get("text", "")
             return "failed", f"group {group}: {len(verdict['findings'])} finding(s)", text
 
+        def answered() -> tuple[str, str, str]:
+            missing = self.debts_unanswered(text)
+            if not missing:
+                return "done", "every open debt and issue is answered", ""
+            return "failed", f"{len(missing)} open debt(s) or issue(s) not answered", debts_message(missing)
+
         return self.signal("agent.done", {"text": text[:4000], "files": files, "model": writer, "try": n,
-                                          "builtin": [("gate-on-done", gate), ("proof-on-done", proof),
-                                                      ("review-on-done", review)]})
+                                          "builtin": [("debts-on-done", answered), ("gate-on-done", gate),
+                                                      ("proof-on-done", proof), ("review-on-done", review)]})
 
     def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str]:
         """The built-in agent.stuck handling: the same model with more effort, then a stronger model (a new session
@@ -1952,6 +2147,7 @@ class Flow:
             saved = plans.save(self.ws, self.run.id, self.data["task"], plan, self.run.folder / "register.md")
             self.data["saved_plan"] = str(saved)
             self.event("plan", f"saved {saved}; commit it")
+        self.close_fixed()
         self.run.finish("done")
         self.event("done", "the run finished")
 
@@ -1960,6 +2156,16 @@ class Flow:
 
         apply_answers(self)
         from mush import triggers
+        if self.data.get("task_id") and "known_before" not in self.data:   # what mush knows before the work (plans/core.md, D)
+            try:
+                from mush import context
+                areas = list(self.data.get("areas") or [])
+                parents = [a for x in areas for a in self.team.chain(x) if a]
+                self.data["known_before"] = context.summary(self.ws, self.data["task_id"], areas, self.data["task"], parents)
+                self.event("context", self.data["known_before"])
+                self.rt.say(self.data["known_before"])
+            except (OSError, ValueError) as error:
+                self.event("context", f"not built: {error}")
         if not any(t.get("event") == "task.start" for t in self.data.get("triggers", [])):
             bad = triggers.failed(self.signal("task.start", {"text": self.data["task"]}))
             if bad:
@@ -1992,6 +2198,14 @@ class Flow:
             elif self.data['status'] in ('done', 'failed', 'stopped', 'rejected', 'blocked'):
                 self.signal("run.end", {"text": f"{self.data['status']}: {self.data.get('reason', '')}".strip(": ")})
                 self.lifecycle('on_end')
+                try:   # the task log keeps the numbers after the run folder is cleaned (plans/core.md, C)
+                    from mush import detect, tasklog
+                    tasklog.record(self.ws, self.data, self.run.folder)
+                    for item in detect.on_run_end(self.ws, self.data):   # a gate fail that repeats, a bug after push
+                        self.data.setdefault("issues", []).append(item)
+                        self.event("issue", f"{item}: found in the records (mush.detect)")
+                except (OSError, ValueError) as error:
+                    self.event("task log", f"not written: {error}")
 
     def map_graph(self) -> None:
         """The flow definition of this run (nodes, edges, step labels), kept in the run for the Activity map."""
@@ -2171,6 +2385,7 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
                 rt.say(f"no chat brief: {error}")
     if undone:
         rt.say(f"warning: {tasktemplate.WARNING}")
+    link_task(rt, ws, run, opts.task)
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"

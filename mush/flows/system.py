@@ -17,7 +17,7 @@ from typing import Any
 
 from mush.config import Config
 
-SYSTEM = ("note", "triage", "digest", "learn", "skill-check", "memory-lint")
+SYSTEM = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "calibrate")
 
 
 def definition(config: Config, name: str) -> dict[str, Any]:

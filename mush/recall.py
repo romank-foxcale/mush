@@ -124,7 +124,7 @@ def split(all_notes: list, scoped: list) -> tuple[list, list]:
     rules = [n for n in scoped if n.get("kind") == "rule"]
     taken = {n.path for n in rules}
     others = [n for n in all_notes if n.path not in taken and n.get("status") == "active"
-              and n.get("kind") in ("rule", "decision", "debt")]
+              and n.get("kind") in ("rule", "decision", "debt", "company")]
     return rules, others
 
 

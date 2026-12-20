@@ -20,7 +20,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from mush import githooks, review, trails
-from mush.flows import engine, prompts
+from mush.flows import engine, prompts, runs
 from mush.team import Team
 from mush.workspace import Workspace, WorkspaceError, git, git_out
 
@@ -364,6 +364,27 @@ def show(rt: engine.Runtime, n: int, findings: list[Finding], refuted: list[str]
         rt.say(f"\nRefuted by the judge: {line}")
 
 
+def accepted_debts(rt: engine.Runtime, pr: Pr, accepted: list[Finding]) -> None:
+    """A finding the person accepted as a known limit is a debt of the trail's task (plans/core.md, B): the person
+    decided it already, so no second question."""
+    from mush import debts, tasks
+    if not accepted:
+        return
+    owner = next((r for r in runs.all_runs(pr.workspace) if r.data.get("trail") == pr.trail and tasks.is_work(r.data)), None)
+    task = tasks.task_of_run(pr.workspace, owner.id) if owner else None
+    if task is None:
+        rt.say("the accepted findings are not saved as debts: no task made this trail")
+        return
+    for f in accepted:
+        try:
+            item_id = debts.add(pr.workspace, "debt", debts.Item(f.title[:300], [], ""), task.id, "review", "",
+                                f"Accepted as a known limit in the review of {pr.repo}#{pr.number}: {f.reason}\n\n{f.text}",
+                                [pr.url] if pr.url else [])
+            rt.say(f"debt {item_id}: {f.title[:100]}")
+        except (debts.DebtError, ValueError, OSError) as error:
+            rt.say(f"the accepted finding is not saved as a debt: {error}")
+
+
 def loop(rt: engine.Runtime, pr: Pr, tools: Tools, rounds: int, who: list[str]) -> str:
     """Review → decisions → fixes → push, until a review has no open finding or the round limit. Returns the
     status: ready, draft (the person said no or nobody could answer), or stopped."""
@@ -390,6 +411,7 @@ def loop(rt: engine.Runtime, pr: Pr, tools: Tools, rounds: int, who: list[str]) 
                     raise Stop("nobody can decide the findings here; run `mush pr` again in a terminal")
             record["findings"] = [asdict(x) for x in findings]
             pr.save()
+            accepted_debts(rt, pr, [f for f in open_ if f.decision == "accept"])
             fixes = [f for f in open_ if f.decision in ("fix", "build")]
             changed = any(f.decision == "text" for f in open_)
             for f in fixes:
@@ -468,9 +490,20 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
     credit = githooks.attribution(f"{title}\n\n{body}")
     if credit:
         raise WorkspaceError("the PR title or body credits someone; remove it: " + "; ".join(credit))
+    from mush import tasks
+    task, left = tasks.left_for_later(workspace, opts.trail)   # a PR means the task is done (plans/core.md, B)
+    no_reason = [x["summary"] for x in left if not str(x.get("why") or "").strip()]
+    if no_reason:
+        raise WorkspaceError("a pull request means the task is done; these parts are left with no reason, so they "
+                             "cannot become debts: " + "; ".join(no_reason) + ". Do them, or give each a reason "
+                             "(`-- why: ...`) in `## Left for later`")
     checks = wants_checks(config.mode, opts.yes, rt.confirm)
     rt.say(f"\nPR from {pr.branch} into {pr.base} of {pr.repo}" + (", as a draft for extra checks" if checks else "")
-           + f"\n\nTitle: {title}\n\n{body or '(no description)'}\n")
+           + f"\n\nTitle: {title}\n\n{body or '(no description)'}\n"
+           + (f"\nTask {task.id} is done with this PR." if task else "")
+           + ("\nThese parts are left; each becomes a debt of the task:\n" + "\n".join(
+               f"- {x['summary']} (why: {x['why']}" + (f"; fix when: {x['fix_when']}" if x.get("fix_when") else "") + ")"
+               for x in left) + "\n" if left else ""))
     if not opts.yes:
         answer = rt.confirm(f"Push {pr.branch} and open the PR?")
         if not answer:
@@ -496,6 +529,12 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
             raise WorkspaceError(f"gh pr create gave no PR URL: {out.strip()[-300:]}")
         pr.number = int(match.group(1))
         rt.say(f"opened PR #{pr.number}" + (" as a draft" if checks else "") + f": {pr.url}")
+    try:   # the PR closes the task of the run that made the trail; the parts left become debts (plans/core.md, B)
+        if task:
+            made = tasks.done_by_pr(workspace, task, left, f"{pr.repo}#{pr.number}")
+            rt.say(f"task {task.id} is done with PR {pr.repo}#{pr.number}" + (f"; debts {', '.join(made)}" if made else ""))
+    except (OSError, ValueError) as error:
+        rt.say(f"the task is not updated: {error}")
     if not checks:
         return "open"
     who = reviewers(pr, config.reviewers, opts.me)

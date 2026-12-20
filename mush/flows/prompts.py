@@ -128,6 +128,7 @@ HEADERS = {
     "digest": r"DIGEST: \d+",
     "skill-check": r"FINDINGS: \d+",
     "memory-lint": r"FINDINGS: \d+",
+    "calibrate": r"PROPOSALS: \d+",
     "skill-compare": r"WINNER: (A|B|TIE)",
     "draft": r"PLAN: GROUP (NC|C)",
     "critique": r"CRITIQUE: (AGREE|CHANGES [1-9]\d*)",

@@ -231,6 +231,52 @@ class Handler(BaseHTTPRequestHandler):
                     if action:
                         return self.reply(*action())
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "calibration"]:   # the Calibration page: proposals, changes, effects
+                from mush.ui import calibrate_api
+                from mush.tomledit import LOCK
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*calibrate_api.report(path))
+                if method == "POST" and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    with LOCK:
+                        return self.reply(*calibrate_api.act(path, parts[2], payload))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "dashboard"]:   # the home page: what needs you, tasks, debts, health, parts
+                from mush.ui import dashboard_api
+                from mush.tomledit import LOCK
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*dashboard_api.report(path))
+                if method == "POST" and parts[2:] == ["item"]:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    with LOCK:
+                        return self.reply(*dashboard_api.act(path, payload))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "tasks"]:   # the Tasks page: tasks, their runs, the shared/local switch
+                from mush.ui import tasks_api
+                from mush.tomledit import LOCK
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*tasks_api.report(path))
+                if method == "GET" and len(parts) == 5 and parts[2] == "context":
+                    return self.reply(*tasks_api.pack(path, parts[3], parts[4]))
+                if method == "GET" and len(parts) == 3:
+                    return self.reply(*tasks_api.one(path, parts[2]))
+                if method == "POST" and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    with LOCK:
+                        return self.reply(*tasks_api.act(path, parts[2], payload))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "usage"]:   # the Usage page: subscription windows, ranking, model numbers
                 from mush.ui import usage_api
                 if method == "GET" and len(parts) == 2:

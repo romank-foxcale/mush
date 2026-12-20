@@ -16,7 +16,7 @@ def test_the_system_flows_are_valid_built_ins_with_fetch_agent_approve_and_save(
         assert graph.flow_problems(flow, agent_defaults({})) == [], name
         assert system.agent_node(Config(None, {}), name)["type"] == name
         assert any(n.get("approve") for n in flow["nodes"]), name
-        if name not in ("skill-check", "memory-lint"):   # these keep nothing: the person reads the findings
+        if name not in ("skill-check", "memory-lint", "calibrate"):   # these keep nothing in the memory log
             assert "memory log" in system.steps(Config(None, {}), name, "memory")
 
 

@@ -53,7 +53,7 @@ def test_done_runs_the_gate_and_the_review_and_ends_with_the_change(tmp_path):
     run = engine.start(runtime(space, agents, gate=gate), "do", "write done into feature.txt", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     done = next(t for t in run.data["triggers"] if t["event"] == "agent.done")
-    assert [(t["flow"], t["status"]) for t in done["triggers"]] == [("gate-on-done", "done"), ("proof-on-done", "done"), ("review-on-done", "done")]
+    assert [(t["flow"], t["status"]) for t in done["triggers"]] == [("debts-on-done", "done"), ("gate-on-done", "done"), ("proof-on-done", "done"), ("review-on-done", "done")]
     assert run.data["free"]["turns"][0]["head"] == "DONE" and run.data["nodes"]["work"]["result"]["gate_status"] == "passed"
     assert agents.calls[0][2].session["cli"] in ("claude", "codex")
 
@@ -82,7 +82,7 @@ def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_
     run = engine.start(runtime(docs, agents, gate=gate), "do", "write the guide", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     done = next(t for t in run.data["triggers"] if t["event"] == "agent.done")
-    assert [t["why"] for t in done["triggers"]] == ["only docs changed: no gate", "the run has no test goals", "only docs changed: no review"]
+    assert [t["why"] for t in done["triggers"]] == ["every open debt and issue is answered", "only docs changed: no gate", "the run has no test goals", "only docs changed: no review"]
 
 
 def test_review_on_done_can_be_turned_off(tmp_path):
@@ -165,3 +165,63 @@ def test_lessons_need_the_persons_yes(tmp_path):
     run = engine.start(runtime(other, Agents(free=free(("feature.txt", "done", LESSON)), check=LGTM),
                                gate=gate_on(feature_done)), "do", "write done", Options(yes=True))
     assert any("Read check.py before you write." in x.text for x in napkin.load(other))
+
+
+def test_issues_are_saved_debts_need_a_yes_and_fixes_close_at_the_end(tmp_path):
+    """plans/core.md, B: the run gets a task; `## Issue` is saved on its own, `## Debt` after the yes, `## Fixes`
+    closes the named items when the run ends done."""
+    from mush import debts, tasks
+    space = make(tmp_path)
+    tasks.new(space, "earlier work")
+    old = debts.add(space, "debt", debts.Item("No paging"), "T001")
+    reply = ("DONE\n\n## Changes\n\n- feature.txt\n\n## Lesson\n\nNone\n\n## Issue\n\n- The report test is flaky -- files: "
+             "tests/report.py\n\n## Debt\n\n- No CSV escaping -- fix when: a customer exports commas\n\n## Fixes\n\n- " + old + "\n")
+    agents = Agents(free=free(("feature.txt", "done", reply)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    task_id = run.data["task_id"]
+    assert task_id == "T002" and run.data["issues"] == ["T002-I1"] and run.data["debts"] == ["T002-D1"]
+    assert debts.load(space, "T002-D1").get("fix_when") == "a customer exports commas"
+    assert debts.load(space, "T002-I1").get("files") == ["tests/report.py"]
+    assert debts.load(space, old).get("fixed_by") == "T002" and debts.load(space, old).get("status") == "retired"
+    assert tasks.get(space, "T002").get("debts") == ["T002-D1"]
+
+
+def test_each_answer_of_the_person_is_counted_and_the_task_log_keeps_it(tmp_path):
+    """plans/core.md, C: talks with the person per task."""
+    from mush import tasklog
+    space = make(tmp_path)
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done), answers=[True]), "do", "write done", Options())
+    assert run.data["status"] == "done", run.data["reason"]
+    assert run.data["person"] == 1 and run.data["person_asks"][0]["kind"] == "confirm"
+    line = tasklog.read(space, run.data["task_id"])[0]
+    assert line["person"] == 1 and line["status"] == "done" and line["steps"]["work"]["calls"] == 2   # the agent and the review
+
+
+def test_an_open_debt_reaches_the_agent_and_must_be_answered(tmp_path):
+    """plans/core.md, D: the debt of an earlier task is in the agent's prompt; a DONE that does not name it goes back
+    (debts-on-done); naming it in `## Fixes` closes it when the run ends."""
+    from mush import debts, tasks
+    space = make(tmp_path)
+    tasks.new(space, "earlier work on the feature file")
+    debts.add(space, "debt", debts.Item("The feature file has no header", ["feature.txt"]), "T001")
+    fixed = DONE + "\n## Fixes\n\n- T001-D1\n"
+    agents = Agents(free=free(("feature.txt", "done", DONE), ("feature.txt", "done", fixed)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into the feature file",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    prompts = [r.prompt for role, _, r in agents.calls if role == "free"]
+    assert "T001-D1 (debt): The feature file has no header" in prompts[0]
+    assert "These are not named: T001-D1" in prompts[1]
+    assert run.data["known_before"].startswith("Known before the start: 1 open debt(s)")
+    assert debts.load(space, "T001-D1").get("fixed_by") == run.data["task_id"]
+    assert (run.folder / "context" / "work-free.md").is_file()
+
+    off = make(tmp_path / "off", '[hooks.debts-on-done]\noff = true\n')
+    tasks.new(off, "earlier work on the feature file")
+    debts.add(off, "debt", debts.Item("The feature file has no header", ["feature.txt"]), "T001")
+    run = engine.start(runtime(off, Agents(free=free(("feature.txt", "done", DONE)), check=LGTM), gate=gate_on(feature_done)),
+                       "do", "write done into the feature file", Options(yes=True))
+    assert run.data["status"] == "done" and len([c for c in run.data["calls"] if c.get("role") == "free"]) == 1
