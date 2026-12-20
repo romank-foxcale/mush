@@ -68,7 +68,7 @@ def test_spec_example_note_parses_with_comments_and_bom():
 
 @pytest.mark.parametrize("text, error", [
     ("no frontmatter", "notes/x.md: no frontmatter between '---' lines"),
-    (note(kind="idea"), "notes/x.md: kind must be one of ['debt', 'decision', 'rule']"),
+    (note(kind="idea"), "notes/x.md: kind must be one of ['company', 'debt', 'decision', 'issue', 'rule']"),
     (note(status="done"), "notes/x.md: status must be one of ['active', 'retired', 'superseded']"),
     (note(summary=""), "notes/x.md: 'summary' is required"),
     (note(area="ops"), "notes/x.md: unknown area 'ops'"),

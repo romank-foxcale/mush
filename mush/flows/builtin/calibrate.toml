@@ -1,0 +1,13 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "script", connect = "memory", access = "read", read = ["task logs", "detectors"], x = 160, y = 120 },
+  { id = "propose", agent = "agent", type = "calibrate", style = "user", task = "Propose one change for each finding in {{findings}}. Name the part, the exact edit when you can, and the number it should improve. Never change anything yourself.", inputs = { findings = "script" }, x = 320, y = 120 },
+  { id = "approve", approve = true, x = 480, y = 120 },
+  { id = "end", end = true, x = 640, y = 120 },
+]
+edges = [
+  { from = "start", to = "script" },
+  { from = "script", to = "propose" },
+  { from = "propose", to = "approve" },
+  { from = "approve", to = "end" },
+]

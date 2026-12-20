@@ -78,7 +78,8 @@ def write_index(workspace: Workspace, all_notes: list[notes.Note] | None = None)
         lead = team.lead(area)
         lines += ["", f"## {'Workspace' if area is None else 'Area ' + area}{f' (lead: {lead})' if lead else ''}", ""]
         for n in sorted((n for n in active if n.area == area), key=lambda n: (str(n.get("kind")), n.path)):
-            lines.append(f"- {n.get('kind')}: {n.get('summary')} (`{n.path}`)")
+            item_id = f" {n.get('id')}" if n.get("id") else ""
+            lines.append(f"- {n.get('kind')}{item_id}: {n.get('summary')} (`{n.path}`)")
     target = folder(workspace.root) / INDEX
     text = "\n".join(lines) + "\n"
     if not target.is_file() or target.read_text(encoding="utf-8") != text:

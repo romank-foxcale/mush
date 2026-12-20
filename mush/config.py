@@ -82,7 +82,7 @@ ROLE_AGENT = {
     "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer", "free": "writer", "goals": "writer", "goal-judge": "judge",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
-    "skill-compare": "judge", "memory-lint": "helper"}
+    "skill-compare": "judge", "memory-lint": "helper", "calibrate": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
                  "check": "check", "critique": "critique", "review-judge": "review-judge",
@@ -135,6 +135,8 @@ SECTIONS = {
     "usage": None,  # checked by mush.pick.problems
     "rank": None,  # checked by mush.pick.problems
     "proof": None,  # checked by mush.goals.settings_problems: goals = true turns the goals step on (off by default)
+    "context": None,  # checked by mush.context.problems: related, [context.<role>] debts and related
+    "tasks": None,  # checked by mush.tasks.problems: share (default false: local), match (default true)
     "triggers": None,  # checked by mush.triggers.settings_problems; free mode: the built-in triggers turned off, the paths that are docs (mush.triggers)
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
@@ -654,6 +656,12 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         bad(where, message)
     from mush import goals as goal_files
     for where, message in goal_files.settings_problems(data):
+        bad(where, message)
+    from mush import tasks as task_files
+    for message in task_files.problems(data):
+        bad("tasks", message)
+    from mush import context as context_pack
+    for where, message in context_pack.problems(data):
         bad(where, message)
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1

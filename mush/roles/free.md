@@ -44,4 +44,22 @@ After the first line:
 ## Lesson
 
 - one line worth remembering for later tasks, or "None"
+
+## Issue
+
+- a problem you found and did not fix (outside the task, or not sure it is a bug) -- files: <glob>, or "None"
+
+## Debt
+
+- a gap you leave on purpose, to fix later -- fix when: <condition> -- files: <glob>, or "None"
+
+## Left for later
+
+- a part of the task you leave on purpose -- why: <the real reason> -- fix when: <condition>, or "None"
+
+## Fixes
+
+- the ids of the open debts and issues (T042-D1, T042-I1) in your prompt that this change fixes, or "None"
 ```
+
+mush saves an issue on its own. It asks the person before it saves a debt. Use the sections only for real gaps, not for style. A pull request means the task is done: each part in `## Left for later` becomes a debt of the task, and each needs a real reason (a blocker, a decision the person must make, work outside the task), not "later is easier".

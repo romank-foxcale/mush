@@ -20,11 +20,17 @@ It replaces the Control Center (CC) kit. The CC grew one code path per council, 
 | Concept | What it is |
 |---|---|
 | **Model** | A named provider + model pair you plug in, e.g. `sol` = Codex with GPT-6.1 Sol, `luna` = Codex with another model. One provider can give many models. One adapter contract: prompt + folder + access in; text + diff + tokens out. |
-| **Agent** | A container: a prompt, skills, a reply format, tools and a default model. E.g. `writer`, `judge`, `triage`. A flow node runs an agent, with its model or another. |
-| **Flow** | A graph of nodes and edges. The built-in shape: ask N models in parallel → judge them anonymously → (you approve) → one model writes → gate. |
+| **Agent** | A model + its skills and tools + the context it works on. A step of type agent sets them (type, task, skills, model); `model = "auto"` lets mush pick. |
+| **Flow** | A sequence of steps, stored as a graph of nodes and edges (`nodes` in `mush.toml`). The built-in shape: ask N models in parallel → judge them anonymously → (you approve) → one model writes → gate. |
+| **Step** | One unit of a flow: an agent, a gate, a QA check, an approve, a script. In `mush.toml` a step is a node. |
+| **Context** | What a step gets: the task, the test goals, the memory it needs, and what it must know about repos, sources and limits (see Context pack). |
 | **Workspace** | Where the code lives: 0, 1 or N repos. |
 | **Gate** | A command that proves the code works, run in an environment backend. |
 | **Area** | A part of the workspace with a lead musher: the whole workspace, a repo, or paths inside a repo. Areas nest. |
+| **Task** | One piece of work the person gives, with an id: `T042`. It can have many runs (see Tasks). |
+| **Debt** | A gap that we decided to fix later: `T042-D1`, from the task that found it. |
+| **Issue** | A problem that was found and is not decided yet: `T042-I1`. The person makes it a task, a debt, or drops it. |
+| **Calibration** | The routine that proposes changes to skills, prompts, flows, hooks and memory from the lessons and task logs; each change needs the person's yes. |
 | **Note** | One rule, decision or debt in `memory/` (`notes/` before `mush memory migrate`), scoped to an area. Agents get the rules, decisions and debts of the areas they touch. |
 
 ### Team vocabulary
@@ -293,6 +299,7 @@ Why, and the limits. A debt note names the condition for its removal.
 | **rule** | A short "always do / never do" | Its summary goes into every role prompt for its area. |
 | **decision** | A choice and the reason for it | Read on demand from `mush notes`. |
 | **debt** | A hack or a known gap, with its removal condition | Read on demand; listed by `mush next` for the area's lead. |
+| **issue** | A problem that was found and is not decided yet (see Debts and issues) | In the role prompts of its area, as debts are. |
 
 ### Rules
 
@@ -320,6 +327,46 @@ The napkin keeps short lessons so the team does not make the same mistake twice.
 - It is not a note: `mush notes` and `mush check` skip it, and a run resumes after the napkin changed.
 
 Dropped from the CC: the kit and project layers (mush's own docs ship with the package), the hand-kept index, blocking hooks, `verified_at`, and the glossary as a kind.
+
+## Tasks
+
+Plan: `plans/core.md` (A). A task is one piece of work the person gives: `T042` (no `.` and no `-` in a task id). Runs, PRs, debts (`T042-D1`) and issues (`T042-I1`) link to it. `mush/tasks.py`.
+
+- **Where:** `[tasks] share = false` (default) keeps the files in `.mush/tasks/` (local). `share = true` keeps them in `memory/tasks/` (committed); they are not notes. `mush tasks share on|off` or the switch on the Tasks page moves the files once and writes the setting. An id is one more than the highest in either folder.
+- **A file:** `T042.md`, front matter `id`, `title`, `status` (`open`, `done`, `dropped`), `area`, `repos`, `from`, `runs`, `prs`, `debts`, `issues`, `related`, `created`, `closed`, then one paragraph: what was done and what was decided. Never chat or message text. `index.md` is generated.
+- **The task of a run:** `--task T042` on `plan`, `build`, `fix`, `do` and `review`; else the open task of a run on the same trail; else (with `[tasks] match`, default true) the open task whose title holds at least 60% of the new task's words; else a new task. The run's `task_id` names it, and the run says which task it got. System flows, hook runs and routines get no task. `mush tasks move <run> <task>` moves a run.
+- **PRs:** a pull request means the task is done. `mush pr` finds the task of the newest work run of the trail and the parts its runs left (`## Left for later`: `- <part> -- why: <reason> -- fix when: <condition>`, kept in the run as `left`). A part with no reason stops `mush pr` before the push ("later is easier" is not a reason; do it, or give one). The parts are shown before the push; when the PR opens, each becomes a debt of the task (`source: pr`, its reason in the body), `<repo>#<n>` is added, and the task is `done`.
+- **Commands:** `mush tasks [--all] [--json]`, `show <id>`, `new <title>`, `close <id> [summary]`, `drop <id>`, `open <id>`, `move <run> <id>`, `migrate [--dry-run]` (one task per trail, or per run with no trail, for runs that have none), `share on|off`.
+- **The task log** (`mush/tasklog.py`): `.mush/task-logs/<task>.jsonl` (local), one line per ended run, written at the end of the run, so the numbers stay after the run folder is cleaned: time (start to end, and in model calls), calls, tokens, per step (calls, seconds, tokens, models, skills from the run snapshot), per model, hooks, gate fails, proof fails, review findings, issues, debts, fixes, lessons, stuck, switches, and `person`: how many times the run asked the person and got an answer (each answer is also in the run, `person_asks`). `mush tasks log <id> [--json]`. `mush tasks migrate` writes the lines of the old runs.
+- **The Tasks page** (`mush ui`, menu Work): the list by status with a filter, one task with its runs (flow, status, calls, tokens), its summary, Close, Drop, Open again, Move a run, New task, Tasks from old runs, and the share switch.
+
+## Debts and issues
+
+Plan: `plans/core.md` (B, B2). `mush/debts.py`. Both are notes in the memory folder with an id from their task: a debt `memory/debts/T042-D1.md` (a gap we decided to fix later), an issue `memory/issues/T042-I1.md` (a problem found, not decided yet). Extra keys: `id`, `from_task`, `files` (globs), `fix_when` (a debt), `source` (an issue: agent, person, gate, review, bug after push, drift), and when closed `closed` (`fixed`, `dropped`, or for an issue `debt`, with the date), `fixed_by`, `debt`, `from_issue`. An open one is `status: active`; a closed one is `status: retired`. The note check wants the id to match the file name and `from_task`.
+
+- **From a reply:** a writer or the free agent ends its reply with `## Issue` (`- <problem> -- files: <glob>`), `## Debt` (`- <gap> -- fix when: <condition> -- files: <glob>`) and `## Fixes` (ids). An issue is saved on its own (it records a fact) and raises `memory.change`. A debt raises `memory.change` with the built-in `yes-on-memory`: the person says yes (`--yes` keeps it); with nobody to ask it stays in the run (`proposed_debts`). The ids in `## Fixes` are closed as fixed by the run's task when the run ends done.
+- **From `mush pr`:** a finding the person accepts as a known limit becomes a debt of the trail's task, with the reason.
+- **By hand:** `mush debt add <task> <text> [--fix-when X] [--files G] [--area A]`, `mush issue add <task> <text>`, `show`, `fixed <id> [task]`, `drop <id> [why]`, `mush issue debt <id> [--fix-when X]` (the person carries it as a debt), `--all`. `mush debt migrate [--dry-run]` moves the old debt notes (no id) to `T000-D<n>`; task `T000` holds them, and links to them are rewritten.
+- **To the work:** open debts and issues of a task's areas go into the role prompts (`notes.PROMPT_KINDS`).
+
+## Calibration
+
+Plan: `plans/core.md` (E). mush proposes changes to itself from its records, and changes nothing without the person's yes.
+
+- **Detectors** (`mush/detect.py`, code, no model) read the task logs and the memory: gate (the same first failing line in 2 or more runs), bug after push (a `fix` run that changes files of a task done in the last 14 days), asks (3 or more answers of the person in one task), drift (goals the goal judge says are not met; files outside the areas), model (3 or more failed calls of a step in 30 days), words (a word in 3 or more task titles that the dictionary, the memory, the repos and the areas do not know; a word an agent asked about), skills (the workspace's own skills: failed in 3 or more runs, or unused for 30 days), hooks (10 or more runs and never failed; 3 or more fails), debts (open for more than 30 days) and issues (waiting for more than 7 days). `mush calibrate findings`.
+- **At the end of each run**, the gate and bug-after-push detectors save an issue of the task (once each).
+- **The system flow `calibrate`** (script, the step of type `calibrate`, role `calibrate`, reply `PROPOSALS: <n>`, Approve): `mush calibrate` makes one proposal per new finding (`--script`: no model call; each finding is its own proposal). A proposal names the part, the change, the number it should improve, and when it can an exact edit: `word <word> | <meaning>`, `lesson <text>`, `toml <dotted.key> = <value>` or `replace <path>` with `<<<` old `===` new `>>>`.
+- **The person decides** in the UI (the Calibration page) or in chat (the chat agent runs `mush calibrate list`, shows each proposal, and runs `mush calibrate yes <id> [--means X]` or `no <id> [why]` only on the person's answer). A yes applies the edit; a `toml` edit that makes `mush.toml` invalid is refused and the file is put back; a `replace` must match exactly once; an edit of a file outside the workspace (a built-in part) is written to `.mush/calibration/upstream/<id>.md` for a mush pull request, never made. `mush calibrate undo <id>` puts the old value or text back.
+- **The effect:** each applied change keeps its number before; after 10 more tasks with an ended run mush computes it again and marks a change that made it worse. A number mush cannot compute (a word, the uses of a skill) is "not measured".
+- State is local, in `.mush/calibration/`: `pending.json`, `changes.jsonl`, `upstream/`, the reports.
+
+## The Home page
+
+Plan: `plans/core.md` (F). The first page of `mush ui` (`mush/ui/dashboard_api.py`): Needs you (runs that wait, lessons and debts proposed in runs, calibration proposals), Open tasks (runs, the person's answers, minutes, PRs, debts), Debts and issues (by age, with Fixed, Drop and Make it a debt), Health per week (tasks, the person's answers per task, first-try gate, proof fails, review findings per run, tokens per task), Calibration (the last changes and their effect) and How each part performs (skills, hooks and models from the task logs).
+
+## Company knowledge
+
+Plan: `plans/core.md` (step 8). The person's routines (Notion, GitHub, Slack) write company facts through `mush/company.py`: a note `memory/company/<name>.md` with `kind: company`, `summary`, `source` (a link or an id), `since` (YYYY-MM-DD), an optional `area`, and a body of at most `[notes] max_body_bytes`, in our own words, never the source text. A changed fact supersedes the old one. The memory search finds company facts like decisions.
 
 ## Task sources
 
@@ -506,6 +553,26 @@ How to do it and a guess at the cause stay out: both narrow the agent's search t
 - The chat brief has two more sections, `## Done when` and `## Proof`; the person approves them with the brief. When the brief has no "Done when", the warning comes before the approval.
 - In `mush ui`, the task of a step has a "Task template (5 parts)" button: the 5 fields write the 5-part text, and an empty "Done when" shows a warning. The run view shows the chat brief and a warning when the run task has no "Done when".
 - A job's "Done when" lines check the steps of one job. The template's "Done when" checks the whole task.
+
+### The context pack
+
+Plan: `plans/core.md` (D). `mush/context.py`. Besides the recall (rules, decisions, lessons within the budget), mush code gives each step two parts by its role:
+
+| Role group | Open debts and issues | Related tasks |
+|---|---|---|
+| plan (planner, propose, draft, investigate, assess, critique, sceptic) | yes | 3 |
+| write (write, test-first, free) | yes | 3 |
+| goals | yes | 0 |
+| review (check, review, the judges, security) | yes | 0 |
+| other | no | 0 |
+
+- **Open debts and issues** of a task: those of its areas and their parents, of the files it changes (a review gets the diff's files), and those whose summary and files share at least 2 words with the task; never the task's own. They are outside the budget. The recall leaves out debts and issues that have an id, so each is listed once.
+- **Related tasks:** the tasks whose title and summary share at least 2 words, and at least 25% of the smaller word set, with the task; words in more than 20% of the task titles do not count. Each with its status, PRs, debts and summary.
+- `[context] related` (default 3) and `[context.<role>]` `debts` (true or false) and `related` (a number) change the table.
+- **Before the work:** a run with a task says what mush knows: `Known before the start: 2 open debt(s), 0 open issue(s), 1 related task(s) (T012-D1, T020-D2)` (the run's `known`).
+- **The built-in hook `debts-on-done`** (on `agent.done`, on by default; `[hooks.debts-on-done] off = true` turns it off): the plan (`mush plan`: one more try, then the run fails), the writer's reply (as the gate output of that attempt) and the free agent's DONE (its first check) must name each open debt and issue of the pack by its id: fixed (in `## Fixes`), or left with a reason. The plan of the run and the judge's instructions count.
+- **Visible:** each pack (the sections of the prompt, without the role text) is saved as `context/<step>-<role>.md` in the run folder; the Tasks page shows "What each step knew" for each run.
+- Measured on a copy of hub B (16 runs, 13 tasks): the pack adds 9% to the tokens of the recall; its one old debt reaches the one task of its area.
 
 ### Context rules
 

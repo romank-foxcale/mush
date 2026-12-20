@@ -57,4 +57,8 @@ Then Markdown:
 - `## Outside the areas`: files outside the task's areas, or `None`.
 - `## Not done`: what is left and why, or `None`. Include each local test that could not run in the container.
 - `## Handoff`: for the reviewers who check your change in a fresh context: each assumption you made where the instructions left a point open, and each place you are not sure of or that is risky. One line each, with `path:line`, or `None`.
+- `## Issue`: a problem you found and did not fix (outside the task, or not sure it is a bug), one line each: `- <problem> -- files: <glob>`. Leave the section out when there is none.
+- `## Debt`: a gap you leave on purpose, to fix later, one line each: `- <gap> -- fix when: <condition> -- files: <glob>`. Leave it out when there is none.
+- `## Left for later`: a part of the task you leave on purpose, one line each: `- <part> -- why: <the real reason> -- fix when: <condition>`. A pull request means the task is done, so each line becomes a debt of the task; "later is easier" is not a reason. Leave the section out when you did the whole task.
+- `## Fixes`: the ids of the open debts and issues in your prompt (T042-D1, T042-I1) that this change fixes. Leave it out when there is none.
 - `## Lesson`: only on a retry that fixed what an earlier attempt broke: one general line that the team should know next time, in any task (no code, no names). Otherwise leave the section out.

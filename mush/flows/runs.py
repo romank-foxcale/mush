@@ -115,12 +115,14 @@ class Run:
     def id(self) -> str:
         return self.data["id"]
 
-    def save(self) -> None:
+    def save(self, touch: bool = True) -> None:
+        """touch=False keeps `updated` (a label added later, such as the task id, is not a change of the run)."""
         with self.lock:
-            self._save()
+            self._save(touch)
 
-    def _save(self) -> None:
-        self.data["updated"] = now()
+    def _save(self, touch: bool = True) -> None:
+        if touch or not self.data.get("updated"):
+            self.data["updated"] = now()
         tmp = self.folder / "state.json.tmp"
         tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
         for attempt in range(40):  # Windows refuses the replace while a reader (a scanner, `mush status`) has it open

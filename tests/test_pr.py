@@ -337,3 +337,33 @@ def test_the_guide_describes_the_question(space):
     assert "`mush pr [trail]`" in text and pr.QUESTION in text
     assert "Never set a PR ready for review and never request reviewers without the person's yes" in text
     assert pr.QUESTION in guide.skill(space.config)
+
+
+def test_a_pr_closes_the_task_and_the_parts_left_become_debts_with_their_reason(space):
+    """plans/core.md, B: a PR means the task is done; a part left with no reason stops the push."""
+    from mush import debts, tasks
+    from mush.flows import runs
+    trail(space)
+    folder = space.state / "runs" / "r1"
+    folder.mkdir(parents=True)
+    data = {"id": "r1", "flow": "do", "task": "Add the feature", "trail": "feat", "status": "done", "nodes": {}, "calls": [],
+            "left": [{"summary": "Excel export", "why": "", "fix_when": "", "files": []}]}
+    runs.Run(folder, data).save()
+    task, _ = tasks.link_run(space, data)
+    run = runs.load(space, "r1")
+    run.data["task_id"] = task.id
+    run.save()
+    gh = FakeGh(trails.path(space, "feat", "app"))
+    with pytest.raises(ws.WorkspaceError, match="left with no reason"):
+        pr.open_pr(runtime(space, Agents()), pr.Options("feat", yes=True), tools_for(gh))
+    run.data["left"][0]["why"] = "the customer has not chosen the Excel format yet"
+    run.data["left"][0]["fix_when"] = "the customer chooses the format"
+    run.save()
+    said = []
+    assert pr.open_pr(runtime(space, Agents(), said=said), pr.Options("feat", yes=True), tools_for(gh)) == "open"
+    task = tasks.get(space, task.id)
+    assert task.status == "done" and task.get("debts") == [f"{task.id}-D1"] and task.get("prs")
+    debt = debts.load(space, f"{task.id}-D1")
+    assert debt.get("summary") == "Excel export" and "has not chosen" in debt.body
+    assert debt.get("fix_when") == "the customer chooses the format"
+    assert any("is done with PR" in line for line in said)

@@ -32,6 +32,16 @@ VERBS = {
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "goals": ("the test goals of a run and their last check; `set <run> <goals.toml>` changes them (a new version)", "proof"),
+    "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `new <title>`, `close <id> [summary]`, `drop <id>`, "
+              "`open <id>`, `move <run> <id>`, `migrate` (tasks from old runs), `share on|off`, `--all`, `--json`",
+              "core"),
+    "calibrate": ("make mush better from its records: find problems (no model), propose one change each (one model "
+                  "call; --script: none), then `list`, `yes <id> [--means X]`, `no <id> [why]`, `undo <id>`, "
+                  "`findings`; nothing changes without your yes", "core"),
+    "debt": ("debts: gaps we decided to fix later (T042-D1). `add <task> <text> [--fix-when X] [--files G]`, "
+             "`show <id>`, `fixed <id> [task]`, `drop <id> [why]`, `migrate` (old debt notes to T000-D<n>), `--all`", "core"),
+    "issue": ("issues: problems found, not decided yet (T042-I1). `add <task> <text> [--files G]`, `show <id>`, "
+              "`debt <id> [--fix-when X]` (carry it as a debt), `fixed <id> [task]`, `drop <id> [why]`, `--all`", "core"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
@@ -92,6 +102,23 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--stop-runs", action="store_true",
                              help="stop the runs that are waiting, running or blocked, and lift their push blocks")
             sub.add_argument("--yes", action="store_true", help="write without asking")
+        if verb == "calibrate":
+            sub.add_argument("--script", action="store_true", help="no model call: each finding is its own proposal")
+            sub.add_argument("--means", default="", help="yes to a word: its meaning")
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
+        if verb in ("debt", "issue"):
+            sub.add_argument("--all", action="store_true", help="also the closed ones")
+            sub.add_argument("--files", action="append", default=[], metavar="GLOB", help="add: a file or glob it is about")
+            sub.add_argument("--area", help="add: its area (default: the task's)")
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                             help="migrate: list what would move; write nothing")
+            if verb == "debt" or verb == "issue":
+                sub.add_argument("--fix-when", default="", help="add (debt) or debt (issue): the condition to fix it")
+        if verb == "tasks":
+            sub.add_argument("--all", action="store_true", help="also the tasks that are done or dropped")
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                             help="migrate: list the tasks it would make; write nothing")
         if verb == "note":
             sub.add_argument("--yes", action="store_true", help="write the draft without asking")
         if verb == "skills":
@@ -129,6 +156,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--agent", dest="old_agent", help=argparse.SUPPRESS)  # renamed: says so
             sub.add_argument("--resume", metavar="RUN", help="continue a run that stopped or waits")
             sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
+            sub.add_argument("--task", metavar="ID", help="the task of this run (T042); default: the task of the same "
+                                                          "trail, a task with the same title, or a new one")
             sub.add_argument("--yes", action="store_true", help="approve the plan without asking")
             sub.add_argument("--chat", metavar="FILE", help="the chat that led to this run ('-' reads stdin); kept in "
                                                            "the run folder, read by nodes with memory = [\"chat\"]")
@@ -265,7 +294,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
                          yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
                          group=getattr(args, "group", None), from_node=args.from_node,
                          answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)),
-                         goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None)
+                         goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None,
+                         task=getattr(args, "task", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -300,7 +330,8 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print("--agent is now --model (a model is a provider and a model name; an agent is a job)", file=sys.stderr)
         return 2
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
-                         yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new)
+                         yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new,
+                         task=getattr(args, "task", None))
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)
@@ -644,6 +675,158 @@ def goals_command(config: cfg.Config, args: argparse.Namespace) -> int:
         for r in last["results"]:
             print(f"  {r['status']:<8} {r['id']}: {r['text']}")
     return 0
+
+
+def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import tasks
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    action, rest = (args.args[0], args.args[1:]) if args.args else ("list", [])
+    try:
+        if action == "list" and not rest:
+            found = tasks.load_all(space)
+            print(tasks.as_json([t for t in found if args.all or t.status == "open"]) if args.json
+                  else "\n".join(tasks.lines(found, args.all)))
+            return 0
+        if action == "show" and len(rest) == 1:
+            task = tasks.get(space, rest[0])
+            print(tasks.as_json([task]) if args.json else "\n".join(tasks.show(task)))
+            return 0
+        if action == "new" and rest:
+            task = tasks.new(space, " ".join(rest), "chat")
+            print(f"{task.id}: {task.title}")
+            return 0
+        if action in ("close", "drop", "open") and rest:
+            status = {"close": "done", "drop": "dropped", "open": "open"}[action]
+            task = tasks.set_status(space, rest[0], status, " ".join(rest[1:]) or None)
+            print(f"{task.id}: {task.status}")
+            return 0
+        if action == "log" and len(rest) == 1:
+            from mush import tasklog
+            tasks.get(space, rest[0])
+            print(json.dumps(tasklog.read(space, rest[0]), indent=2) if args.json
+                  else "\n".join(tasklog.lines_for(space, rest[0])))
+            return 0
+        if action == "move" and len(rest) == 2:
+            task = tasks.move_run(space, rest[0], rest[1])
+            print(f"run {rest[0]} is now in {task.id}")
+            return 0
+        if action == "migrate" and not rest:
+            dry = getattr(args, "dry_run", False)
+            made = tasks.migrate(space, dry)
+            for task_id, title, ids in made:
+                print(f"{task_id}  {title[:70]}  ({len(ids)} run(s))")
+            print(f"{'would make' if dry else 'made'} {len(made)} task(s) in {tasks.folder(space)}")
+            if not dry:
+                from mush import tasklog
+                print(f"wrote the task log lines of {tasklog.rebuild(space)} ended run(s)")
+            return 0
+        if action == "share" and len(rest) == 1 and rest[0] in ("on", "off"):
+            moved, where = tasks.set_share(space, rest[0] == "on")
+            print(f"[tasks] share = {'true' if rest[0] == 'on' else 'false'}; moved {moved} task file(s) to {where}")
+            return 0
+    except (tasks.TaskError, KeyError) as error:
+        print(str(error).strip("'\""), file=sys.stderr)
+        return 1
+    print("usage: mush tasks [show <id> | log <id> | new <title> | close <id> [summary] | drop <id> | open <id> | "
+          "move <run> <id> | migrate | share on|off] [--all] [--json]", file=sys.stderr)
+    return 1
+
+
+def calibrate_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import calibrate, detect
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    action, rest = (args.args[0], args.args[1:]) if args.args else ("run", [])
+    try:
+        if action == "run" and not rest:
+            call = None if args.script else calibrate.real_call(space)
+            if call is None and not args.script:
+                print("no model for the calibrate step; proposals come from the findings only", file=sys.stderr)
+            new, report = calibrate.run(space, call)
+            print(f"{len(new)} new proposal(s); report {report}")
+            print("\n".join(calibrate.lines(space)))
+            return 0
+        if action == "list" and not rest:
+            print(json.dumps(calibrate.state(space), indent=2, ensure_ascii=False) if args.json
+                  else "\n".join(calibrate.lines(space)))
+            return 0
+        if action == "findings" and not rest:
+            found = detect.findings(space)
+            print(detect.as_json(found) if args.json else "\n".join(detect.lines(found)))
+            return 0
+        if action in ("yes", "no") and rest:
+            record = calibrate.decide(space, rest[0], action == "yes", " ".join(rest[1:]), args.means)
+            where = {"applied": "applied", "upstream": "written for a mush PR: " + str((record.get("undo") or {}).get("path")),
+                     "noted": "noted (no edit: do it by hand)", "rejected": "rejected"}[record["status"]]
+            print(f"[{record['id']}] {where}" + (f"; number before: {record.get('before')}" if record.get("before") is not None else ""))
+            return 0
+        if action == "undo" and len(rest) == 1:
+            calibrate.undo(space, rest[0])
+            print(f"[{rest[0]}] undone")
+            return 0
+    except calibrate.CalibrationError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print("usage: mush calibrate [--script] | list | findings | yes <id> [--means X] | no <id> [why] | undo <id>",
+          file=sys.stderr)
+    return 1
+
+
+def debts_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import debts, notes, tasks
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    kind = args.verb
+    action, rest = (args.args[0], args.args[1:]) if args.args else ("list", [])
+    try:
+        if action == "list" and not rest:
+            print("\n".join(debts.lines(debts.all_items(space, kind, open_only=not args.all))))
+            return 0
+        if action == "add" and len(rest) >= 2:
+            item = debts.Item(" ".join(rest[1:]), args.files, args.fix_when if kind == "debt" else "")
+            item_id = debts.add(space, kind, item, rest[0], "person", args.area or "",
+                                f"Added by the person. Fix when: {args.fix_when}" if args.fix_when else "Added by the person.")
+            print(f"{item_id}: {item.summary}; commit {notes.folder_name(space.root)}/")
+            return 0
+        if action == "show" and len(rest) == 1:
+            note = debts.load(space, rest[0])
+            print((space.root / note.path).read_text(encoding="utf-8").rstrip())
+            return 0
+        if action in ("fixed", "drop") and rest:
+            how = "fixed" if action == "fixed" else "dropped"
+            by = rest[1] if how == "fixed" and len(rest) > 1 and tasks.is_id(rest[1]) else ""
+            reason = " ".join(rest[2:] if by else rest[1:])
+            debts.close(space, rest[0], how, by, reason)
+            print(f"{rest[0]}: {how}" + (f" by {by}" if by else ""))
+            return 0
+        if kind == "issue" and action == "debt" and len(rest) >= 1:
+            new = debts.to_debt(space, rest[0], args.fix_when, " ".join(rest[1:]))
+            print(f"{rest[0]} is now the debt {new}")
+            return 0
+        if kind == "debt" and action == "migrate" and not rest:
+            dry = getattr(args, "dry_run", False)
+            moved = debts.migrate(space, dry)
+            for old, new in moved:
+                print(f"{old} -> {new}")
+            print(f"{'would move' if dry else 'moved'} {len(moved)} debt note(s)")
+            return 0
+    except (debts.DebtError, tasks.TaskError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    extra = " | debt <id> [why] [--fix-when X]" if kind == "issue" else " | migrate"
+    print(f"usage: mush {kind} [add <task> <text> | show <id> | fixed <id> [task] | drop <id> [why]{extra}] [--all]",
+          file=sys.stderr)
+    return 1
 
 
 def napkin_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -1109,6 +1292,12 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return status_command(config, args)
     if args.verb == "napkin":
         return napkin_command(config, args)
+    if args.verb == "tasks":
+        return tasks_command(config, args)
+    if args.verb in ("debt", "issue"):
+        return debts_command(config, args)
+    if args.verb == "calibrate":
+        return calibrate_command(config, args)
     if args.verb == "goals":
         return goals_command(config, args)
     if args.verb == "skills":

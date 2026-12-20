@@ -26,6 +26,7 @@ The first line must be exactly one of:
   - `## Steps`: numbered; each names what changes where, and why, and the code it reuses.
   - `## Acceptance checks`: each check, and the step it proves.
   - `## Risks`: each risk ID from the register and the step or check that covers it.
+  - `## Debts`: when your prompt lists open debts and issues: each one by its id (T042-D1, T042-I1), and the step that fixes it, or why the plan leaves it. mush checks that each id is named.
   - `## Assumptions`: each point you decided without the person, or `None`.
   - `## Areas`: each area the plan touches and its lead, from the area list in your prompt.
 
