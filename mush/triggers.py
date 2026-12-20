@@ -37,8 +37,10 @@ EVENTS: dict[str, str] = {
     "proof.fail": "a result does not meet its fixed test goals",
 }
 MATCH_KEYS = ("flow", "area", "files", "model", "try")
-BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done")  # the checks on agent.done that can be turned off
+BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done", "intake")  # the checks on agent.done that can be turned off
 BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); only `off` can be set
+    "intake": ("task.start", "in its first turn the agent decides if the task is clear: at most 3 questions, each "
+                             "with a recommended answer; a task with no \"Done when\" gets one, and the review checks it"),
     "debts-on-done": ("agent.done", "the plan and the final reply must name each open debt and issue of the task "
                                     "(fixed, or left with a reason); one not named goes back to the agent"),
     "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),

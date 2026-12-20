@@ -27,7 +27,7 @@ def test_built_in_hooks_turn_off_and_on_and_two_never_turn_off(live):
     call, path = live
     status, state = call("GET", "/api/state")
     names = [b["name"] for b in state["events"]["builtin"]]
-    assert names == ["debts-on-done", "gate-on-done", "proof-on-done", "review-on-done", "yes-on-push", "yes-on-memory"]
+    assert names == ["intake", "debts-on-done", "gate-on-done", "proof-on-done", "review-on-done", "yes-on-push", "yes-on-memory"]
     status, body = call("POST", "/api/hooks", {"base": state["base"], "name": "review-on-done", "spec": {"off": True}})
     assert status == 200 and body["ok"], body
     assert saved(path)["hooks"]["review-on-done"] == {"off": True}

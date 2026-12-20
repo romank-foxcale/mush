@@ -64,7 +64,15 @@ SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": 
 TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
          "test-first": "TEST FIRST"}
 RESUMABLE = ("waiting", "running", "blocked")
-NO_PROGRESS = 3  # free mode: turns with no change in the trail before the agent counts as stuck  # running: the process ended without a status
+NO_PROGRESS = 3  # free mode: turns with no change in the trail before the agent counts as stuck
+PING_PONG = 6    # free mode: turns that only switch the trail between two states (A, B, A, B, ...) count as stuck
+ASK_MAX = 3      # intake: the most questions in one ASK; more go back to the agent, not to the person
+INTAKE = ("Before you change code, decide if the task is clear. If an answer you cannot find in the repo or the "
+          "memory would change what you build, end this turn with `ASK:` and at most 3 numbered questions, each with "
+          "your recommended answer. Do not ask what the code can tell you. If the task is large and unclear (several "
+          "areas, a design decision), say so in the ASK and recommend `mush plan`.")
+NO_DONE_WHEN = ("The task has no \"Done when\". In your first reply, add a section `## Done when` with one check that "
+                "can pass or fail (a test, a command, an observable result). mush gives it to the reviewer.")  # running: the process ended without a status
 TAIL = 6000
 
 
@@ -243,6 +251,32 @@ def counted(run: runs.Run, kind: str, fn: Callable | None) -> Callable | None:
                                                            "time": runs.now()})
         return answer
     return wrapped
+
+
+def ask_text(head: str, text: str) -> str:
+    """The question of an `ASK:` reply: the header line and the lines under it, up to the first `## ` section. A
+    question often ends with "I need:" and a list; the person must see the list too."""
+    first = head.split(":", 1)[1].strip() if ":" in head else ""
+    lines = text.splitlines()
+    rest = []
+    for line in lines[1:]:
+        if line.startswith("## "):
+            break
+        rest.append(line)
+    return "\n".join([first, *rest]).strip()
+
+
+def question_count(question: str) -> int:
+    """How many questions an ASK holds: the larger of the question marks and the list items."""
+    items = len(re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", question))
+    marks = question.count("?") + question.count("\uff1f")
+    return max(items, marks, 1)
+
+
+def ping_pong(states: list[str], turns: int = PING_PONG) -> bool:
+    """The last `turns` trail states switch between exactly two (A, B, A, B, ...)."""
+    last = states[-turns:]
+    return len(last) == turns and len(set(last)) == 2 and all(last[k] == last[k % 2] for k in range(turns))
 
 
 class Flow:
@@ -1326,6 +1360,11 @@ class Flow:
             state["goal_tries"] = 0
         if state["goals"] == "on" and message is None:
             message = goal_files.FIRST_TURN
+        if not state["turns"] and "intake" not in triggers.turned_off(self.config.data) and not state.get("intake"):
+            state["intake"] = "on"   # the built-in intake on task.start: the first turn decides if the task is clear
+            from mush.flows import tasktemplate
+            lines = [INTAKE, *([NO_DONE_WHEN] if tasktemplate.no_done_when(self.data["task"]) and not self.data.get("goals") else [])]
+            message = "\n\n".join([*lines, *([message] if message else [])])
         if state.get("ask"):   # resumed after an ASK that nobody answered: ask again
             answer = self.free_answer(i) or (self.rt.ask(state["ask"]) if self.rt.ask else None)
             if answer is None:
@@ -1358,6 +1397,11 @@ class Flow:
             state["turns"].append({"n": n, "model": writer, "head": head or ("failed" if not reply.ok else "no header"),
                                    "files": scan.files(own)})
             state["idle"] = 0 if own.strip() or word == "ASK" else state["idle"] + 1
+            state.setdefault("states", []).append(hashlib.sha256(agents.diff(self.folder).encode("utf-8")).hexdigest()[:12])
+            if reply.ok and not self.data.get("done_when") and (done_when := prompts.section(reply.text, "Done when")):
+                self.data["done_when"] = done_when.strip()
+                self.data["task"] = f"{self.data['task']}\n\nDone when (written by the agent at intake): {done_when.strip()}"
+                self.event("intake", f"Done when: {done_when.strip()[:300]}")
             self.run.save()
             if hits := scan.secrets(agents.diff(self.folder)):
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
@@ -1390,8 +1434,12 @@ class Flow:
                     message = (f"mush ran its checks after your {word}. The {key} check failed "
                               f"({state['fails'][key]} of {limit}):\n\n{failed.get('output', '')}\n\n"
                               "Fix the cause, then end the turn with DONE again.")
+            elif word == "ASK" and question_count(ask_text(head, reply.text)) > ASK_MAX:
+                message = (f"Ask the person at most {ASK_MAX} questions at once, each with your recommended answer. "
+                           "Find the rest in the repo and the memory, or decide it and say what you assumed. Then "
+                           "end the turn with ASK again, or go on with the task.")
             elif word == "ASK":
-                question = head.split(":", 1)[1].strip()
+                question = ask_text(head, reply.text)
                 answer = self.free_answer(i) or (self.rt.ask(question) if self.rt.ask else None)
                 if answer is None:
                     state["ask"] = question
@@ -1405,6 +1453,9 @@ class Flow:
                           "ASK: <question>, STUCK: <why>. Go on with the task, then end the turn that way.")
             if not stuck and state["idle"] >= NO_PROGRESS:
                 stuck = f"no change in the trail for {state['idle']} turns"
+            if not stuck and ping_pong(state["states"]):
+                stuck = f"the trail switched between the same two states for {PING_PONG} turns"
+                state["states"] = []
             if stuck:
                 writer, handoff = self.stuck_ladder(label, state, writer, stuck)
                 message = None

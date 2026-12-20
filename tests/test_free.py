@@ -225,3 +225,67 @@ def test_an_open_debt_reaches_the_agent_and_must_be_answered(tmp_path):
     run = engine.start(runtime(off, Agents(free=free(("feature.txt", "done", DONE)), check=LGTM), gate=gate_on(feature_done)),
                        "do", "write done into the feature file", Options(yes=True))
     assert run.data["status"] == "done" and len([c for c in run.data["calls"] if c.get("role") == "free"]) == 1
+
+
+# --- intake and the stuck detector (plans/flows.md step 2) ---------------------------------------------------------
+
+def test_intake_asks_the_first_turn_to_check_the_task_and_to_write_a_done_when(tmp_path):
+    space = make(tmp_path)
+    reply = DONE.replace("## Changes", "## Done when\n\n- feature.txt holds done\n\n## Changes")
+    agents = Agents(free=free(("feature.txt", "done", reply)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
+    assert engine.INTAKE in first and engine.NO_DONE_WHEN in first
+    assert run.data["done_when"] == "- feature.txt holds done"
+    assert "Done when (written by the agent at intake): - feature.txt holds done" in run.data["task"]
+
+
+def test_intake_can_be_turned_off_and_a_task_with_done_when_gets_no_request(tmp_path):
+    space = make(tmp_path, '[triggers]\noff = ["intake"]\n')
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                 Options(yes=True))
+    assert engine.INTAKE not in [r.prompt for role, _, r in agents.calls if role == "free"][0]
+
+    on = make(tmp_path / "on")
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    engine.start(runtime(on, agents, gate=gate_on(feature_done)), "do",
+                 "write done into feature.txt\n\nDone when: feature.txt holds done", Options(yes=True))
+    first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
+    assert engine.INTAKE in first and engine.NO_DONE_WHEN not in first
+
+
+def test_the_person_gets_the_whole_question_and_more_than_three_go_back(tmp_path):
+    space = make(tmp_path)
+    many = "ASK: I need:\n1. the index?\n2. the fields?\n3. the dates?\n4. the owner?\n\n## Changes\n\n- None\n"
+    two = "ASK: I need:\n1. the index? (recommended: docs)\n2. the fields? (recommended: body)\n\n## Changes\n\n- None\n"
+    asked = []
+    agents = Agents(free=free((None, None, many), (None, None, two), ("feature.txt", "done", DONE)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done), replies=["docs and body"], asked=asked),
+                       "do", "write done into feature.txt", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert asked == ["I need:\n1. the index? (recommended: docs)\n2. the fields? (recommended: body)"]
+    prompts_ = [r.prompt for role, _, r in agents.calls if role == "free"]
+    assert "at most 3 questions" in prompts_[1] and "docs and body" in prompts_[2]
+
+
+def test_question_count_and_ping_pong():
+    assert engine.question_count("which index?") == 1
+    assert engine.question_count("I need:\n- the collections\n- the fields\n- the dates\n- the owner") == 4
+    assert engine.ping_pong(["a", "b", "a", "b", "a", "b"])
+    assert not engine.ping_pong(["a", "b", "a", "b", "a"])
+    assert not engine.ping_pong(["a", "b", "c", "b", "a", "b"])
+    assert not engine.ping_pong(["a"] * 6)
+
+
+def test_a_trail_that_switches_between_two_states_climbs_the_ladder(tmp_path):
+    space = make(tmp_path)
+    flip = lambda n: ("feature.txt", "a" if n % 2 else "b", DONE)
+    agents = Agents(free=lambda agent, request, n: free(flip(n))(agent, request, 1), check=LGTM)
+    gate = gate_on(lambda folder: (False, "never"))
+    run = engine.start(runtime(space, agents, gate=gate), "do", "write done into feature.txt",
+                       Options(yes=True, council=False))
+    stuck = [e for t in run.data["triggers"] if t["event"] == "agent.stuck" for e in [t]]
+    assert stuck, run.data["reason"]
