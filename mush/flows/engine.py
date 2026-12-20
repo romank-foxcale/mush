@@ -2108,6 +2108,8 @@ class Flow:
             other = self.other_family()   # the second opinion comes from the other family; mush picks it
             if other:
                 pairs[1] = (other, pairs[1][1])
+                if pairs[0][0] == other:   # two jobs, two agents: the task job goes to another reviewer
+                    pairs[0] = (next((a for a in who if a != other), other), pairs[0][1])
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
             (agent, self.build("check", [*prefix, *self.job_sections(job),
