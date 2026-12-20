@@ -175,6 +175,19 @@ def test_hub_evidence_points_into_the_repo_clone(tmp_path: Path):
     assert notes.validate(w, notes.load(w)) == ["notes/b.md: evidence 'backend/db/GONE.md' does not exist"]
 
 
+def test_record_references_in_evidence_are_not_files(tmp_path: Path):
+    """An issue that mush writes during a run names the run (`run:<id>`); the notes check must not fail on it, or the
+    gate fails on mush's own note and the agent cannot fix it."""
+    remote = make_remote(tmp_path / "remotes" / "backend.git", {"db/README.md": "x\n"})
+    (tmp_path / "hub").mkdir()
+    ws.init(tmp_path / "hub", [str(remote)])
+    w = ws.load(tmp_path / "hub")
+    (w.root / "notes").mkdir()
+    (w.root / "notes" / "a.md").write_text(note(evidence="[run:20261220-201940-do-88b0, task:T001, pr:api#3]"),
+                                           encoding="utf-8")
+    assert notes.validate(w, notes.load(w)) == []
+
+
 def summaries(rules) -> list[str]:
     return [str(n.get("summary")).split(":")[0] for n in rules]
 

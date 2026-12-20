@@ -149,10 +149,15 @@ def link(notes: list[Note]) -> list[Note]:
     return notes
 
 
+# a reference to a mush record (`run:<id>`, `task:T042`, `pr:<repo>#<n>`, `trail:<name>`), not a file: runs and
+# tasks move to the archive, so it is not checked as a path
+REF = re.compile(r"(run|task|pr|trail):\S")
+
+
 def evidence_path(workspace: Workspace, item: str) -> Path | None:
     """A workspace-relative path; in a hub `<repo>/<path>` points into that repo's clone. None for a URL. A run's
     `state.json` that was packed is its `state.json.xz`."""
-    if URL.match(item):
+    if URL.match(item) or REF.match(item):
         return None
     head, _, rest = item.replace("\\", "/").partition("/")
     repos = workspace.repos()
