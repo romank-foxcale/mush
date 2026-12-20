@@ -310,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and parts in (["api", "gate-suggest"], ["api", "gate-files"]):
                 fn = gate_suggest if parts[1] == "gate-suggest" else gate_files
                 return self.reply(*fn(path, query.get("repo", [""])[0]))
-            if parts[:2] == ["api", "mushers"] and len(parts) <= 3 or parts == ["api", "workspace"]:
+            if parts[:2] == ["api", "mushers"] and len(parts) <= 3 or parts in (["api", "workspace"], ["api", "workspace", "risk"]):
                 payload = self.body(method)
                 if payload is None:
                     return
@@ -320,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
                     payload["force"] = True
                 if parts == ["api", "workspace"] and method == "PUT":
                     return self.reply(*apply_musher(path, payload, dry, "workspace"))
+                if parts == ["api", "workspace", "risk"] and method == "PUT":
+                    return self.reply(*apply_musher(path, payload, dry, "risk"))
                 if parts == ["api", "mushers"] and method == "POST":
                     return self.reply(*apply_musher(path, payload, dry))
                 if len(parts) == 3 and method in ("PUT", "DELETE"):

@@ -107,6 +107,8 @@ def state(path: Path) -> dict[str, Any]:
     out['task_template'] = [list(f) for f in tasktemplate.FIELDS]   # S10: the 5 parts of a task, with their hints
     from mush.flows.system import SYSTEM
     out['system_types'] = list(SYSTEM)   # note, triage, digest, learn, skill-check: only in their own flows
+    out['system_flows'] = list(SYSTEM)   # the flows mush runs itself: not in the Work group of the Flows tab
+    out['limits'] = limits()             # the read-only limits of the built-in checks (the Checks group)
     # an old agent's role -> [node type, judges]: Detach turns the agent's contract into the node's type
     out['role_types'] = {**{r: [t, None] for t, r in prompts.TYPES.items() if r},
                          'check': ['review', None], 'review': ['review', None],
@@ -229,9 +231,10 @@ def apply_repo(path: Path, op: str, name: str | None, payload: dict[str, Any], d
 
 @write_result
 def apply_musher(path: Path, payload: dict[str, Any], dry: bool, op: str = "add", name: str | None = None) -> tuple[int, dict[str, Any]]:
-    """Add, edit (or rename) or delete one musher line of `[mushers]`; op `workspace` sets `[workspace] lead`."""
+    """Add, edit (or rename) or delete one musher line of `[mushers]`; op `workspace` sets `[workspace] lead`; op
+    `risk` sets the `risky` globs of the areas and `[review] second` (the Team tab)."""
     from mush.tomledit import LOCK, _err, changed_lines, digest, file_diff, read_file, save
-    from mush.ui.repos import musher_change, musher_run, mushers_text, workspace_change
+    from mush.ui.repos import musher_change, musher_run, mushers_text, risk_change, workspace_change
     with LOCK:
         raw, bom, text = read_file(path)
         from mush.tomledit import require_base
@@ -243,6 +246,8 @@ def apply_musher(path: Path, payload: dict[str, Any], dry: bool, op: str = "add"
             result = musher_run(text, payload, path.parent)
         elif op == "workspace":
             result = workspace_change(text, payload, path.parent)
+        elif op == "risk":
+            result = risk_change(text, payload, path.parent)
         else:
             result = musher_change(text, op, name or "", payload, path.parent)
         body: dict[str, Any] = {"ok": result.ok, "errors": result.errors, "dry": dry}
@@ -307,6 +312,19 @@ def gate_where(data: dict) -> list[dict]:
             found = []
         out += [{"repo": repo, "target": t.name, "env": t.env, "where": "docker" if t.env == "docker" else "host"} for t in found]
     return out
+
+
+def limits() -> dict:
+    """The limits of the built-in checks, for the Checks group of the Flows tab: the repair ladder (`loop` tries on
+    the same model, `loop` on a stronger one, one premise check, then the person) and the stuck limits."""
+    import tomllib
+    from mush.flows.engine import ASK_MAX, BUILTIN, NO_PROGRESS, PING_PONG
+    try:
+        nodes = tomllib.loads((BUILTIN / "do.toml").read_text(encoding="utf-8")).get("nodes", [])
+        loop = next(n["loop"] for n in nodes if isinstance(n, dict) and isinstance(n.get("loop"), int))
+    except (OSError, tomllib.TOMLDecodeError, StopIteration):
+        loop = 2
+    return {"loop": loop, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX}
 
 
 def _events() -> dict:
