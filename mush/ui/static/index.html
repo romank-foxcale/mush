@@ -949,6 +949,7 @@
           <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
           <div id="act-map"></div>
           <div class="hint" id="act-skips"></div>
+          <details class="act-usage" id="act-goals-box" open><summary>Test goals <span class="hint" id="act-goals-sum"></span></summary><div id="act-goals"></div></details>
           <details class="act-usage" id="act-trig-box"><summary>Events and triggers <span class="hint" id="act-trig-sum"></span></summary><div id="act-trig"></div></details>
           <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
         </details>
@@ -4990,7 +4991,7 @@ let hseq = 0, htimer = null, hlastOk = false, hsnap = "";
 const EVENT_TEXT = {"task.start": "a task starts", "agent.done": "the agent says DONE", "gate.fail": "the gate fails",
   "gate.pass": "the gate passes", "before.push": "a push or a PR is about to go out", "memory.change": "a fact, a lesson or a word is proposed",
   "run.wait": "a run waits for you", "run.end": "a run ends", "agent.stuck": "the agent is stuck",
-  "routine.manual": "you start it", "routine.timer": "a timer starts it"};
+  "routine.manual": "you start it", "routine.timer": "a timer starts it", "proof.fail": "a result does not meet its test goals"};
 const ROUTINE = ["routine.manual", "routine.timer"];
 const isRoutine = (spec) => (spec.on || []).some((e) => ROUTINE.includes(e));
 const many = (v) => (Array.isArray(v) ? v.join(" or ") : String(v));
@@ -5440,8 +5441,6 @@ function renderPalette() {
   const blank = item("Step", {kind: "agent", name: "agent"});
   blank.querySelector("small").textContent = "Blank: set it up on the node";
   group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
-  // The agents of [agents.*]: dragging one makes a step that uses it.
-  group("Agents", (S.agents || []).map((a) => { const d = item(a.name, {kind: "agent", name: a.name}); d.querySelector("small").textContent = "A step that uses this agent"; return d; }));
   // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
@@ -7603,6 +7602,42 @@ function renderMap() {
 
 const kTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n));
 const secs = (n) => (n == null ? "" : n >= 60 ? Math.floor(n / 60) + "m " + Math.round(n % 60) + "s" : Math.round(n) + "s");
+// The fixed test goals of the run (plans/proof.md): each goal and its last result; the person can change them.
+const GOAL_MARK = {passed: ["✓", "st-ok"], failed: ["✗", "st-bad"], pending: ["…", "hint"]};
+function renderGoals() {
+  const g = ACT.run && ACT.run.goals, box = $("#act-goals");
+  $("#act-goals-box").classList.toggle("hidden", !g);
+  if (!g) { box.replaceChildren(); return; }
+  const last = (g.checks || []).slice(-1)[0], byId = Object.fromEntries(((last && last.results) || []).map((r) => [r.id, r]));
+  const met = last ? last.results.filter((r) => r.status === "passed").length : 0;
+  $("#act-goals-sum").textContent = "version " + g.version + (last ? " · " + met + " of " + last.results.length + " met" + (last.ok ? "" : " · not met") : " · not checked yet");
+  const goals = [];
+  for (const m of g.text.matchAll(/\[\[goal\]\]([\s\S]*?)(?=\[\[goal\]\]|$)/g)) {
+    const get = (k) => ((m[1].match(new RegExp("^" + k + "\\s*=\\s*\"(.*)\"", "m")) || [])[1] || "");
+    goals.push({id: get("id"), text: get("text"), check: get("check"), run: get("run")});
+  }
+  const rows = goals.map((x) => {
+    const r = byId[x.id], [mark, cls] = r ? GOAL_MARK[r.status] || ["?", "hint"] : ["○", "hint"];
+    const out = r && r.output ? el("details", {}, el("summary", {class: "hint", text: "output"}), el("pre", {text: r.output})) : "";
+    return el("div", {style: "margin:4px 0"}, el("span", {class: cls, text: mark + " "}), el("b", {class: "mono", text: x.id}), " " + x.text,
+      el("span", {class: "hint", text: "  (" + x.check + (x.run ? ": " + x.run : "") + ")"}), out);
+  });
+  const edit = el("button", {class: "small", text: "Change the goals", onclick: () => {
+    const area = el("textarea", {spellcheck: "false", style: "width:100%;min-height:220px;font-family:monospace;font-size:12px"});
+    area.value = g.text;
+    const err = el("div", {class: "err"});
+    const save = el("button", {class: "small primary", text: "Save as version " + (g.version + 1), onclick: async () => {
+      const res = await api("PUT", "/api/runs/" + encodeURIComponent(ACT.run.id) + "/goals", {text: area.value});
+      if (!res.ok) { err.textContent = (res.errors || []).map(message).join(" "); return; }
+      ACT.run.goals = res.goals; renderGoals(); banner("ok", "Saved the test goals as version " + res.goals.version + ". The next check and the agent's next turn use them.");
+    }});
+    box.replaceChildren(area, err, el("div", {class: "row", style: "margin-top:6px"}, save, " ", el("button", {class: "small", text: "Cancel", onclick: renderGoals})));
+  }});
+  box.replaceChildren(...rows,
+    g.fixed.length ? el("div", {class: "hint", style: "margin-top:4px", text: "Fixed test files (the agent cannot change them): " + g.fixed.join(", ")}) : "",
+    el("div", {class: "hint", text: (g.versions || []).map((v) => "v" + v.version + " by " + v.by + " " + hhmm(v.time)).join(" · ")}),
+    ACT.run.status === "done" ? "" : el("div", {style: "margin-top:6px"}, edit));
+}
 function renderTriggers() {   // the events of the run, and each trigger: ran or not, and why (mush.triggers)
   const list = (ACT.run && ACT.run.triggers) || [];
   const ran = list.flatMap((e) => e.triggers || []).filter((t) => t.status !== "skipped");
@@ -7615,6 +7650,7 @@ function renderTriggers() {   // the events of the run, and each trigger: ran or
 }
 function renderUsage(flow) {
   renderTriggers();
+  renderGoals();
   const u = ACT.usage;
   if (!u) return;
   const t = u.total;

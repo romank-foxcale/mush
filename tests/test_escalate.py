@@ -65,7 +65,7 @@ def test_the_last_write_attempt_goes_to_the_stronger_writer_which_keeps_the_chan
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "write")] == ["a", "a", "a/escalate"]
     assert run.data["nodes"]["write"]["result"]["writer"] == "a/escalate"
-    assert run.data["switches"] == ["4. WRITE: Claude: sonnet medium -> Claude: opus max. "
+    assert run.data["switches"] == ["5. WRITE: Claude: sonnet medium -> Claude: opus max. "
                                     "REASON: stuck: the gate failed after 2 attempt(s)"]
 
 

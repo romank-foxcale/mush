@@ -34,16 +34,18 @@ EVENTS: dict[str, str] = {
     "agent.stuck": "an agent makes no progress",
     "routine.manual": "the person starts a routine",
     "routine.timer": "a timer starts a routine",
+    "proof.fail": "a result does not meet its fixed test goals",
 }
 MATCH_KEYS = ("flow", "area", "files", "model", "try")
 BUILTIN = ("gate-on-done", "review-on-done")  # free mode: the checks on agent.done that can be turned off
 BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); only `off` can be set
     "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),
+    "proof-on-done": ("agent.done", "check the result against the fixed test goals; a goal not met goes back to the agent"),
     "review-on-done": ("agent.done", "a review council checks the change after the gate passes"),
     "yes-on-push": ("before.push", "ask the person before a push or a pull request"),
     "yes-on-memory": ("memory.change", "ask the person before a fact, a lesson or a word is saved"),
 }
-ALWAYS_ON = ("yes-on-push", "yes-on-memory")
+ALWAYS_ON = ("proof-on-done", "yes-on-push", "yes-on-memory")
 DOCS = ("*.md", "docs/*", "plans/*", "memory/*", "notes/*")  # changed files that are docs: no gate, no review
 LEGACY = ("manual", "trello", "github")  # `on` as one text: the triggers that exist before events
 

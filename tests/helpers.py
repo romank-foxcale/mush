@@ -35,7 +35,10 @@ def config_text(models: dict[str, dict[str, Any]], agents: dict[str, Any] | None
         items = [("prompt", f"builtin:{role}"), ("tools", "write" if meta.get("access") == "write" else "read"),
                  ("model", model)]
         blocks.append(te.new_block(("agents", agent), items))
-    return "".join(ln.text for b in te.spaced(blocks) for ln in b.lines) + ("\n" + extra if extra else "")
+    # the goals step (plans/proof.md) is off in these configs: the scripted agents of most tests have no goals agent;
+    # tests/test_proof.py turns it on
+    text = "".join(ln.text for b in te.spaced(blocks) for ln in b.lines) + ("\n" + extra if extra else "")
+    return text if "[proof]" in text else text + "\n[proof]\ngoals = false\n"
 
 
 def write_config(folder: Path, models: dict[str, dict[str, Any]] | None = None, agents: dict[str, Any] | None = None,

@@ -1,6 +1,6 @@
 # Plan: triggers, a free mode and routines (draft, 2026-12-18)
 
-Status: draft, all design questions answered (2026-12-18). Nothing is built.
+Status: built (PR #60, merged 2026-12-19). Hooks replaced the Start-node `on` and `match`: `plans/hooks-ui.md` (PR #61).
 
 ## Goal
 

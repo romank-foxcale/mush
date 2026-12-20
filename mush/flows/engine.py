@@ -29,7 +29,7 @@ from mush.workspace import Workspace, git_out
 
 BUILTIN = Path(__file__).parent / "builtin"
 FLOWS = ("plan", "build", "fix", "review")
-WRITE_ROLES = {"write", "test-first", "free"}
+WRITE_ROLES = {"write", "test-first", "free", "goals"}
 
 
 def partial(paths: list[str]) -> str:
@@ -95,6 +95,8 @@ class Runtime:
     # (trail folder, manifest dir relative to it, command) -> (ok, output); None: nothing is installed
     install: Callable[[Path, str, str], tuple[bool, str]] | None = None
     rebind: Callable | None = field(default=None, kw_only=True)
+    # (workspace, trail, repo, command) -> (exit code or None, output): one goal check where the gate runs
+    prove: Callable[[Workspace, str, str, str], tuple[int | None, str]] | None = field(default=None, kw_only=True)
     ask: Callable[[str], str | None] | None = None  # a free-text answer from the person; None: nobody to ask
     terminal: bool = field(default=True, kw_only=True)
     lint: bool = field(default=False, kw_only=True)   # start the due memory lint in the background (real runs only)
@@ -112,6 +114,7 @@ class Options:
     answer: list[str] = field(default_factory=list)
     new: bool = False
     chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
+    goals: str | None = None  # a goals.toml the person gives (--goals): fixed before the first step (plans/proof.md)
 
 
 def diff_group(diff: str) -> str:
@@ -400,7 +403,7 @@ class Flow:
     def agents_for(self, role: str) -> list[str]:
         if not self.council:
             return [self.data['agent']]
-        value = self.config.model_of(role_agent(self.config.agents, role), *(['judge'] if role.endswith('judge') else []))
+        value = self.config.model_of(role_agent(self.config.agents, role), *(['judge'] if role.endswith('judge') else []), role=role)
         if value is None:
             value = [name for name, spec in self.config.data.get('models', {}).items() if 'cli' in spec]
             if role == 'critique':
@@ -678,6 +681,11 @@ class Flow:
         if "lessons" in chosen:
             out.append(("Lessons (the napkin)", self.lessons(diff)))
         out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        from mush import goals as goal_files
+        fixed = goal_files.load(self.run) if (self.run.folder / goal_files.FILE).is_file() else None
+        if fixed:
+            out.append(("Test goals (fixed: only the person can change them; the result must meet each one)",
+                        goal_files.text(fixed)))
         terms = self.terms()
         if terms:
             out.append(("Terms (the person's words in this task, and what they mean here)", terms))
@@ -970,7 +978,7 @@ class Flow:
     def planner(self, role: str = "draft") -> str:
         if not self.council:
             return self.data["agent"]
-        value = self.config.model_of(role_agent(self.config.agents, role), "judge")
+        value = self.config.model_of(role_agent(self.config.agents, role), "judge", role=role)
         names = [value] if isinstance(value, str) else list(value or [])
         return names[0] if names else next(n for n, a in self.config.data.get("models", {}).items() if "cli" in a)
 
@@ -1172,6 +1180,10 @@ class Flow:
                 gate = self.gate_run(label, block=True)
             else:
                 gate = GateRun(True, "")
+            if gate.ok and own.strip():   # the built-in proof-on-done: the result against the fixed test goals
+                proved, why = self.proof(label, writer)
+                if not proved:
+                    gate = GateRun(False, "the proof check failed: the result does not meet the fixed test goals\n" + why)
             attempts.append({"n": len(attempts) + 1, "result": note, "gate": tail(gate.output)})
             self.run.save()
             if gate.ok:
@@ -1211,6 +1223,13 @@ class Flow:
         folder = self.run.folder / "session"
         message = state.pop("next", None)   # what mush tells the agent this turn (None: the first turn)
         handoff = None
+        from mush import goals as goal_files
+        # the test goals first, in the same session (plans/proof.md): no extra call, no second copy of the context
+        if "goals" not in state:
+            state["goals"] = "on" if goal_files.step_on(self.config.data) and not (self.data.get("goals") or {}).get("version") else "off"
+            state["goal_tries"] = 0
+        if state["goals"] == "on" and message is None:
+            message = goal_files.FIRST_TURN
         if state.get("ask"):   # resumed after an ASK that nobody answered: ask again
             answer = self.free_answer(i) or (self.rt.ask(state["ask"]) if self.rt.ask else None)
             if answer is None:
@@ -1248,6 +1267,10 @@ class Flow:
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
             if reply.ok:
                 self.propose_lessons(napkin.items(prompts.section(reply.text, "Lesson")))
+            if reply.ok and state["goals"] == "on" and word in ("GOALS", "DONE", "PUSH"):
+                message = self.free_goals(label, state, head, reply.text, before, writer)
+                state["idle"] = 0
+                continue
             stuck = ""
             if not reply.ok:
                 stuck = f"the call failed: {reply.error[:300]}"
@@ -1313,6 +1336,41 @@ class Flow:
         if results and not triggers.failed(results):
             self.learn(lessons, "the free agent", signal=False)
 
+    def free_goals(self, label: str, state: dict, head: str, text: str, before, writer: str) -> str:
+        """A turn of the goals phase of free mode: the agent's goals, or a DONE before them. Returns what mush tells
+        the agent next. Two tries, as the goals step; then the person decides when it is concerning."""
+        from mush import goals as goal_files
+        state["goal_tries"] += 1
+        if head == "GOALS: NONE":
+            state["goals"] = "none"
+            why = prompts.section(text, "Why")
+            self.event(label, f"no test goals: {why[:300]}")
+            state["goals_result"] = {"goals": "none", "why": why}
+            return "No test goals are fixed. Now do the task, and end with DONE."
+        if head != "GOALS":
+            problems = ["you ended with DONE before the test goals: write the goals and their tests first"]
+            data = raw = None
+        else:
+            data, raw, problems, _ = self.check_goal_reply(label, text, before)
+        if not problems:
+            result = self.fix_goals(label, data, raw, text, writer)
+        elif state["goal_tries"] < 2:
+            feedback = "\n".join(f"- {p}" for p in problems)
+            self.event(label, f"goals try {state['goal_tries']} not accepted: " + "; ".join(problems)[:400])
+            return ("mush did not accept your test goals:\n\n" + feedback +
+                    "\n\nFix them and end the turn with GOALS again. Do not write the code yet.")
+        else:
+            result = self.fix_goals(label, data, raw, text, writer, failed="\n".join(f"- {p}" for p in problems))
+        state["goals"] = result["goals"]
+        state["goals_result"] = result
+        if result["goals"] != "fixed":
+            return "No test goals are fixed. Now do the task, and end with DONE."
+        fixed = goal_files.files(goal_files.load(self.run))
+        return (f"mush checked your test goals: each goal test fails on the current code. They are now fixed (version "
+                f"{result['version']}); only the person can change them."
+                + (f" Do not change these files: {', '.join(fixed)}." if fixed else "")
+                + " Now do the task. End with DONE when every goal is met: mush then checks each one.")
+
     def free_answer(self, i: str) -> str | None:
         """An answer given on the command line (`--answer <node>=<text>` or `--answer <text>`), used once."""
         for item in list(self.opts.answer or []):
@@ -1321,6 +1379,159 @@ class Flow:
                 self.opts.answer.remove(item)
                 return value if sep else item
         return None
+
+    def goal_runner(self):
+        rt = self.rt
+
+        def runner(repo: str, command: str):
+            if rt.prove is None:
+                return None, "this runtime cannot run goal checks"
+            try:
+                return rt.prove(self.ws, self.data["trail"], repo, command)
+            except Exception as error:
+                return None, f"{type(error).__name__}: {error}"
+        return runner
+
+    def check_goal_reply(self, label: str, text: str, before) -> tuple[dict | None, str | None, list[str], list[str]]:
+        """A reply with goals: (goals, raw TOML, problems, the goal tests that pass now). Files that are not tests are
+        undone; each goal test must fail on the current code (red), where the gate runs."""
+        from mush import goals as goal_files
+        own = agents.diff(self.folder, since=before)
+        others = [f for f in scan.files(own) if not scan.is_test(f)]
+        raw = goal_files.from_reply(text)
+        problems: list[str] = []
+        if others:
+            agents.restore(self.folder, before, paths=others)
+            problems.append("you changed files that are not tests (undone): " + ", ".join(others))
+        data = None
+        if raw is None:
+            problems.append("the reply has no ```toml block with the goals")
+        else:
+            try:
+                data = goal_files.parse(raw)
+            except goal_files.GoalsError as error:
+                problems.append(str(error))
+        green: list[str] = []
+        if data is not None:
+            missing = [f for f in goal_files.files(data) if not (self.folder / f).is_file()]
+            if missing:
+                problems.append("these test files do not exist: " + ", ".join(missing))
+            else:
+                runner = self.goal_runner()
+                for goal in data["goal"]:
+                    if goal["check"] != "test":
+                        continue
+                    repo = goal_files.repo_of(goal, self.data.get("repos", {}))
+                    code, output = runner(repo, goal["run"]) if repo else (None, "no repo")
+                    if code is None:
+                        problems.append(f"{goal['id']}: the test could not run: {output[-500:]}")
+                    elif goal_files.passes(goal, code, output):
+                        green.append(goal["id"])
+                    else:
+                        self.event(label, f"red: {goal['id']} fails on the current code")
+                if green:
+                    problems.append("these tests pass on the current code, so they do not test the task: " + ", ".join(green))
+        return data, raw, problems, green
+
+    def fix_goals(self, label: str, data: dict | None, raw: str | None, text: str, writer: str, failed: str = "") -> dict:
+        """Show the goals, ask the person only when something is concerning, then fix them. failed: why the goals
+        agent could not write goals that mush accepts (two tries)."""
+        from mush import goals as goal_files
+        concern = f"the goals agent could not write goals that mush accepts:\n{failed}" if failed else ""
+        if not concern and data is not None:
+            conflict = prompts.section(text, "Plan conflict").strip()
+            if conflict and conflict.lower().rstrip(".") != "none":
+                concern = "the goals agent says the plan and the task disagree:\n" + conflict
+            elif all(g["check"] == "judge" for g in data["goal"]) and self.code_task():
+                concern = "a task that changes code got only judge goals (no test, no command)"
+        if data is not None:
+            self.rt.say("\nTest goals:\n" + goal_files.text(data) + "\n")
+        if concern:
+            answer = True if self.opts.yes else self.rt.confirm(f"{concern}\nGo on" + (" with these goals?" if data else " without goals?"))
+            if answer is None:
+                raise Stop("waiting", f"the test goals need the person: {concern[:600]}")
+            if not answer:
+                raise Stop("stopped", f"the person stopped the run at the test goals: {concern[:300]}")
+            self.event(label, f"the person goes on: {concern[:200]}")
+        if data is None or failed:
+            return {"goals": "none", "why": concern}
+        try:
+            fixed = goal_files.save(self.run, raw, self.folder, writer)
+        except goal_files.GoalsError as error:
+            self.event(label, f"the goals cannot be fixed: {error}")
+            return {"goals": "none", "why": str(error)}
+        self.event(label, f"{len(fixed['goal'])} test goal(s) fixed: " + ", ".join(g["id"] for g in fixed["goal"]))
+        return {"goals": "fixed", "version": self.data["goals"]["version"], "ids": [g["id"] for g in fixed["goal"]],
+                "concern": concern or None}
+
+    def goals_step(self, i: str, node: dict) -> dict:
+        """The goals step (plans/proof.md, step 2): an agent writes the test goals and a failing test for each test
+        goal; mush checks that each test fails on the current code, then fixes the goals. Two tries; then, or when
+        something is concerning, the person decides. The goals show on the screen at once."""
+        label = self.label(i)
+        if (self.data.get("goals") or {}).get("version"):
+            self.event(label, "the run already has fixed test goals")
+            return {"goals": "given", "version": self.data["goals"]["version"]}
+        writer = self.choose_writer()
+        feedback = ""
+        for attempt in (1, 2):
+            sections = [*self.base_sections()]
+            plan = self.latest("instructions") or self.latest("plan")
+            if plan:
+                sections.append(("Plan", prompts.block("PLAN", "", str(plan))))
+            if feedback:
+                sections.append(("Your last goals were not accepted", feedback))
+            before = agents.snapshot(self.folder)
+            _, reply = self.call("goals", writer, self.build("goals", sections), Access.WRITE)
+            head = self.reply_header("goals", reply.text) if reply.ok else None
+            if head == "RESULT: NONE":
+                why = prompts.section(reply.text, "Why")
+                self.event(label, f"no test goals: {why[:300]}")
+                return {"goals": "none", "why": why}
+            if head == "RESULT: STOPPED" or not reply.ok:
+                raise Stop("stopped", "the goals agent stopped: " + (prompts.section(reply.text, "Why") or reply.error)[:500])
+            data, raw, problems, _ = self.check_goal_reply(label, reply.text, before)
+            if not problems:
+                return self.fix_goals(label, data, raw, reply.text, writer)
+            feedback = "\n".join(f"- {p}" for p in problems)
+            self.event(label, f"goals try {attempt} not accepted: " + "; ".join(problems)[:400])
+        return self.fix_goals(label, data, raw, reply.text, writer, failed=feedback)
+
+    def code_task(self) -> bool:
+        """True unless the task names only docs (a goal of docs only needs no test)."""
+        from mush import triggers
+        named = trails.task_files(self.ws, self.data["task"])
+        return not named or not all(triggers.is_doc(f, triggers.docs(self.config.data)) for f in named)
+
+    def proof(self, label: str, writer: str | None = None) -> tuple[bool, str]:
+        """The proof check (built-in proof-on-done): the fixed test files, then each goal, where the gate runs.
+        A failure raises proof.fail. (True, "") when the run has no goals."""
+        from mush import goals as goal_files
+        if not (self.run.folder / goal_files.FILE).is_file():
+            return True, ""
+        def judge(asked: list[dict]) -> dict:
+            names = self.agents_for("goal-judge")
+            chosen = next((n for n in names if not self.same(n, writer)), names[0])
+            listed = "\n".join(f"- {g['id']}: {g['text']}" for g in asked)
+            sections = [*self.base_sections(), ("Goals to check", prompts.block("GOALS", "", listed)),
+                        ("The change", prompts.block("DIFF", "", agents.diff(self.folder)[-60000:]))]
+            _, reply = self.call("goal-judge", chosen, self.build("goal-judge", sections), self.access(chosen))
+            if not reply.ok or prompts.header("goal-judge", reply.text) is None:
+                raise RuntimeError(f"the goal judge gave no GOALS line: {(reply.error or reply.text)[:200]}")
+            return goal_files.verdicts(reply.text)
+
+        self.event(label, "proof: checking the test goals")
+        record = goal_files.prove(self.run, self.folder, self.data.get("repos", {}), self.goal_runner(),
+                                  lambda t: self.event(label, t), judge)
+        done = [r for r in record["results"] if r["status"] == "passed"]
+        self.event(label, f"proof: {len(done)} of {len(record['results'])} goal(s) met"
+                          + (f"; fixed files changed and undone: {', '.join(record['changed'])}" if record["changed"] else ""))
+        if record["ok"]:
+            return True, ""
+        text = goal_files.report(record)
+        self.signal("proof.fail", {"text": text[:4000], "model": writer,
+                                   "files": record["changed"] or None})
+        return False, text
 
     def free_checks(self, label: str, writer: str, text: str, n: int) -> list[dict]:
         """agent.done in free mode: the built-in gate-on-done and review-on-done (unless `[triggers] off`), then the
@@ -1341,6 +1552,13 @@ class Flow:
             repos = f" ({', '.join(sorted(only))})" if only else ""
             return ("done" if run.ok else "failed"), f"code changed{repos}", tail(run.output)
 
+        def proof() -> tuple[str, str, str]:
+            from mush import goals as goal_files
+            if not (self.run.folder / goal_files.FILE).is_file():
+                return "done", "the run has no test goals", ""
+            ok, why = self.proof(label, writer)
+            return ("done", "every test goal is met", "") if ok else ("failed", "a test goal is not met", why)
+
         def review() -> tuple[str, str, str]:
             if not diff.strip():
                 return "done", "nothing changed: no review", ""
@@ -1356,7 +1574,8 @@ class Flow:
             return "failed", f"group {group}: {len(verdict['findings'])} finding(s)", text
 
         return self.signal("agent.done", {"text": text[:4000], "files": files, "model": writer, "try": n,
-                                          "builtin": [("gate-on-done", gate), ("review-on-done", review)]})
+                                          "builtin": [("gate-on-done", gate), ("proof-on-done", proof),
+                                                      ("review-on-done", review)]})
 
     def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str]:
         """The built-in agent.stuck handling: the same model with more effort, then a stronger model (a new session
@@ -1747,6 +1966,16 @@ class Flow:
                 self.run.finish("stopped", f"the {bad['flow']} trigger failed on task.start: {bad.get('output', '')[:1000]}")
                 self.event("stopped", self.data["reason"])
                 return self.run
+        if self.opts.goals and not (self.data.get("goals") or {}).get("version"):
+            from mush import goals as goal_files
+            try:
+                fixed = goal_files.save(self.run, Path(self.opts.goals).read_text(encoding="utf-8"), self.folder,
+                                        "the person (--goals)")
+            except (OSError, goal_files.GoalsError) as error:
+                self.run.finish("failed", f"the test goals cannot be fixed: {error}")
+                self.event("failed", self.data["reason"])
+                return self.run
+            self.event("goals", f"{len(fixed['goal'])} test goal(s) fixed: " + ", ".join(g["id"] for g in fixed["goal"]))
         try:
             return self._execute()
         except KeyboardInterrupt:
@@ -1850,7 +2079,7 @@ def solo_agent(workspace: Workspace, flow: str, definition: dict, opts: Options)
     agent = opts.model or config.data.get("flows", {}).get(flow, {}).get("solo_model")
     if agent is None:
         role = next((prompts.agent_role(workspace.config, n["agent"]) for n in definition["nodes"] if "agent" in n and n["agent"] in workspace.config.agents), "propose")
-        value = config.model_of(role_agent(config.agents, role))
+        value = config.model_of(role_agent(config.agents, role), role=role)
         names = [value] if isinstance(value, str) else list(value or [])
         agent = names[0] if names else next((n for n, a in config.data.get("models", {}).items() if "cli" in a), None)
     if agent is None or agent not in config.models:
@@ -1894,7 +2123,7 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     if trigger != 'manual' and not (extra or {}).get('trigger'):
         raise FlowError(f'use mush poll {flow} for the {trigger} trigger')
     # S10: a task the person wrote (a PR review or a trigger has none) with no "Done when", in the task or the brief
-    undone = not extra and tasktemplate.no_done_when(task)
+    undone = not extra and not opts.goals and tasktemplate.no_done_when(task)
     team = Team(ws.config.data)
     unknown = [a for a in opts.areas if a not in team.areas]
     if unknown:

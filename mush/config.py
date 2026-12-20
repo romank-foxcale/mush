@@ -79,7 +79,7 @@ BUILTIN_AGENTS = {
 ROLE_AGENT = {
     "propose": "thinker", "investigate": "thinker", "assess": "thinker", "critique": "thinker",
     "judge": "judge", "review-judge": "judge", "assess-judge": "judge", "plan-judge": "judge", "check-judge": "judge",
-    "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer", "free": "writer",
+    "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer", "free": "writer", "goals": "writer", "goal-judge": "judge",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
     "skill-compare": "judge", "memory-lint": "helper"}
@@ -108,7 +108,7 @@ TEXT_ONLY_AGENTS = {"judge", "helper", "review-judge", "assess-judge", "plan-jud
 PLANNERS, WRITERS = ("planner", "draft"), ("writer", "test-first")
 
 SECTIONS = {
-    "defaults": {"base_url"},
+    "defaults": {"base_url", "model"},  # model: "auto" or a model name, for every agent that names none
     "models": None,
     "agents": None,
     "skills": {"use"},
@@ -134,6 +134,7 @@ SECTIONS = {
     "storage": None,  # checked by mush.storage.problems
     "usage": None,  # checked by mush.pick.problems
     "rank": None,  # checked by mush.pick.problems
+    "proof": None,  # checked by mush.goals.settings_problems: goals = true turns the goals step on (off by default)
     "triggers": None,  # checked by mush.triggers.settings_problems; free mode: the built-in triggers turned off, the paths that are docs (mush.triggers)
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
@@ -216,29 +217,35 @@ class Config:
         """The agents: `[agents.<name>]` (prompt, skills, output, tools, style, model). Not the models."""
         return self.data.get("agents", {})
 
-    def model_of(self, *names: str) -> str | list[str] | None:
-        """The default `model` of the first of these agents that has one: a model name, a list (a pool) or "winner"."""
+    def model_of(self, *names: str, role: str | None = None) -> str | list[str] | None:
+        """The default `model` of the first of these agents that has one: a model name, a list (a pool) or "winner".
+        None of them has one: `[defaults] model`; with "auto", the job class of `role` (when given) decides."""
         for name in names:
             value = self.agents.get(name, {}).get("model")
             if value == AUTO:  # mush picks it now, by job class and the subscription limits (mush.pick)
                 return self._auto(name)
             if value is not None:
                 return value
-        return None
+        fallback = self.data.get("defaults", {}).get("model") if isinstance(self.data.get("defaults"), dict) else None
+        if fallback == AUTO and names:   # `[defaults] model = "auto"`: the built-in agents need no block of their own
+            return self._auto(names[0], role)
+        return fallback
 
-    def _auto(self, name: str) -> str | list[str] | None:
+    def _auto(self, name: str, role: str | None = None) -> str | list[str] | None:
         """The model of an agent with `model = "auto"`: the best writer for a writer, a council of providers for an
         agent with a pool, and for a planner or a judge the best model of another provider than the writer's."""
         from mush import pick
         agent = self.agents.get(name, {}) if isinstance(self.agents.get(name), dict) else {}
-        writes = agent.get("tools") == "write" or name in WRITE_AGENTS
-        cls = pick.class_of(name, writes)
+        writes = (agent.get("tools") or BUILTIN_AGENTS.get(name, {}).get("tools")) == "write" or name in WRITE_AGENTS
+        cls = pick.class_of(role or name, writes)   # the role's job class (critique: review), else the agent's
         if writes:
             return pick.best(self, cls, True)
         if name not in ONE_AGENTS:
             return pick.council(self, cls)
         if cls in ("plan", "judge"):
             writer = self.agents.get("writer", {}).get("model") if isinstance(self.agents.get("writer"), dict) else None
+            if writer is None and isinstance(self.data.get("defaults"), dict):
+                writer = self.data["defaults"].get("model")
             writer = pick.best(self, "write", True) if writer == AUTO else writer if isinstance(writer, str) else None
             return pick.apart(self, cls, None if writer == WINNER else writer)
         return pick.best(self, cls, False)
@@ -455,6 +462,10 @@ def _check(data: dict[str, Any]) -> list[Problem]:
     def bad(where: str, message: str, item: str | None = None, field_: str | None = None, fb: int | None = None) -> None:
         out.append(Problem(where, message, item, field_, fb))
 
+    fallback = data.get("defaults", {}).get("model") if isinstance(data.get("defaults"), dict) else None
+    if fallback is not None and fallback != AUTO and not (isinstance(fallback, str) and fallback in (data.get("models") or {})):
+        bad("defaults.model", "\"auto\" or the name of a model in [models]", "defaults", "model")
+
     def table(key: str) -> dict[str, Any]:
         value = data.get(key, {})
         if not isinstance(value, dict):
@@ -640,6 +651,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         bad(where, message)
     from mush import triggers
     for where, message in triggers.settings_problems(data):
+        bad(where, message)
+    from mush import goals as goal_files
+    for where, message in goal_files.settings_problems(data):
         bad(where, message)
     sessions = data.get("sessions", {}) if isinstance(data.get("sessions"), dict) else {}
     lines = data.get("napkin", {}).get("max_lines", 1) if isinstance(data.get("napkin"), dict) else 1

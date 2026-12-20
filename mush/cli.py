@@ -31,6 +31,7 @@ VERBS = {
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
+    "goals": ("the test goals of a run and their last check; `set <run> <goals.toml>` changes them (a new version)", "proof"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
     "clean": ("remove what the container engine keeps that no mush run uses; asks first", "clean"),
@@ -138,6 +139,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             else:
                 if verb != "plan":
                     sub.add_argument("--trail", help="the trail name (default: from the task)")
+                    sub.add_argument("--goals", metavar="FILE", help="a goals.toml: the test goals, fixed before the "
+                                                                     "first step; the result must meet each one")
                 if verb in ("build", "do"):
                     sub.add_argument("--group", choices=["NC", "C"],
                                      help="the group of the change instead of the planner's: NC (no critic, one "
@@ -261,7 +264,8 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, trail=getattr(args, "trail", None),
                          group=getattr(args, "group", None), from_node=args.from_node,
-                         answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)))
+                         answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)),
+                         goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None)
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -602,6 +606,43 @@ def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(f"recorded {path.relative_to(config.root).as_posix()} (decision: {decision})")
         if decision == "undecided":
             print(f"to revert later: {command}")
+    return 0
+
+
+def goals_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush goals <run>` shows the test goals and their last check; `mush goals set <run> <file>` changes them."""
+    from mush.ui import activity
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    words = list(args.args)
+    if len(words) == 3 and words[0] == "set":
+        try:
+            text = Path(words[2]).read_text(encoding="utf-8")
+        except OSError as error:
+            print(f"cannot read {words[2]}: {error}", file=sys.stderr)
+            return 1
+        status, body = activity.set_goals(config.root, words[1], text)
+        if not body["ok"]:
+            print("; ".join(e["message"] for e in body["errors"]), file=sys.stderr)
+            return 1
+        print(f"the test goals of {words[1]} are now version {body['goals']['version']}")
+        return 0
+    if len(words) != 1:
+        print("usage: mush goals <run> | mush goals set <run> <goals.toml>", file=sys.stderr)
+        return 1
+    folder = activity.run_folder(config.root, words[0])
+    state = activity.run_store.read_state(folder) if folder else None
+    view = activity.goals_view(folder, state or {}) if folder else None
+    if view is None:
+        print(f"run {words[0]} has no test goals", file=sys.stderr)
+        return 1
+    print(view["text"].rstrip())
+    last = (view["checks"] or [None])[-1]
+    if last:
+        print(f"\nlast check (version {last.get('version')}): " + ("all met" if last["ok"] else "not met"))
+        for r in last["results"]:
+            print(f"  {r['status']:<8} {r['id']}: {r['text']}")
     return 0
 
 
@@ -1068,6 +1109,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return status_command(config, args)
     if args.verb == "napkin":
         return napkin_command(config, args)
+    if args.verb == "goals":
+        return goals_command(config, args)
     if args.verb == "skills":
         return skills_command(config, args)
 

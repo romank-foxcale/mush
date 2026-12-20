@@ -160,7 +160,7 @@ def test_it_is_idempotent_on_a_new_file():
 
 
 def test_a_new_file_is_left_alone_even_with_odd_spacing():
-    text = '[models.a]\ncli="claude"\nmodel =   "m"   # c\n\n\n[agents.writer]\nprompt = "builtin:write"\n'
+    text = '[models.a]\ncli="claude"\nmodel =   "m"   # c\n\n\n[agents.writer]\nprompt = "roles/writer.md"\n'
     result = migrate.migrate_text(text)
     assert not result.changed and result.text == text
 

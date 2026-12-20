@@ -255,7 +255,7 @@ def test_dry_run_names_who_does_each_step(space, monkeypatch, capsys):
     assert cli.main(["--dry-run", "build", "x"]) == 0
     out = capsys.readouterr().out
     assert "1. draft (the plan): b" in out and "2. critique: a, c" in out and "plan-judge" not in out
-    assert "5. review loop: a, b, c, judge c, up to 3 round(s)" in out
+    assert "4. goals: skipped (off; [proof] goals = true turns it on)" in out and "6. review loop: a, b, c, judge c, up to 3 round(s)" in out
 
 
 # ------------------------------------------------------------------ the napkin

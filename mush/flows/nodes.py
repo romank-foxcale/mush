@@ -256,6 +256,11 @@ def agent(flow, node, upstream):
         return flow.draft(nid, node)
     if role == 'planner' and 'interview' in node:
         return flow.interview(nid, {'interview': role, 'rounds': node['interview']})
+    if role == 'goals':   # the test goals, fixed before the code (plans/proof.md)
+        from mush import goals as goal_files
+        if not goal_files.step_on(flow.config.data):
+            return graph.skip("the goals step is off; [proof] goals = true turns it on")
+        return flow.goals_step(nid, node)
     if node.get('free'):   # free mode: one agent session does the whole task; mush checks at the borders
         return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 3)})
     if role in ('write', 'test-first') or flow.config.agents[flow.agent_name].get('tools') == 'write':
@@ -348,6 +353,11 @@ def describe_agent(flow, node):
             extra.append(f"retries = {node['loop'] - 1}")
         extra += [f'{k} = {node[k]}' for k in ('gate', 'red', 'keep_test') if k in node]
         return f'write {role}' + (f" ({', '.join(extra)})" if extra else '')
+    if role == 'goals':
+        from mush import goals as goal_files
+        if not goal_files.step_on(flow.config.data):
+            return 'goals: skipped (off; [proof] goals = true turns it on)'
+        return 'goals (the test goals and a failing test for each, before the code): the writer'
     if role == 'planner' and 'interview' in node:
         return f"interview planner (rounds = {node['interview']})"
     return f"{role or node['agent']}: {', '.join(flow.agents_for(role or node['agent']))}"

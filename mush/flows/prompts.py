@@ -46,7 +46,7 @@ TYPED = '_typed'  # set by the engine on an agent whose node type gave it its co
 # node type -> the role whose contract it uses (reply format, handler). `judge` and `review` depend on the node.
 TYPES = {'plan': 'planner', 'draft': 'draft', 'propose': 'propose', 'diagnose': 'investigate', 'assess': 'assess',
          'critique': 'critique', 'judge': None, 'write': 'write', 'write-test': 'test-first', 'review': None,
-         'security': 'security', 'free': 'free'}
+         'security': 'security', 'free': 'free', 'goals': 'goals'}
 # what a judge node judges -> its role; findings: of a change in the trail, or of a pull request
 JUDGES = {'proposals': 'judge', 'diagnoses': 'judge', 'critiques': 'plan-judge', 'risks': 'assess-judge',
           'findings': ('check-judge', 'review-judge'), 'security': 'judge'}
@@ -115,8 +115,10 @@ HEADERS = {
     "investigate": r"DIAGNOSIS: (HIGH|MEDIUM|LOW|NONE)",
     "judge": r"VERDICT: (PICK [A-Z]|HYBRID|REJECT)",
     "write": r"RESULT: (DONE|PARTIAL|STOPPED)",
-    "free": r"(DONE|PUSH|ASK:.*|STUCK:.*)",
+    "free": r"(DONE|PUSH|GOALS: NONE|GOALS|ASK:.*|STUCK:.*)",
     "test-first": r"RESULT: (DONE|STOPPED)",
+    "goals": r"RESULT: (DONE|NONE|STOPPED)",
+    "goal-judge": r"GOALS: CHECKED",
     "security": r"SEVERITY: (none|low|medium|high)",
     "review": r"FINDINGS: \d+",
     "review-judge": r"VERDICT: (CLEAN|\d+ finding\(s\))",
@@ -142,12 +144,16 @@ def role_text(role: str, config: Config | None = None, extra: tuple[str, ...] = 
     type's skills instead. The style comes last, from agents.call."""
     agent = config.agents.get(role_agent(config.agents, role)) if config is not None else None
     path = agent_prompt(config, role_agent(config.agents, role)) if agent else None
-    if path is None and (ROLES / f'{role}.md').is_file():  # a container agent: the role's own contract
-        path = ROLES / f'{role}.md'
+    own = ROLES / f'{role}.md'
+    # an agent that holds a role's settings may carry the built-in prompt of another role (an old `[agents.judge]`
+    # with prompt = "builtin:judge" holds the goal judge's model): a role with a contract of its own keeps it then
+    borrowed = path is not None and path.parent == ROLES and path != own and own.is_file()
+    if (path is None or borrowed) and own.is_file():  # a container agent: the role's own contract
+        path = own
     meta, body = skills.split(path) if path else ({}, '')
     names = re.findall(r"[\w:./-]+", meta.get("skills", ""))
     if agent is not None and "skills" in agent:
-        container = 'prompt' not in agent or agent.get(TYPED)
+        container = 'prompt' not in agent or agent.get(TYPED) or borrowed
         names = list(dict.fromkeys([*names, *agent["skills"]])) if container else list(agent["skills"])
     names = list(dict.fromkeys([*names, *extra]))
     return "\n\n".join(part for part in (body, skills.marker(names)) if part)

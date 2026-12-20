@@ -5,6 +5,7 @@ nodes = [
   { id = "judge", agent = "agent", type = "judge", judges = "diagnoses", task = "Pick the diagnosis in {{diagnoses}} with the strongest evidence, or reject all. {{evidence}} is the failing gate output.", inputs = { diagnoses = "investigate", evidence = "evidence" }, skills = ["lean-code", "test"], x = 480, y = 120 },
   { id = "approve", approve = true, x = 640, y = 120 },
   { id = "test-first", agent = "agent", type = "write-test", tools = "write", task = "Add only the reproduction test from {{diagnosis}}.", inputs = { diagnosis = "judge" }, skills = ["lean-code", "test", "debug"], red = true, x = 800, y = 120 },
+  { id = "goals", agent = "agent", type = "goals", tools = "write", skills = ["test", "verify"], task = "Fix the test goals of {{task}} for the fix in {{diagnosis}}: the input, the output, and a failing test for each goal. The reproduction test is already in the trail.", inputs = { diagnosis = "judge" }, x = 880, y = 240 },
   { id = "write", agent = "agent", type = "write", tools = "write", skills = ["lean-code", "test"], task = "Fix the root cause in {{diagnosis}} so the new test passes. Do not change the test.", inputs = { diagnosis = "judge" }, loop = 3, gate = true, keep_test = true, x = 960, y = 120 },
   { id = "end", end = true, x = 1120, y = 120 },
 ]
@@ -14,6 +15,7 @@ edges = [
   { from = "investigate", to = "judge" },
   { from = "judge", to = "approve" },
   { from = "approve", to = "test-first" },
-  { from = "test-first", to = "write" },
+  { from = "test-first", to = "goals" },
+  { from = "goals", to = "write" },
   { from = "write", to = "end" },
 ]
