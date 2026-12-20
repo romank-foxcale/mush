@@ -141,6 +141,8 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
                                      "started": data.get("started", ""), "detailed": (folder / "steps.jsonl").is_file(),
                                      # the events of the run and the triggers each one started, with why (mush.triggers)
                                      "triggers": [t for t in data.get("triggers", []) if isinstance(t, dict)],
+                                     # the fixed test goals (plans/proof.md): the text, its versions, each proof check
+                                     "goals": goals_view(folder, data),
                                      "graph": data.get("graph") if isinstance(data.get("graph"), dict) else None,
                                      "states": {k: v.get("status", "") for k, v in states.items()},
                                      # S9: why a step was skipped, and the steps of a job the agent did not do
@@ -210,6 +212,37 @@ def blob(base: Path, run_id: str, n: str) -> tuple[int, dict[str, Any]]:
     except (OSError, ValueError):
         return 404, {"ok": False, "errors": [{"message": "the full text of this step is gone (older than [clean] steps_days, or never saved)"}]}
     return 200, {"ok": True, **data}
+
+
+def goals_view(folder: Path, data: dict[str, Any]) -> dict[str, Any] | None:
+    path = folder / "goals.toml"
+    if not path.is_file():
+        return None
+    state = data.get("goals") if isinstance(data.get("goals"), dict) else {}
+    return {"text": path.read_text(encoding="utf-8"), "version": state.get("version"),
+            "versions": state.get("versions", []), "checks": state.get("checks", []),
+            "fixed": sorted((state.get("hashes") or {}).keys())}
+
+
+def set_goals(base: Path, run_id: str, text: Any) -> tuple[int, dict[str, Any]]:
+    """The person changes the goals of a run: a new version; the next proof check and the agent's next turn use it."""
+    from mush import goals, workspace as ws
+    from mush.flows import runs
+    if not isinstance(text, str) or not text.strip():
+        return 422, {"ok": False, "errors": [{"message": "the goals are the text of goals.toml"}]}
+    try:
+        space = ws.load(base)
+        run = runs.load(space, run_id)
+    except (KeyError, OSError, ValueError) as error:
+        return 404, {"ok": False, "errors": [{"message": str(error)}]}
+    if run.data.get("status") == "done":
+        return 409, {"ok": False, "errors": [{"message": "the run is done: its goals stay as they were checked"}]}
+    try:
+        goals.save(run, text, Path(run.data["folder"]), "the person (UI)")
+    except goals.GoalsError as error:
+        return 422, {"ok": False, "errors": [{"message": str(error)}]}
+    run.event("goals", f"the person changed the test goals (version {run.data['goals']['version']})")
+    return 200, {"ok": True, "goals": goals_view(run.folder, run.data)}
 
 
 def mark(base: Path, run_id: str, n: Any, drift: Any) -> tuple[int, dict[str, Any]]:

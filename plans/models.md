@@ -1,6 +1,6 @@
 # Plan: models, limits and cost (draft, 2026-12-18)
 
-Status: draft, the person's questions answered (2026-12-18). Nothing is built. This is job 6 in `plans/triggers.md`.
+Status: built (PR #59, merged 2026-12-19). The di and pv agents use `model = "auto"`.
 
 ## Goal
 

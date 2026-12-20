@@ -130,6 +130,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(*activity.run_steps(path.parent, parts[2], int(since) if since.isdigit() else 0))
                 if method == "GET" and len(parts) == 5 and parts[3] == "blob":
                     return self.reply(*activity.blob(path.parent, parts[2], parts[4]))
+                if method == "PUT" and len(parts) == 4 and parts[3] == "goals":
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    return self.reply(*activity.set_goals(path.parent, parts[2], payload.get("text")))
                 if method == "POST" and len(parts) == 4 and parts[3] == "mark":
                     payload = self.body(method)
                     if payload is None:

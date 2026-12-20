@@ -1,6 +1,6 @@
 # Proposal: the new built-in set (types, agents, skills, flows)
 
-Status: proposal 2026-12-17, for review. Part of `plans/agent-containers.md`, Phase 3.
+Status: built as phase 3 of `plans/agent-containers.md` (the built-in agents planner, thinker, judge, writer, reviewer and helper). Its §3 (skills) was replaced by `plans/skills.md`.
 
 Rule of the split:
 

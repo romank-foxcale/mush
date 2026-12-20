@@ -1,6 +1,6 @@
 # Plan: agents as containers, the task on the node, memory and storage
 
-Status: draft 2026-12-17, for review. The built-in agents, prompts, skills and flows are rewritten, not migrated. The migration of the di and pv hubs is a separate task.
+Status: built. Phases 1 to 8 are committed (PR #52 and the commits before it). The hubs drop their old `[agents.*]` blocks with `mush migrate` (2026-12-20).
 
 ## Why
 

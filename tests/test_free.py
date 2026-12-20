@@ -53,7 +53,7 @@ def test_done_runs_the_gate_and_the_review_and_ends_with_the_change(tmp_path):
     run = engine.start(runtime(space, agents, gate=gate), "do", "write done into feature.txt", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     done = next(t for t in run.data["triggers"] if t["event"] == "agent.done")
-    assert [(t["flow"], t["status"]) for t in done["triggers"]] == [("gate-on-done", "done"), ("review-on-done", "done")]
+    assert [(t["flow"], t["status"]) for t in done["triggers"]] == [("gate-on-done", "done"), ("proof-on-done", "done"), ("review-on-done", "done")]
     assert run.data["free"]["turns"][0]["head"] == "DONE" and run.data["nodes"]["work"]["result"]["gate_status"] == "passed"
     assert agents.calls[0][2].session["cli"] in ("claude", "codex")
 
@@ -82,7 +82,7 @@ def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_
     run = engine.start(runtime(docs, agents, gate=gate), "do", "write the guide", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     done = next(t for t in run.data["triggers"] if t["event"] == "agent.done")
-    assert [t["why"] for t in done["triggers"]] == ["only docs changed: no gate", "only docs changed: no review"]
+    assert [t["why"] for t in done["triggers"]] == ["only docs changed: no gate", "the run has no test goals", "only docs changed: no review"]
 
 
 def test_review_on_done_can_be_turned_off(tmp_path):

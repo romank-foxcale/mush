@@ -1,6 +1,6 @@
 # Plan: one memory (draft, 2026-12-18)
 
-Status: draft for the person to approve. Nothing is built.
+Status: built (PR #56, merged 2026-12-18). The di and pv hubs are migrated.
 
 ## Goal
 

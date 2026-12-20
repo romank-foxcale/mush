@@ -29,6 +29,9 @@ from mush.flows import prompts, runs
 
 BACKUP = "mush.toml.pre-migrate.bak"
 HOOKS_BACKUP = "mush.toml.pre-hooks.bak"  # the move to [hooks] alone (plans/hooks-ui.md)
+AGENTS_BACKUP = "mush.toml.pre-agents.bak"  # the old [agents.*] blocks removed alone
+OLD_AGENT_KEYS = {"prompt", "skills", "output", "tools", "model", "style"}
+AUTO = cfg.AUTO
 ACTIVE = ("waiting", "running", "blocked")  # runs that cannot resume after the switch (plan U12)
 # the old [roles] key -> the agents that now hold its model (plan: Format map)
 AGENTS_OF = {
@@ -145,7 +148,9 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
     flat_flows = any(b.path == ("flows",) and any(ln.kind == "kv" for ln in b.lines) for b in parsed.blocks)
     if not cfg.old_format(data) and not flat_flows:
         moved, notes = hooks_text(text)
-        return Result(moved, notes, moved != text, HOOKS_BACKUP)  # nothing to move: not one byte changes
+        cleaned, more = agents_text(moved)
+        backup = HOOKS_BACKUP if moved != text else AGENTS_BACKUP
+        return Result(cleaned, notes + more, cleaned != text, backup)  # nothing to move: not one byte changes
     notes: list[str] = []
     old_agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
     models = {n: s for n, s in old_agents.items() if isinstance(s, dict) and ({"cli", "api"} & set(s))}
@@ -200,7 +205,72 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
         notes.append(f"{found}: a flow override with `steps`. Flows are graphs from the next phase; no migration of "
                      "steps yet. Keep the file; it is read as before until then")
     moved, more = hooks_text(new_text)
-    return Result(moved, notes + more, moved != text)
+    cleaned, last = agents_text(moved)
+    return Result(cleaned, notes + more + last, cleaned != text)
+
+
+def old_agents(data: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """The `[agents.<name>]` blocks of the old shape that can go: (names, notes). One can go when it holds only the
+    old keys, its prompt is built in (or none), its model is "auto" (or none), and no flow node names it. Then each
+    step uses its built-in agent and skills, and `[defaults] model = "auto"` keeps the model choice."""
+    agents = data.get("agents") if isinstance(data.get("agents"), dict) else {}
+    used = {n.get("agent") for f in (data.get("flows") or {}).values() if isinstance(f, dict)
+            for n in (f.get("nodes") or []) if isinstance(n, dict)}
+    gone, notes = [], []
+    for name, spec in agents.items():
+        if not isinstance(spec, dict):
+            continue
+        why = ("a flow node names it" if name in used else
+               f"it has keys of its own: {', '.join(sorted(set(spec) - OLD_AGENT_KEYS))}" if set(spec) - OLD_AGENT_KEYS else
+               "its prompt is a file of the workspace" if str(spec.get("prompt", "builtin:")).split(":")[0] != "builtin" else
+               f"its model is {spec['model']!r}, not \"auto\"" if spec.get("model", AUTO) != AUTO else "")
+        if why:
+            notes.append(f"[agents.{name}] stays: {why}")
+        else:
+            gone.append(name)
+    return gone, notes
+
+
+def agents_text(text: str) -> tuple[str, list[str]]:
+    """The text without the old agent blocks that can go (old_agents), and with `[defaults] model = "auto"`."""
+    try:
+        data = tomllib.loads(text.removeprefix(te.BOM))
+    except tomllib.TOMLDecodeError:
+        return text, []
+    gone, notes = old_agents(data)
+    if not gone:
+        return text, []
+    bom = text.startswith(te.BOM)
+    parsed = te.parse_text(text.removeprefix(te.BOM))
+    if parsed.problem:
+        return text, [f"the old agents need the editor layout: {parsed.problem}; nothing removed"]
+    lines = parsed.lines
+    for name in sorted(gone, key=lambda n: parsed.blocks["agents"][n].start, reverse=True):
+        block = parsed.blocks["agents"][name]
+        start, end = block.start, block.end
+        while start > 0 and lines[start - 1].lstrip().startswith("#"):
+            start -= 1   # a comment line right above the header belongs to the block
+        while end < len(lines) and not lines[end].strip():
+            end += 1
+        del lines[start:end]
+    defaults = (data.get("defaults") or {}) if isinstance(data.get("defaults"), dict) else {}
+    if defaults.get("model") is None:
+        eol = te.eol_of(lines[0]) if lines else "\n"
+        where = te.section(lines, "defaults")
+        if where:
+            at = where[1]
+            while at > where[0] + 1 and not lines[at - 1].strip():
+                at -= 1
+            lines[at:at] = [f'model = "auto"   # every step: mush picks the model (the Usage tab){eol}']
+        else:
+            lines[0:0] = [f"[defaults]{eol}", f'model = "auto"   # every step: mush picks the model (the Usage tab){eol}', eol]
+    out = "".join(lines)
+    try:
+        tomllib.loads(out)
+    except tomllib.TOMLDecodeError as error:
+        return text, [f"removing the old agents made invalid TOML ({error}); nothing removed. This is a bug in mush migrate"]
+    return (te.BOM if bom else "") + out, [f"removed the old agents ({len(gone)}): {', '.join(gone)}; each step uses "
+                                            "its built-in agent and skills, and [defaults] model = \"auto\"", *notes]
 
 
 def _one(names: list[str]) -> Any:

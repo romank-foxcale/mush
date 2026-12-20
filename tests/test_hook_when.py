@@ -156,3 +156,60 @@ def test_migrate_splits_a_hook_whose_events_have_different_flows():
     data = tomllib.loads(migrate.migrate_text(text).text)
     assert data["hooks"]["ping"]["on"] == ["run.wait"] and data["hooks"]["ping"]["match"] == {"flow": ["mine", "yours"]}
     assert data["hooks"]["ping-end"] == {"run": "echo wait", "on": ["run.end"], "match": {"flow": "mine"}}
+
+
+OLD_AGENTS = '''[defaults]
+base_url = "http://localhost:8787"   # the proxy
+
+[models.claude]
+cli   = "claude"
+model = "opus"
+
+[models.gpt]
+cli   = "codex"
+model = "gpt-6"
+
+# the planner of the old shape
+[agents.planner]
+prompt = "builtin:planner"
+skills = ["lean-code", "test"]
+tools  = "read"
+model  = "auto"
+
+[agents.writer]
+prompt = "builtin:write"
+tools  = "write"
+model  = "auto"
+
+[agents.mine]
+prompt = "roles/mine.md"
+model  = "auto"
+
+[agents.fixed]
+prompt = "builtin:judge"
+model  = "gpt"
+'''
+
+
+def test_migrate_removes_old_agent_blocks_and_adds_defaults_model_auto():
+    result = migrate.migrate_text(OLD_AGENTS)
+    assert result.changed and result.backup == migrate.AGENTS_BACKUP
+    data = tomllib.loads(result.text)
+    assert sorted(data["agents"]) == ["fixed", "mine"]
+    assert data["defaults"] == {"base_url": "http://localhost:8787", "model": "auto"}
+    assert "# the planner of the old shape" not in result.text and "# the proxy" in result.text
+    notes = " ".join(result.notes)
+    assert "removed the old agents (2): planner, writer" in notes
+    assert "[agents.mine] stays: its prompt is a file of the workspace" in notes
+    assert "[agents.fixed] stays: its model is 'gpt'" in notes
+    assert migrate.migrate_text(result.text).changed is False
+
+
+def test_defaults_model_auto_picks_by_the_role_class():
+    from mush import config
+    data = tomllib.loads(migrate.migrate_text(OLD_AGENTS).text)
+    del data["agents"]
+    cfg = config.Config(None, data)
+    assert cfg.model_of("writer", role="write") in ("claude", "gpt")
+    assert isinstance(cfg.model_of("thinker", role="critique"), list)   # a council
+    assert config.validate({**data, "defaults": {"model": "nope"}})

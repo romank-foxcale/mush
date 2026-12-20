@@ -1,6 +1,6 @@
 # Plan: one `mush.toml` shape, a graph engine and `mush ui`
 
-Status: approved 2026-12-09. Phases 1 and 2 are committed. Phase 3 is implemented in the working tree; final verification and commit are blocked.
+Status: built. Phases 1 to 3 are committed; `mush ui` and `mush migrate` are on main.
 
 ## Why
 

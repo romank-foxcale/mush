@@ -1,6 +1,6 @@
 # Plan: master skills with jobs, the skill check, the skill map
 
-Status: approved 2026-12-18. Part of `plans/agent-containers.md` (decision C6, "Method = skills"). This plan replaces §3 of `plans/builtin-set.md`. All decisions S1-S12 are approved.
+Status: built (PR #55, merged 2026-12-18). All decisions S1-S12 are approved.
 
 ## What mush is (the frame for every decision here)
 

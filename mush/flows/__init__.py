@@ -35,6 +35,32 @@ def real_gate(workspace: Workspace, trail: str, only: set[str] | None = None) ->
     return GateRun(ok, "\n".join(lines), outcomes)
 
 
+def real_prove(workspace: Workspace, trail: str, repo: str, command: str) -> tuple[int | None, str]:
+    """One goal check (plans/proof.md) where the repo's gate runs: its first target that can run here, with the goal
+    command as its only check, on a fresh copy of the trail. Never cached."""
+    from dataclasses import replace
+    from mush import gates
+    from mush.gates import check, lock, runner
+    from mush.sandbox.engine import find_engine
+    folders = check.folders(workspace, workspace.root, trail)
+    if repo not in folders:
+        if len(folders) == 1 and repo == "workspace":
+            repo = next(iter(folders))
+        else:
+            return None, f"no repo '{repo}' in the trail"
+    targets = [t for t in gates.targets(workspace.config, repo) if t.can_run_here()[0]]
+    if not targets:
+        return None, f"{repo} has no gate target that can run here: a goal check runs where the gate runs"
+    target = replace(targets[0], checks=(command,))
+    eng = find_engine(workspace.config.data.get("sandbox", {}).get("engine", "docker")) if target.env == "docker" else None
+    result = runner.run(workspace, target, folders[repo], check.dependencies(workspace, repo, folders), lock.text(workspace),
+                        eng, timeout=target.timeout, use_cache=False)
+    if not result.checks:
+        return None, result.detail or f"the check did not run ({result.status})"
+    item = result.checks[0]
+    return item.returncode, item.output
+
+
 def read_line(prompt: str) -> str | None:
     """One line typed by the person, or None when nobody can answer. On Windows the null device (`< NUL`,
     `< /dev/null` in Git Bash) counts as a terminal, so the end of input also means nobody is there."""
@@ -86,4 +112,4 @@ def real_runtime(workspace: Workspace, say=print) -> Runtime:
 
     return Runtime(workspace, call, real_gate, terminal_confirm, say, install, terminal_ask,
                    terminal=sys.stdin is not None and sys.stdin.isatty(), lint=True,
-                   rebind=lambda frozen: real_runtime(frozen, say))
+                   rebind=lambda frozen: real_runtime(frozen, say), prove=real_prove)
