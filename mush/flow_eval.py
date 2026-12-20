@@ -342,30 +342,52 @@ def review_score(task: Task, run_folder: Path, near: int = 15) -> dict:
 
 # --- the whole set ---------------------------------------------------------------------------------------------
 
-def run_set(hub: Path, tasks: list[Task], flows: list[str], out: Path, say=print, runtime=None) -> list[dict]:
-    results = []
+def partial(hub: Path, label: str) -> Path:
+    """The results of a set as they come, one line each: a stopped set goes on from here (`--label` again)."""
+    return hub / FOLDER / "results" / f"{label or 'run'}.partial.jsonl"
+
+
+def load_partial(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def run_set(hub: Path, tasks: list[Task], flows: list[str], out: Path, say=print, runtime=None,
+            sink: Path | None = None) -> list[dict]:
+    """Each task with each flow. With `sink`, each result is saved when it ends, and a task already in it is skipped
+    (an error is run again)."""
+    earlier = [r for r in load_partial(sink) if r.get("status") != "error"] if sink else []
+    done = {(r.get("task"), r.get("flow")) for r in earlier}
+    results = list(earlier)
     for flow in flows:
         for task in tasks:
             if task.kind == "review" and (flow != flows[0] or flow == REFERENCE):
                 continue  # a review task runs the review flow once, whatever the work flows are
+            if (task.id, "review" if task.kind == "review" else flow) in done:
+                say(f"{task.id} with {flow}: already done in {sink.name}")
+                continue
             place = out / f"{task.id}-{flow}"
             say(f"{task.id} ({task.kind}) with {flow}: preparing")
             try:
                 copy = prepare(hub, task, place)
                 if flow == REFERENCE:
-                    results.append(reference(copy, task))
-                    say(f"{task.id} reference: {line(results[-1])}")
-                    continue
-                result = run_one(copy, task, flow, say=say, runtime=runtime)
-                if task.kind == "review":
-                    result.update(review_score(task, Path(result["run_folder"])))
+                    result = reference(copy, task)
                 else:
-                    result.update(hidden_check(copy, task, Path(result["folder"])))
+                    result = run_one(copy, task, flow, say=say, runtime=runtime)
+                    if task.kind == "review":
+                        result.update(review_score(task, Path(result["run_folder"])))
+                    else:
+                        result.update(hidden_check(copy, task, Path(result["folder"])))
             except Exception as error:  # one broken task must not stop the set
                 result = {"task": task.id, "kind": task.kind, "flow": flow, "status": "error",
                           "reason": f"{type(error).__name__}: {error}"[:300]}
             say(f"{task.id} with {flow}: {line(result)}")
             results.append(result)
+            if sink:
+                sink.parent.mkdir(parents=True, exist_ok=True)
+                with sink.open("a", encoding="utf-8", newline="\n") as file:
+                    file.write(json.dumps({k: v for k, v in result.items() if k != "output"}, ensure_ascii=False) + "\n")
     return results
 
 

@@ -1164,7 +1164,8 @@ def eval_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(f"flows: {', '.join(flow_names)}")
         return 0
     out = config.root / flow_eval.FOLDER / "work"
-    results = flow_eval.run_set(config.root, tasks, flow_names, out)
+    results = flow_eval.run_set(config.root, tasks, flow_names, out,
+                                sink=flow_eval.partial(config.root, args.label))
     for row in flow_eval.table(results):
         print(row)
     print(f"Saved: {flow_eval.save(config.root, results, args.label).relative_to(config.root).as_posix()}")

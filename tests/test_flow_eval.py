@@ -204,3 +204,13 @@ def test_the_gate_snapshot_is_the_base_and_the_env_is_linked_not_copied(hub, tmp
     assert (copy / ".mush" / "env" / "venv" / "python").read_text(encoding="utf-8") == "py"
     flow_eval.prepare(root, task(base, merge), tmp_path / "out")  # a second prepare deletes the old copy
     assert (root / ".mush" / "env" / "venv" / "python").is_file()  # never the hub's environment
+
+
+def test_a_stopped_set_goes_on_from_its_saved_results(hub, tmp_path):
+    root, base, merge = hub
+    sink = tmp_path / "set.partial.jsonl"
+    first = flow_eval.run_set(root, [task(base, merge)], ["reference"], tmp_path / "out", say=lambda s: None, sink=sink)
+    assert first[0]["passed"] and len(sink.read_text(encoding="utf-8").splitlines()) == 1
+    said = []
+    again = flow_eval.run_set(root, [task(base, merge)], ["reference"], tmp_path / "out", say=said.append, sink=sink)
+    assert len(again) == 1 and any("already done" in s for s in said)
