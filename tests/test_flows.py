@@ -28,7 +28,9 @@ dana = { github = "d" }
 [areas]
 db = { repo = "app", paths = ["db/"], lead = "dana" }
 """
-CONFIG = config_text(MODELS, by_role(ROLES), TEAM)
+# these tests check the council shape of build and fix; councils are off by default since plans/flows.md step 5
+COUNCILS = "\n[flows.build]\ncouncil = true\n\n[flows.fix]\ncouncil = true\n"
+CONFIG = config_text(MODELS, by_role(ROLES), TEAM + COUNCILS)
 
 FIRST_LINES = {prompts.role_text(role).splitlines()[0]: role for role in prompts.HEADERS}
 
@@ -168,8 +170,8 @@ def test_build_council_runs_every_step_and_stamps_at_the_end(space):
 
 def test_judge_is_anonymous_and_the_same_agent_twice_keeps_both_proposals(space):
     """M15: the same agent twice gives two invocations, two labels, two proposals."""
-    (space.root / "mush.toml").write_text(config_text(MODELS, by_role({**ROLES, "propose": ["a", "a"]}), TEAM),
-                                          encoding="utf-8")
+    (space.root / "mush.toml").write_text(config_text(MODELS, by_role({**ROLES, "propose": ["a", "a"]}),
+                                                      TEAM + COUNCILS), encoding="utf-8")
     space = classic(ws.load(space.root))
     agents = build_agents()
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
@@ -234,7 +236,7 @@ def test_solo_runs_one_agent_without_a_judge(space):
 
 
 def test_council_setting_and_the_flags(space):
-    text = CONFIG + '\n[flows.build]\ncouncil = false\nsolo_model = "a"\n'
+    text = CONFIG.replace("[flows.build]\ncouncil = true", '[flows.build]\ncouncil = false\nsolo_model = "a"')
     (space.root / "mush.toml").write_text(text, encoding="utf-8")
     space = classic(ws.load(space.root))
     assert engine.describe(space, "build", Options())[0] == "build: solo (a)"

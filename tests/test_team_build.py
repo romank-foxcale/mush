@@ -17,7 +17,8 @@ from mush.workspace import git
 from test_flows import CLEAN, Agents, gate_on, runtime, writer
 
 ROLES = {"planner": "b", "critique": ["a", "c"], "judge": "c", "review": ["a", "b", "c"]}
-CONFIG = config_text(MODELS, by_role(ROLES))
+# the team shape (planner, writer, reviewers as different agents) is a council; councils are off by default
+CONFIG = config_text(MODELS, by_role(ROLES), "[flows.build]\ncouncil = true\n")
 
 
 @pytest.fixture

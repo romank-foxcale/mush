@@ -18,7 +18,7 @@ from mush.flows import engine
 from mush.flows.engine import Options
 from mush.workspace import git
 from test_flows import Agents, gate_on, feature_done, runtime
-from test_team_build import LGTM, ROLES
+from test_team_build import LGTM, ROLES, finder_judge
 
 BUG = ("CHECK: CHANGES 1\n\n## Findings\n\n### [BREAK] feature.txt:1 · the bug\nImpact: it breaks.\n"
        "Evidence: feature.txt:1 · bad\nFix: fix it.\n")
@@ -70,7 +70,7 @@ def test_a_failed_gate_goes_back_to_the_agent_and_it_fixes_it(tmp_path):
 def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_path):
     space = make(tmp_path)
     agents = Agents(free=free(("feature.txt", "done", DONE), ("feature.txt", "done ", DONE)),
-                    check=lambda a, r, n: BUG if n == 1 else LGTM, **{"check-judge": "VERDICT: CONFIRMED 1\n\n### F1 [BREAK] feature.txt:1 · the bug\nFix: fix it.\n"})
+                    check=lambda a, r, n: BUG if n == 1 else LGTM, **{"check-judge": finder_judge()})
     run = engine.start(runtime(space, agents, gate=gate_on(lambda f: (True, "ok"))), "do", "write done", Options(yes=True, council=False))
     assert run.data["status"] == "done", run.data["reason"]
     prompts = [r.prompt for role, _, r in agents.calls if role == "free"]
