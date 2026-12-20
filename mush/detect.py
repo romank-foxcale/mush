@@ -271,9 +271,65 @@ def old_debts(workspace: Workspace) -> list[Finding]:
     return out
 
 
+REPEAT_TASKS = 2   # plans/flows.md finding 12: the same correction twice becomes a rule; a rule broken twice, a check
+PRECISION_MIN, PRECISION_FINDINGS = 0.5, 10   # reviewers whose findings the judge keeps less than half the time
+
+
+def title_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9_]{3,}", text.lower())}
+
+
+def repeated_findings(workspace: Workspace, logs: dict[str, list[dict]]) -> list[Finding]:
+    """The same kept review finding in `REPEAT_TASKS` tasks or more: a lesson to make a rule of. When a rule or a
+    lesson already says it, the rule is broken twice: propose a check (a hook) instead."""
+    from mush import notes
+    seen: dict[str, set[str]] = {}
+    for task_id, lines in logs.items():
+        for line in lines:
+            for title in line.get("finding_titles") or []:
+                seen.setdefault(title, set()).add(task_id)
+    try:
+        rules = [str(n.get("summary") or "") + " " + n.body for n in notes.load(workspace)
+                 if n.get("kind") in ("rule", "decision", "lesson")]
+    except Exception:
+        rules = []
+    napkin_file = workspace.root / "memory" / "napkin.md"
+    if napkin_file.is_file():
+        rules += napkin_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    out = []
+    for title, task_ids in seen.items():
+        if len(task_ids) < REPEAT_TASKS:
+            continue
+        words = title_words(title)
+        known = bool(words) and any(len(words & title_words(r)) >= max(2, int(len(words) * 0.6)) for r in rules)
+        evidence = [f"task:{t}" for t in sorted(task_ids)]
+        if known:
+            out.append(Finding("rule broken", f'a rule says it, and reviews still found "{title}" in {len(task_ids)} '
+                               "tasks: make it a check (a hook or a gate step)", "change", "", evidence,
+                               {"name": "repeated findings", "value": len(task_ids)}, "hooks"))
+        else:
+            out.append(Finding("repeated finding", f'reviews found "{title}" in {len(task_ids)} tasks: make it a '
+                               "rule", "lesson", "", evidence, {"name": "repeated findings", "value": len(task_ids)},
+                               "memory"))
+    return out
+
+
+def reviewer_precision(logs: dict[str, list[dict]]) -> list[Finding]:
+    """Reviewers whose reported findings the judge mostly drops: noise that costs the writer rounds."""
+    lines = [x for ls in logs.values() for x in ls]
+    raw = sum(int(x.get("review_raw") or 0) for x in lines)
+    kept = sum(int(x.get("review_kept") or 0) for x in lines)
+    if raw < PRECISION_FINDINGS or kept / raw >= PRECISION_MIN:
+        return []
+    return [Finding("reviewer precision", f"the judge kept {kept} of {raw} review findings ({kept / raw:.0%}): the "
+                    "reviewers report noise", "change", "", [], {"name": "reviewer precision", "value": round(kept / raw, 3)},
+                    "skill:review")]
+
+
 def findings(workspace: Workspace) -> list[Finding]:
     logs = all_logs(workspace)
     out = [*gate_repeats(logs), *bugs_after_push(workspace, logs), *many_asks(logs), *drift(logs),
+           *repeated_findings(workspace, logs), *reviewer_precision(logs),
            *model_limits(logs), *words(workspace, logs), *skills(logs, workspace), *hooks(logs), *old_debts(workspace)]
     seen, unique = set(), []
     for f in out:
@@ -305,6 +361,17 @@ def on_run_end(workspace: Workspace, run_data: dict) -> list[str]:
         except (ValueError, OSError):
             continue
     return made
+
+
+def lessons_of_run(workspace: Workspace, run_data: dict) -> list[str]:
+    """lessons-on-end: the findings of this run that were already found in another task. Each becomes a proposal
+    in `mush calibrate` (a rule, or a check when a rule already says it); nothing changes without the person."""
+    titles = {t for r in run_data.get("reviews") or [] if isinstance(r, dict) for t in r.get("titles") or []}
+    if not titles:
+        return []
+    found = [f for f in repeated_findings(workspace, all_logs(workspace))
+             if any(f'"{t}"' in f.text for t in titles)]
+    return [f"{f.text}; `mush calibrate` proposes it" for f in found]
 
 
 def lines(found: list[Finding]) -> list[str]:

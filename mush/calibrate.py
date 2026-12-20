@@ -110,6 +110,9 @@ def metric(logs: dict[str, list[dict]], name: str) -> float | None:
         total = sum(int(x.get("goals_not_met") or 0) for x in lines)
     elif name == "bugs after push":
         total = sum(1 for x in lines if x.get("flow") == "fix")
+    elif name == "reviewer precision":   # the share of reported review findings that the judge kept (not per task)
+        raw = sum(int(x.get("review_raw") or 0) for x in lines)
+        return round(sum(int(x.get("review_kept") or 0) for x in lines) / raw, 3) if raw else None
     elif name == "files outside the areas":
         total = sum(len(x.get("outside") or []) for x in lines)
     elif m := re.fullmatch(r"failed calls of (.+)", name):

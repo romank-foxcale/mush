@@ -198,6 +198,16 @@ def risky(path: str) -> bool:
     return bool(words & RISKY_WORDS) or bool(RISKY_PATHS.search(path.replace("\\", "/")))
 
 
+def finding_title(text: str) -> str:
+    """The title of a finding block, without its id, tag and place: `### F1 [BREAK] a.py:3 · the bug` -> `the bug`."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    first = re.sub(r"^#+\s*", "", first)
+    if "·" in first:
+        first = first.split("·", 1)[1]
+    first = re.sub(r"^(F\d+\s*)?(\[[A-Z-]+\]\s*)?", "", first.strip())
+    return " ".join(first.lower().split())[:120]
+
+
 def blocks(text: str, title: str = "Findings") -> list[str]:
     """The `### ` blocks of a section; 'None' is no block."""
     found: list[list[str]] = []
@@ -2129,7 +2139,19 @@ class Flow:
         return self.gather(tag, "check", [(agent, prompt, RECHECK_JOB) for agent in pairs])
 
     def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
-        """LGTM without a judge when every reviewer says so; else the judge verifies. Solo: the one review is it."""
+        """The verdict, and a record of the review for calibration (plans/flows.md step 7): the findings the
+        reviewers reported, the ones the judge kept, and the kept titles (a title seen in two tasks is a lesson)."""
+        verdict = self._verdict(tag, replies, diff)
+        raw = sum(len(blocks(r["text"])) for r in replies if prompts.header("check", r["text"]) != "CHECK: LGTM")
+        kept = verdict.get("findings") or []
+        with self.lock:
+            self.data.setdefault("reviews", []).append({
+                "raw": raw, "kept": len(kept), "group": (self.data.get("risk") or {}).get("group"),
+                "titles": [finding_title(f["text"]) for f in kept if finding_title(f["text"])]})
+        return verdict
+
+    def _verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
+        """LGTM without a judge when every reviewer says so; else the judge verifies (also a single reviewer)."""
         nits = "\n".join(line for r in replies for line in napkin.items(prompts.section(r["text"], "Nits")))
         if all(prompts.header("check", r["text"]) == "CHECK: LGTM" for r in replies):
             self.event(tag, "every reviewer says LGTM: no judge call")
@@ -2367,6 +2389,10 @@ class Flow:
                     for item in detect.on_run_end(self.ws, self.data):   # a gate fail that repeats, a bug after push
                         self.data.setdefault("issues", []).append(item)
                         self.event("issue", f"{item}: found in the records (mush.detect)")
+                    from mush import triggers
+                    if "lessons-on-end" not in triggers.turned_off(self.config.data):   # plans/flows.md step 7
+                        for line in detect.lessons_of_run(self.ws, self.data):
+                            self.event("lessons-on-end", line)
                 except (OSError, ValueError) as error:
                     self.event("task log", f"not written: {error}")
 

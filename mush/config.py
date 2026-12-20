@@ -141,7 +141,7 @@ SECTIONS = {
     "triggers": None,  # checked by mush.triggers.settings_problems; free mode: the built-in triggers turned off, the paths that are docs (mush.triggers)
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
-MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate"}
+MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate", "off"}  # off: mush never picks it (the Accounts tab switch)
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "role", "timeout", "tool_cap"}
@@ -375,6 +375,8 @@ def entry_problems(entry: dict[str, Any], top: bool) -> list[tuple[str | None, s
     out: list[tuple[str | None, str]] = []
     for key in sorted(set(entry) - (MODEL_KEYS if top else ENTRY_KEYS)):
         out.append((key, f"unknown key '{key}'"))
+    if "off" in entry and not isinstance(entry["off"], bool):
+        out.append(("off", "must be true or false"))
     kinds = [k for k in ("cli", "api") if k in entry]
     if len(kinds) != 1:
         out.append(("cli" if "api" not in entry else "api", "set exactly one of 'cli' or 'api'"))

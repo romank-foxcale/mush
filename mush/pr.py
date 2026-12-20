@@ -247,6 +247,7 @@ class Tools:
     flow: Callable[[Pr, str, str], tuple[bool, str]]  # (pr, "fix" or "build", task) -> (done, run id or reason)
     push: Callable[[Pr], None]
     sleep: Callable[[float], None] = time.sleep
+    check: Callable[[Pr], bool] | None = None  # ship-check: run the gate on the trail and stamp it (`mush check`)
 
 
 def real_review(rt: engine.Runtime, gh: Gh) -> Callable[[Pr, str], tuple[str, str, str]]:
@@ -277,6 +278,12 @@ def guarded_push(rt: engine.Runtime, pr: Pr, tools: "Tools", yes: bool = False) 
         raise WorkspaceError(f"not pushed: the {failed['flow']} trigger failed on before.push: "
                              f"{str(failed.get('output', ''))[:800]}")
     tools.push(pr)
+
+
+def real_check(pr: Pr) -> bool:
+    """`mush check` on the trail: the gate on the committed tree, with a stamp when it passes."""
+    from mush.gates import check
+    return check.check(pr.workspace, pr.folder, pr.trail)
 
 
 def real_push(pr: Pr) -> None:
@@ -479,6 +486,76 @@ def existing(pr: Pr, gh: Gh) -> dict | None:
     return found[0] if found else None
 
 
+@dataclass
+class Ship:
+    """The result of ship-check (plans/flows.md step 6): what stops the push, what the person should see, and the
+    evidence part of the PR body."""
+    blockers: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    evidence: str = ""
+
+
+def run_of_trail(workspace: Workspace, trail: str):
+    from mush.flows import runs
+    return next((r for r in runs.all_runs(workspace) if r.data.get("trail") == trail and not r.data.get("trigger_of")),
+                None)
+
+
+def ship_check(rt: engine.Runtime, pr: Pr, check: Callable[[Pr], bool] | None = None) -> Ship:
+    """Before a push, in code: the gate result is for the commit that goes out (else the gate runs again), no secret
+    in the branch diff, the files outside the task's areas, and the evidence for the PR body."""
+    from mush.flows import scan
+    from mush.gates import stamps
+    from mush.team import Team
+    workspace, ship = rt.workspace, Ship()
+    if git_out(pr.folder, "status", "--porcelain"):
+        ship.notes.append("the trail has uncommitted changes: they are not pushed")
+    tree = git_out(pr.folder, "rev-parse", "HEAD^{tree}")
+    stamp = stamps.lookup(workspace, tree)
+    if (stamp is None or stamp.get("repo") != pr.repo) and check is None:
+        ship.notes.append("the gate is not checked here (no gate runner); the pre-push hook checks the stamp")
+    elif stamp is None or stamp.get("repo") != pr.repo:
+        rt.say(f"ship-check: the gate result is not for {tree[:12]}, the tree that goes out; running the gate")
+        ok = check(pr) if check else False
+        stamp = stamps.lookup(workspace, tree)
+        if not ok or stamp is None:
+            ship.blockers.append("the gate does not pass on the commit that goes out (`mush check` in the trail)")
+    diff = git(pr.folder, "diff", f"origin/{pr.base}...HEAD", check=False).stdout
+    if hits := scan.secrets(diff):
+        ship.blockers.append("a secret in the branch: " + "; ".join(hits))
+    run = run_of_trail(workspace, pr.trail)
+    data = run.data if run else {}
+    named = set(data.get("areas") or [])
+    if named:
+        team = Team(workspace.config.data)
+        owners = {f: team.owner(pr.repo if workspace.hub else None, f) for f in scan.files(diff)}
+        outside = sorted(f for f, a in owners.items() if not named & set(team.chain(a)))
+        if outside:
+            ship.notes.append(f"{len(outside)} file(s) outside the task's areas: " + ", ".join(outside[:10]))
+    lines = []
+    if stamp:
+        targets = stamp.get("targets", {})
+        passed = [t for t, r in targets.items() if not str(r).startswith("skipped")]
+        skipped = [f"{t} ({r})" for t, r in targets.items() if str(r).startswith("skipped")]
+        lines.append(f"- Gate: passed on `{tree[:12]}`" + (f" ({', '.join(passed)})" if passed else ""))
+        if skipped:
+            lines.append(f"- Not run: {', '.join(skipped)}")
+    risk = data.get("risk") or {}
+    if risk:
+        lines.append(f"- Review group: {risk.get('group')}" + (f" ({'; '.join(risk.get('why') or [])})"
+                                                            if risk.get("why") else ""))
+    for node in (data.get("nodes") or {}).values():
+        result = node.get("result") if isinstance(node, dict) else None
+        if isinstance(result, dict) and result.get("review") == "LGTM":
+            lines.append(f"- Review: LGTM after {result.get('rounds', 1)} round(s)")
+            break
+    if data.get("done_when"):
+        lines.append(f"- Done when: {data['done_when']}")
+    if lines:
+        ship.evidence = "## How it was checked\n\n" + "\n".join(lines)
+    return ship
+
+
 def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
     """Push the trail's branch and open its PR; with extra checks, as a draft and then the loop. Returns the status:
     open, ready, draft, stopped, or not pushed."""
@@ -497,6 +574,13 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
         raise WorkspaceError("a pull request means the task is done; these parts are left with no reason, so they "
                              "cannot become debts: " + "; ".join(no_reason) + ". Do them, or give each a reason "
                              "(`-- why: ...`) in `## Left for later`")
+    ship = ship_check(rt, pr, tools.check)   # the built-in ship-check on before.push; it cannot be turned off
+    if ship.blockers:
+        raise WorkspaceError("not pushed (ship-check): " + "; ".join(ship.blockers))
+    if ship.evidence and opts.body is None and "## How it was checked" not in body:
+        body = (body.rstrip() + "\n\n" if body.strip() else "") + ship.evidence
+    for note in ship.notes:
+        rt.say(f"ship-check: {note}")
     checks = wants_checks(config.mode, opts.yes, rt.confirm)
     rt.say(f"\nPR from {pr.branch} into {pr.base} of {pr.repo}" + (", as a draft for extra checks" if checks else "")
            + f"\n\nTitle: {title}\n\n{body or '(no description)'}\n"

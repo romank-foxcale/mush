@@ -98,8 +98,9 @@ def problems(data: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _named(config) -> dict[str, dict[str, Any]]:
+    """The models mush may pick: `off = true` (the switch on the Accounts tab) keeps a model in the file, unused."""
     models = config.data.get("models", {})
-    return {k: v for k, v in models.items() if isinstance(v, dict)} if isinstance(models, dict) else {}
+    return {k: v for k, v in models.items() if isinstance(v, dict) and not v.get("off")} if isinstance(models, dict) else {}
 
 
 def ranking(config, cls: str, others: bool = True) -> list[str]:

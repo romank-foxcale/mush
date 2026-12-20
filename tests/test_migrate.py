@@ -366,3 +366,50 @@ def test_the_builtin_skill_names_are_real_folders():
     for names in (["lean-code", "test"], ["debug", "test", "lean-code"], ["test", "debug"]):
         for name in names:
             assert skills.locate(name, None) is not None, name
+
+
+# --- models hold only what mush cannot know (plans/flows.md step 8)
+
+AUTO_MODELS = """[defaults]
+model = "auto"
+
+[models.claude]
+cli      = "claude"
+model    = "claude-opus-5-5"
+escalate = { effort = "max" }
+fallback = [
+  { cli = "codex", model = "gpt-6.1-sol" },
+]
+
+[models.claude-max]   # the stronger agent for a stuck step
+cli    = "claude"
+model  = "claude-opus-5-5"
+effort = "max"
+
+[models.gpt]
+cli   = "codex"
+model = "gpt-6.1-sol"
+effort = "high"
+
+[models.gpt-hi]
+cli    = "codex"
+model  = "gpt-6.1-sol"
+effort = "xhigh"
+"""
+
+
+def test_models_lose_their_fallbacks_and_unused_effort_copies():
+    from mush import migrate as mig
+    text = AUTO_MODELS + '\n[rank]\nreview = ["gpt-hi"]\n'
+    out, notes = mig.models_text(text)
+    data = tomllib.loads(out)
+    assert set(data["models"]) == {"claude", "gpt", "gpt-hi"}   # gpt-hi is named in [rank]: kept
+    assert data["models"]["claude"] == {"cli": "claude", "model": "claude-opus-5-5"}
+    assert any("claude-max" in n for n in notes)
+    assert mig.models_text(out) == (out, [])   # a second run changes nothing
+
+
+def test_models_are_kept_as_they_are_without_model_auto():
+    from mush import migrate as mig
+    text = AUTO_MODELS.replace('model = "auto"', 'model = "claude"')
+    assert mig.models_text(text) == (text, [])
