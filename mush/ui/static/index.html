@@ -108,9 +108,6 @@
   #diff, #a-diff { max-height:160px; }
   .modelrow { display:flex; gap:8px; align-items:center; }
   .modelrow select { flex:1; min-width:0; }
-  .model-picker { position:relative; flex:1; min-width:0; }
-  .model-picker select { display:none; position:absolute; z-index:20; top:100%; left:0; width:100%; background:white; }
-  .model-picker.open select { display:block; }
   .tag { font-size:11px; padding:1px 8px; border-radius:10px; background:#eef2ff; color:var(--accent); white-space:nowrap; }
   /* Left menu in 3 groups; « folds it to icons (kept across reloads). */
   body { display:grid; grid-template-columns:var(--navw, 210px) minmax(0, 1fr); grid-template-rows:auto 1fr; min-height:100vh; }
@@ -771,6 +768,7 @@
       <details class="sec" id="sec-pool" data-key="sec-pool" open><summary>Model pool</summary>
         <div class="hint" style="margin-bottom:6px">The models of <code>[models]</code>, under their login. mush picks a model for each step from this pool. Turn a model off to keep it out of the pool. The record counts the calls of the last days.</div>
         <div id="pool"></div>
+        <div class="row"><button type="button" class="primary" id="mp-add">+ Add model</button></div>
       </details>
     </div>
   </section>
@@ -1041,54 +1039,32 @@
   </section>
 </main>
 
-<dialog id="dlg">
-  <form id="form" method="dialog" autocomplete="off">
+<dialog id="mpdlg" style="width:min(520px, 96vw)">
+  <form id="mpform" method="dialog" autocomplete="off">
     <div class="dlg">
-      <div style="overflow:auto; max-height:92vh">
-        <div class="dhead">
-          <h3 id="title">Model</h3>
-          <div class="hact"><div style="display:flex; gap:6px; justify-content:flex-end"><button type="button" class="vonly danger" id="m-del">Delete</button><button type="button" class="vonly primary vedit" id="m-edit">Edit</button></div><div class="warn vreason hidden" id="m-reason"></div></div>
+      <div>
+        <h3>Add a model</h3>
+        <div id="mp-general" class="err"></div>
+        <label for="mp-login">Login</label>
+        <select id="mp-login"></select>
+        <div class="hint">A subscription CLI, or an API with a key variable.</div>
+        <div id="mp-key-wrap" class="hidden">
+          <label for="mp-key">Key variable</label>
+          <input type="text" id="mp-key" placeholder="ANTHROPIC_API_KEY">
+          <div class="hint">The name of the variable that holds the key (<code>key_env</code>). Set the key under APIs.</div>
         </div>
-        <div id="general" class="err"></div>
-        <fieldset class="vf">
-        <label for="f-name">Name</label>
-        <input type="text" id="f-name">
-        <div class="err" id="err-name"></div>
-        <div id="main"></div>
-        <details id="m-override" class="pv" style="margin-top:10px">
-        <summary>Override: fallback and escalation <span class="hint">(mush builds both lists; set them only to override)</span></summary>
-        <label>Fallback <span class="hint">(tried in order when this model fails)</span></label>
-        <div id="fallbacks"></div>
-        <button type="button" id="add-fb">+ Add fallback</button>
-        <div class="err" id="err-fallback"></div>
-        <label for="esc-kind">Escalate by <span class="hint">(a stuck step)</span></label>
-        <select id="esc-kind"></select>
-        <div id="esc-effort-wrap" class="hidden">
-          <label for="esc-effort">Effort <span class="hint">(same model, higher than the model's own)</span></label>
-          <select id="esc-effort"></select>
-        </div>
-        <div id="esc-model-wrap" class="hidden">
-          <label for="esc-model">Model <span class="hint">(any model except the model's own)</span></label>
-          <select id="esc-model"></select>
-          <div id="esc-other-wrap" class="two hidden"><input id="esc-other" placeholder="model name"><select id="esc-provider"></select></div>
-        </div>
-        <div class="err" id="err-escalate"></div>
-        </details>
-        <label for="f-comment">Comment <span class="hint">(the # comment at the end of the header line)</span></label>
-        <input type="text" id="f-comment">
-        <details class="pv" data-key="m-preview">
-          <summary>Show the TOML as it will be saved</summary>
-          <h3 id="preview-title" class="small">Preview</h3>
-          <pre id="preview"></pre>
-          <h3 class="small" style="margin-top:10px">Lines that change</h3>
-          <pre id="diff"></pre>
-          <div class="hint" style="margin-top:6px">A rename also changes <code>model</code> in the flow steps that name the model.</div>
-        </details>
-        </fieldset>
-        <div class="foot">
-          <button type="button" class="vonly" id="m-close">Close</button>
-          <button type="button" class="eonly" id="cancel">Cancel</button>
-          <button type="button" class="eonly primary" id="save">Save</button>
+        <label for="mp-model">Model name</label>
+        <input type="text" id="mp-model" placeholder="claude-sonnet-5-5">
+        <div class="hint">The name the provider uses for the model.</div>
+        <label for="mp-name">Short name</label>
+        <input type="text" id="mp-name" placeholder="sonnet">
+        <div class="hint">The name in mush.toml: <code>[models.&lt;short name&gt;]</code>. It comes from the model name until you type one.</div>
+        <label for="mp-base">Base URL <span class="hint">(optional)</span></label>
+        <input type="text" id="mp-base" placeholder="http://localhost:8787">
+        <div class="hint">Only for a proxy or a local server.</div>
+        <div class="row" style="justify-content:flex-end; margin-top:16px">
+          <button type="button" id="mp-cancel">Cancel</button>
+          <button type="button" class="primary" id="mp-save">Save</button>
         </div>
       </div>
     </div>
@@ -1634,7 +1610,6 @@
 const $ = (s) => document.querySelector(s);
 let S = null;            // the state from the server
 let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
-const OTHER = "__other__";
 
 async function api(method, url, body) {
   if (method !== "GET" && S) {
@@ -2210,7 +2185,7 @@ function dockDialog(dlg, host) {
 function leaveDock(dlg, dirty) {
   return !(dlg.open && isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost."));
 }
-let aSel = "", kSel = "", mSel = "";
+let aSel = "", kSel = "";
 function guardClose(dlg, dirty) {   // Esc in edit mode with unsaved edits: ask first
   dlg.addEventListener("cancel", (ev) => {
     if (isEditing(dlg) && dirty() && !confirm("Close without saving? The changes are lost.")) ev.preventDefault();
@@ -2230,12 +2205,6 @@ async function remove(sec, name, word) {
 // =====================================================================================================
 // Tab 1: Models
 // =====================================================================================================
-let medit = null;        // {mode: "add" | "edit", orig: name}
-let main = null;         // the entry view of the model itself
-let mseq = 0, mtimer = null, mlastOk = false;
-
-const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t.model); };
-
 // The model pool of the Accounts tab: each model of [models] under its login, an on/off switch (`off = true`) and its
 // record (calls and failed calls, summed over the job classes of /api/usage). No fallback or escalation editing here.
 let POOL_REC = null;
@@ -2258,7 +2227,7 @@ function renderPool() {
   if (!Object.keys(by).length) { box.replaceChildren(el("div", {class: "hint", text: "No models in [models]."})); return; }
   box.replaceChildren(...Object.entries(by).map(([login, ms]) => el("div", {style: "margin:0 0 10px"},
     el("h3", {style: "margin:6px 0 4px; font-size:14px", text: login}),
-    el("table", {}, el("thead", {}, el("tr", {}, ...["On", "Model", "Name in the provider", "Record"].map((t) => el("th", {text: t})))),
+    el("table", {}, el("thead", {}, el("tr", {}, ...["On", "Model", "Name in the provider", "Record", ""].map((t) => el("th", {text: t})))),
       el("tbody", {}, ...ms.map((m) => {
         const off = !!m.spec.off, rec = POOL_REC && POOL_REC[m.name];
         const sw = el("input", {type: "checkbox", class: "switch", title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off."});
@@ -2268,9 +2237,39 @@ function renderPool() {
           el("td", {class: "hk-sw"}, sw),
           el("td", {class: "mono", text: m.name}),
           el("td", {class: "mono", text: m.spec.model || ""}),
-          el("td", {class: "hint", text: off ? "off" : !POOL_REC ? "…" : rec ? rec.calls + " calls, " + rec.failed + " failed" : "no calls yet"}));
+          el("td", {class: "hint", text: off ? "off" : !POOL_REC ? "…" : rec ? rec.calls + " calls, " + rec.failed + " failed" : "no calls yet"}),
+          el("td", {class: "actions"}, el("button", {class: "danger", text: "Delete", disabled: !!S.problem || null, onclick: () => remove("models", m.name, "model")})));
       }))))));
 }
+// "+ Add model": only the login, the model name and base_url. mush builds the fallbacks and escalations itself.
+const slug = (t) => t.toLowerCase().replace(/^claude-/, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+function mpCollect() {
+  const [kind, provider] = $("#mp-login").value.split("/"), spec = {[kind]: provider, model: $("#mp-model").value.trim()};
+  if (kind === "api" && $("#mp-key").value.trim()) spec.key_env = $("#mp-key").value.trim();
+  if ($("#mp-base").value.trim()) spec.base_url = $("#mp-base").value.trim();
+  return {name: $("#mp-name").value.trim(), spec, comment: ""};
+}
+function openAddModel() {
+  $("#mp-login").replaceChildren(...Object.entries(S.options.providers).flatMap(([kind, list]) =>
+    list.map((p) => el("option", {value: kind + "/" + p, text: kind === "cli" ? "Subscription: " + p : "API: " + p}))));
+  for (const id of ["#mp-key", "#mp-model", "#mp-name", "#mp-base"]) $(id).value = "";
+  $("#mp-name").dataset.typed = "";
+  $("#mp-general").textContent = "";
+  $("#mp-key-wrap").classList.add("hidden");
+  $("#mpdlg").showModal();
+}
+$("#mp-add").addEventListener("click", openAddModel);
+$("#mp-login").addEventListener("change", () => $("#mp-key-wrap").classList.toggle("hidden", !$("#mp-login").value.startsWith("api/")));
+$("#mp-model").addEventListener("input", () => { if (!$("#mp-name").dataset.typed) $("#mp-name").value = slug($("#mp-model").value); });
+$("#mp-name").addEventListener("input", () => { $("#mp-name").dataset.typed = $("#mp-name").value ? "1" : ""; });
+$("#mp-cancel").addEventListener("click", () => $("#mpdlg").close());
+$("#mp-save").addEventListener("click", async () => {
+  const body = mpCollect();
+  const res = await api("POST", "/api/models", body);
+  if (res.ok) { S = res.state; $("#mpdlg").close(); render(); banner("ok", "Added the model '" + body.name + "'. " + OLD_FILE); return; }
+  $("#mp-general").textContent = (res.errors || []).map(message).join(" ");
+  if (res.status === 409) await load();
+});
 // The switch writes `off = true` on the model (or removes the key) through the model write path (PUT /api/models/<name>).
 async function toggleModel(m, off) {
   const spec = {...m.spec}; delete spec.off; if (off) spec.off = true;
@@ -2294,8 +2293,6 @@ async function loadProviders() {
   renderProviders();
 }
 
-const connectedSubs = () => (P ? P.subscriptions.filter((x) => x.status === "logged_in").map((x) => x.cli) : null);
-const connectedApis = () => (P ? [...new Set(P.apis.filter((x) => x.set).map((x) => x.api))] : null);
 
 function providerChip(name, title) {
   const icon = PROVIDER_ICON[name];
@@ -2420,353 +2417,14 @@ $("#pv-add").addEventListener("click", () => openKeyDialog(null));
 $("#ak-save").addEventListener("click", () => saveKeyDialog());
 $("#ak-set").addEventListener("click", setKeyFromDialog);
 $("#ak-cancel").addEventListener("click", () => $("#kdlg").close());
-for (const button of document.querySelectorAll("#provider-cards [data-goto]")) {
-  button.addEventListener("click", () => {
-    location.hash = "#providers";
-    showTab();
-    const sub = document.getElementById("sec-" + button.dataset.goto);
-    sub.open = true;
-    sub.scrollIntoView({block: "start"});
-  });
-}
 
-function field(label, control, err, hint) {
-  const lab = el("label", {text: label});
-  if (hint) lab.append(" ", el("span", {class: "hint", text: hint}));
-  return el("div", {}, lab, control, el("div", {class: "err", "data-err": err}));
-}
-
-function fill(select, values, current, blank) {
-  select.replaceChildren();
-  if (blank !== undefined) select.append(el("option", {value: "", text: blank}));
-  for (const v of values) select.append(el("option", {value: v, text: v}));
-  select.value = values.includes(current) ? current : (blank !== undefined ? "" : (values[0] ?? ""));
-}
-
-// One list of models for every provider. A model is a (kind, provider, model) triple; its option value is a key.
-const keyOf = (kind, provider, model) => kind + "/" + provider + "/" + model;
-function parseKey(k) { const [kind, provider, ...rest] = k.split("/"); return {kind, provider, model: rest.join("/")}; }
 const provName = (kind, provider) => (kind === "api" ? provider + " API" : provider);
-const sameModel = (a, b) => a.kind === b.kind && a.provider === b.provider && a.model === b.model;
-function labelOf(kind, provider, model) {
-  const m = S.options.model_list.find((x) => sameModel(x, {kind, provider, model}));
-  return m ? m.label : model + " (" + provName(kind, provider) + ")";
-}
 const triple = (e) => (e.api ? {kind: "api", provider: e.api, model: e.model || ""} : {kind: "cli", provider: e.cli, model: e.model || ""});
-function fillModels(select, items, currentKey, extra) {
-  select.replaceChildren(...items.map((m) => el("option", {value: keyOf(m.kind, m.provider, m.model), text: m.label})));
-  if (extra) select.append(extra);
-  const keys = [...select.options].map((o) => o.value);
-  select.value = keys.includes(currentKey) ? currentKey : (keys[0] ?? "");
-  syncModelPicker(select);
-}
-
-function filterModelOptions(select, query) {
-  const term = query.trim().toLocaleLowerCase();
-  for (const option of select.options) option.hidden = option.value !== OTHER && !option.textContent.toLocaleLowerCase().includes(term);
-}
-
-function syncModelPicker(select) {
-  if (select._pickerInput) select._pickerInput.value = select.selectedOptions[0]?.textContent || "";
-}
-
-function makeModelPicker(select) {
-  const wrapper = el("div", {class: "model-picker"});
-  const input = el("input", {type: "text", placeholder: "Search models", autocomplete: "off", "aria-label": "Model", "aria-expanded": "false"});
-  select.before(wrapper);
-  wrapper.append(input, select);
-  select.size = 8;
-  select._pickerInput = input;
-  const close = () => { wrapper.classList.remove("open"); input.setAttribute("aria-expanded", "false"); syncModelPicker(select); };
-  const open = () => { wrapper.classList.add("open"); input.setAttribute("aria-expanded", "true"); };
-  input.addEventListener("focus", () => { filterModelOptions(select, ""); input.select(); open(); });
-  input.addEventListener("input", () => { filterModelOptions(select, input.value); open(); });
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { close(); input.blur(); }
-    if (event.key === "ArrowDown") { event.preventDefault(); open(); select.focus(); }
-    if (event.key === "Enter" && wrapper.classList.contains("open")) {
-      event.preventDefault();
-      const match = [...select.options].find((option) => !option.hidden && !option.disabled);
-      if (match) { select.value = match.value; select.dispatchEvent(new Event("change")); close(); }
-    }
-  });
-  select.addEventListener("change", () => { syncModelPicker(select); close(); });
-  select.addEventListener("keydown", (event) => { if (event.key === "Escape") { close(); input.focus(); } });
-  wrapper.addEventListener("focusout", (event) => { if (!wrapper.contains(event.relatedTarget)) close(); });
-  syncModelPicker(select);
-}
-
-// How a model name is written, per provider: an example line and a few names to suggest.
-// The names only help with typing; any name is allowed, and the provider decides at the first run.
-const MODEL_HELP = {
-  "cli/claude": {example: "an alias: opus, sonnet, haiku; or a full id: claude-opus-5-5",
-                 names: ["opus", "sonnet", "haiku", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]},
-  "cli/codex": {example: "a Codex model id, for example gpt-6.1-sol", names: ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol"]},
-  "cli/cursor": {example: "an id from the list of `cursor-agent models`", names: []},
-  "api/anthropic": {example: "a full model id, for example claude-sonnet-5-5", names: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]},
-  "api/openai": {example: "a full model id, for example gpt-6.1-sol", names: ["gpt-6.1-sol", "gpt-6.1-terra"]},
+// "Claude Sonnet 5.5 (claude)": the label of a model entry, from the model list of the page.
+const short = (e) => {
+  const t = triple(e), m = (S.options.model_list || []).find((x) => x.kind === t.kind && x.provider === t.provider && x.model === t.model);
+  return m ? m.label : t.model + " (" + provName(t.kind, t.provider) + ")";
 };
-const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-let datalistId = 0;
-
-// The providers to choose: the logged-in subscriptions and the APIs with a key; all of them until P is loaded.
-function providerChoices(keep) {
-  const all = Object.entries(S.options.providers).flatMap(([kind, list]) => list.map((p) => kind + "/" + p));
-  const subs = connectedSubs(), apis = connectedApis();
-  const ok = subs === null ? all : all.filter((k) => subs.includes(k.slice(4)) && k.startsWith("cli/") || apis.includes(k.slice(4)) && k.startsWith("api/"));
-  const list = ok.length ? ok : all;   // nothing connected yet: show every provider, so the form still works
-  return keep && !list.includes(keep) ? [...list, keep] : list;
-}
-
-function entryView(init, onchange) {
-  const t0 = triple(init);
-  const prov = el("select", {"aria-label": "Provider"});
-  const listId = "model-names-" + (++datalistId);
-  const names = el("datalist", {id: listId});
-  const model = el("input", {type: "text", placeholder: "model name", autocomplete: "off", list: listId, "aria-label": "Model"});
-  const example = el("div", {class: "hint"});
-  const base = el("input", {type: "text"}), key = el("input", {type: "text", placeholder: "ANTHROPIC_API_KEY"});
-  const login = el("input", {type: "text"}), effort = el("select"), timeout = el("input", {type: "number", min: "1", step: "1", placeholder: "900"});
-  const wKey = field("API key", key, "key_env", "(" + S.options.key_hint + ")");
-  const wLogin = field("login", login, "login", "(optional: path to the CLI's login file)");
-  const wEffort = field("Effort", effort, "effort");
-  const root = el("div", {},
-    field("Provider", prov, "provider", "(logged-in subscriptions and APIs with a key; add more in Accounts)"),
-    field("Model", el("div", {}, model, names), "model"), example,
-    field("base_url", base, "base_url", "(optional)"), wKey, wLogin, wEffort,
-    field("Timeout", timeout, "timeout", "(seconds; default 900)"));
-  const ctl = {model, cli: prov, api: prov, base_url: base, key_env: key, login, effort, timeout};
-
-  const keep = t0.provider ? t0.kind + "/" + t0.provider : "";
-  for (const k of providerChoices(keep)) {
-    const [kind, p] = k.split("/");
-    prov.append(el("option", {value: k, text: provName(kind, p)}));
-  }
-  prov.value = keep && [...prov.options].some((o) => o.value === keep) ? keep : (prov.options[0]?.value || "");
-  model.value = t0.model;
-
-  function current() {
-    const [kind, provider] = (prov.value || "/").split("/");
-    return {kind, provider, model: model.value.trim()};
-  }
-  const levels = () => (current().kind === "cli" ? S.options.efforts[current().provider] : null);
-
-  function syncNames() {
-    const help = MODEL_HELP[prov.value] || {example: "", names: []};
-    const c = current();
-    const known = S.options.model_list.filter((m) => m.kind === c.kind && m.provider === c.provider).map((m) => m.model);
-    names.replaceChildren(...[...new Set([...help.names, ...known])].filter(Boolean).map((n) => el("option", {value: n})));
-    example.textContent = help.example ? "How to write it: " + help.example + "." : "";
-  }
-  function checkName() {
-    const v = model.value.trim();
-    const bad = v !== "" && !MODEL_NAME.test(v);
-    model.classList.toggle("bad", bad);
-    const slot = root.querySelector('[data-err="model"]');
-    if (slot) slot.textContent = bad ? "Use letters, digits, '.', '_' and '-'; start with a letter or digit." : "";
-  }
-  function syncFields(effortNow) {
-    const c = current();
-    wKey.classList.toggle("hidden", c.kind !== "api");
-    wLogin.classList.toggle("hidden", c.kind !== "cli");
-    const lv = levels();
-    fill(effort, lv || [], effortNow, "(none)");
-    wEffort.classList.toggle("hidden", !lv);
-    syncNames();
-  }
-
-  base.value = init.base_url || ""; key.value = init.key_env || ""; login.value = init.login || "";
-  timeout.value = init.timeout || "";
-  syncFields(init.effort);
-
-  prov.addEventListener("change", () => { syncFields(effort.value); onchange(); });
-  model.addEventListener("input", () => { checkName(); onchange(); });
-  for (const input of [base, key, login, timeout]) input.addEventListener("input", onchange);
-  effort.addEventListener("change", onchange);
-
-  return {
-    root,
-    current,
-    effort: () => (effort.value || ""),
-    spec() {
-      const c = current(), s = {};
-      s[c.kind] = c.provider;
-      s.model = c.model;
-      if (base.value.trim()) s.base_url = base.value.trim();
-      if (c.kind === "api" && key.value.trim()) s.key_env = key.value.trim();
-      if (c.kind === "cli" && login.value.trim()) s.login = login.value.trim();
-      if (levels() && effort.value) s.effort = effort.value;
-      if (timeout.value !== "") s.timeout = Number(timeout.value);
-      return s;
-    },
-    show(e) {
-      const name = ["cli", "api", "model"].includes(e.field) ? "model" : e.field;
-      const slot = root.querySelector('[data-err="' + name + '"]');
-      if (!slot) return false;
-      slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
-      const c = ctl[e.field]; if (c) c.classList.add("bad");
-      return true;
-    },
-  };
-}
-
-function renumber() {
-  [...$("#fallbacks").children].forEach((card, i) => (card.querySelector("strong").textContent = "Fallback " + (i + 1)));
-}
-function addFallback(init = {cli: "claude"}) {
-  const view = entryView(init, mchanged);
-  const move = (by) => {
-    const box = $("#fallbacks"), items = [...box.children], i = items.indexOf(card), j = i + by;
-    if (j < 0 || j >= items.length) return;
-    box.insertBefore(card, by < 0 ? items[j] : items[j].nextSibling);
-    renumber(); mchanged();
-  };
-  const card = el("div", {class: "card"},
-    el("div", {class: "top"}, el("strong", {text: ""}),
-      el("span", {},
-        el("button", {type: "button", class: "small", text: "↑", title: "up", onclick: () => move(-1)}), " ",
-        el("button", {type: "button", class: "small", text: "↓", title: "down", onclick: () => move(1)}), " ",
-        el("button", {type: "button", class: "small danger", text: "Remove", onclick: () => { card.remove(); renumber(); mchanged(); }}))),
-    view.root);
-  card._view = view;
-  $("#fallbacks").append(card);
-  renumber();
-}
-const cards = () => [...$("#fallbacks").children].map((c) => c._view);
-
-function escalateOptions() {
-  const own = main.effort(), c = main.current();
-  const lv = c.kind === "cli" ? S.options.efforts[c.provider] : null;
-  const above = lv ? lv.filter((l, i) => !own || i > lv.indexOf(own)) : [];
-  return {lv, above, models: S.options.model_list.filter((m) => !sameModel(m, c))};
-}
-function syncEscalate(want) {
-  const kindSel = $("#esc-kind"), cur = want || escalateValue();
-  const o = escalateOptions();
-  kindSel.replaceChildren(el("option", {value: "", text: "none"}));
-  if (o.lv) kindSel.append(el("option", {value: "effort", text: "Effort"}));
-  kindSel.append(el("option", {value: "model", text: "Model"}));
-  kindSel.value = cur.effort && o.lv ? "effort" : cur.model ? "model" : "";
-  const t = cur.model ? triple(cur) : null;  // a model of the file that the list does not have stays visible
-  const extra = t && !o.models.some((m) => sameModel(m, t))
-    ? el("option", {value: keyOf(t.kind, t.provider, t.model), text: labelOf(t.kind, t.provider, t.model)}) : null;
-  fill($("#esc-effort"), o.above, cur.effort);
-  fillModels($("#esc-model"), o.models, t ? keyOf(t.kind, t.provider, t.model) : "", extra);
-  $("#esc-model").append(el("option", {value: OTHER, text: "Other…"}));
-  syncModelPicker($("#esc-model"));
-  if (!$("#esc-provider").options.length) for (const [kind, providers] of Object.entries(S.options.providers))
-    for (const provider of providers) $("#esc-provider").append(el("option", {value: kind + "/" + provider, text: provName(kind, provider)}));
-  $("#esc-other-wrap").classList.toggle("hidden", kindSel.value !== "model" || $("#esc-model").value !== OTHER);
-  $("#esc-effort-wrap").classList.toggle("hidden", kindSel.value !== "effort");
-  $("#esc-model-wrap").classList.toggle("hidden", kindSel.value !== "model");
-}
-function escalateValue() {
-  const k = $("#esc-kind").value;
-  if (k === "effort" && $("#esc-effort").value) return {effort: $("#esc-effort").value};
-  if (k === "model" && $("#esc-model").value) {
-    if ($("#esc-model").value === OTHER) {
-      const [kind, provider] = $("#esc-provider").value.split("/");
-      return {[kind]: provider, model: $("#esc-other").value.trim()};
-    }
-    const m = parseKey($("#esc-model").value);
-    return {[m.kind]: m.provider, model: m.model};
-  }
-  return {};
-}
-
-let msnap = "";
-async function openModel(mode, name, view = false) {
-  await freshState();
-  const item = name ? S.models.find((a) => a.name === name) : null;
-  medit = {mode, orig: item ? item.name : null};
-  const s = item ? item.spec : {cli: "claude"};
-  $("#title").textContent = mode === "add" ? "Add model" : (view ? "Model: " : "Edit model: ") + item.name;
-  $("#f-name").value = item ? item.name : "";
-  main = entryView(s, () => { syncEscalate(); mchanged(); });
-  $("#main").replaceChildren(main.root);
-  $("#fallbacks").replaceChildren();
-  for (const entry of s.fallback || []) addFallback(entry);
-  syncEscalate(s.escalate || {});
-  $("#m-override").open = !!((s.fallback || []).length || s.escalate);   // open only when this model overrides
-  $("#f-comment").value = item ? item.comment : "";
-  setViewMode($("#dlg"), view, S.problem ? "This file cannot be edited here: " + S.problem : "");
-  msnap = JSON.stringify(mcollect());
-  if (!$("#dlg").open) $("#dlg").showModal();
-  mchanged();
-}
-
-function mcollect() {
-  const spec = main.spec(), fb = cards().map((v) => v.spec()), esc = escalateValue();
-  if (fb.length) spec.fallback = fb;
-  if (Object.keys(esc).length) spec.escalate = esc;
-  const name = $("#f-name").value.trim();
-  return {name, new_name: name, spec, comment: $("#f-comment").value.trim(), base: S.base};
-}
-const mtarget = () => (medit.mode === "add" ? "/api/models" : "/api/models/" + encodeURIComponent(medit.orig));
-
-function mshowErrors(errors) {
-  $("#dlg").querySelectorAll("[data-err], .err").forEach((n) => { if (n.id !== "general") n.textContent = ""; });
-  $("#dlg").querySelectorAll(".bad").forEach((n) => n.classList.remove("bad"));
-  const general = [], tops = {name: "#err-name", fallback: "#err-fallback", escalate: "#err-escalate"};
-  for (const e of errors) {
-    let done = false;
-    if (e.fb !== null && e.fb !== undefined && cards()[e.fb]) done = cards()[e.fb].show(e);
-    else if (e.field in tops) {
-      const slot = $(tops[e.field]);
-      slot.textContent = (slot.textContent ? slot.textContent + " " : "") + e.message;
-      if (e.field === "name") $("#f-name").classList.add("bad");
-      if (e.field === "escalate") $("#esc-kind").classList.add("bad");
-      done = true;
-    } else if (e.field && e.field !== "comment") done = main.show(e);
-    if (!done) general.push(message(e));
-  }
-  $("#general").replaceChildren(...general.map((g) => el("div", {text: g})));
-}
-
-function mchanged() {
-  if (!$("#dlg").open) return;
-  clearTimeout(mtimer);
-  mlastOk = false; $("#save").disabled = true;
-  mtimer = setTimeout(mdry, 200);
-}
-
-async function mdry() {
-  const mine = ++mseq, body = mcollect();
-  $("#preview-title").textContent = "[models." + (body.name || "…") + "] as it will be saved";
-  const res = await api(medit.mode === "add" ? "POST" : "PUT", mtarget() + "?dry=1", body);
-  if (mine !== mseq) return;
-  mshowErrors(res.errors || []);
-  mlastOk = !!res.ok; $("#save").disabled = !res.ok;
-  paintPreview($("#preview"), $("#diff"), res);
-}
-
-async function msave() {
-  if (!mlastOk) return;
-  const res = await api(medit.mode === "add" ? "POST" : "PUT", mtarget(), mcollect());
-  if (res.ok) {
-    const name = $("#f-name").value.trim();
-    S = res.state; $("#dlg").close(); render();
-    banner("ok", (medit.mode === "add" ? "Added" : "Saved") + " '" + name + "'. " + OLD_FILE);
-  } else {
-    mshowErrors(res.errors || []); $("#save").disabled = true;
-    if (res.status === 409) await load();
-  }
-}
-
-$("#cancel").addEventListener("click", () => (medit.mode === "add" ? $("#dlg").close() : openModel("edit", medit.orig, true)));
-$("#m-close").addEventListener("click", () => $("#dlg").close());
-$("#m-del").addEventListener("click", async () => { if (await remove("models", medit.orig, "model")) $("#dlg").close(); });
-$("#m-edit").addEventListener("click", () => { $("#title").textContent = "Edit model: " + medit.orig; setViewMode($("#dlg"), false); mchanged(); });
-guardClose($("#dlg"), () => JSON.stringify(mcollect()) !== msnap);
-$("#save").addEventListener("click", msave);
-$("#add-fb").addEventListener("click", () => { addFallback(); mchanged(); });
-$("#f-name").addEventListener("input", mchanged);
-$("#f-comment").addEventListener("input", mchanged);
-$("#esc-kind").addEventListener("change", () => { syncEscalate(); mchanged(); });
-makeModelPicker($("#esc-model"));
-for (const id of ["#esc-effort", "#esc-model"]) $(id).addEventListener("change", mchanged);
-$("#esc-model").addEventListener("change", () => $("#esc-other-wrap").classList.toggle("hidden", $("#esc-model").value !== OTHER));
-for (const id of ["#esc-other", "#esc-provider"]) $(id).addEventListener("input", mchanged);
 
 // =====================================================================================================
 // Tab 2: Agents

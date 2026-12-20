@@ -100,6 +100,30 @@ def test_the_models_tab_is_gone_and_accounts_has_the_model_pool():
     accounts = section("accounts")
     assert 'id="sec-pool"' in accounts and 'id="pool"' in accounts
     assert "fallback" not in accounts.lower() and "escalat" not in accounts.lower()
+    assert 'id="mp-add"' in accounts and 'id="dlg"' not in PAGE   # the old model dialog is gone
+    form = re.search(r'<dialog id="mpdlg".*?</dialog>', PAGE, re.S)[0]
+    assert all(f'id="{i}"' in form for i in ("mp-login", "mp-key", "mp-model", "mp-name", "mp-base", "mp-save"))
+    assert not re.search(r"fallback|escalat|effort", form, re.I)
+    for gone in ("entryView", "addFallback", "syncEscalate", "openModel", "makeModelPicker"):
+        assert gone not in PAGE
+
+
+def test_the_add_model_form_saves_only_login_model_and_base_url_and_a_model_can_be_deleted(live):
+    call, path = live
+    status, state = call("GET", "/api/state")
+    body = {"name": "haiku", "spec": {"cli": "claude", "model": "claude-haiku-5-5"}, "comment": "", "base": state["base"]}
+    status, res = call("POST", "/api/models", body)
+    assert status == 200 and res["ok"], res
+    assert saved(path)["models"]["haiku"] == {"cli": "claude", "model": "claude-haiku-5-5"}
+    body = {"name": "team", "spec": {"api": "anthropic", "model": "claude-sonnet-5-5", "key_env": "TEAM_KEY",
+                                     "base_url": "http://localhost:8787"}, "comment": "", "base": res["state"]["base"]}
+    status, res = call("POST", "/api/models", body)
+    assert status == 200 and res["ok"], res
+    assert saved(path)["models"]["team"] == body["spec"]
+    status, res = call("DELETE", "/api/models/haiku?base=" + res["state"]["base"])
+    assert status == 200 and "haiku" not in saved(path)["models"]
+    status, res = call("DELETE", "/api/models/claude?base=" + res["state"]["base"])
+    assert status == 409   # an agent or a flow step still names it
 
 
 def test_where_a_step_runs_is_the_node_color_with_a_legend():
