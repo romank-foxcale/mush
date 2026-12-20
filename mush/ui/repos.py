@@ -400,7 +400,7 @@ MUSHER_KEYS = {"github"}
 AREA_KEYS = {"repo", "in", "paths", "lead"}
 
 
-AREA_ORDER = ("repo", "in", "paths", "lead")
+AREA_ORDER = ("repo", "in", "paths", "lead", "risky")
 
 
 MUSHER_ID = re.compile(r"[a-z0-9_-]+")
@@ -472,6 +472,12 @@ def musher_state(parsed: EditParsed) -> dict[str, Any]:
     out["workspace_set"] = isinstance(ws.get("lead"), str)
     out["problem"] = problem
     out["areas_problem"] = inline_table(parsed, "areas", "area")[2]
+    # the risk settings of the Team tab: each area's `risky` globs and `[review] second`
+    out["areas"] = [{"name": a, "where": v.get("repo") or ("in " + str(v["in"]) if v.get("in") else "paths"),
+                     "risky": [g for g in v.get("risky", []) if isinstance(g, str)] if isinstance(v.get("risky"), list) else []}
+                    for a, v in areas.items() if isinstance(v, dict)]
+    review = data.get("review") if isinstance(data.get("review"), dict) else {}
+    out["review_second"] = review.get("second", "risky") if review.get("second") in ("risky", "always") else "risky"
     return out
 
 
@@ -836,3 +842,81 @@ def mushers_text(text: str) -> str:
 def describe_users(users: dict[str, list[str]]) -> str:
     return "; ".join(f"{k}: {', '.join(v)}" for k, v in users.items() if v)
 
+
+
+def _set_key(block, key: str, value: Any, newline: str) -> None:
+    """Set (or with None remove) one `key = value` line of a block; a new key goes after the last key."""
+    from mush.tomledit import Line, key_text, value_text
+    line = block.get(key)
+    if value is None:
+        if line is not None:
+            block.lines.remove(line)
+        return
+    eol = (line.text[len(line.text.rstrip("\r\n")):] if line is not None else "") or newline
+    text = f"{key_text(key)} = {value_text(value)}" + (f"   {line.comment}" if line is not None and line.comment else "") + eol
+    if line is not None:
+        line.text = text
+        return
+    at = max((i for i, ln in enumerate(block.lines) if ln.kind in ("kv", "header")), default=-1) + 1
+    if at and not block.lines[at - 1].text.endswith("\n"):
+        block.lines[at - 1].text += newline
+    block.lines.insert(at, Line("kv", text, key=key))
+
+
+def risk_change(text: str, payload: dict[str, Any], base: Path = HERE) -> Result:
+    """The risk settings of the Team tab: `risky` globs per area (`areas` {name: [glob]}) and `[review] second`
+    ("risky", the default, or "always"). Nothing is written here."""
+    from mush.tomledit import HERE, Result, _err, key_text, parse, parse_text, refuse, render_inline, new_block, spaced
+    parsed = parse_text(text)
+    if parsed.problem:
+        return refuse(422, _err("file", parsed.problem))
+    data = parsed.data
+    areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
+    want, second = payload.get("areas") or {}, payload.get("second")
+    if not isinstance(want, dict) or not all(isinstance(v, list) and all(isinstance(g, str) for g in v) for v in want.values()):
+        return refuse(422, _err("areas", "a table of area name -> list of globs", None, "areas"))
+    unknown = [a for a in want if not isinstance(areas.get(a), dict)]
+    if unknown:
+        return refuse(422, _err("areas", f"unknown area '{unknown[0]}'", None, "areas"))
+    if second not in (None, "risky", "always"):
+        return refuse(422, _err("second", 'must be "risky" or "always"', None, "second"))
+    expected = copy.deepcopy(data)
+    doc = parse(text)
+    for name, globs in want.items():
+        globs = [g.strip() for g in globs if g.strip()]
+        area = dict(areas[name])
+        if globs:
+            area["risky"] = globs
+        else:
+            area.pop("risky", None)
+        if area == areas[name]:
+            continue
+        expected["areas"][name] = area
+        own = doc.find("areas", name)
+        if own is not None:
+            _set_key(own, "risky", globs or None, doc.newline)
+            continue
+        table = doc.find("areas")
+        line = table.get(name) if table is not None else None
+        if line is None or "\n" in line.text.rstrip("\r\n"):
+            return refuse(422, _err("areas", f"the area '{name}' is not one line in [areas]; this page cannot change it", None, "areas"))
+        eol = line.text[len(line.text.rstrip("\r\n")):] or doc.newline
+        indent = line.text[:len(line.text) - len(line.text.lstrip(" \t"))]
+        line.text = f"{indent}{key_text(name)} = {render_inline(area, AREA_ORDER)}" + (f"   {line.comment}" if line.comment else "") + eol
+    review = data.get("review") if isinstance(data.get("review"), dict) else None
+    if second is not None and (review or {}).get("second", "risky") != second:
+        block = doc.find("review")
+        value = None if second == "risky" else second
+        if block is None:
+            doc.blocks = spaced([*doc.blocks, new_block(("review",), [("second", second)], doc.newline)], doc.newline)
+            expected["review"] = {"second": second}
+        else:
+            _set_key(block, "second", value, doc.newline)
+            if value is None:
+                del expected["review"]["second"]
+                if not expected["review"] and not any(ln.kind in ("kv", "comment") for ln in block.lines):
+                    doc.blocks.remove(block)
+                    del expected["review"]
+            else:
+                expected["review"]["second"] = value
+    return repo_finish(text, doc.render(), data, expected, "", base)

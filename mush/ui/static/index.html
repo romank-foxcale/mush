@@ -140,13 +140,12 @@
   .split { display:grid; grid-template-columns:minmax(360px, 40%) minmax(0, 1fr); gap:14px; align-items:start; }
   .split.fit { grid-template-columns:fit-content(40%) minmax(0, 1fr); }
   .splitl { min-width:0; overflow-x:auto; }
-  #tab-models .split.fit, #tab-agents .split.fit, #tab-skills .split.fit { grid-template-columns:minmax(0, 220px) minmax(0, 1fr); }
-  #tab-models .split.fold, #tab-agents .split.fold, #tab-skills .split.fold { grid-template-columns:40px minmax(0, 1fr); }
-  #tab-models .split.fold .splitl > :not(.act-runs-head), #tab-models .split.fold .act-runs-head h3,
+  #tab-agents .split.fit, #tab-skills .split.fit { grid-template-columns:minmax(0, 220px) minmax(0, 1fr); }
+  #tab-agents .split.fold, #tab-skills .split.fold { grid-template-columns:40px minmax(0, 1fr); }
   #tab-agents .split.fold .splitl > :not(.act-runs-head), #tab-agents .split.fold .act-runs-head h3,
   #tab-skills .split.fold .splitl > :not(.act-runs-head), #tab-skills .split.fold .act-runs-head h3 { display:none; }
-  #tab-models .split.fold .splitl, #tab-agents .split.fold .splitl, #tab-skills .split.fold .splitl { padding:8px 4px; }
-  #tab-models .split.fold .act-runs-head, #tab-agents .split.fold .act-runs-head, #tab-skills .split.fold .act-runs-head { justify-content:center; }
+  #tab-agents .split.fold .splitl, #tab-skills .split.fold .splitl { padding:8px 4px; }
+  #tab-agents .split.fold .act-runs-head, #tab-skills .split.fold .act-runs-head { justify-content:center; }
   /* The model, agent and skill lists look like the Runs list of Activity: no grid lines, rounded rows. */
   #m-list, #a-list, #k-list { border:0; }
   #m-list td, #a-list th, #a-list td, #k-list th, #k-list td { border:0; padding:6px 8px; }
@@ -308,16 +307,13 @@
   svg .loopbadge path.tip { fill:#667085; }
   svg .node .loopbadge text { font:bold 12px system-ui, sans-serif; pointer-events:none; }
   svg .hookbadge circle { fill:#fff; stroke:#98a2b3; stroke-width:1; }
-  svg .wbadge rect { stroke-width:1; }
-  svg .wbadge text { font-size:9.5px; font-weight:600; letter-spacing:.2px; }
-  svg .wbadge.docker rect { fill:#e8f1ff; stroke:#84adff; } svg .wbadge.docker text { fill:#1849a9; }
-  svg .wbadge.host rect { fill:#fef0c7; stroke:#fec84b; } svg .wbadge.host text { fill:#93370d; }
-  svg .wbadge.both rect { fill:#f4ebff; stroke:#b692f6; } svg .wbadge.both text { fill:#53389e; }
-  svg .wbadge.you rect { fill:#ecfdf3; stroke:#75e0a7; } svg .wbadge.you text { fill:#067647; }
   svg .hookbadge path.hk { fill:none; stroke:#667085; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   svg .toolicon path, svg .toolicon circle { fill:none; stroke:#667085; stroke-width:1.2; stroke-linejoin:round; stroke-linecap:round; }
   svg .toolicon circle.pupil { fill:#667085; stroke:none; }
   svg .node.sel .shape { stroke:var(--accent); stroke-width:2.5; }
+  /* Where a step runs, as its color: Docker light blue, your machine or mush white, waits for you light yellow, both split. */
+  svg .node.w-docker .shape { fill:#dbeafe; } svg .node.w-host .shape { fill:#fff; }
+  svg .node.w-you .shape, svg .node.w-you .tail { fill:#fef7c3; } svg .node.w-both .shape { fill:url(#where-split); }
   svg .node text { font:12px system-ui, sans-serif; pointer-events:none; fill:#1d2433; }
   svg .node text.sub { font-size:10.5px; fill:var(--muted); }
   details.palg > summary.palh { cursor:pointer; list-style-position:inside; }
@@ -525,13 +521,25 @@
   .dev-task.done .pill { background:#ecfdf3; color:var(--ok); }
   .dev-task pre { white-space:pre-wrap; font-size:11.5px; margin-top:4px; }
   .act-warn { background:#fef3f2; border:1px solid #fda29b; color:var(--bad); border-radius:6px; padding:6px 8px; font-size:12px; margin:8px 0; }
-  /* Hooks tab: three groups, each with its own color and icon, so a routine is easy to tell apart */
+  /* Flows tab: three groups (Work, Checks, Routines), each with its own color and icon, so a routine is easy to tell apart */
   .hk-group { border:1px solid var(--line); border-left:5px solid var(--hk); border-radius:8px; margin:0 0 14px; background:#fff; }
   .hk-group > h3 { margin:0; padding:8px 12px; display:flex; gap:8px; align-items:center; font-size:14px; background:var(--hkbg); border-radius:0 7px 0 0; }
   .hk-group > h3 .ic { font-size:16px; color:var(--hk); }
   .hk-group > h3 .hint { font-weight:400; }
   .hk-group table { margin:0; }
   .hk-builtin { --hk:#667085; --hkbg:#f2f4f7; }
+  .hk-work { --hk:#0e9384; --hkbg:#ecfdf3; }
+  .hk-limits { padding:8px 12px; font-size:13px; border-top:1px solid var(--line); }
+  .hk-limits ul { margin:4px 0 0; padding-left:18px; }
+  .f-when { font-size:13px; }
+  .wlegend { display:inline-flex; gap:10px; flex-wrap:wrap; font-size:12px; color:#475467; }
+  .wlegend span { display:inline-flex; gap:4px; align-items:center; }
+  .wlegend i { display:inline-block; width:14px; height:11px; border:1px solid #98a2b3; border-radius:3px; }
+  .wlegend .w-docker { background:#dbeafe; } .wlegend .w-host { background:#fff; } .wlegend .w-you { background:#fef7c3; }
+  .wlegend .w-both { background:linear-gradient(90deg, #dbeafe 50%, #fff 50%); }
+  .wlegend .w-nogate { color:#fff; background:#d92d20; border-radius:50%; width:13px; height:13px; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
+  svg .nogate circle { fill:#d92d20; } svg .nogate text { fill:#fff; font:bold 10px system-ui, sans-serif; }
+  .pool-off td:not(.hk-sw) { opacity:.45; }
   .hk-user { --hk:#2457d6; --hkbg:#eef2ff; }
   .hk-routine { --hk:#7a3ee8; --hkbg:#f4eefe; }
   .hk-when { font-size:13px; }
@@ -548,6 +556,7 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="where-split" x1="0" y1="0" x2="1" y2="0"><stop offset="50%" stop-color="#dbeafe"/><stop offset="50%" stop-color="#fff"/></linearGradient></defs></svg>
 <header>
   <h1>Mush</h1>
   <span id="project">…</span>
@@ -564,49 +573,22 @@
   <a href="#activity" data-tab="activity" title="Activity"><span class="ic">▶</span><span class="lbl">Activity</span></a>
   <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs, PRs, debts and issues"><span class="ic">☰</span><span class="lbl">Tasks</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
-  <a href="#flow" data-tab="flow" title="Flows"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
+  <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
   <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a step type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
-  <a href="#models" data-tab="models" title="Models"><span class="ic">◆</span><span class="lbl">Models</span></a>
   <div class="grp">Setup</div>
   <a href="#accounts" data-tab="accounts" title="Accounts"><span class="ic">⚿</span><span class="lbl">Accounts</span></a>
   <a href="#repos" data-tab="repos" title="Repos and gates"><span class="ic">⎇</span><span class="lbl">Repos and gates</span></a>
   <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
-  <a href="#hooks" data-tab="hooks" title="Hooks"><span class="ic">⚓</span><span class="lbl">Hooks</span></a>
   <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint"><span class="ic">✎</span><span class="lbl">Memory</span></a>
   <a href="#usage" data-tab="usage" title="Usage: subscription limits, which model does which job, and how well"><span class="ic">◔</span><span class="lbl">Usage</span></a>
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
   <div id="banner"></div>
-
-  <section class="tab hidden" id="tab-models">
-    <div class="phead"><h2>Models</h2><span class="hint">The models the agents use</span></div>
-    <div class="pvstrip" id="provider-cards">
-      <span class="pvs"><b>Subscriptions</b> <span id="pv-subs-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="subs">Add</button></span>
-      <span class="pvs"><b>API</b> <span id="pv-apis-short" class="hint">Checking…</span> <button type="button" class="small" data-goto="apis">Add</button></span>
-    </div>
-    <div class="bar">
-      <span class="hint" id="m-count"></span>
-      <button class="primary" id="m-add">+ Add model</button>
-    </div>
-    <div class="split fit">
-    <div class="splitl act-panel">
-    <div class="act-runs-head"><h3>Models</h3><button type="button" class="small" id="m-fold" title="Hide the list">«</button></div>
-    <table class="dlist" id="m-list">
-      <tbody id="m-rows"></tbody>
-    </table>
-    <details class="pv" data-key="m-saved">
-      <summary>[models] as saved</summary>
-      <pre id="m-saved"></pre>
-    </details>
-    </div>
-    <div class="dock" id="m-dock"><div class="panel dock-empty hint">Select a model to see it here.</div></div>
-    </div>
-  </section>
 
   <section class="tab hidden" id="tab-agents">
     <div class="phead"><h2>Agents</h2><span class="hint">An agent is a model with its skills and tools, and the context it works on. The task is on the flow step.</span></div>
@@ -675,18 +657,6 @@
     <div id="sec-github">
     <details class="sec" id="sec-repos" data-key="sec-repos" open>
       <summary>Repos</summary>
-        <details class="panel gatehelp" style="margin-bottom:12px">
-          <summary>What is a repo here?</summary>
-<div class="pop">
-          <ul class="help">
-            <li>A hub workspace holds several repos. mush clones each repo to <code>.mush/repos/&lt;name&gt;</code>.</li>
-            <li>The name is used everywhere else: <code>[gates.&lt;name&gt;]</code>, <code>[areas]</code> and the flow triggers.</li>
-            <li>Without <code>[repos]</code>, the workspace folder itself is the one repo.</li>
-            <li>"After" means this repo is built and gated after the repos you tick. It gets them as dependencies.</li>
-            <li>"Extra checks" is for pull requests: a draft PR, a council review and fixes, before the PR is ready for people.</li>
-          </ul></div>
-
-        </details>
         <div class="bar">
           <span class="hint" id="r-count"></span>
           <span class="row" style="margin:0">
@@ -798,6 +768,10 @@
         </table>
         <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
       </details>
+      <details class="sec" id="sec-pool" data-key="sec-pool" open><summary>Model pool</summary>
+        <div class="hint" style="margin-bottom:6px">The models of <code>[models]</code>, under their login. mush picks a model for each step from this pool. Turn a model off to keep it out of the pool. The record counts the calls of the last days.</div>
+        <div id="pool"></div>
+      </details>
     </div>
   </section>
 
@@ -850,6 +824,21 @@
       <thead><tr><th>Musher</th><th>GitHub login</th><th>Leads</th><th>Workspace lead</th><th></th></tr></thead>
       <tbody id="mu-rows"></tbody>
     </table>
+    <div class="panel" id="risk-panel" style="margin:12px 0 10px">
+      <h3 style="margin:0 0 4px">Risk</h3>
+      <div class="hint">mush decides from the change if it is risky. A risky change gets a second reviewer of the other model family.</div>
+      <label for="risk-second">Second reviewer</label>
+      <select id="risk-second" style="width:auto;min-width:280px">
+        <option value="risky">Only risky changes</option>
+        <option value="always">Every change</option>
+      </select>
+      <div class="hint"><code>[review] second</code>. "Every change": a reviewer of the other model family checks every change.</div>
+      <label style="margin-top:10px">Risky paths of each area</label>
+      <div class="hint">A change to a path that matches is always risky. One glob per line, for example <code>src/billing/**</code>. <code>[areas.&lt;name&gt;] risky</code>.</div>
+      <table><thead><tr><th>Area</th><th>Where</th><th>Risky paths</th></tr></thead><tbody id="risk-rows"></tbody></table>
+      <div class="row" style="margin:6px 0 0"><button class="primary" id="risk-save">Save</button><span class="hint" id="risk-note"></span></div>
+      <div class="err" id="risk-err"></div>
+    </div>
     <details class="pv" data-key="mu-saved">
       <summary>[workspace] and [mushers] as saved</summary>
       <pre id="mu-saved"></pre>
@@ -935,34 +924,6 @@
     <div class="panel hidden" id="st-map"></div>
   </section>
 
-  <section class="tab hidden" id="tab-hooks">
-    <div class="phead"><h2>Hooks</h2><span class="hint">When something happens in a run, mush runs a command or a flow</span></div>
-    <details class="panel gatehelp" style="margin-bottom:12px">
-      <summary>What is a hook?</summary>
-<div class="pop">
-      <ul class="help">
-        <li>A hook is <b>When → Does</b>. When: one or more events, for example "the agent says DONE", and optional tests, for example "only if files match <code>src/**</code>".</li>
-        <li>Does: a <b>command</b> on your machine (fast, no tokens, no agent), or a <b>flow</b> (its agents run in Docker).</li>
-        <li>A hook that fails on an agent event sends its output back to the agent. A hook on wait or end only logs its failure.</li>
-        <li>A <b>routine</b> is a flow hook that only you (Run now, or <code>mush run &lt;name&gt;</code>) or a timer (<code>mush poll &lt;name&gt;</code>) starts. An agent never does.</li>
-        <li>Built-in hooks are mush's own checks. You can turn them off, except the two that ask you before a push and before memory changes.</li>
-        <li>Commands run with your permissions. mush asks once before the first run of each command.</li>
-        <li>These are mush hooks. They are not the tool hooks of Claude Code or Codex.</li>
-      </ul></div>
-    </details>
-    <div class="bar">
-      <span class="hint" id="h-count"></span>
-      <span class="row" style="margin:0">
-        <button class="primary" id="h-add">+ Hook</button>
-      </span>
-    </div>
-    <div id="h-groups"></div>
-    <details class="pv" data-key="h-saved">
-      <summary>[hooks] as saved</summary>
-      <pre id="h-saved"></pre>
-    </details>
-  </section>
-
   <section class="tab hidden" id="tab-activity">
     <div class="phead"><h2>Activity</h2><span class="hint">The runs of this workspace</span></div>
     <div class="act-mock hidden" id="act-old">This run is older than the Activity feed: it shows the mush steps only, not each agent step.</div>
@@ -995,7 +956,33 @@
 
 
   <section class="tab hidden" id="tab-flow">
-    <div class="phead"><h2>Flows</h2><span class="hint">The steps of each flow</span></div>
+    <div class="phead"><h2>Flows</h2><span class="hint">The work you start, the checks that events start, and the routines</span></div>
+    <details class="panel gatehelp" style="margin-bottom:12px">
+      <summary>What is in this tab?</summary>
+<div class="pop">
+      <ul class="help">
+        <li><b>Work</b>: the flows you start, for example <code>mush do "&lt;task&gt;"</code>.</li>
+        <li><b>Checks</b>: mush's own checks and your hooks. An event starts them, for example "the agent says DONE".</li>
+        <li><b>Routines</b>: flows that only you (Run now, or <code>mush run &lt;name&gt;</code>) or a timer (<code>mush poll &lt;name&gt;</code>) start. An agent never starts them.</li>
+        <li>A hook is <b>When → Does</b>. Does: a <b>command</b> on your machine (one step, no tokens), or a <b>flow</b>.</li>
+        <li>A hook that fails on an agent event sends its output back to the agent. A hook on wait or end only logs its failure.</li>
+        <li>You can turn off a built-in check, except the ones marked "cannot be turned off".</li>
+        <li>Commands run with your permissions. mush asks once before the first run of each command.</li>
+        <li>These are mush hooks. They are not the tool hooks of Claude Code or Codex.</li>
+      </ul></div>
+    </details>
+    <div class="bar">
+      <span class="hint" id="h-count"></span>
+      <span class="row" style="margin:0">
+        <button class="primary" id="h-add">+ Hook</button>
+      </span>
+    </div>
+    <div id="h-groups"></div>
+    <details class="pv" data-key="h-saved">
+      <summary>[hooks] as saved</summary>
+      <pre id="h-saved"></pre>
+    </details>
+    <h3 id="f-edit-head" style="margin:14px 0 6px">The steps of a flow</h3>
     <div class="bar">
       <span>
         <select id="f-select" style="width:auto"></select>
@@ -1014,6 +1001,14 @@
     <div id="f-mode" class="modebar hidden">
       <span id="f-mode-text"></span>
       <button id="f-back" class="danger hidden">Back to built-in</button>
+    </div>
+    <div class="row f-when-row" style="margin:0 0 6px; justify-content:space-between">
+      <span id="f-when" class="f-when"></span>
+      <span class="wlegend" id="f-legend" title="The color of a step says where it runs">
+        <span><i class="w-docker"></i>Docker</span><span><i class="w-host"></i>Your machine or mush</span>
+        <span><i class="w-you"></i>Waits for you</span><span><i class="w-both"></i>Docker + your machine</span>
+        <span><b class="w-nogate">!</b>No gate</span>
+      </span>
     </div>
     <div id="flow-errors"></div>
     <div class="flowbox">
@@ -2167,7 +2162,7 @@ function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
   if (typeof ACT !== "undefined" && ACT.run) renderMap();   // an older run's map needs the flows of the state
-  renderModels(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderHooks(); renderFlow(); renderSources();
+  renderPool(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderRisk(); renderHooks(); renderFlow(); renderSources();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -2177,7 +2172,7 @@ function render() {
   if (!notice) { notice = el("div", {id: "active-runs", class: "banner warn"}); $("#banner").after(notice); }
   notice.textContent = active.length ? active.length + " runs are active. They keep their settings. Your save applies to the next run." : "";
   notice.classList.toggle("hidden", !active.length);
-  for (const id of ["#m-add", "#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
+  for (const id of ["#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
 }
 
 function paintPreview(pre, diffPre, res) {
@@ -2241,20 +2236,47 @@ let mseq = 0, mtimer = null, mlastOk = false;
 
 const short = (e) => { const t = triple(e); return labelOf(t.kind, t.provider, t.model); };
 
-function renderModels() {
-  $("#m-saved").textContent = S.saved.models;
-  $("#m-count").textContent = S.models.length + " model(s)";
-  const rows = $("#m-rows");
-  rows.replaceChildren();
-  if (!S.models.length) rows.append(el("tr", {}, el("td", {class: "hint", text: "No models."})));
-  for (const a of S.models) {
-    const s = a.spec;
-    const openRow = () => { if (!leaveDock($("#dlg"), () => JSON.stringify(mcollect()) !== msnap)) return; mSel = a.name; markSel("#m-rows", a.name); openModel("edit", a.name, true); };
-    rows.append(el("tr", {"data-name": a.name, class: a.name === mSel ? "sel" : "",
-      onclick: (ev) => { if (!ev.target.closest("button, a, input")) openRow(); }},
-      el("td", {class: "mono", text: a.name},
-        s.model ? el("div", {class: "hint", text: short(s) + (s.effort ? ", effort " + s.effort : "")}) : "")));
+// The model pool of the Accounts tab: each model of [models] under its login, an on/off switch (`off = true`) and its
+// record (calls and failed calls, summed over the job classes of /api/usage). No fallback or escalation editing here.
+let POOL_REC = null;
+async function loadPoolRecord() {
+  const res = await api("GET", "/api/usage");
+  if (!res.ok) return;
+  POOL_REC = {};
+  for (const c of res.classes || []) for (const r of c.rows || []) {
+    const t = POOL_REC[r.name] ||= {calls: 0, failed: 0};
+    t.calls += r.calls || 0; t.failed += r.failed || 0;
   }
+  renderPool();
+}
+function poolLogin(spec) { return spec.cli ? "Subscription: " + spec.cli : spec.api ? "API: " + spec.api + (spec.key_env ? " (" + spec.key_env + ")" : "") : "No login"; }
+function renderPool() {
+  const box = $("#pool");
+  if (!box) return;
+  const by = {};
+  for (const m of S.models || []) (by[poolLogin(m.spec)] ||= []).push(m);
+  if (!Object.keys(by).length) { box.replaceChildren(el("div", {class: "hint", text: "No models in [models]."})); return; }
+  box.replaceChildren(...Object.entries(by).map(([login, ms]) => el("div", {style: "margin:0 0 10px"},
+    el("h3", {style: "margin:6px 0 4px; font-size:14px", text: login}),
+    el("table", {}, el("thead", {}, el("tr", {}, ...["On", "Model", "Name in the provider", "Record"].map((t) => el("th", {text: t})))),
+      el("tbody", {}, ...ms.map((m) => {
+        const off = !!m.spec.off, rec = POOL_REC && POOL_REC[m.name];
+        const sw = el("input", {type: "checkbox", class: "switch", title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off."});
+        sw.checked = !off; sw.disabled = !!S.problem;
+        sw.addEventListener("change", () => toggleModel(m, !sw.checked));
+        return el("tr", {class: off ? "pool-off" : "", "data-name": m.name},
+          el("td", {class: "hk-sw"}, sw),
+          el("td", {class: "mono", text: m.name}),
+          el("td", {class: "mono", text: m.spec.model || ""}),
+          el("td", {class: "hint", text: off ? "off" : !POOL_REC ? "…" : rec ? rec.calls + " calls, " + rec.failed + " failed" : "no calls yet"}));
+      }))))));
+}
+// The switch writes `off = true` on the model (or removes the key) through the model write path (PUT /api/models/<name>).
+async function toggleModel(m, off) {
+  const spec = {...m.spec}; delete spec.off; if (off) spec.off = true;
+  const res = await api("PUT", "/api/models/" + encodeURIComponent(m.name), {name: m.name, new_name: m.name, spec, comment: m.comment || ""});
+  if (res.ok) { S = res.state; render(); banner("ok", "Turned " + (off ? "off" : "on") + " the model '" + m.name + "'. " + OLD_FILE); return; }
+  banner("bad", "Not saved", (res.errors || []).map(message)); render();
 }
 
 // Providers: CLI subscriptions and API keys. GET /api/providers runs the CLI status commands, so it is loaded
@@ -2289,9 +2311,6 @@ function apiCheckText(c) {
 
 function renderProviders() {
   if (!P) return;
-  const subs = connectedSubs(), apis = connectedApis();
-  $("#pv-subs-short").replaceChildren(...(subs.length ? subs.map((c) => providerChip(c, c + ": logged in")) : [el("span", {text: "None logged in."})]));
-  $("#pv-apis-short").replaceChildren(...(apis.length ? apis.map((a) => providerChip(a, a + ": key set")) : [el("span", {text: "No API key set."})]));
   $("#pv-subs").replaceChildren(...P.subscriptions.map((x) => el("tr", {},
     el("td", {}, providerChip(x.cli, x.cli)),
     el("td", {class: x.status === "logged_in" ? "st-ok" : x.status === "disconnected" ? "st-bad" : "muted", text: SUB_STATUS[x.status] || x.status}),
@@ -2734,7 +2753,6 @@ async function msave() {
   }
 }
 
-$("#m-add").addEventListener("click", () => openModel("add", null));
 $("#cancel").addEventListener("click", () => (medit.mode === "add" ? $("#dlg").close() : openModel("edit", medit.orig, true)));
 $("#m-close").addEventListener("click", () => $("#dlg").close());
 $("#m-del").addEventListener("click", async () => { if (await remove("models", medit.orig, "model")) $("#dlg").close(); });
@@ -4482,6 +4500,37 @@ $("#mu-ws-save").addEventListener("click", async () => {
   if (res.status === 409) await load();
 });
 
+// Risk (Team tab): the `risky` globs of each area and `[review] second`, saved with PUT /api/workspace/risk.
+function riskCollect() {
+  const areas = {};
+  for (const t of document.querySelectorAll("#risk-rows textarea")) areas[t.dataset.area] = t.value.split("\n").map((g) => g.trim()).filter(Boolean);
+  return {areas, second: $("#risk-second").value};
+}
+function riskDirty() {
+  const m = S.mushers || {}, now = riskCollect();
+  return now.second !== (m.review_second || "risky") || (m.areas || []).some((a) => JSON.stringify(now.areas[a.name] || []) !== JSON.stringify(a.risky));
+}
+function renderRisk() {
+  const m = S.mushers || {}, areas = m.areas || [];
+  $("#risk-second").value = m.review_second || "risky";
+  $("#risk-second").disabled = !!S.problem;
+  $("#risk-rows").replaceChildren(...(areas.length ? areas.map((a) => {
+    const t = el("textarea", {rows: String(Math.max(1, a.risky.length)), placeholder: "src/billing/**", "data-area": a.name, style: "min-height:0; width:100%"});
+    t.value = a.risky.join("\n"); t.disabled = !!S.problem;
+    t.addEventListener("input", () => { $("#risk-save").disabled = !riskDirty(); });
+    return el("tr", {}, el("td", {class: "mono", text: a.name}), el("td", {class: "hint", text: a.where}), el("td", {}, t));
+  }) : [el("tr", {}, el("td", {colspan: "3", class: "muted", text: "No areas yet. An area comes from [areas], or from a repo lead."}))]));
+  $("#risk-save").disabled = true;
+  $("#risk-err").textContent = ""; $("#risk-note").textContent = "";
+}
+$("#risk-second").addEventListener("change", () => { $("#risk-save").disabled = !riskDirty(); });
+$("#risk-save").addEventListener("click", async () => {
+  const res = await api("PUT", "/api/workspace/risk", riskCollect());
+  if (res.ok) { S = res.state; render(); banner("ok", "Saved the risk settings. " + OLD_FILE); return; }
+  $("#risk-err").textContent = (res.errors || []).map(message).join(" ");
+  if (res.status === 409) await load();
+});
+
 async function deleteMusher(id) {
   const res = await forceDelete("musher", "/api/mushers/" + encodeURIComponent(id), id, "mushers");
   if (!res) return;
@@ -5018,7 +5067,7 @@ $("#g-save").addEventListener("click", gsave);
 $("#g-comment").addEventListener("input", gchanged);
 
 // =====================================================================================================
-// Tab: Hooks ([hooks.<name>]: a named command that mush runs after a step, on a wait or at the end)
+// Flows tab, the groups: Work (flows you start), Checks (built-in checks and [hooks.<name>] on events), Routines
 // =====================================================================================================
 let hedit = null;        // {mode: "add" | "edit", orig: the hook name}
 let hseq = 0, htimer = null, hlastOk = false, hsnap = "";
@@ -5047,8 +5096,9 @@ function hookRow(h, routine) {
   sw.checked = !off;
   sw.addEventListener("change", () => toggleHook(h, !sw.checked));
   const does = s.flow ? el("span", {}, el("span", {class: "hk-kind flow", text: "flow"}),
-      el("a", {href: "#flow", class: "mono", text: s.flow, onclick: () => setTimeout(() => openFlow(s.flow), 0)}))
-    : el("span", {}, el("span", {class: "hk-kind cmd", text: "command"}), el("span", {class: "mono", text: s.run || ""}),
+      el("a", {href: "#flow", class: "mono", text: s.flow, onclick: (ev) => { ev.preventDefault(); showFlowSteps(s.flow); }}))
+    : el("span", {title: "A command hook is a flow of one step: mush runs the command on your machine."},
+      el("span", {class: "hk-kind cmd", text: "1 step: command"}), el("span", {class: "mono", text: s.run || ""}),
       s.repo ? el("span", {class: "hint", text: " in " + s.repo}) : "");
   const used = (h.users.flows || []);
   const extra = [];
@@ -5059,7 +5109,7 @@ function hookRow(h, routine) {
   return el("tr", {class: off ? "hk-off" : ""},
     el("td", {class: "hk-sw"}, sw),
     el("td", {class: "mono"}, h.name, h.comment ? el("div", {class: "hint", text: h.comment}) : "", ...errs),
-    el("td", {class: "hk-when", text: whenText(s)}),
+    el("td", {class: "hk-when", text: "Runs when: " + whenText(s).replace(/^When /, "")}),
     el("td", {}, does, used.length ? el("div", {class: "hint", text: "Also after a step: " + used.join(", ")}) : ""),
     el("td", {class: "actions"}, ...extra, extra.length ? " " : "",
       el("button", {text: "View", onclick: () => openHook("edit", h.name, true)}), " ",
@@ -5071,29 +5121,67 @@ function hookGroup(cls, icon, title, hint, head, rows, empty) {
     el("table", {}, el("thead", {}, el("tr", {}, ...head.map((t) => el("th", {text: t})))),
       el("tbody", {}, ...(rows.length ? rows : [el("tr", {}, el("td", {colspan: String(head.length), class: "muted", text: empty}))]))));
 }
+const isSystemFlow = (name) => (S.system_flows || []).includes(name);
+// "Runs when:" of a flow: the events of the hooks that run it, the old trigger of its Start node, or "you start it".
+function runsWhen(name) {
+  const hs = hooksOfFlow(name).filter((h) => !h.spec.off);
+  if (hs.length) return hs.map((h) => whenText(h.spec).replace(/^When /, "")).join("; or ");
+  const f = S.flows.find((x) => x.name === name), start = ((F && F.name === name ? F.nodes : f && f.spec.nodes) || []).find((n) => "start" in n);
+  if (start && start.on && start.on !== "manual" && !Array.isArray(start.on)) return triggerText(start);
+  if (isSystemFlow(name)) return "mush starts it itself";
+  return "you start it: mush " + name + " \"<task>\"";
+}
+function paintWhen() { $("#f-when").replaceChildren(...(F ? [el("b", {text: "Runs when: "}), runsWhen(F.name)] : [])); }
+// Open a flow on the canvas below the groups and scroll to it.
+function showFlowSteps(name) {
+  if (fdirty && F && F.name !== name && !confirm("Drop the changes that are not saved?")) return;
+  F = null; openFlow(name);
+  $("#f-edit-head").scrollIntoView({block: "start", behavior: "smooth"});
+}
+function workRow(f) {
+  const steps = (f.spec.nodes || []).filter((n) => !("start" in n) && !("end" in n)).length;
+  return el("tr", {},
+    el("td", {class: "mono"}, flowLabel(f.name, f), f.comment ? el("div", {class: "hint", text: f.comment}) : ""),
+    el("td", {class: "hk-when", text: "Runs when: " + runsWhen(f.name)}),
+    el("td", {class: "hint", text: steps + (steps === 1 ? " step" : " steps")}),
+    el("td", {class: "actions"}, el("button", {text: "Open", onclick: () => showFlowSteps(f.name)})));
+}
+// The limits of the built-in checks, read-only (state.limits; the constants of mush/flows/engine.py).
+function checkLimits() {
+  const l = S.limits || {loop: 2, premise: 1, no_progress: 3, ping_pong: 6, ask_max: 3};
+  return el("div", {class: "hk-limits"}, el("b", {text: "Limits of the built-in checks (read-only)"}),
+    el("ul", {},
+      el("li", {text: "Repair: " + l.loop + " tries on the same model, " + l.loop + " on a stronger model, " + l.premise + " premise check, then you."}),
+      el("li", {text: "Stuck: " + l.no_progress + " turns with no change, or " + l.ping_pong + " turns that switch between 2 states."}),
+      el("li", {text: "Questions: at most " + l.ask_max + " questions in one ask."})));
+}
 function renderHooks() {
   const hooks = S.hooks || [], builtin = (S.events || {}).builtin || [];
   const mine = hooks.filter((h) => !builtin.some((b) => b.name === h.name));
   $("#h-saved").textContent = S.saved.hooks || "";
   const routines = mine.filter((h) => isRoutine(h.spec)), plain = mine.filter((h) => !isRoutine(h.spec));
-  $("#h-count").textContent = mine.length ? mine.length + " hook(s) of your own, " + routines.length + " of them routine(s)" : "No hooks of your own yet.";
+  const work = (S.flows || []).filter((f) => !isSystemFlow(f.name) && flowKind(f.name) === "command");
+  $("#h-count").textContent = work.length + " flow(s) you start, " + (builtin.length + plain.length) + " check(s), " + routines.length + " routine(s)";
   const brows = builtin.map((b) => {
     const h = hooks.find((x) => x.name === b.name), off = !!(h && h.spec.off);
     const sw = el("input", {type: "checkbox", class: "switch", title: b.always_on ? "Always on" : off ? "Off: turn it on" : "On: turn it off"});
     sw.checked = !off; sw.disabled = b.always_on;
     sw.addEventListener("change", () => toggleBuiltin(b.name, !sw.checked, !!h));
     return el("tr", {class: off ? "hk-off" : ""}, el("td", {class: "hk-sw"}, sw),
-      el("td", {class: "mono", text: b.name}),
-      el("td", {class: "hk-when", text: "When " + (EVENT_TEXT[b.event] || b.event)}),
+      el("td", {class: "mono"}, b.name, el("div", {class: "hint", text: "built-in"})),
+      el("td", {class: "hk-when", text: "Runs when: " + (EVENT_TEXT[b.event] || b.event)}),
       el("td", {text: b.text}),
       el("td", {class: "hint", text: b.always_on ? "cannot be turned off" : ""}));
   });
+  const checks = hookGroup("hk-builtin", "⛨", "Checks", "events start them: mush's own checks and your hooks", ["On", "Check", "Runs when", "Does", ""],
+    [...brows, ...plain.map((h) => hookRow(h, false))], "");
+  checks.append(checkLimits());
   $("#h-groups").replaceChildren(
-    hookGroup("hk-user", "⚓", "Your hooks", "commands and flows on run events", ["On", "Hook", "When", "Does", ""],
-      plain.map((h) => hookRow(h, false)), "No hooks yet. + Hook adds one."),
-    hookGroup("hk-routine", "⏰", "Routines", "only you or a timer start them", ["On", "Routine", "When", "Does", ""],
-      routines.map((h) => hookRow(h, true)), "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."),
-    hookGroup("hk-builtin", "⛨", "Built-in", "mush's own checks", ["On", "Hook", "When", "Does", ""], brows, ""));
+    hookGroup("hk-work", "▶", "Work", "you start them", ["Flow", "Runs when", "Steps", ""], work.map(workRow), "No flow yet. New flow adds one."),
+    checks,
+    hookGroup("hk-routine", "⏰", "Routines", "only you or a timer start them", ["On", "Routine", "Runs when", "Does", ""],
+      routines.map((h) => hookRow(h, true)), "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."));
+  if (typeof paintWhen === "function" && $("#f-when")) paintWhen();
 }
 async function hookSaved(res, what) {
   if (res.ok) { S = res.state; render(); banner("ok", what + " " + OLD_FILE); return; }
@@ -5344,7 +5432,7 @@ function flowKind(name) {
   if (!on.length) return "command";
   return on.every((e) => ROUTINE.includes(e)) ? "routine" : "hook";
 }
-// Where a node runs (the badge on the canvas): Docker, Host, Docker + Host, or You. Start, If and End run in mush itself.
+// Where a node runs (the color of the node on the canvas): Docker, Host, Docker + Host, or You. Start, If and End run in mush itself.
 function whereOf(n) {
   const k = nkind(n);
   if (k === "agent") return {cls: "docker", text: "Docker", tip: "Runs in a Docker container. Reads the trail; writes it only with tools = write. Network: only the model host."};
@@ -5356,18 +5444,26 @@ function whereOf(n) {
   if (k === "check") {
     const g = S.gate_where || [], kinds = [...new Set(g.map((x) => x.where))];
     const tip = g.length ? g.map((x) => x.repo + " (" + x.target + "): " + (x.where === "docker" ? "Docker" : "your machine, env " + x.env)).join("\n") : "No gate is set.";
-    if (!kinds.length) return {cls: "host", text: "No gate", tip};
+    if (!kinds.length) return {cls: "host", text: "No gate", tip, nogate: true};
     return kinds.length > 1 ? {cls: "both", text: "Docker + Host", tip} : kinds[0] === "docker" ? {cls: "docker", text: "Docker", tip} : {cls: "host", text: "Host", tip};
   }
   if (k === "ask" || k === "approve") return {cls: "you", text: "You", tip: "Waits for you: in the terminal, or with mush answer."};
   return null;
 }
-function whereBadge(n, x, y) {
+// The color of a node says where it runs (w-docker, w-host, w-both, w-you); its tooltip keeps the details.
+// A Check node with no gate also gets a small red mark.
+function paintWhere(g, n, x, y) {
   const w = whereOf(n);
-  if (!w) return null;
-  const width = w.text.length * 5.8 + 12, tip = sv("title", {}), t = sv("text", {x: width / 2, y: 10.5, "text-anchor": "middle"});
-  tip.textContent = w.tip; t.textContent = w.text;
-  return sv("g", {class: "wbadge " + w.cls, transform: `translate(${x(width)},${y})`}, tip, sv("rect", {width, height: 15, rx: 7.5}), t);
+  if (!w) return;
+  g.classList.add("w-" + w.cls);
+  const shape = g.querySelector(".shape"), tip = sv("title", {});
+  tip.textContent = w.text + ": " + w.tip;
+  if (shape) shape.append(tip);
+  if (w.nogate) {
+    const mt = sv("title", {}), t = sv("text", {x: 0, y: 3.5, "text-anchor": "middle"});
+    mt.textContent = "No gate: " + w.tip; t.textContent = "!";
+    g.append(sv("g", {class: "nogate", transform: `translate(${x},${y})`}, mt, sv("circle", {r: 7}), t));
+  }
 }
 const OUTCOME_HINT = {
   done: "The run finished. mush writes the gate stamps and sends the final report.",
@@ -5401,9 +5497,10 @@ const flowTag = (f) => (f && f.builtin ? " (built-in)" : f && f.customized ? " (
 function renderFlow() {
   const sel = $("#f-select"), names = S.flows.map((f) => f.name);
   if (F && F.isNew && !names.includes(F.name)) names.push(F.name);
-  const groups = {command: "Command flows: you start them", hook: "Hook flows: a run event starts them", routine: "Routines: you or a timer start them"};
+  const groups = {work: "Work: you start them", hook: "Checks: an event starts them", routine: "Routines: you or a timer start them", system: "mush runs them itself"};
+  const groupOf = (n) => { const k = flowKind(n); return k !== "command" ? k : isSystemFlow(n) ? "system" : "work"; };
   sel.replaceChildren(...Object.entries(groups).map(([kind, label]) => {
-    const own = names.filter((n) => flowKind(n) === kind);
+    const own = names.filter((n) => groupOf(n) === kind);
     return own.length ? el("optgroup", {label}, ...own.map((n) => el("option", {value: n, text: flowLabel(n, S.flows.find((f) => f.name === n))}))) : null;
   }).filter(Boolean));
   if (!names.length) sel.append(el("option", {value: "", text: "(no flow)"}));
@@ -5419,7 +5516,7 @@ function openFlow(name) {
   F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
   fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
-  paintMode();
+  paintMode(); paintWhen();
   drawFlow(); flowChanged(false);
 }
 
@@ -5907,10 +6004,7 @@ function drawFlow() {
         g.append(tip); line("Back", 0); line("to agent", 12); line(outcomeOf(n) === "done" ? "pass: agent goes on" : "fail: output to agent", 26 + 14, "sub");
       } else { line("End", 4); line(OUTCOME_SHORT[outcomeOf(n)], 26 + 14, "sub"); }
     }
-    {
-      const wb = whereBadge(n, (w) => (["agent", "conn"].includes(k) ? n.x + NW - w : cx - w / 2), ["agent", "conn"].includes(k) ? n.y - 31 : cy - SR - 19);
-      if (wb) g.append(wb);
-    }
+    paintWhere(g, n, ["agent", "conn"].includes(k) ? n.x + NW - 6 : cx + SR - 4, ["agent", "conn"].includes(k) ? n.y + 6 : cy - SR + 4);
     if (hasJudge(n)) g.append(judgeNode(n));
     const ip = inPt(n), op = outPt(n);
     // A port with an arrow on it is hidden; the OUT port comes back on hover, to draw one more arrow.
@@ -6498,7 +6592,7 @@ function openSettings(id, openTab) {
       memory: fieldGrid([el("label", {text: "Memory"}), memBox]),
       more: fieldGrid([el("label", {text: "Run these hooks after this step"}), hookBox,
         el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
-        el("a", {href: "#hooks", class: "hint", text: "See Hooks tab"}),
+        el("a", {href: "#flow", class: "hint", text: "See the Checks group of the Flows tab", onclick: () => setTimeout(() => $("#h-groups").scrollIntoView({block: "start"}), 0)}),
         el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds", ...interviewParts,
         ...(n.gate ? [el("div", {class: "hint", text: "This older flow runs a gate inside this step. Its retry behavior is preserved."})] : [])]),
     };
@@ -6738,9 +6832,9 @@ function openSettings(id, openTab) {
     {   // the hooks that run this flow: the When lives in the hook (plans/hooks-ui.md), not here
       const hs = F ? hooksOfFlow(F.name) : [];
       const add = el("button", {type: "button", class: "small", text: "+ Add a hook that runs this flow",
-        onclick: async () => { location.hash = "#hooks"; await openHook("add", ""); $("#h-kind-flow").checked = true; hkind(); $("#h-flow").value = F.name; hchanged(); }});
+        onclick: async () => { location.hash = "#flow"; await openHook("add", ""); $("#h-kind-flow").checked = true; hkind(); $("#h-flow").value = F.name; hchanged(); }});
       body.append(el("label", {text: "Started by hooks"}), hs.length
-        ? el("div", {}, ...hs.map((h) => el("div", {style: "font-size:13px; margin:2px 0"}, el("a", {href: "#hooks", class: "mono", text: h.name,
+        ? el("div", {}, ...hs.map((h) => el("div", {style: "font-size:13px; margin:2px 0"}, el("a", {href: "#flow", class: "mono", text: h.name,
             onclick: () => setTimeout(() => openHook("edit", h.name, true), 0)}), el("span", {text: ": " + whenText(h.spec) + (h.spec.off ? " (off)" : "")}))))
         : el("div", {class: "hint", text: "No hook runs this flow. You start it with mush " + (F ? F.name : "<flow>") + " \"<task>\"."}), add);
     }
@@ -7067,7 +7161,7 @@ for (const d of document.querySelectorAll("details.pv[data-key]")) {  // open or
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
+const TAB_OF = {hooks: "flow", models: "accounts", pool: "accounts", gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
 let CUR_TAB = "";
 // =====================================================================================================
 // Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
@@ -7659,6 +7753,7 @@ function showTab() {
   if (tab === "home" && typeof loadHome === "function") loadHome();
   if (tab === "calibration" && typeof loadCal === "function") loadCal();
   if (tab === "usage" && typeof loadUsage === "function") loadUsage();
+  if (tab === "accounts" && typeof loadPoolRecord === "function") loadPoolRecord();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
@@ -7727,6 +7822,17 @@ async function pollRun() {
   if (res.run.status === "running" || res.run.status === "waiting") ACT.timer = setTimeout(pollRun, 2000);
 }
 
+// The review group of a run (NC or C), why, and the findings of its reviews: one line over the feed.
+const RISK_NAME = {C: "C (risky: a second reviewer checks it)", NC: "NC (not risky)"};
+function riskLine(run) {
+  const r = run.risk;
+  if (!r || !r.group) return null;
+  const why = (r.why || []).join("; "), revs = run.reviews || [];
+  const raw = revs.reduce((t, x) => t + (x.raw || 0), 0), kept = revs.reduce((t, x) => t + (x.kept || 0), 0);
+  return el("div", {class: "act-risk", style: "font-size:13px; margin:0 0 6px"},
+    el("b", {text: "Review group: " + (RISK_NAME[r.group] || r.group)}), why ? " — " + why : "",
+    revs.length ? el("span", {class: "hint", text: " · " + revs.length + " review(s): " + raw + " finding(s) found, " + kept + " kept"}) : "");
+}
 function renderFeed() {
   const run = ACT.run;
   $("#act-old").classList.toggle("hidden", run.detailed);
@@ -7734,6 +7840,7 @@ function renderFeed() {
   $("#act-title").title = run.id;
   const briefDone = run.brief && !ttNoDone(run.brief);
   $("#act-task").replaceChildren(
+    ...(riskLine(run) ? [riskLine(run)] : []),
     ...(run.task && ttNoDone(run.task) && !briefDone ? [el("div", {class: "hint", style: "color:#b54708", text: "The task of this run has no \"Done when\": a check that can pass or fail."})] : []),
     ...(run.brief ? [el("details", {class: "act-skipped"}, el("summary", {text: "Chat brief" + (run.brief_approved ? " (approved)" : " (not approved)")}),
       run.brief && !briefDone ? el("div", {class: "hint", style: "color:#b54708", text: TT_WARN}) : "",
@@ -8040,15 +8147,7 @@ showTab();
 window.addEventListener("hashchange", activityShown);
 activityShown();
 
-dockDialog($("#dlg"), $("#m-dock"));
 dockDialog($("#skdlg"), $("#k-dock"));
-{
-  const fold = $("#m-fold"), split = fold.closest(".split");
-  const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.modelsFold", on ? "1" : ""); };
-  fold.addEventListener("click", () => setFold(!split.classList.contains("fold")));
-  setFold(!!localStorage.getItem("mush.modelsFold"));
-}
-$("#dlg").addEventListener("close", () => { mSel = ""; markSel("#m-rows", ""); });
 {
   const fold = $("#a-fold"), split = fold.closest(".split");
   const setFold = (on) => { split.classList.toggle("fold", on); fold.textContent = on ? "»" : "«"; fold.title = on ? "Show the list" : "Hide the list"; localStorage.setItem("mush.agentsFold", on ? "1" : ""); };

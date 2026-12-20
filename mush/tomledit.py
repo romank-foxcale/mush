@@ -277,7 +277,7 @@ ENTRY_KEYS = config.ENTRY_KEYS
 MODEL_KEYS = config.MODEL_KEYS
 
 
-KEY_ORDER = ("cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout", "escalate", "fallback")
+KEY_ORDER = ("cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout", "off", "escalate", "fallback")
 
 
 AGENT_ORDER = ("model", "prompt", "skills", "output", "tools", "style", "timeout", "tool_cap")
