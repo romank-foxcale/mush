@@ -66,6 +66,16 @@ Our own numbers agree: `do` finished 10/10 small tasks like `build`, with about 
 Each step ends with tests of what it built. The flows change only after step 1 has a baseline.
 
 1. **The eval first.** A hard set of 12 tasks from real hub history: 4 features, 4 bugs, 2 PR reviews (with known real findings), 2 unclear tasks. Hidden checks for each. Run the current flows: done rate, hidden checks passed, tokens, time, the person's answers. Done when: the baseline numbers are in this plan.
+
+   Baseline 2026-12-21 (old flows, `mush eval flows`, the sets are in each hub's `.mush/eval/flows/`). The set is 9 tasks: di F1, B3, R1, U1 (repo ai) and pv F3, F4, B4, R2, U2. The di backend and processor tasks (F2, B1, B2) were dropped: the person never pushes to those repos.
+
+   | Flow | Done | Hidden tests pass | Avg time | Avg tokens | Asked in unclear tasks |
+   |---|---|---|---|---|---|
+   | do (7 tasks) | 7/7 | 1/7 (F3) | 490 s | 1.09M | U1 yes, U2 no |
+   | build (7 tasks) | 6/7 | 1/7 (F3) | 711 s | 2.76M | U1 no, U2 no |
+   | review (R1, R2) | 2/2 | caught 2/3 and 2/3 | 319 s | 1.37M | - |
+
+   What it shows: `build` costs 2.5 times the tokens of `do` and passes no more tests. Most fails miss a spec detail (F4 column widths, U2 never asked for the table). Found on the way: the gate copy left out files whose Windows path is longer than 260 characters (fixed, `mush/gates/source.py`).
 2. **intake and the stuck detector.** Done when: the eval's unclear tasks ask before code, and no task loops more than the limits.
    Built 2026-12-20 (measured in step 8): `intake` is a built-in hook on `task.start` (it can be turned off). The free agent's first turn gets the intake text: ask only what the repo and the memory cannot answer, at most 3 numbered questions with a recommended answer each, `mush plan` for large unclear work; a task with no "Done when" must get one (`## Done when`), which mush records and adds to the task. An ASK with more than 3 questions goes back to the agent, not to the person. The person now gets the whole question (the list under the `ASK:` line was lost before; the baseline F1 run showed it). The stuck detector adds the A/B ping-pong (the trail switches between two states for 6 turns); the limits are constants (`NO_PROGRESS`, `PING_PONG`, `ASK_MAX`). Found on the way: one reviewer (group NC) never sees the task; step 4 changes that.
 3. **The repair ladder** for every flow (2 + 2 + premise + person). Done when: the eval shows the same or better done rate with fewer tokens on failing gates.
