@@ -192,8 +192,12 @@ def test_a_failed_gate_starts_a_new_attempt_with_the_attempts_log(space):
 def test_every_attempt_failing_fails_the_run_without_a_stamp(space):
     agents = build_agents(write=writer("wrong"))
     run = engine.start(runtime(space, agents), "build", "x", Options(yes=True))
-    assert run.data["status"] == "failed" and "after 3 attempt(s)" in run.data["reason"]
-    assert agents.roles().count("write") == 3 and "security" not in agents.roles()
+    # the repair ladder with loop = 3: 3 tries on the same model, 3 on a stronger one, 1 premise check
+    assert run.data["status"] == "failed" and "after 7 attempt(s)" in run.data["reason"]
+    assert "the person decides" in run.data["reason"]
+    assert agents.roles().count("write") == 7 and "security" not in agents.roles()
+    write_prompts = [r.prompt for role, _, r in agents.calls if role == "write"]
+    assert engine.PREMISE in write_prompts[6] and engine.PREMISE not in write_prompts[5]
     tree = source.tree(Path(run.data["folder"]))
     assert stamps.lookup(space, tree) is None and stamps.blocked(space, tree) is None
 
@@ -447,7 +451,7 @@ def test_a_writer_that_changes_nothing_on_a_dirty_trail_is_told_so(space):
     agents = fix_agents(write="RESULT: DONE\n")
     run = engine.start(runtime(space, agents, gate_on(calc_gate)), "fix", "x", Options(yes=True, trail="t"))
     assert run.data["status"] == "failed"
-    assert [a["gate"] for a in run.data["attempts"]["write"]] == ["the writer changed nothing"] * 3
+    assert [a["gate"] for a in run.data["attempts"]["write"]] == ["the writer changed nothing"] * 5
 
 
 # ------------------------------------------------------------------ plan and review
@@ -456,28 +460,28 @@ def test_a_writer_that_changes_nothing_on_a_dirty_trail_is_told_so(space):
 PLAN = "PLAN: READY\n\n## Goal\n\nmove it\n\n## Acceptance checks\n\n- a test\n\n## Areas\n\n- db (dana)\n"
 
 
-def plan_agents(planner=PLAN):
-    return Agents(assess="RISKS: 1\n\n## Risks\n\n| R1 |\n",
-                  assess_judge="VERDICT: GO\n\n## Summary\n\nfine\n\n## Areas\n\n- db\n", planner=planner)
+def plan_agents(planner=PLAN, critique="CRITIQUE: AGREE\n"):
+    return Agents(planner=planner, critique=critique)
 
 
-def test_plan_writes_the_register_and_the_plan(space):
+def test_plan_is_one_planner_and_one_plan_review(space):
+    """plans/flows.md step 5: no assess council; the planner, then one plan review with a fixed rubric."""
     agents = plan_agents()
     said = []
     run = engine.start(runtime(space, agents, said=said), "plan", "move the db", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert agents.roles() == ["assess", "assess", "assess-judge", "planner"]
+    assert agents.roles() == ["planner", "critique"]
     assert agents.calls[0][2].trail == space.root
-    assert Path(run.data["nodes"]["assess-judge"]["result"]["output"]).read_text(encoding="utf-8").startswith("VERDICT: GO")
     plan = Path(run.data["nodes"]["interview"]["result"]["output"]).read_text(encoding="utf-8")
     assert plan.startswith("# Plan: move the db\n\n## Goal") and "PLAN: READY" not in plan
-    prompt = agents.calls[3][2].prompt
-    assert "## Risk register\n\nVERDICT: GO" in prompt and "Not available: ask nothing" in prompt  # --yes
+    prompt = agents.calls[0][2].prompt
+    assert "## Risk register" not in prompt and "Not available: ask nothing" in prompt  # --yes
+    assert "scope, data flow, tests, open debts" in agents.calls[1][2].prompt
     assert any("each lead must agree:\n- db (dana)" in line for line in said)
-    saved = Path(run.data["saved_plan"])  # the approved plan is shared in plans/active/, with its register
+    saved = Path(run.data["saved_plan"])  # the approved plan is shared in plans/active/
     assert saved.parent == space.root / "plans" / "active" and saved.name.endswith("-move-the-db.md")
     text = saved.read_text(encoding="utf-8")
-    assert text.startswith(plan.rstrip()) and f"Run: `{run.id}`" in text and "## Risk register\n\nVERDICT: GO" in text
+    assert text.startswith(plan.rstrip()) and f"Run: `{run.id}`" in text
     again = engine.start(runtime(space, plan_agents()), "plan", "move the db", Options(yes=True))
     assert Path(again.data["saved_plan"]).name.endswith("-move-the-db-2.md")  # never overwrites
     assert saved.read_text(encoding="utf-8") == text
@@ -503,10 +507,10 @@ def test_the_interview_asks_the_person_and_passes_the_answers_back(space):
                        Options())
     assert run.data["status"] == "done", run.data["reason"]
     assert agents.roles().count("planner") == 2
-    second = agents.calls[-1][2].prompt
+    second = [r for role, _, r in agents.calls if role == "planner"][-1].prompt
     assert "Q: Which database version runs in production?\nA: Postgres 16" in second
     assert "Q: May the move take downtime?\nA: no" in second
-    assert "Ask the whole frontier of open decisions in this round" in agents.calls[-2][2].prompt
+    assert "Ask the whole frontier of open decisions in this round" in [r for role, _, r in agents.calls if role == "planner"][-2].prompt
 
 
 def test_each_question_has_a_recommended_answer_and_yes_accepts_it_and_the_whole_frontier_is_asked(space):
@@ -522,7 +526,7 @@ def test_each_question_has_a_recommended_answer_and_yes_accepts_it_and_the_whole
     assert run.data["status"] == "done", run.data["reason"]
     assert len(run.data["interview"]["interview"]) == 6  # no cap of 5 per round
     assert "Recommended: Answer 1 (answer yes to accept)" in asked[0]
-    second = agents.calls[-1][2].prompt
+    second = [r for role, _, r in agents.calls if role == "planner"][-1].prompt
     assert "Q: T1: Question 1?\nA: yes: Answer 1" in second and "Q: T2: Question 2?\nA: no" in second
     assert "A: yes: Answer 4" in second and "A: other" in second
 

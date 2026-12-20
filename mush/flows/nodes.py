@@ -7,7 +7,7 @@ import re
 
 from mush.config import BUILTIN_AGENTS, ROLE_AGENT, role_agent
 from mush.flows import conditions, graph, inputs, prompts, scan
-from mush.flows.engine import FlowError, GROUPS, Stop, diff_group, risky
+from mush.flows.engine import FlowError, Stop, risky
 
 
 def reads_pr(flow):
@@ -86,7 +86,7 @@ def start(flow, node, upstream):
 
 def branch(flow, node, upstream):
     diff = flow.latest('diff') or flow.data.get('diff', '')
-    group = flow.opts.group or max(flow.group(), diff_group(diff), key=GROUPS.index)
+    group = flow.change_group(diff, floor=flow.group())
     values = {'group': group, 'gate': flow.latest('gate_status', 'failed'),
               'review': flow.latest('review', 'findings'),
               'risky': 'yes' if any(risky(p) for p in scan.files(diff)) else 'no',
@@ -185,7 +185,11 @@ def requests(flow, role, prompt):
     jobs = flow.node.get('jobs')
     if jobs is None:
         return [(m, prompt, None) for m in names]
-    if not flow.council:
+    if role == 'review':   # a PR review (plans/flows.md): each focus is its own fresh call, council or not
+        diff = flow.latest('diff') or flow.data.get('diff') or ''
+        if flow.change_group(diff) == 'NC':   # the security focus only for a risky change
+            jobs = [j for j in jobs if j.rpartition('#')[2] != 'security'] or jobs[:1]
+    elif not flow.council:
         jobs = jobs[:1]
     offset = 0 if isinstance(flow.node.get('model'), list) else flow.offset()
     full = [flow.find_job(j, prompt) if j else None for j in jobs]
@@ -262,7 +266,7 @@ def agent(flow, node, upstream):
             return graph.skip("the goals step is off; [proof] goals = true turns it on")
         return flow.goals_step(nid, node)
     if node.get('free'):   # free mode: one agent session does the whole task; mush checks at the borders
-        return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 3)})
+        return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 2)})
     if role in ('write', 'test-first') or flow.config.agents[flow.agent_name].get('tools') == 'write':
         return flow.write(nid, {'write': role or flow.agent_name, 'retries': node.get('loop', 1) - 1,
                                 **{k: node[k] for k in ('gate', 'red', 'keep_test') if k in node}})

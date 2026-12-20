@@ -25,9 +25,10 @@ The first line must be exactly one of:
   - `## Decisions`: each decision, its answer, and who settled it (person, code with `path:line`, or assumption).
   - `## Steps`: numbered; each names what changes where, and why, and the code it reuses.
   - `## Acceptance checks`: each check, and the step it proves.
-  - `## Risks`: each risk ID from the register and the step or check that covers it.
+  - `## Risks`: the main risks and the step or check that covers each; each risk ID from the register when your prompt has one.
   - `## Debts`: when your prompt lists open debts and issues: each one by its id (T042-D1, T042-I1), and the step that fixes it, or why the plan leaves it. mush checks that each id is named.
   - `## Assumptions`: each point you decided without the person, or `None`.
   - `## Areas`: each area the plan touches and its lead, from the area list in your prompt.
+  - `## Tickets`: only when the work is too big for one run: the tickets in the `plan#tickets` shape (`01 <title> [task]`, then `Delivers:`, `Accept:`, `Blocked by:`). mush makes one task of each ticket after the person approves the plan.
 
 Do not mention which model, vendor or tool you are.

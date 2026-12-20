@@ -121,12 +121,24 @@ def test_the_comment_language_comes_from_the_config_and_none_writes_no_file(tmp_
     assert not (run.folder / "comments.md").exists()
 
 
-def test_solo_review_has_no_judge(tmp_path):
+def test_a_solo_review_runs_each_focus_and_the_judge_merges_them(tmp_path):
+    """plans/flows.md step 4: the focuses (break, the PR's own text; security only when risky) are separate fresh
+    calls, council or not, and the judge keeps only what the code supports."""
     space, fake_gh, _ = make_pr(tmp_path)
     team = agents()
     run = review.review(runtime(space, team), "7", Options(council=False, model="a"), run_gh=fake_gh)
-    assert run.data["status"] == "done" and team.roles() == ["review"]
-    assert "FINDINGS: 1" in (run.folder / "review.md").read_text(encoding="utf-8")
+    assert run.data["status"] == "done" and team.roles() == ["review", "review", "review-judge"]
+    jobs = sorted(r.prompt.split("## Your job")[1][:200].strip().split("\n")[0] for role, _, r in team.calls
+                  if role == "review")
+    assert len(jobs) == 2
+    assert "VERDICT" in (run.folder / "review.md").read_text(encoding="utf-8")
+
+
+def test_a_risky_pr_gets_the_security_focus(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    team = agents()
+    run = review.review(runtime(space, team), "7", Options(council=False, model="a", group="C"), run_gh=fake_gh)
+    assert run.data["status"] == "done" and team.roles().count("review") == 3
 
 
 GOOD = "FINDINGS: 1\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\n"
@@ -161,15 +173,13 @@ def test_a_reply_without_the_format_is_asked_once_more_and_kept(tmp_path):
     assert len(kept) == 1 and "Here is my review" in kept[0].read_text(encoding="utf-8")
 
 
-def test_a_council_with_a_dropped_review_says_so_at_the_top(tmp_path):
+def test_a_focus_with_no_usable_reply_is_named_and_needs_the_persons_yes(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
-    team = Agents(review=lambda agent, request, n: GOOD if agent == "a" else "No format, twice.", review_judge=JUDGE)
+    pr_job = "Find what must be fixed before the pull request merges"
+    team = Agents(review=lambda agent, request, n: "No format, twice." if pr_job in request.prompt else GOOD,
+                  review_judge=JUDGE)
     run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
-    assert run.data["status"] == "done" and judge_reviews(team) == 1
-    assert run.data["warnings"] and "1 of 2 review replies counted" in run.data["warnings"][0]
-    text = (run.folder / "review.md").read_text(encoding="utf-8")
-    assert text.split("\n\n")[2].startswith("> **Warning:** council degraded at step 1 review: 1 of 2")
-    assert len(list(run.folder.glob("dropped-review-c-*.md"))) == 2  # both attempts are kept
+    assert run.data["status"] == "waiting" and "these checks did not run: review review#pr" in run.data["reason"]
 
 
 def test_a_stale_head_or_a_dirty_trail_is_refused(tmp_path):

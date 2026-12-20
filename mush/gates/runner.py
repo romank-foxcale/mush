@@ -231,7 +231,10 @@ def run(workspace: Workspace, target: Target, folder: Path, deps: list[Dependenc
     from mush.gates import lock  # lock imports gates; keep the cycle lazy
 
     tree = source.tree(folder)
-    with tempfile.TemporaryDirectory(prefix="mush-g-") as tmp:  # short: Windows path limits (M34)
+    # short: Windows path limits (M34). A file that Windows still holds just after the container ends must not fail
+    # the gate when the copy is deleted ("[WinError 145] The directory is not empty" in the flows eval): it stays
+    # in %TEMP% instead
+    with tempfile.TemporaryDirectory(prefix="mush-g-", ignore_cleanup_errors=True) as tmp:
         # The long form: on Windows %TEMP% can be a short 8.3 path (C:\Users\ABCDEF~1\...), and some tools (vite,
         # vitest) then fail to find files below a working folder given in that form.
         work = Path(tmp).resolve()

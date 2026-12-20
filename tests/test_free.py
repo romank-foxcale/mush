@@ -64,7 +64,7 @@ def test_a_failed_gate_goes_back_to_the_agent_and_it_fixes_it(tmp_path):
     run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     prompts = [r.prompt for role, _, r in agents.calls if role == "free"]
-    assert len(prompts) == 2 and "The gate-on-done check failed (1 of 3)" in prompts[1] and "feature.txt is 'wrong'" in prompts[1]
+    assert len(prompts) == 2 and "The gate-on-done check failed (1 of 2)" in prompts[1] and "feature.txt is 'wrong'" in prompts[1]
 
 
 def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_path):
@@ -289,3 +289,22 @@ def test_a_trail_that_switches_between_two_states_climbs_the_ladder(tmp_path):
                        Options(yes=True, council=False))
     stuck = [e for t in run.data["triggers"] if t["event"] == "agent.stuck" for e in [t]]
     assert stuck, run.data["reason"]
+
+
+def test_rung_of_the_repair_ladder():
+    assert [engine.rung(k, 2) for k in range(6)] == ["same model", "same model", "stronger model", "stronger model",
+                                                      "premise check", "person"]
+
+
+def test_free_mode_climbs_stronger_then_premise_then_the_person(tmp_path):
+    space = make(tmp_path)
+    agents = Agents(free=lambda agent, request, n: free(("feature.txt", f"wrong {n}", DONE))(agent, request, 1),
+                    check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                       Options(yes=True))
+    assert run.data["status"] == "waiting" and "The person decides" in run.data["reason"]
+    prompts_ = [r.prompt for role, _, r in agents.calls if role == "free"]
+    assert len(prompts_) == 5   # 2 tries, 2 tries on a stronger model, 1 premise check
+    assert "Another agent worked on this task" in prompts_[2]   # a new session with the full brief and a handoff
+    assert engine.PREMISE in prompts_[4] and engine.PREMISE not in prompts_[3]
+    assert len(run.data.get("switches", [])) == 1

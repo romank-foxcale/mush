@@ -120,6 +120,7 @@ SECTIONS = {
     "areas": None,
     "sources": None,
     "sandbox": {"engine", "install_hosts", "install"},
+    "review": {"second"},  # second: "risky" (default) or "always": when a reviewer of the other model family checks too
     "plugins": {"use"},
     "dev": {"env"},
     "gate": None,  # checked by _gate (plan D14)
@@ -159,7 +160,7 @@ REPO_KEYS = {"url", "after", "branch", "extra_checks", "protect"}
 PR_KEYS = {"extra_checks", "max_rounds", "reviewers"}
 EXTRA_CHECKS = ("ask", "always", "never")
 MUSHER_KEYS = {"github"}
-AREA_KEYS = {"repo", "in", "paths", "lead"}
+AREA_KEYS = {"repo", "in", "paths", "lead", "risky"}  # risky: globs whose change is always reviewed as risky (C)
 HOOK_KEYS = {"run", "flow", "repo", "timeout", "on", "match", "remind_every", "off"}
 HOOK_TIMEOUT = (1, 3600)  # seconds
 REMIND_RANGE = (1, 1440)  # minutes: remind_every of a run.wait hook
@@ -566,6 +567,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
     if "lead" in data.get("workspace", {}):
         musher_ref("workspace.lead", data["workspace"]["lead"], "workspace", "lead")
 
+    second = data.get("review", {}).get("second", "risky") if isinstance(data.get("review"), dict) else "risky"
+    if second not in ("risky", "always"):
+        bad("review.second", "must be \"risky\" or \"always\"")
     areas = table("areas")
     for name, area in areas.items():
         area = keys(f"areas.{name}", area, AREA_KEYS)
@@ -581,6 +585,8 @@ def _check(data: dict[str, Any]) -> list[Problem]:
             bad(f"areas.{name}.in", f"unknown area '{area['in']}'")
         if not isinstance(area.get("paths", []), list):
             bad(f"areas.{name}.paths", "must be a list")
+        if not isinstance(area.get("risky", []), list) or not all(isinstance(g, str) for g in area.get("risky", [])):
+            bad(f"areas.{name}.risky", "must be a list of globs, e.g. [\"src/billing/**\"]")
         if "lead" in area:  # optional: an area with no lead takes the lead of its parent, then the workspace lead
             musher_ref(f"areas.{name}.lead", area["lead"], f"areas.{name}", "lead")
     claims: dict[tuple[Any, str], str] = {}
