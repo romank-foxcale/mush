@@ -25,7 +25,8 @@ MODELS = {
     "c": {"cli": "cursor", "model": "grok", "escalate": A},
 }
 ROLES = {"planner": "b", "critique": ["a"], "judge": "b", "review": ["c", "c"], "write": "a"}
-CONFIG = config_text(MODELS, by_role(ROLES))
+# these tests check the council shape; councils are off by default (plans/flows.md step 5)
+CONFIG = config_text(MODELS, by_role(ROLES), "[flows.build]\ncouncil = true\n")
 
 
 @pytest.fixture
@@ -38,11 +39,11 @@ def space(tmp_path: Path) -> ws.Workspace:
 
 def test_a_timeout_goes_to_the_stronger_agent_before_the_fallback(space):
     agents = team()
-    run = engine.start(runtime(space, failing(agents, {("critique", "a"): "timed out after 900 s"})),
+    run = engine.start(runtime(space, failing(agents, {("write", "a"): "timed out after 900 s"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert [agent for agent, _ in calls(agents, "critique")] == ["a", "a/escalate"]
-    assert run.data["switches"][0] == ("2. CRITIQUE (plan#critique): Claude: sonnet medium -> Claude: opus max. "
+    assert [agent for agent, _ in calls(agents, "write")] == ["a", "a/escalate"]
+    assert run.data["switches"][0] == ("4. WRITE: Claude: sonnet medium -> Claude: opus max. "
                                        "REASON: stuck: timed out after 900 s")
 
 
@@ -65,7 +66,7 @@ def test_the_last_write_attempt_goes_to_the_stronger_writer_which_keeps_the_chan
     assert run.data["status"] == "done", run.data["reason"]
     assert [agent for agent, _ in calls(agents, "write")] == ["a", "a", "a/escalate"]
     assert run.data["nodes"]["write"]["result"]["writer"] == "a/escalate"
-    assert run.data["switches"] == ["5. WRITE: Claude: sonnet medium -> Claude: opus max. "
+    assert run.data["switches"] == ["4. WRITE: Claude: sonnet medium -> Claude: opus max. "
                                     "REASON: stuck: the gate failed after 2 attempt(s)"]
 
 
@@ -92,8 +93,10 @@ def test_a_stuck_reviewer_never_escalates_to_the_writer(space):
     agents = team()
     run = engine.start(runtime(space, failing(agents, {("check", "c"): "stopped at the cap of 100 tool calls"})),
                        "build", "add the feature", Options(yes=True))
-    assert run.data["status"] == "failed"  # c has no other agent the rules allow
-    assert "a" not in [agent for agent, _ in calls(agents, "check")]  # c escalates to a, but a wrote the change
+    # c escalates to a, but a wrote the change; a C change has a reviewer of the other family (b), which finishes
+    checkers = [agent for agent, _ in calls(agents, "check")]
+    assert run.data["status"] == "done", run.data["reason"]
+    assert "a" not in checkers and "a/escalate" not in checkers and checkers.count("c") == 1 and "b" in checkers
 
 
 @pytest.mark.parametrize("value, error", [

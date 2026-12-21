@@ -25,9 +25,11 @@ def test_tickets_are_parsed_from_the_tickets_section():
     assert "Blocked by: 01" in found[1]["block"]
 
 
-def test_no_council_by_default(space):
-    assert engine.council_for(space, "fix", Options()) is False
-    assert engine.council_for(space, "fix", Options(council=True)) is True
+def test_no_council_by_default(tmp_path):
+    plain = make(tmp_path)   # a hub with no [flows.*] settings
+    assert engine.council_for(plain, "fix", Options()) is False
+    assert engine.council_for(plain, "build", Options()) is False
+    assert engine.council_for(plain, "fix", Options(council=True)) is True
 
 
 def test_an_approved_plans_tickets_become_tasks_and_build_starts_from_one(tmp_path):
