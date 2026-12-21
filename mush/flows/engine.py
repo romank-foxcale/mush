@@ -316,10 +316,16 @@ def ask_text(head: str, text: str) -> str:
 
 
 def question_count(question: str) -> int:
-    """How many questions an ASK holds: the larger of the question marks and the list items."""
-    items = len(re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", question))
-    marks = question.count("?") + question.count("\uff1f")
-    return max(items, marks, 1)
+    """How many questions an ASK holds: its top-level numbered items, else its top-level list items, else its question
+    marks. An indented list under a question is part of that question, not a new one (the flows eval, U1: 3 numbered
+    questions with a bulleted recommendation counted as 7, so the agent was told to ask less and guessed)."""
+    numbered = len(re.findall(r"(?m)^\d+[.)]\s+\S", question))
+    if numbered:
+        return numbered
+    items = len(re.findall(r"(?m)^[-*]\s+\S", question))
+    if items:
+        return items
+    return max(question.count("?") + question.count("\uff1f"), 1)
 
 
 def rung(attempt: int, loop: int) -> str:

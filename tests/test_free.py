@@ -301,6 +301,10 @@ def test_the_person_gets_the_whole_question_and_more_than_three_go_back(tmp_path
 def test_question_count_and_ping_pong():
     assert engine.question_count("which index?") == 1
     assert engine.question_count("I need:\n- the collections\n- the fields\n- the dates\n- the owner") == 4
+    three = ("Can you confirm the scope?\n\n1. What does WP1 contain?\n   Recommended: these parts.\n   - a\n   - b\n"
+             "   - c\n   - d\n2. What does pinned mean?\n   Recommended: ==.\n3. A pyproject?\n   Recommended: no.")
+    assert engine.question_count(three) == 3   # the indented list is part of question 1 (eval U1, 2026-12-21)
+    assert engine.question_count("which index? and which fields?") == 2
     assert engine.ping_pong(["a", "b", "a", "b", "a", "b"])
     assert not engine.ping_pong(["a", "b", "a", "b", "a"])
     assert not engine.ping_pong(["a", "b", "c", "b", "a", "b"])
