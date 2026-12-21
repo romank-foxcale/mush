@@ -152,7 +152,11 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
                                                        if isinstance(r.get("skipped_steps"), list)},
                                      # S10: the chat brief the agents read (C18), and whether the person approved it
                                      "brief": brief.read_text(encoding="utf-8", errors="replace") if brief.is_file() else "",
-                                     "brief_approved": (folder / "brief.approved").exists()},
+                                     "brief_approved": (folder / "brief.approved").exists(),
+                                     # the review group the code decided (NC or C) and why, and each review's raw/kept findings
+                                     "risk": data.get("risk") if isinstance(data.get("risk"), dict) else None,
+                                     "reviews": [{"raw": r.get("raw", 0), "kept": r.get("kept", 0), "group": r.get("group")}
+                                                 for r in data.get("reviews") or [] if isinstance(r, dict)]},
                  "steps": [s for s in steps if s.get("n", 0) > since], "outputs": late,
                  "usage": usage(data, steps),
                  "last": max((s.get("n", 0) for s in steps), default=0),

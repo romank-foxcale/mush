@@ -20,7 +20,8 @@ from mush.workspace import git
 from test_flows import runtime
 from test_team_build import calls, team
 
-NOW = datetime(2026, 12, 18, 12, 0)
+# the tests run now: model_of and the flows read the real clock, so a fixed date would expire (it did on 2026-12-21)
+NOW = datetime.now().replace(second=0, microsecond=0)
 HUB = {"claude": {"cli": "claude", "model": "claude-opus-5-5"},
        "claude-max": {"cli": "claude", "model": "claude-opus-5-5", "effort": "max"},
        "sonnet": {"cli": "claude", "model": "claude-sonnet-5-5"},
@@ -148,6 +149,8 @@ def test_a_review_goes_to_codex_when_claude_is_at_its_weekly_reserve(space):
     agents = team()
     run = engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
+    # solo (the default): a/fallback1 (Codex) wrote; Claude is at its reserve, so a fresh Codex session reviews
+    assert [agent for agent, _ in calls(agents, "write")] == ["a/fallback1"]
     assert {agent for agent, _ in calls(agents, "check")} == {"a/fallback1"}
     switches = run.data["switches"]
     assert any("REVIEW" in s and "-> Codex: gpt. REASON: claude 7d window at 85% (reserve 20%), resets in " in s
@@ -170,13 +173,14 @@ AUTO_ROLES = {"planner": "auto", "critique": "auto", "judge": "auto", "review": 
 @pytest.fixture
 def auto_space(tmp_path: Path) -> ws.Workspace:
     remote = make_remote(tmp_path / "remotes" / "app.git",
-                         {"README.md": "hi\n", "mush.toml": config_text(AUTO_MODELS, by_role(AUTO_ROLES))})
+                         {"README.md": "hi\n", "mush.toml": config_text(AUTO_MODELS, by_role(AUTO_ROLES),
+                                                                      "[flows.build]\ncouncil = true\n")})
     git(tmp_path, "clone", "--quiet", str(remote), str(tmp_path / "app"))
     ws.init(tmp_path / "app", [])
     return ws.load(tmp_path / "app")
 
 
-def test_a_build_with_every_model_auto_keeps_the_writer_out_of_review_and_the_planner_out_of_critique(auto_space):
+def test_a_build_with_every_model_auto_keeps_the_writer_out_of_review(auto_space):
     agents = team()
     run = engine.start(runtime(auto_space, agents), "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
@@ -184,5 +188,4 @@ def test_a_build_with_every_model_auto_keeps_the_writer_out_of_review_and_the_pl
     planner = {a for a, _ in calls(agents, "draft")}
     assert writer == "claude" and planner == {"gpt"}
     assert {a for a, _ in calls(agents, "check")} == {"gpt", "cursor"}       # not the writer
-    critics = {a for a, _ in calls(agents, "critique")}
-    assert critics and critics <= {"claude", "cursor"}   # not the planner
+    assert not calls(agents, "critique")   # build has no critique (plans/flows.md step 5; the plan review is in plan)

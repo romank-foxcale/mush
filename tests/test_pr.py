@@ -9,7 +9,7 @@ from mush import config as cfg
 from mush import guide, pr, review, trails
 from mush import workspace as ws
 from mush.flows.engine import Options
-from mush.workspace import git, git_out
+from mush.workspace import WorkspaceError, git, git_out
 from test_flows import Agents, runtime, space  # noqa: F401 - space is a fixture
 from test_review import make_pr
 
@@ -28,9 +28,12 @@ class FakeGh:
     def __init__(self, folder: Path, number: int = 5, existing: list | None = None, body: str = "old body"):
         self.folder, self.number, self.existing, self.body = folder, number, existing or [], body
         self.calls: list[list[str]] = []
+        self.bodies: list[str] = []   # the text of each --body-file, read before mush deletes the file
 
     def __call__(self, args, cwd):
         self.calls.append(args)
+        if "--body-file" in args:
+            self.bodies.append(Path(args[args.index("--body-file") + 1]).read_text(encoding="utf-8"))
         if args[:2] == ["pr", "view"] and "headRefOid" in args:
             return json.dumps({"headRefOid": git_out(self.folder, "rev-parse", "HEAD")})
         if args[:2] == ["pr", "view"] and "body" in args:
@@ -367,3 +370,35 @@ def test_a_pr_closes_the_task_and_the_parts_left_become_debts_with_their_reason(
     assert debt.get("summary") == "Excel export" and "has not chosen" in debt.body
     assert debt.get("fix_when") == "the customer chooses the format"
     assert any("is done with PR" in line for line in said)
+
+
+# ------------------------------------------------------------ ship-check (plans/flows.md step 6)
+
+
+def test_ship_check_runs_the_gate_when_the_tree_has_no_stamp_and_stops_on_a_fail(space):
+    trail(space)
+    gh, pushes = FakeGh(trails.path(space, "feat", "app")), []
+    gates = []
+    tools = tools_for(gh, pushes=pushes)
+    tools.check = lambda the_pr: gates.append(the_pr.trail) or False
+    with pytest.raises(WorkspaceError, match="not pushed \\(ship-check\\): the gate does not pass"):
+        pr.open_pr(runtime(space, Agents()), pr.Options("feat", yes=True), tools)
+    assert gates == ["feat"] and pushes == []
+
+
+def test_ship_check_stops_a_secret_and_writes_the_evidence_into_the_body(space):
+    from mush.gates import stamps
+    folder = trail(space)
+    tree = git_out(folder, "rev-parse", "HEAD^{tree}")
+    stamps.record(space, tree, "app", {"linux": "passed"})
+    gh = FakeGh(trails.path(space, "feat", "app"))
+    tools = tools_for(gh)
+    tools.check = lambda the_pr: True
+    assert pr.open_pr(runtime(space, Agents()), pr.Options("feat", yes=True), tools) == "open"
+    assert gh.bodies and "## How it was checked\n\n- Gate: passed on" in gh.bodies[-1]
+
+    (folder / "config.py").write_text('token = "ghp_' + "a" * 36 + '"\n', encoding="utf-8")
+    git(folder, "add", "-A")
+    git(folder, "commit", "--quiet", "-m", "config")
+    with pytest.raises(WorkspaceError, match="a secret in the branch"):
+        pr.open_pr(runtime(space, Agents()), pr.Options("feat", yes=True), tools)

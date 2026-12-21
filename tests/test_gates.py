@@ -163,6 +163,20 @@ def test_tree_and_copy_follow_what_git_would_commit(tmp_path):
     assert git(copy, "status", "--porcelain").stdout == ""
 
 
+@pytest.mark.skipif(__import__("os").name != "nt", reason="the 260-character limit is a Windows limit")
+def test_copy_keeps_a_file_whose_path_is_longer_than_260_characters(tmp_path):
+    w = repo(tmp_path)
+    deep = "/".join(["a_long_folder_name_" + str(i) for i in range(14)]) + "/Deep.java"
+    assert len(str(w.root)) + len(deep) > 260
+    real = source._long(w.root / deep)
+    real.parent.mkdir(parents=True, exist_ok=True)
+    real.write_text("class Deep {}\n", encoding="utf-8")
+    copy = tmp_path / "copy"
+    source.copy(w.root, copy)
+    assert source._long(copy / deep).read_text(encoding="utf-8") == "class Deep {}\n"
+    assert deep in git(copy, "-c", "core.longpaths=true", "ls-files").stdout.split()
+
+
 def test_a_check_can_ask_git_about_the_tested_files(tmp_path):
     ls = ("import subprocess, sys; out = subprocess.run(['git', 'ls-files'], capture_output=True, text=True); "
           "sys.exit(0 if out.returncode == 0 and 'app.py' in out.stdout.split() else 1)\n")

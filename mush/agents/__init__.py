@@ -33,7 +33,9 @@ from mush.sandbox import Kind
 __all__ = ["Access", "AgentError", "Reply", "Request", "Usage", "call", "command", "restore", "strip_fence"]
 
 DEFAULT_TOOL_CAP = 100
-CLAUDE_TOOLS = {"read": ["Read", "Grep", "Glob"], "write": ["Read", "Grep", "Glob", "Edit", "Write"]}
+# A writer also gets Bash: the container is the access limit (D1), as for Codex, which always has a shell. Without
+# it a Claude writer could not delete a file or run a test (the flows eval, 2026-12-21: a run stuck on a deletion).
+CLAUDE_TOOLS = {"read": ["Read", "Grep", "Glob"], "write": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]}
 
 
 class AgentError(Exception):
@@ -114,7 +116,8 @@ def linked(cli: str, script: str) -> str:
 
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
-            effort: str | None = None, session: str | None = None, resume: bool = False) -> list[str]:
+            effort: str | None = None, session: str | None = None, resume: bool = False,
+            skills: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
     reasoning effort (`effort` of the model); none: the CLI's default."""
@@ -125,8 +128,11 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
                 *(["--effort", effort] if effort else [])]
         if access is Access.COLLECT:
             return [*argv, "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools]
-        mode = "acceptEdits" if access is Access.WRITE else "dontAsk"
-        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode,
+        mode = "bypassPermissions" if access is Access.WRITE else "dontAsk"   # a writer's Bash runs with no prompt
+        # the skills are outside the working folder: without --add-dir, Claude refuses to read them (seen in the
+        # flows eval, 2026-12-21: "permission denied" on /mush/skills/*/SKILL.md)
+        from mush.sandbox.call import SKILLS_MOUNT
+        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *(["--add-dir", SKILLS_MOUNT] if skills else []),
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
         return ["sh", "-c", linked("claude", 'exec claude "$@"'), *argv] if session else argv
     if cli == "codex":
@@ -289,7 +295,8 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
             raise AgentError(f"a {request.access.value} call needs a trail")
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
-                          session["id"] if session else None, bool(session and session.get("resume"))), image,
+                          session["id"] if session else None, bool(session and session.get("resume")),
+                          skills=bool(mounted)), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
             skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None), eng)

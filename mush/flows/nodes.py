@@ -7,7 +7,7 @@ import re
 
 from mush.config import BUILTIN_AGENTS, ROLE_AGENT, role_agent
 from mush.flows import conditions, graph, inputs, prompts, scan
-from mush.flows.engine import FlowError, GROUPS, Stop, diff_group, risky
+from mush.flows.engine import FlowError, Stop, risky
 
 
 def reads_pr(flow):
@@ -86,7 +86,7 @@ def start(flow, node, upstream):
 
 def branch(flow, node, upstream):
     diff = flow.latest('diff') or flow.data.get('diff', '')
-    group = flow.opts.group or max(flow.group(), diff_group(diff), key=GROUPS.index)
+    group = flow.change_group(diff, floor=flow.group())
     values = {'group': group, 'gate': flow.latest('gate_status', 'failed'),
               'review': flow.latest('review', 'findings'),
               'risky': 'yes' if any(risky(p) for p in scan.files(diff)) else 'no',
@@ -185,7 +185,11 @@ def requests(flow, role, prompt):
     jobs = flow.node.get('jobs')
     if jobs is None:
         return [(m, prompt, None) for m in names]
-    if not flow.council:
+    if role == 'review':   # a PR review (plans/flows.md): each focus is its own fresh call, council or not
+        diff = flow.latest('diff') or flow.data.get('diff') or ''
+        if flow.change_group(diff) == 'NC':   # the security focus only for a risky change
+            jobs = [j for j in jobs if j.rpartition('#')[2] != 'security'] or jobs[:1]
+    elif not flow.council:
         jobs = jobs[:1]
     offset = 0 if isinstance(flow.node.get('model'), list) else flow.offset()
     full = [flow.find_job(j, prompt) if j else None for j in jobs]
@@ -262,7 +266,7 @@ def agent(flow, node, upstream):
             return graph.skip("the goals step is off; [proof] goals = true turns it on")
         return flow.goals_step(nid, node)
     if node.get('free'):   # free mode: one agent session does the whole task; mush checks at the borders
-        return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 3)})
+        return flow.free(nid, {'turns': node.get('turns', 30), 'loop': node.get('loop', 2)})
     if role in ('write', 'test-first') or flow.config.agents[flow.agent_name].get('tools') == 'write':
         return flow.write(nid, {'write': role or flow.agent_name, 'retries': node.get('loop', 1) - 1,
                                 **{k: node[k] for k in ('gate', 'red', 'keep_test') if k in node}})
@@ -342,15 +346,17 @@ def describe_agent(flow, node):
     role = bind(flow, node)
     if role == 'draft':
         return f'draft (the plan): {flow.planner()}'
-    if node.get('solo') == 'skip' and not flow.council or role and role.endswith('judge') and not flow.council:
+    focuses = max((len(n.get('jobs') or []) for n in flow.graph.nodes.values()), default=0)
+    if node.get('solo') == 'skip' and not flow.council or role and role.endswith('judge') and not flow.council \
+            and focuses < 2:   # a solo judge runs only when there is more than one reply to merge
         return f'{role}: skipped (solo)'
     if role == 'check' and 'loop' in node:
         judge = f", judge {flow.agents_for('check-judge')[0]}" if flow.council else ''
         return f"review loop: {', '.join(flow.agents_for(role))}{judge}, up to {node['loop']} round(s)"
     if role in ('write', 'test-first'):
         extra = []
-        if 'loop' in node:
-            extra.append(f"retries = {node['loop'] - 1}")
+        if 'loop' in node:   # the repair ladder (plans/flows.md step 3)
+            extra.append(f"ladder: {node['loop']} tries, {node['loop']} on a stronger model, 1 premise check")
         extra += [f'{k} = {node[k]}' for k in ('gate', 'red', 'keep_test') if k in node]
         return f'write {role}' + (f" ({', '.join(extra)})" if extra else '')
     if role == 'goals':
@@ -360,6 +366,9 @@ def describe_agent(flow, node):
         return 'goals (the test goals and a failing test for each, before the code): the writer'
     if role == 'planner' and 'interview' in node:
         return f"interview planner (rounds = {node['interview']})"
+    jobs = node.get('jobs') or []
+    if role == 'review' and len(jobs) > 1:   # each focus is its own fresh call, council or not
+        return f"review: {', '.join(flow.agents_for(role))}; focuses {', '.join(jobs)} (security only when risky)"
     return f"{role or node['agent']}: {', '.join(flow.agents_for(role or node['agent']))}"
 
 

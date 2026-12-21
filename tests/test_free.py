@@ -18,7 +18,7 @@ from mush.flows import engine
 from mush.flows.engine import Options
 from mush.workspace import git
 from test_flows import Agents, gate_on, feature_done, runtime
-from test_team_build import LGTM, ROLES
+from test_team_build import LGTM, ROLES, finder_judge
 
 BUG = ("CHECK: CHANGES 1\n\n## Findings\n\n### [BREAK] feature.txt:1 · the bug\nImpact: it breaks.\n"
        "Evidence: feature.txt:1 · bad\nFix: fix it.\n")
@@ -64,13 +64,13 @@ def test_a_failed_gate_goes_back_to_the_agent_and_it_fixes_it(tmp_path):
     run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     prompts = [r.prompt for role, _, r in agents.calls if role == "free"]
-    assert len(prompts) == 2 and "The gate-on-done check failed (1 of 3)" in prompts[1] and "feature.txt is 'wrong'" in prompts[1]
+    assert len(prompts) == 2 and "The gate-on-done check failed (1 of 2)" in prompts[1] and "feature.txt is 'wrong'" in prompts[1]
 
 
 def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_path):
     space = make(tmp_path)
     agents = Agents(free=free(("feature.txt", "done", DONE), ("feature.txt", "done ", DONE)),
-                    check=lambda a, r, n: BUG if n == 1 else LGTM, **{"check-judge": "VERDICT: CONFIRMED 1\n\n### F1 [BREAK] feature.txt:1 · the bug\nFix: fix it.\n"})
+                    check=lambda a, r, n: BUG if n == 1 else LGTM, **{"check-judge": finder_judge()})
     run = engine.start(runtime(space, agents, gate=gate_on(lambda f: (True, "ok"))), "do", "write done", Options(yes=True, council=False))
     assert run.data["status"] == "done", run.data["reason"]
     prompts = [r.prompt for role, _, r in agents.calls if role == "free"]
@@ -225,3 +225,119 @@ def test_an_open_debt_reaches_the_agent_and_must_be_answered(tmp_path):
     run = engine.start(runtime(off, Agents(free=free(("feature.txt", "done", DONE)), check=LGTM), gate=gate_on(feature_done)),
                        "do", "write done into the feature file", Options(yes=True))
     assert run.data["status"] == "done" and len([c for c in run.data["calls"] if c.get("role") == "free"]) == 1
+
+
+# --- intake and the stuck detector (plans/flows.md step 2) ---------------------------------------------------------
+
+def test_intake_asks_the_first_turn_to_check_the_task_and_to_write_a_done_when(tmp_path):
+    space = make(tmp_path)
+    reply = DONE.replace("## Changes", "## Done when\n\n- feature.txt holds done\n\n## Changes")
+    agents = Agents(free=free(("feature.txt", "done", reply)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
+    assert engine.INTAKE in first and engine.NO_DONE_WHEN in first
+    assert run.data["done_when"] == "- feature.txt holds done"
+    assert "Done when (written by the agent at intake): - feature.txt holds done" in run.data["task"]
+
+
+def test_intake_can_be_turned_off_and_a_task_with_done_when_gets_no_request(tmp_path):
+    space = make(tmp_path, '[triggers]\noff = ["intake"]\n')
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                 Options(yes=True))
+    assert engine.INTAKE not in [r.prompt for role, _, r in agents.calls if role == "free"][0]
+
+    on = make(tmp_path / "on")
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    engine.start(runtime(on, agents, gate=gate_on(feature_done)), "do",
+                 "write done into feature.txt\n\nDone when: feature.txt holds done", Options(yes=True))
+    first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
+    assert engine.INTAKE in first and engine.NO_DONE_WHEN not in first
+
+
+def test_the_person_gets_the_whole_question_and_more_than_three_go_back(tmp_path):
+    space = make(tmp_path)
+    many = "ASK: I need:\n1. the index?\n2. the fields?\n3. the dates?\n4. the owner?\n\n## Changes\n\n- None\n"
+    two = "ASK: I need:\n1. the index? (recommended: docs)\n2. the fields? (recommended: body)\n\n## Changes\n\n- None\n"
+    asked = []
+    agents = Agents(free=free((None, None, many), (None, None, two), ("feature.txt", "done", DONE)), check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done), replies=["docs and body"], asked=asked),
+                       "do", "write done into feature.txt", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert asked == ["I need:\n1. the index? (recommended: docs)\n2. the fields? (recommended: body)"]
+    prompts_ = [r.prompt for role, _, r in agents.calls if role == "free"]
+    assert "at most 3 questions" in prompts_[1] and "docs and body" in prompts_[2]
+
+
+def test_question_count_and_ping_pong():
+    assert engine.question_count("which index?") == 1
+    assert engine.question_count("I need:\n- the collections\n- the fields\n- the dates\n- the owner") == 4
+    assert engine.ping_pong(["a", "b", "a", "b", "a", "b"])
+    assert not engine.ping_pong(["a", "b", "a", "b", "a"])
+    assert not engine.ping_pong(["a", "b", "c", "b", "a", "b"])
+    assert not engine.ping_pong(["a"] * 6)
+
+
+def test_a_trail_that_switches_between_two_states_climbs_the_ladder(tmp_path):
+    space = make(tmp_path)
+    flip = lambda n: ("feature.txt", "a" if n % 2 else "b", DONE)
+    agents = Agents(free=lambda agent, request, n: free(flip(n))(agent, request, 1), check=LGTM)
+    gate = gate_on(lambda folder: (False, "never"))
+    run = engine.start(runtime(space, agents, gate=gate), "do", "write done into feature.txt",
+                       Options(yes=True, council=False))
+    stuck = [e for t in run.data["triggers"] if t["event"] == "agent.stuck" for e in [t]]
+    assert stuck, run.data["reason"]
+
+
+def test_rung_of_the_repair_ladder():
+    assert [engine.rung(k, 2) for k in range(6)] == ["same model", "same model", "stronger model", "stronger model",
+                                                      "premise check", "person"]
+
+
+def test_free_mode_climbs_stronger_then_premise_then_the_person(tmp_path):
+    space = make(tmp_path)
+    agents = Agents(free=lambda agent, request, n: free(("feature.txt", f"wrong {n}", DONE))(agent, request, 1),
+                    check=LGTM)
+    run = engine.start(runtime(space, agents, gate=gate_on(feature_done)), "do", "write done into feature.txt",
+                       Options(yes=True))
+    assert run.data["status"] == "waiting" and "The person decides" in run.data["reason"]
+    prompts_ = [r.prompt for role, _, r in agents.calls if role == "free"]
+    assert len(prompts_) == 5   # 2 tries, 2 tries on a stronger model, 1 premise check
+    assert "Another agent worked on this task" in prompts_[2]   # a new session with the full brief and a handoff
+    assert engine.PREMISE in prompts_[4] and engine.PREMISE not in prompts_[3]
+    assert len(run.data.get("switches", [])) == 1
+
+
+def test_a_broken_login_goes_to_another_subscription_not_up_the_ladder(tmp_path):
+    """A subscription that is down (a revoked login, a usage limit) is not a stuck agent: a stronger model of it fails
+    the same way (seen in the flows eval, 2026-12-21). The next writer of another subscription continues."""
+    from test_fallback import failing
+    space = make(tmp_path)
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    first = []
+
+    def call(agent, request):
+        if request.session is not None and not first:
+            first.append(agent)
+            return failing(agents, {("free", agent): "Failed to authenticate: OAuth token revoked."})(agent, request)
+        return agents(agent, request)
+    run = engine.start(runtime(space, call, gate=gate_on(feature_done)), "do", "write done", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    writers = [a for role, a, _ in agents.calls if role == "free"]
+    cli = lambda name: space.config.models[name.split("/")[0]]["cli"]
+    assert len(writers) == 2 and cli(writers[1]) != cli(writers[0])   # another subscription, not <model>/escalate
+    assert not any("premise" in e.get("text", "") for e in run.data.get("events", []))
+    assert any("OAuth token revoked" in s or "login" in s for s in run.data["switches"])
+    assert "subscription stopped" in [r.prompt for role, _, r in agents.calls if role == "free"][1]
+
+
+def test_a_broken_login_with_no_other_subscription_waits_for_the_person(tmp_path):
+    from test_fallback import failing
+    space = make(tmp_path)
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    down = {("free", name): "Failed to authenticate: OAuth token revoked." for name in space.config.models}
+    run = engine.start(runtime(space, failing(agents, down), gate=gate_on(feature_done)), "do", "write done",
+                       Options(yes=True))
+    assert run.data["status"] == "waiting" and "No other subscription may write now" in run.data["reason"]

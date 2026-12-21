@@ -30,6 +30,7 @@ from mush.flows import prompts, runs
 BACKUP = "mush.toml.pre-migrate.bak"
 HOOKS_BACKUP = "mush.toml.pre-hooks.bak"  # the move to [hooks] alone (plans/hooks-ui.md)
 AGENTS_BACKUP = "mush.toml.pre-agents.bak"  # the old [agents.*] blocks removed alone
+MODELS_BACKUP = "mush.toml.pre-models.bak"  # hand-written fallbacks, escalations and effort copies removed alone
 OLD_AGENT_KEYS = {"prompt", "skills", "output", "tools", "model", "style"}
 AUTO = cfg.AUTO
 ACTIVE = ("waiting", "running", "blocked")  # runs that cannot resume after the switch (plan U12)
@@ -149,8 +150,9 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
     if not cfg.old_format(data) and not flat_flows:
         moved, notes = hooks_text(text)
         cleaned, more = agents_text(moved)
-        backup = HOOKS_BACKUP if moved != text else AGENTS_BACKUP
-        return Result(cleaned, notes + more, cleaned != text, backup)  # nothing to move: not one byte changes
+        slim, last = models_text(cleaned)
+        backup = HOOKS_BACKUP if moved != text else AGENTS_BACKUP if cleaned != moved else MODELS_BACKUP
+        return Result(slim, notes + more + last, slim != text, backup)  # nothing to move: not one byte changes
     notes: list[str] = []
     old_agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}
     models = {n: s for n, s in old_agents.items() if isinstance(s, dict) and ({"cli", "api"} & set(s))}
@@ -206,7 +208,8 @@ def migrate_text(text: str, root: Path | None = None) -> Result:
                      "steps yet. Keep the file; it is read as before until then")
     moved, more = hooks_text(new_text)
     cleaned, last = agents_text(moved)
-    return Result(cleaned, notes + more + last, cleaned != text)
+    slim, final = models_text(cleaned)
+    return Result(slim, notes + more + last + final, slim != text)
 
 
 def old_agents(data: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -271,6 +274,86 @@ def agents_text(text: str) -> tuple[str, list[str]]:
         return text, [f"removing the old agents made invalid TOML ({error}); nothing removed. This is a bug in mush migrate"]
     return (te.BOM if bom else "") + out, [f"removed the old agents ({len(gone)}): {', '.join(gone)}; each step uses "
                                             "its built-in agent and skills, and [defaults] model = \"auto\"", *notes]
+
+
+def effort_copies(models: dict[str, Any]) -> list[str]:
+    """The models that only repeat another model with a higher `effort` (`claude-max`): mush escalates to more
+    effort by itself (mush.pick)."""
+    same = lambda spec: {k: v for k, v in spec.items() if k not in ("effort", "fallback", "escalate")}  # noqa: E731
+    plain = [n for n, spec in models.items() if isinstance(spec, dict) and not spec.get("effort")]
+    return [n for n, spec in models.items() if isinstance(spec, dict) and spec.get("effort")
+            and any(same(models[p]) == same(spec) for p in plain if p != n)]
+
+
+def _value_end(lines: list[str], at: int) -> int:
+    """The line after a key's value: an array or inline table may go over several lines."""
+    depth, i = 0, at
+    while i < len(lines):
+        code, _ = te.split_comment(lines[i])
+        quote = None
+        for c in code if i > at else code.split("=", 1)[-1]:
+            if quote:
+                quote = None if c == quote else quote
+            elif c in "\"'":
+                quote = c
+            elif c in "[{":
+                depth += 1
+            elif c in "]}":
+                depth -= 1
+        i += 1
+        if depth <= 0:
+            return i
+    return i
+
+
+def models_text(text: str) -> tuple[str, list[str]]:
+    """With `[defaults] model = "auto"` (plans/flows.md step 8): a model holds only what mush cannot know (the
+    login, the model name, base_url). Its hand-written `fallback` and `escalate` go, and so does an effort copy
+    that nothing names: mush makes every fallback and escalation itself (mush.pick)."""
+    try:
+        data = tomllib.loads(text.removeprefix(te.BOM))
+    except tomllib.TOMLDecodeError:
+        return text, []
+    if ((data.get("defaults") or {}).get("model") if isinstance(data.get("defaults"), dict) else None) != AUTO:
+        return text, []
+    models = data.get("models") if isinstance(data.get("models"), dict) else {}
+    bom = text.startswith(te.BOM)
+    lines = te.split_lines(text.removeprefix(te.BOM))
+    rest = lambda name: re.sub(rf"(?m)^\[models\.{re.escape(name)}\].*$", "", text)  # noqa: E731
+    gone = [n for n in effort_copies(models) if not re.search(rf"[\"']{re.escape(n)}[\"']", rest(n))]
+    keys = []
+    for name in sorted(models, key=lambda n: (te.section(lines, f"models.{n}") or (0, 0))[0], reverse=True):
+        where = te.section(lines, f"models.{name}")
+        if where is None:
+            continue
+        start, end = where
+        if name in gone:
+            while start > 0 and lines[start - 1].lstrip().startswith("#"):
+                start -= 1
+            while end < len(lines) and not lines[end].strip():
+                end += 1
+            del lines[start:end]
+            continue
+        i = end - 1
+        while i > start:
+            if re.match(r"\s*(fallback|escalate)\s*=", lines[i]):
+                del lines[i:_value_end(lines, i)]
+                keys.append(name)
+            i -= 1
+    if not gone and not keys:
+        return text, []
+    out = "".join(lines)
+    try:
+        tomllib.loads(out)
+    except tomllib.TOMLDecodeError as error:
+        return text, [f"removing the model fallbacks made invalid TOML ({error}); nothing removed. A bug in mush migrate"]
+    notes = []
+    if keys:
+        notes.append("removed the hand-written fallback and escalate of the models: mush makes them from the ranking "
+                     "and the limits (the Usage tab)")
+    if gone:
+        notes.append(f"removed the effort copies {', '.join(gone)}: mush raises the effort by itself on a stuck step")
+    return (te.BOM if bom else "") + out, notes
 
 
 def _one(names: list[str]) -> Any:

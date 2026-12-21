@@ -24,6 +24,8 @@ VERBS = {
            "triggers"),
     "review": ("the team reviews a pull request; the judge verifies each finding", "WP11"),
     "pr": ("push a trail's branch and open its pull request; asks first whether to run extra checks", "PR"),
+    "babysit": ("bring the open PR of a trail to merge-ready: conflicts reported, a flaky check rerun once (your "
+                "yes), threads and red checks fixed by a `do` run, pushed through ship-check; never merges", "flows"),
     "check": ("run the gates; a pass stamps the tree", "WP6"),
     "lock": ("write mush.lock: each repo's commit and each gate image", "WP6"),
     "team": ("show the areas, their leads and the hierarchy", "WP8"),
@@ -50,6 +52,8 @@ VERBS = {
     "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
                "memory/index.md, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
                "an agent gets the fact it needs and how many tokens that costs", "memory"),
+    "eval": ("`flows`: replay real tasks of this hub's history (.mush/eval/flows/tasks.toml) with each flow; hidden "
+             "checks on the result; prints done, checks passed, time, tokens and questions per flow", "flows"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
@@ -82,6 +86,12 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
         if verb == "ui":
             sub.add_argument("--port", type=int, default=8790, help="local port (default: 8790)")
             sub.add_argument("--dev", action="store_true", help="restart when UI code changes")
+        if verb == "eval":
+            sub.add_argument("--flow", action="append", default=[], help="a flow to run each task with (repeat; "
+                                                                            "default: do)")
+            sub.add_argument("--only", action="append", default=[], metavar="ID", help="only this task (repeat)")
+            sub.add_argument("--set", dest="eval_set", help="the task file (default: .mush/eval/flows/tasks.toml)")
+            sub.add_argument("--label", default="", help="a word in the result file name, e.g. baseline")
         if verb == "check":
             sub.add_argument("--skip-target", nargs=2, action="append", metavar=("TARGET", "REASON"), default=[],
                              help="stamp without this target; the stamp says it is not verified")
@@ -133,6 +143,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
                              help="compare: list the steps and the calls; no model call")
         if verb in ("clean", "storage"):
             sub.add_argument("--yes", action="store_true", help="remove without asking")
+        if verb == "babysit":
+            sub.add_argument("--yes", action="store_true", help="rerun a flaky check and push the fixes without asking")
         if verb == "pr":
             sub.add_argument("--repo", help="in a hub: the repo, when the trail has commits in more than one")
             sub.add_argument("--title", help="the PR title (default: from the commits)")
@@ -372,12 +384,39 @@ def pr_command(config: cfg.Config, args: argparse.Namespace) -> int:
                 print(line)
             return 0
         rt = flows.real_runtime(space)
-        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push)
+        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push,
+                         check=pr.real_check)
         status = pr.open_pr(rt, opts, tools)
     except (OSError, flows.FlowError, workspace.WorkspaceError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0 if status in ("open", "ready", "draft") else 3
+
+
+def babysit_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import babysit, pr, review
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    trail = args.args[0] if args.args else pr.trail_of(space, Path.cwd())
+    if trail is None:
+        print("name the trail: mush babysit <trail> (or run it inside the trail's folder)", file=sys.stderr)
+        return 1
+    try:
+        rt = flows.real_runtime(space)
+        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push,
+                         check=pr.real_check)
+        report = babysit.babysit(rt, trail, tools, review.gh, babysit.real_rerun(review.gh), babysit.real_work(rt),
+                                 yes=args.yes)
+    except (OSError, flows.FlowError, workspace.WorkspaceError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    for line in report.lines:
+        print(line)
+    print(f"babysit: {report.status}")
+    return 0 if report.status == "merge-ready" else 3
 
 
 def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -1054,6 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
         return storage_command(config, args)
     if args.verb == "memory":
         return memory_command(config, args)
+    if args.verb == "eval":
+        return eval_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
         remind_sessions(config)
     code = run_verb(config, args)
@@ -1123,6 +1164,42 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
     for line in memory_eval.report(result):
         print(line)
     print(f"Saved: {memory_eval.save(space, result).relative_to(config.root).as_posix()}")
+    return 0
+
+
+def eval_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush eval flows`: the flow eval on real tasks of this hub (plans/flows.md)."""
+    from mush import flow_eval
+
+    if args.args[:1] != ["flows"]:
+        print("usage: mush eval flows [--flow do] [--only ID] [--set FILE] [--label WORD]", file=sys.stderr)
+        return 2
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    path = Path(args.eval_set) if args.eval_set else config.root / flow_eval.FILE
+    try:
+        tasks = flow_eval.load(path)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    if args.only:
+        tasks = [t for t in tasks if t.id in args.only]
+    if not tasks:
+        print("no task to run", file=sys.stderr)
+        return 1
+    flow_names = args.flow or ["do"]
+    if args.dry_run:
+        for task in tasks:
+            print(f"{task.id} {task.kind} {task.repo} {task.base[:12]}: {task.text[:80]}")
+        print(f"flows: {', '.join(flow_names)}")
+        return 0
+    out = config.root / flow_eval.FOLDER / "work"
+    results = flow_eval.run_set(config.root, tasks, flow_names, out,
+                                sink=flow_eval.partial(config.root, args.label))
+    for row in flow_eval.table(results):
+        print(row)
+    print(f"Saved: {flow_eval.save(config.root, results, args.label).relative_to(config.root).as_posix()}")
     return 0
 
 
@@ -1284,6 +1361,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return plugin_command(config, args.verb, args)
     if args.verb in ("plan", "build", "fix", "do"):
         return flow_command(config, args)
+    if args.verb == "babysit":
+        return babysit_command(config, args)
     if args.verb == "pr":
         return pr_command(config, args)
     if args.verb == "next":

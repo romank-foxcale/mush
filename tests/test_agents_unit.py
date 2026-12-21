@@ -141,7 +141,11 @@ def test_claude_commands_limit_tools_by_access():
     write = agents.command("claude", "m", Access.WRITE, None, [])
     collect = agents.command("claude", "m", Access.COLLECT, None, ["mcp__x__read"])
     assert read[read.index("--tools") + 1:] == ["Read", "Grep", "Glob"] and "dontAsk" in read
-    assert write[write.index("--tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write"] and "acceptEdits" in write
+    # a writer can delete a file and run a test in its container (Bash); a reader still only reads
+    assert write[write.index("--tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
+    assert "bypassPermissions" in write and "--add-dir" not in write
+    with_skills = agents.command("claude", "m", Access.READ, None, [], skills=True)
+    assert with_skills[with_skills.index("--add-dir") + 1] == "/mush/skills"   # else Claude refuses to read them
     assert collect[-2:] == ["--allowedTools", "mcp__x__read"] and "--tools" not in collect
     assert "--strict-mcp-config" not in collect  # collect needs the account's connectors
     for argv in (read, write, collect):

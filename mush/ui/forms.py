@@ -94,6 +94,11 @@ def clean_entry(raw: Any, top: bool, where: str = "spec", fb: int | None = None)
                 spec[key] = esc
         elif key == "timeout" and type(value) is int:
             spec[key] = value
+        elif key == "off":   # the switch of the model pool (Accounts tab): only `off = true` is written
+            if value is True:
+                spec[key] = True
+            elif value not in (None, False):
+                errors.append(_err(at, "true or false", None, key, fb))
         elif value is None or (isinstance(value, str) and not value.strip()):
             continue
         elif not isinstance(value, str):
