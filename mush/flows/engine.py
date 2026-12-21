@@ -1491,6 +1491,13 @@ class Flow:
                 state["idle"] = 0
                 continue
             stuck = ""
+            if not reply.ok and health.classify(reply.error) in ("quota", "login"):
+                # the subscription is down, not the agent: no ladder (a stronger model of it fails the same way)
+                writer, handoff = self.other_subscription(label, writer, reply.error)
+                state["writer"] = self.data["session_writer"] = writer
+                state["session"], state["fails"], state["idle"] = None, {}, 0
+                message = None
+                continue
             if not reply.ok:
                 stuck = f"the call failed: {reply.error[:300]}"
             elif word in ("DONE", "PUSH"):
@@ -1899,6 +1906,27 @@ class Flow:
         return self.signal("agent.done", {"text": text[:4000], "files": files, "model": writer, "try": n,
                                           "builtin": [("debts-on-done", answered), ("gate-on-done", gate),
                                                       ("proof-on-done", proof), ("review-on-done", review)]})
+
+    def other_subscription(self, label: str, writer: str, error: str) -> tuple[str, str]:
+        """The writer's subscription is down (a usage limit or a broken login): the next writer of another
+        subscription that the limit rules allow, in a new session with a handoff; else the person decides."""
+        from mush import pick
+        key = health.subscription(self.config.models[writer])
+        mark = health.mark(key, health.classify(error), error)
+        reason = health.describe(mark)
+        self.event("health", f"{key} is down: {reason}")
+        for name in dict.fromkeys([*pick.order(self.config, "write"), *self.config.models]):
+            spec = self.config.models.get(name) or {}
+            if not spec.get("cli") or health.subscription(spec) == key or health.down(health.subscription(spec)):
+                continue
+            if pick._can(self.config, name, True) and pick.blocked(self.config, name, "write") is None:
+                self.switch("free", None, writer, name, reason)
+                diff = agents.diff(self.folder)
+                return name, (f"Another agent worked on this task; its subscription stopped ({reason}). Its edits "
+                              f"are in the trail ({len(scan.files(diff))} file(s): {', '.join(scan.files(diff)[:20])}). "
+                              "Continue from them; do not start again.")
+        raise Stop("waiting", f"{reason}. No other subscription may write now. Resume with "
+                              f"`mush do --resume {self.run.id}` when it is back; the edits stay in the trail")
 
     def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str | None, str | None]:
         """The repair ladder of free mode (built-in, on agent.stuck): after `loop` failed tries on the same model, a

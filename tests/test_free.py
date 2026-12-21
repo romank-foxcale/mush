@@ -308,3 +308,36 @@ def test_free_mode_climbs_stronger_then_premise_then_the_person(tmp_path):
     assert "Another agent worked on this task" in prompts_[2]   # a new session with the full brief and a handoff
     assert engine.PREMISE in prompts_[4] and engine.PREMISE not in prompts_[3]
     assert len(run.data.get("switches", [])) == 1
+
+
+def test_a_broken_login_goes_to_another_subscription_not_up_the_ladder(tmp_path):
+    """A subscription that is down (a revoked login, a usage limit) is not a stuck agent: a stronger model of it fails
+    the same way (seen in the flows eval, 2026-12-21). The next writer of another subscription continues."""
+    from test_fallback import failing
+    space = make(tmp_path)
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    first = []
+
+    def call(agent, request):
+        if request.session is not None and not first:
+            first.append(agent)
+            return failing(agents, {("free", agent): "Failed to authenticate: OAuth token revoked."})(agent, request)
+        return agents(agent, request)
+    run = engine.start(runtime(space, call, gate=gate_on(feature_done)), "do", "write done", Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    writers = [a for role, a, _ in agents.calls if role == "free"]
+    cli = lambda name: space.config.models[name.split("/")[0]]["cli"]
+    assert len(writers) == 2 and cli(writers[1]) != cli(writers[0])   # another subscription, not <model>/escalate
+    assert not any("premise" in e.get("text", "") for e in run.data.get("events", []))
+    assert any("OAuth token revoked" in s or "login" in s for s in run.data["switches"])
+    assert "subscription stopped" in [r.prompt for role, _, r in agents.calls if role == "free"][1]
+
+
+def test_a_broken_login_with_no_other_subscription_waits_for_the_person(tmp_path):
+    from test_fallback import failing
+    space = make(tmp_path)
+    agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
+    down = {("free", name): "Failed to authenticate: OAuth token revoked." for name in space.config.models}
+    run = engine.start(runtime(space, failing(agents, down), gate=gate_on(feature_done)), "do", "write done",
+                       Options(yes=True))
+    assert run.data["status"] == "waiting" and "No other subscription may write now" in run.data["reason"]
