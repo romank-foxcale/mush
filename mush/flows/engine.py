@@ -81,8 +81,11 @@ PING_PONG = 6    # free mode: turns that only switch the trail between two state
 ASK_MAX = 3      # intake: the most questions in one ASK; more go back to the agent, not to the person
 INTAKE = ("Before you change code, decide if the task is clear. If an answer you cannot find in the repo or the "
           "memory would change what you build, end this turn with `ASK:` and at most 3 numbered questions, each with "
-          "your recommended answer. Do not ask what the code can tell you. If the task is large and unclear (several "
-          "areas, a design decision), say so in the ASK and recommend `mush plan`.")
+          "your recommended answer. Do not ask what the code can tell you. Ask when the task is itself a question "
+          "(\"How should ...?\"), leaves a choice open (which values, which screen, which behavior), or needs a fact "
+          "that is not in the repo (a list from another team, a decision). Do not guess such an answer and record it "
+          "as a debt or an issue: ask it now. If the task is large and unclear (several areas, a design decision), "
+          "say so in the ASK and recommend `mush plan`.")
 NO_DONE_WHEN = ("The task has no \"Done when\". In your first reply, add a section `## Done when` with one check that "
                 "can pass or fail (a test, a command, an observable result). mush gives it to the reviewer.")  # running: the process ended without a status
 TAIL = 6000
