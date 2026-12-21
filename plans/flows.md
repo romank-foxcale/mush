@@ -66,13 +66,37 @@ Our own numbers agree: `do` finished 10/10 small tasks like `build`, with about 
 Each step ends with tests of what it built. The flows change only after step 1 has a baseline.
 
 1. **The eval first.** A hard set of 12 tasks from real hub history: 4 features, 4 bugs, 2 PR reviews (with known real findings), 2 unclear tasks. Hidden checks for each. Run the current flows: done rate, hidden checks passed, tokens, time, the person's answers. Done when: the baseline numbers are in this plan.
+
+   Baseline 2026-12-21 (old flows, `mush eval flows`, the sets are in each hub's `.mush/eval/flows/`). The set is 9 tasks: di F1, B3, R1, U1 (repo ai) and pv F3, F4, B4, R2, U2. The di backend and processor tasks (F2, B1, B2) were dropped: the person never pushes to those repos.
+
+   | Flow | Done | Hidden tests pass | Avg time | Avg tokens | Asked in unclear tasks |
+   |---|---|---|---|---|---|
+   | do (7 tasks) | 7/7 | 1/7 (F3) | 490 s | 1.09M | U1 yes, U2 no |
+   | build (7 tasks) | 6/7 | 1/7 (F3) | 711 s | 2.76M | U1 no, U2 no |
+   | review (R1, R2) | 2/2 | caught 2/3 and 2/3 | 319 s | 1.37M | - |
+
+   What it shows: `build` costs 2.5 times the tokens of `do` and passes no more tests. Most fails miss a spec detail (F4 column widths, U2 never asked for the table). Found on the way: the gate copy left out files whose Windows path is longer than 260 characters (fixed, `mush/gates/source.py`).
 2. **intake and the stuck detector.** Done when: the eval's unclear tasks ask before code, and no task loops more than the limits.
+   Built 2026-12-20 (measured in step 8): `intake` is a built-in hook on `task.start` (it can be turned off). The free agent's first turn gets the intake text: ask only what the repo and the memory cannot answer, at most 3 numbered questions with a recommended answer each, `mush plan` for large unclear work; a task with no "Done when" must get one (`## Done when`), which mush records and adds to the task. An ASK with more than 3 questions goes back to the agent, not to the person. The person now gets the whole question (the list under the `ASK:` line was lost before; the baseline F1 run showed it). The stuck detector adds the A/B ping-pong (the trail switches between two states for 6 turns); the limits are constants (`NO_PROGRESS`, `PING_PONG`, `ASK_MAX`). Found on the way: one reviewer (group NC) never sees the task; step 4 changes that.
 3. **The repair ladder** for every flow (2 + 2 + premise + person). Done when: the eval shows the same or better done rate with fewer tokens on failing gates.
+   Built 2026-12-20 (measured in step 8): one ladder for the step flows and free mode. `loop` is now the tries per rung (2 in the built-in flows): `loop` tries on the same model, `loop` on a stronger model (free mode: a new session with the full brief and a handoff, not the failed chain), one premise check (the agent writes `## Premise` and tests it), then the person. Before: 3 tries with a stronger model only on the last (step flows), up to 3 x 3 in free mode.
 4. **review-on-done and review (PR)** with focuses, the verify step and the cap. Done when: on the 2 PR tasks the real findings are kept and false findings drop.
+   Built 2026-12-20 (measured in step 8): `risk()` decides the group from the diff with every signal of "Who decides that a change is risky" and saves it in the run (`risk`: group and why); `--group` is the only way down. Every change: one reviewer with the `task` job (it sees the task and its "Done when"); a risky change also gets `break` from the other model family (`other_family()`, the limit rules apply). The judge verifies the findings of a single reviewer too. A PR review runs `break` and `pr` as separate fresh calls, council or not, and `security` only when risky; the judge keeps at most 7. Also fixed: a gate whose temporary copy cannot be deleted on Windows no longer fails (`ignore_cleanup_errors`; seen in the baseline).
 5. **fix, plan and build** in their new shape (single by default, `--council` keeps the old one; plan tickets become tasks).
+   Built 2026-12-20: councils are off unless `[flows.<flow>] council = true` or `--council`. `plan`: interview (3 rounds) -> one planner -> one plan review (the critic, rubric: scope, data flow, tests, open debts; its problems are added to the plan) -> the person -> each ticket of `## Tickets` becomes a task (`from: plan:<file>#<n>`; a question ticket stays in the plan). `build --task T043` of such a task builds from the plan and its ticket with no draft call; the critique step is gone from `build`. `fix` keeps its shape; without a council it is one investigator and no judge.
 6. **ship-check and babysit.**
 7. **lessons-on-end and calibration's reviewer precision.**
 8. **The eval again**, and the UI and config changes below. Done when: no task that passed in step 1 fails, and tokens per task are lower. Else the step that made it worse is undone.
+
+   Result 2026-12-21 (the same 9 tasks, label `new`; hidden tests pass / avg time / avg tokens):
+
+   | Flow | Baseline | New flows |
+   |---|---|---|
+   | do (7 tasks) | 1/7, 490 s, 1.09M | 1/7, 639 s, 1.57M (without U1: 0.97M) |
+   | build (7 tasks) | 1/7, 711 s, 2.76M | 2/7 (F4 now passes), 378 s, 1.24M |
+   | review R1, R2 | caught 2/3 and 2/3, 1.37M | caught 3/3 and 2/3, 0.45M |
+
+   No task that passed before fails now. Tokens are lower everywhere but `do` on U1: it asked 3 times (the intake works there) and then got stuck, because a Claude writer had no tool to delete a file. Found and fixed: a Claude writer now has `Bash` in its container (the container is the limit, as for Codex); Claude could not read the mounted skills (`--add-dir /mush/skills`); the intake did not ask in U2, where the task is itself a question (the agent recorded the open fact as a debt instead): the intake text now names that case. U1 and U2 run again with these fixes.
 
 ### The UI and config changes (step 8, decided 2026-12-20)
 

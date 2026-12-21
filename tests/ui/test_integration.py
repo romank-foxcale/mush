@@ -387,11 +387,13 @@ def test_page_menu_splits_setup_into_pages(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
     assert 'data-tab="gates"' not in page and '>Connections<' not in page
-    for tab in ('accounts', 'repos', 'sources', 'team', 'hooks'):
+    for tab in ('accounts', 'repos', 'sources', 'team', 'flow'):
         assert f'data-tab="{tab}"' in page and f'id="tab-{tab}"' in page
+    for tab in ('hooks', 'models'):   # step 8: the hooks are in the Flows tab, the model pool on the Accounts tab
+        assert f'data-tab="{tab}"' not in page and f'id="tab-{tab}"' not in page
     for section in ('sec-github', 'sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
         assert section in page
-    assert page.count('id="m-add"') == 1   # one id: the Models button only
+    assert page.count('id="h-add"') == 1 and 'id="m-add"' not in page
 
 
 def test_agents_are_containers_and_prompts_are_dev_only_contracts(live):

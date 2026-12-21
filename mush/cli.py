@@ -24,6 +24,8 @@ VERBS = {
            "triggers"),
     "review": ("the team reviews a pull request; the judge verifies each finding", "WP11"),
     "pr": ("push a trail's branch and open its pull request; asks first whether to run extra checks", "PR"),
+    "babysit": ("bring the open PR of a trail to merge-ready: conflicts reported, a flaky check rerun once (your "
+                "yes), threads and red checks fixed by a `do` run, pushed through ship-check; never merges", "flows"),
     "check": ("run the gates; a pass stamps the tree", "WP6"),
     "lock": ("write mush.lock: each repo's commit and each gate image", "WP6"),
     "team": ("show the areas, their leads and the hierarchy", "WP8"),
@@ -141,6 +143,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
                              help="compare: list the steps and the calls; no model call")
         if verb in ("clean", "storage"):
             sub.add_argument("--yes", action="store_true", help="remove without asking")
+        if verb == "babysit":
+            sub.add_argument("--yes", action="store_true", help="rerun a flaky check and push the fixes without asking")
         if verb == "pr":
             sub.add_argument("--repo", help="in a hub: the repo, when the trail has commits in more than one")
             sub.add_argument("--title", help="the PR title (default: from the commits)")
@@ -380,12 +384,39 @@ def pr_command(config: cfg.Config, args: argparse.Namespace) -> int:
                 print(line)
             return 0
         rt = flows.real_runtime(space)
-        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push)
+        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push,
+                         check=pr.real_check)
         status = pr.open_pr(rt, opts, tools)
     except (OSError, flows.FlowError, workspace.WorkspaceError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0 if status in ("open", "ready", "draft") else 3
+
+
+def babysit_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import babysit, pr, review
+
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    trail = args.args[0] if args.args else pr.trail_of(space, Path.cwd())
+    if trail is None:
+        print("name the trail: mush babysit <trail> (or run it inside the trail's folder)", file=sys.stderr)
+        return 1
+    try:
+        rt = flows.real_runtime(space)
+        tools = pr.Tools(review.gh, pr.real_review(rt, review.gh), pr.real_flow(rt, args.yes), pr.real_push,
+                         check=pr.real_check)
+        report = babysit.babysit(rt, trail, tools, review.gh, babysit.real_rerun(review.gh), babysit.real_work(rt),
+                                 yes=args.yes)
+    except (OSError, flows.FlowError, workspace.WorkspaceError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    for line in report.lines:
+        print(line)
+    print(f"babysit: {report.status}")
+    return 0 if report.status == "merge-ready" else 3
 
 
 def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -1330,6 +1361,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return plugin_command(config, args.verb, args)
     if args.verb in ("plan", "build", "fix", "do"):
         return flow_command(config, args)
+    if args.verb == "babysit":
+        return babysit_command(config, args)
     if args.verb == "pr":
         return pr_command(config, args)
     if args.verb == "next":

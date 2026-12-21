@@ -37,17 +37,25 @@ EVENTS: dict[str, str] = {
     "proof.fail": "a result does not meet its fixed test goals",
 }
 MATCH_KEYS = ("flow", "area", "files", "model", "try")
-BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done")  # the checks on agent.done that can be turned off
+BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done", "intake", "lessons-on-end")  # the checks on agent.done that can be turned off
 BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); only `off` can be set
+    "intake": ("task.start", "in its first turn the agent decides if the task is clear: at most 3 questions, each "
+                             "with a recommended answer; a task with no \"Done when\" gets one, and the review checks it"),
     "debts-on-done": ("agent.done", "the plan and the final reply must name each open debt and issue of the task "
                                     "(fixed, or left with a reason); one not named goes back to the agent"),
     "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),
     "proof-on-done": ("agent.done", "check the result against the fixed test goals; a goal not met goes back to the agent"),
-    "review-on-done": ("agent.done", "a review council checks the change after the gate passes"),
+    "review-on-done": ("agent.done", "after the gate passes, one reviewer checks the change against the task and its "
+                                      "\"Done when\"; a risky change also gets a reviewer of the other model family; "
+                                      "the judge verifies each finding"),
     "yes-on-push": ("before.push", "ask the person before a push or a pull request"),
+    "ship-check": ("before.push", "the gate result is for the commit that goes out (else the gate runs again), no "
+                                  "secret in the branch, the files outside the task's areas, the evidence in the PR body"),
     "yes-on-memory": ("memory.change", "ask the person before a fact, a lesson or a word is saved"),
+    "lessons-on-end": ("run.end", "a review finding seen in two tasks is proposed as a rule; one a rule already "
+                                  "says, as a check; the proposals wait in `mush calibrate`"),
 }
-ALWAYS_ON = ("proof-on-done", "yes-on-push", "yes-on-memory")
+ALWAYS_ON = ("proof-on-done", "yes-on-push", "ship-check", "yes-on-memory")
 DOCS = ("*.md", "docs/*", "plans/*", "memory/*", "notes/*")  # changed files that are docs: no gate, no review
 LEGACY = ("manual", "trello", "github")  # `on` as one text: the triggers that exist before events
 

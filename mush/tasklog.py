@@ -188,6 +188,10 @@ def summarize(data: dict, run_folder: Path | None = None) -> dict:
         "lessons": len(data.get("learned") or []),
         "stuck": int((data.get("free") or {}).get("ladder") or 0) if isinstance(data.get("free"), dict) else 0,
         "switches": len(data.get("switches") or []),
+        # plans/flows.md step 7: reviewer precision (kept / raw) and the kept finding titles
+        "review_raw": sum(int(r.get("raw", 0) or 0) for r in data.get("reviews") or [] if isinstance(r, dict)),
+        "review_kept": sum(int(r.get("kept", 0) or 0) for r in data.get("reviews") or [] if isinstance(r, dict)),
+        "finding_titles": sorted({t for r in data.get("reviews") or [] if isinstance(r, dict) for t in r.get("titles") or []}),
     }
 
 

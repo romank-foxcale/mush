@@ -44,8 +44,11 @@ SEVERITY = ["none", "low", "medium", "high"]
 GROUPS = ("NC", "C")  # NC: no critic, one reviewer; C: one critic, two reviewers
 # the jobs (`skill#job`, SPEC: Skills) the built-in steps use when the step names none
 CRITIC_JOB = "plan#critique"  # one critic: does the plan meet the task, and how does it fail?
-CHECK_JOBS = ("review#break", "review#task")  # an NC change gets only the first
+CHECK_JOBS = ("review#break", "review#task")
 TASK_JOB, RECHECK_JOB = CHECK_JOBS[1], "review#recheck"
+# plans/flows.md: every change gets one fresh reviewer against the task and its "Done when"; a risky change (C) also
+# gets the break job, from a reviewer of the other model family than the writer
+GROUP_JOBS = {"NC": (TASK_JOB,), "C": (TASK_JOB, CHECK_JOBS[0])}
 # a diff on a risky path, or a large diff, is reviewed as C whatever the planner said. A path is risky when one of
 # its words (split at punctuation and camelCase) is in RISKY_WORDS. A substring match made `tokenizer.py`,
 # `composer.json` and `author.md` risky.
@@ -56,6 +59,10 @@ RISKY_WORDS = frozenset({
     "billing", "deploy", "deployment", "dockerfile"})
 RISKY_PATHS = re.compile(r"(^|/)\.github/workflows/|(^|/)(docker-)?compose\.ya?ml$", re.I)
 LARGE = (25, 800)  # files, changed lines
+# a change of a check is risky: the writer could make its work pass by weakening the check (plans/flows.md)
+CHECK_FILES = re.compile(r"(^|/)(\.eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|ruff\.toml|\.flake8|tox\.ini|pytest\.ini|"
+                         r"\.pre-commit-config\.ya?ml|\.gitlab-ci\.yml|Jenkinsfile|mush\.toml|azure-pipelines\.yml)$|"
+                         r"(^|/)gates/", re.I)
 # manifest file name -> the command that updates its lockfile; `[sandbox] install` adds or replaces entries (D19)
 INSTALL_COMMANDS = {"pyproject.toml": "uv lock",
                     "package.json": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}
@@ -64,7 +71,23 @@ SHOWN = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor", "anthropic": 
 TASKS = {"draft": "PLAN", "planner": "PLAN", "check": "REVIEW", "check-judge": "REVIEW JUDGE", "plan-judge": "PLAN JUDGE",
          "test-first": "TEST FIRST"}
 RESUMABLE = ("waiting", "running", "blocked")
-NO_PROGRESS = 3  # free mode: turns with no change in the trail before the agent counts as stuck  # running: the process ended without a status
+NO_PROGRESS = 3  # free mode: turns with no change in the trail before the agent counts as stuck
+PREMISE = ("Your fixes failed on two models. Before you change code again, write a section `## Premise`: the "
+           "assumption your fixes rely on (what the failing check really tests, where the cause is), and test it with a "
+           "command or a read of the code. If the premise is false, fix from the real cause; if it is true and you still "
+           "cannot fix it, end the turn with `STUCK:` and the evidence.")
+LADDER = ("same model", "stronger model", "premise check")  # each rung gets `loop` tries (the premise check one); then the person
+PING_PONG = 6    # free mode: turns that only switch the trail between two states (A, B, A, B, ...) count as stuck
+ASK_MAX = 3      # intake: the most questions in one ASK; more go back to the agent, not to the person
+INTAKE = ("Before you change code, decide if the task is clear. If an answer you cannot find in the repo or the "
+          "memory would change what you build, end this turn with `ASK:` and at most 3 numbered questions, each with "
+          "your recommended answer. Do not ask what the code can tell you. Ask when the task is itself a question "
+          "(\"How should ...?\"), leaves a choice open (which values, which screen, which behavior), or needs a fact "
+          "that is not in the repo (a list from another team, a decision). Do not guess such an answer and record it "
+          "as a debt or an issue: ask it now. If the task is large and unclear (several areas, a design decision), "
+          "say so in the ASK and recommend `mush plan`.")
+NO_DONE_WHEN = ("The task has no \"Done when\". In your first reply, add a section `## Done when` with one check that "
+                "can pass or fail (a test, a command, an observable result). mush gives it to the reviewer.")  # running: the process ended without a status
 TAIL = 6000
 
 
@@ -145,14 +168,47 @@ def link_task(rt, ws: Workspace, run, wanted: str | None) -> None:
 
 def diff_group(diff: str) -> str:
     """C for a large diff or one on a risky path, else NC: the diff can only raise the planner's group."""
+    return risk(diff)[0]
+
+
+def risk(diff: str, globs: list[str] | None = None, debt_files: list[str] | None = None,
+         outside: list[str] | None = None) -> tuple[str, list[str]]:
+    """The group of a change and why, from the diff alone (plans/flows.md: code decides, never the writer). C when
+    any signal fires: size, a risky path, a weakened test, a changed check (gate, CI, lint), files outside the named
+    areas, a file an open debt or issue names, or the person's `risky` globs."""
     files = scan.files(diff)
     changed = sum(1 for line in diff.splitlines() if line[:1] in "+-" and not line.startswith(("+++", "---")))
-    return "C" if len(files) > LARGE[0] or changed > LARGE[1] or any(risky(f) for f in files) else "NC"
+    why = []
+    if len(files) > LARGE[0] or changed > LARGE[1]:
+        why.append(f"large: {len(files)} file(s), {changed} changed line(s)")
+    if hits := [f for f in files if risky(f)]:
+        why.append("risky path: " + ", ".join(hits[:5]))
+    if flags := scan.weakened(diff):
+        why.append("a test removed or weakened: " + "; ".join(flags[:3]))
+    if hits := [f for f in files if CHECK_FILES.search(f)]:
+        why.append("a check changed: " + ", ".join(hits[:5]))
+    if outside:
+        why.append("outside the named areas: " + ", ".join(outside[:3]))
+    if debt_files and (hits := [f for f in files if any(fnmatch.fnmatch(f, g) for g in debt_files)]):
+        why.append("an open debt or issue names: " + ", ".join(hits[:5]))
+    if globs and (hits := [f for f in files if any(fnmatch.fnmatch(f, g) for g in globs)]):
+        why.append("the person's risky paths: " + ", ".join(hits[:5]))
+    return ("C" if why else "NC"), why
 
 
 def risky(path: str) -> bool:
     words = {w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", path)}
     return bool(words & RISKY_WORDS) or bool(RISKY_PATHS.search(path.replace("\\", "/")))
+
+
+def finding_title(text: str) -> str:
+    """The title of a finding block, without its id, tag and place: `### F1 [BREAK] a.py:3 · the bug` -> `the bug`."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    first = re.sub(r"^#+\s*", "", first)
+    if "·" in first:
+        first = first.split("·", 1)[1]
+    first = re.sub(r"^(F\d+\s*)?(\[[A-Z-]+\]\s*)?", "", first.strip())
+    return " ".join(first.lower().split())[:120]
 
 
 def blocks(text: str, title: str = "Findings") -> list[str]:
@@ -243,6 +299,42 @@ def counted(run: runs.Run, kind: str, fn: Callable | None) -> Callable | None:
                                                            "time": runs.now()})
         return answer
     return wrapped
+
+
+def ask_text(head: str, text: str) -> str:
+    """The question of an `ASK:` reply: the header line and the lines under it, up to the first `## ` section. A
+    question often ends with "I need:" and a list; the person must see the list too."""
+    first = head.split(":", 1)[1].strip() if ":" in head else ""
+    lines = text.splitlines()
+    rest = []
+    for line in lines[1:]:
+        if line.startswith("## "):
+            break
+        rest.append(line)
+    return "\n".join([first, *rest]).strip()
+
+
+def question_count(question: str) -> int:
+    """How many questions an ASK holds: the larger of the question marks and the list items."""
+    items = len(re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", question))
+    marks = question.count("?") + question.count("\uff1f")
+    return max(items, marks, 1)
+
+
+def rung(attempt: int, loop: int) -> str:
+    """The rung of the repair ladder for the attempt (0-based): `loop` tries on the same model, `loop` on a stronger
+    model, one premise check, then the person."""
+    if attempt < loop:
+        return LADDER[0]
+    if attempt < 2 * loop:
+        return LADDER[1]
+    return LADDER[2] if attempt == 2 * loop else "person"
+
+
+def ping_pong(states: list[str], turns: int = PING_PONG) -> bool:
+    """The last `turns` trail states switch between exactly two (A, B, A, B, ...)."""
+    last = states[-turns:]
+    return len(last) == turns and len(set(last)) == 2 and all(last[k] == last[k % 2] for k in range(turns))
 
 
 class Flow:
@@ -942,7 +1034,7 @@ class Flow:
             return self.plan_judge(label)
         replies = self.latest("replies")
         asked = self.latest("role")
-        if not self.council:
+        if not self.council and len(replies) == 1:   # one reply: nothing to merge (a PR review of several focuses has a judge)
             only = replies[0]
             self.event(label, "solo: no judge")
             result = {"verdict": only["text"], "pick": only["agent"]}
@@ -999,7 +1091,8 @@ class Flow:
         self.answer(pending, qa, i)  # a resumed run asks only the questions left open
         for round_ in range(rounds + 1):
             alone = self.opts.yes or round_ == rounds
-            sections = [*self.base_sections(), ("Risk register", self.latest("verdict") or "None"),
+            register = self.latest("verdict")   # a plan flow with an assess step (a workspace's own) has a register
+            sections = [*self.base_sections(), *([("Risk register", register)] if register else []),
                         ("Answers so far", "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in qa) or "None"),
                         ("The person", "Not available: ask nothing, decide and list your assumptions." if alone
                          else "Available. Ask the whole frontier of open decisions in this round, each with your "
@@ -1078,6 +1171,12 @@ class Flow:
     def draft(self, i: str, step: dict) -> dict:
         """One planner writes the plan and its group; a different agent writes the code (`choose_writer`)."""
         label = f"{self.label(i)} draft"
+        from mush import plans
+        planned = plans.for_task(self.ws, self.data["task_id"]) if self.data.get("task_id") else None
+        if planned:   # the task is a ticket of an approved plan: build from it, no draft call (plans/flows.md step 5)
+            self.data["group"] = self.opts.group or "NC"   # the diff raises it (change_group)
+            self.event(label, f"the task {self.data['task_id']} comes from an approved plan: no draft call")
+            return {"draft": planned, "planner": None, "group": self.data["group"], "instructions": planned}
         agent = self.planner()
         reply = self.one_reply(label, "draft", agent, self.build("draft", self.base_sections()))
         if reply is None:
@@ -1094,7 +1193,8 @@ class Flow:
         each against the code: no plan judge call and no second critic (2026-12-06: each was a full call on the
         same plan). The person sees the plan and the problems at approval."""
         agent = self.agents_for("critique")[0]
-        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", self.latest("draft") or "")),
+        plan_text = self.latest("draft") or self.latest("instructions") or ""
+        sections = [*self.base_sections(), ("Plan", prompts.block("PLAN", "", plan_text)),
                     ("Your job", self.job_text(CRITIC_JOB))]
         others = [a for a in self.agents_for("critique") if a != agent]
         replies, missing = self.gather_jobs(label, "critique", [(agent, self.build("critique", sections),
@@ -1104,8 +1204,12 @@ class Flow:
         if problems:
             reply = prompts.clean(problems[0]["text"])
             text = prompts.section(reply, "Problems") or reply
+            plan_file = self.run.folder / "plan.md"
+            if self.data["flow"] == "plan" and plan_file.is_file():   # the person approves the plan with its review
+                with plan_file.open("a", encoding="utf-8", newline="\n") as file:
+                    file.write(f"\n## Plan review\n\n{text}\n")
             result["instructions"] = (
-                f"{self.latest('draft') or ''}\n\n## Plan critique\n\nAnother agent checked this plan and reports "
+                f"{plan_text}\n\n## Plan critique\n\nAnother agent checked this plan and reports "
                 "the problems below. Check each one against the code. Apply each that holds, with the smallest "
                 "change to the plan. For each that does not hold, write one line under `## Changes`: the problem "
                 f"and the `path:line` that refutes it.\n\n{text}")
@@ -1202,7 +1306,9 @@ class Flow:
         attempts = self.data.setdefault("attempts", {}).setdefault(key or str(i), [])
         test = self.latest("test") if step.get("keep_test") else None
         retries = int(step.get("retries", 0))
-        while len(attempts) <= retries:
+        loop = retries + 1
+        most = 1 if not retries else 2 * loop + 1   # the repair ladder: same model, stronger model, premise check
+        while len(attempts) < most:
             sections = [*self.base_sections(),
                         ("Instructions for the writer", instructions or self.latest("instructions") or "")]
             if attempts:   # C17: a ledger line per earlier attempt, the last attempt in full (never all in full)
@@ -1211,13 +1317,16 @@ class Flow:
                 sections.append(("Earlier attempts", (f"Ledger of the earlier attempts:\n{ledger}\n\n" if ledger else "")
                                  + f"### Attempt {last['n']} (the last one)\n\nResult: {last['result']}\n\n"
                                  f"Gate output:\n\n```\n{last['gate']}\n```"))
-            self.event(label, f"attempt {len(attempts) + 1} of {retries + 1}")
-            stronger = self.stronger(role, writer, Access.WRITE) if attempts and len(attempts) == retries else None
-            if stronger:  # the last attempt: the gate failed each time, so a stronger writer tries
+            step_rung = rung(len(attempts), loop) if retries else LADDER[0]
+            self.event(label, f"attempt {len(attempts) + 1} of {most}" + (f" ({step_rung})" if retries else ""))
+            stronger = self.stronger(role, writer, Access.WRITE) if retries and len(attempts) == loop else None
+            if stronger:  # the gate failed `loop` times: a stronger writer tries, with the ledger, not the chain
                 self.switch(role, None, writer, stronger, f"stuck: the gate failed after {len(attempts)} attempt(s)")
                 self.signal("agent.stuck", {"text": f"the gate failed after {len(attempts)} attempt(s)", "model": writer,
                                             "try": len(attempts) + 1})
                 writer = stronger
+            if step_rung == LADDER[2]:
+                sections.append(("Premise check", PREMISE))
             before = agents.snapshot(self.folder)  # edits already in the trail are not this agent's
             _, reply = self.call(role, writer, self.build(role, sections), Access.WRITE)
             writer = reply.agent  # a fallback writer keeps the change: it gets the review's fixes
@@ -1298,7 +1407,10 @@ class Flow:
                         "dependencies": dependencies, "installed": installed, "manual": manual,
                         "gate_status": "passed", "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
             self.event(label, "the gate failed" if own.strip() else "nothing changed")
-        raise Stop("failed", f"the gate failed after {len(attempts)} attempt(s); the edits stay in the trail")
+        ledger = "; ".join(f"{a['n']}: {ledger_reason(a['gate'])}" for a in attempts[-3:])
+        raise Stop("failed", f"the gate failed after {len(attempts)} attempt(s)"
+                             + (" (same model, stronger model, premise check)" if retries else "")
+                             + f"; the person decides. Last attempts: {ledger}. The edits stay in the trail")
 
     # ------------------------------------------------------------ free mode (plans/triggers.md, step 3)
 
@@ -1315,7 +1427,7 @@ class Flow:
         writer = state["writer"] or self.choose_writer()
         state["writer"] = writer
         self.data["session_writer"] = writer
-        turns, limit = int(step.get("turns", 30)), int(step.get("loop", 3))
+        turns, limit = int(step.get("turns", 30)), int(step.get("loop", 2))
         folder = self.run.folder / "session"
         message = state.pop("next", None)   # what mush tells the agent this turn (None: the first turn)
         handoff = None
@@ -1326,6 +1438,11 @@ class Flow:
             state["goal_tries"] = 0
         if state["goals"] == "on" and message is None:
             message = goal_files.FIRST_TURN
+        if not state["turns"] and "intake" not in triggers.turned_off(self.config.data) and not state.get("intake"):
+            state["intake"] = "on"   # the built-in intake on task.start: the first turn decides if the task is clear
+            from mush.flows import tasktemplate
+            lines = [INTAKE, *([NO_DONE_WHEN] if tasktemplate.no_done_when(self.data["task"]) and not self.data.get("goals") else [])]
+            message = "\n\n".join([*lines, *([message] if message else [])])
         if state.get("ask"):   # resumed after an ASK that nobody answered: ask again
             answer = self.free_answer(i) or (self.rt.ask(state["ask"]) if self.rt.ask else None)
             if answer is None:
@@ -1358,6 +1475,11 @@ class Flow:
             state["turns"].append({"n": n, "model": writer, "head": head or ("failed" if not reply.ok else "no header"),
                                    "files": scan.files(own)})
             state["idle"] = 0 if own.strip() or word == "ASK" else state["idle"] + 1
+            state.setdefault("states", []).append(hashlib.sha256(agents.diff(self.folder).encode("utf-8")).hexdigest()[:12])
+            if reply.ok and not self.data.get("done_when") and (done_when := prompts.section(reply.text, "Done when")):
+                self.data["done_when"] = done_when.strip()
+                self.data["task"] = f"{self.data['task']}\n\nDone when (written by the agent at intake): {done_when.strip()}"
+                self.event("intake", f"Done when: {done_when.strip()[:300]}")
             self.run.save()
             if hits := scan.secrets(agents.diff(self.folder)):
                 raise Stop("blocked", "a secret in the diff: " + "; ".join(hits) + "; remove it from the trail")
@@ -1369,6 +1491,13 @@ class Flow:
                 state["idle"] = 0
                 continue
             stuck = ""
+            if not reply.ok and health.classify(reply.error) in ("quota", "login"):
+                # the subscription is down, not the agent: no ladder (a stronger model of it fails the same way)
+                writer, handoff = self.other_subscription(label, writer, reply.error)
+                state["writer"] = self.data["session_writer"] = writer
+                state["session"], state["fails"], state["idle"] = None, {}, 0
+                message = None
+                continue
             if not reply.ok:
                 stuck = f"the call failed: {reply.error[:300]}"
             elif word in ("DONE", "PUSH"):
@@ -1384,14 +1513,18 @@ class Flow:
                             **({"push": f"push it with `mush pr {self.data['trail']}`"} if word == "PUSH" else {})}
                 key = failed["flow"]
                 state["fails"][key] = state["fails"].get(key, 0) + 1
-                if state["fails"][key] >= limit:
+                if state["fails"][key] >= (1 if state["ladder"] >= 2 else limit):   # the premise check gets one try
                     stuck = f"the {key} check failed {state['fails'][key]} times"
                 else:
                     message = (f"mush ran its checks after your {word}. The {key} check failed "
                               f"({state['fails'][key]} of {limit}):\n\n{failed.get('output', '')}\n\n"
                               "Fix the cause, then end the turn with DONE again.")
+            elif word == "ASK" and question_count(ask_text(head, reply.text)) > ASK_MAX:
+                message = (f"Ask the person at most {ASK_MAX} questions at once, each with your recommended answer. "
+                           "Find the rest in the repo and the memory, or decide it and say what you assumed. Then "
+                           "end the turn with ASK again, or go on with the task.")
             elif word == "ASK":
-                question = head.split(":", 1)[1].strip()
+                question = ask_text(head, reply.text)
                 answer = self.free_answer(i) or (self.rt.ask(question) if self.rt.ask else None)
                 if answer is None:
                     state["ask"] = question
@@ -1405,9 +1538,11 @@ class Flow:
                           "ASK: <question>, STUCK: <why>. Go on with the task, then end the turn that way.")
             if not stuck and state["idle"] >= NO_PROGRESS:
                 stuck = f"no change in the trail for {state['idle']} turns"
+            if not stuck and ping_pong(state["states"]):
+                stuck = f"the trail switched between the same two states for {PING_PONG} turns"
+                state["states"] = []
             if stuck:
-                writer, handoff = self.stuck_ladder(label, state, writer, stuck)
-                message = None
+                writer, handoff, message = self.stuck_ladder(label, state, writer, stuck)
                 self.data["session_writer"] = writer
         raise Stop("stopped", f"the agent used all {turns} turns; the edits stay in the trail")
 
@@ -1754,7 +1889,7 @@ class Flow:
             if files and all(triggers.is_doc(f, triggers.docs(self.config.data)) for f in files):
                 return "done", "only docs changed: no review", ""
             tag = f"{label} review"
-            group = self.opts.group or diff_group(diff)
+            group = self.change_group(diff)
             replies = self.first_checks(tag, group, diff)
             verdict = self.check_verdict(tag, replies, diff)
             if verdict["lgtm"]:
@@ -1772,27 +1907,53 @@ class Flow:
                                           "builtin": [("debts-on-done", answered), ("gate-on-done", gate),
                                                       ("proof-on-done", proof), ("review-on-done", review)]})
 
-    def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str]:
-        """The built-in agent.stuck handling: the same model with more effort, then a stronger model (a new session
-        with a handoff), then the person."""
+    def other_subscription(self, label: str, writer: str, error: str) -> tuple[str, str]:
+        """The writer's subscription is down (a usage limit or a broken login): the next writer of another
+        subscription that the limit rules allow, in a new session with a handoff; else the person decides."""
+        from mush import pick
+        key = health.subscription(self.config.models[writer])
+        mark = health.mark(key, health.classify(error), error)
+        reason = health.describe(mark)
+        self.event("health", f"{key} is down: {reason}")
+        for name in dict.fromkeys([*pick.order(self.config, "write"), *self.config.models]):
+            spec = self.config.models.get(name) or {}
+            if not spec.get("cli") or health.subscription(spec) == key or health.down(health.subscription(spec)):
+                continue
+            if pick._can(self.config, name, True) and pick.blocked(self.config, name, "write") is None:
+                self.switch("free", None, writer, name, reason)
+                diff = agents.diff(self.folder)
+                return name, (f"Another agent worked on this task; its subscription stopped ({reason}). Its edits "
+                              f"are in the trail ({len(scan.files(diff))} file(s): {', '.join(scan.files(diff)[:20])}). "
+                              "Continue from them; do not start again.")
+        raise Stop("waiting", f"{reason}. No other subscription may write now. Resume with "
+                              f"`mush do --resume {self.run.id}` when it is back; the edits stay in the trail")
+
+    def stuck_ladder(self, label: str, state: dict, writer: str, reason: str) -> tuple[str, str | None, str | None]:
+        """The repair ladder of free mode (built-in, on agent.stuck): after `loop` failed tries on the same model, a
+        stronger model in a new session with the full brief and a handoff; after `loop` more, the premise check on
+        that model; then the person. Returns (writer, handoff, message)."""
         from mush import pick
         self.signal("agent.stuck", {"text": reason, "model": writer})
         state["ladder"] += 1
         state["fails"], state["idle"] = {}, 0
-        new = self.stronger("free", writer, Access.WRITE) if state["ladder"] == 1 else None
-        if new is None and state["ladder"] <= 2:
-            ranked = [m for m in pick.order(self.config, "plan") if not self.same(m, writer)]
-            new = next((m for m in ranked if pick._can(self.config, m, True)), None)
+        if state["ladder"] == 2:   # the premise check: the same (stronger) model tests what its fixes assume
+            self.event(label, f"premise check: {reason}")
+            return writer, None, PREMISE
+        new = None
+        if state["ladder"] == 1:   # a stronger model, in a new session: the full brief and a handoff, not the chain
+            new = self.stronger("free", writer, Access.WRITE)
+            if new is None:
+                ranked = [m for m in pick.order(self.config, "plan") if not self.same(m, writer)]
+                new = next((m for m in ranked if pick._can(self.config, m, True)), None)
         if new is None:
             raise Stop("waiting", f"stuck: {reason}. The person decides: resume with `mush do --resume {self.run.id}` "
                                   "after a change, or stop the run; the edits stay in the trail")
         self.switch("free", None, writer, new, f"stuck: {reason}")
-        if self.config.models[new].get("cli") != state["cli"]:
-            state["session"] = None
+        state["session"] = None
         diff = agents.diff(self.folder)
         return new, (f"Another agent worked on this task and got stuck: {reason}.\n\nIts edits are in the trail "
                      f"({len(scan.files(diff))} file(s): {', '.join(scan.files(diff)[:20])}). Continue from them; do "
-                     "not start again.")
+                     "not start again."), None
 
     def install(self, label: str, lines: list[str], diff: str) -> tuple[list[str], list[str], str]:
         """Update the lockfile of each manifest a `DEPENDENCY:` line names, in an install container that reaches
@@ -1869,7 +2030,7 @@ class Flow:
         writer = self.data['nodes'][write_id]['result']['writer'] if write_id else None
         if writer is None:
             raise Stop("failed", "the review loop needs a write step before it")
-        group = self.opts.group or max(self.group(), diff_group(agents.diff(self.folder)), key=GROUPS.index)
+        group = self.change_group(agents.diff(self.folder), floor=self.group())
         self.event(label, f"group {group}")
         out: dict = {}
         while len(state["rounds"]) < rounds:
@@ -1900,12 +2061,71 @@ class Flow:
         raise Stop("stopped", f"{len(left)} finding(s) still open after {rounds} review round(s); see "
                               f"{self.run.folder / 'review.md'}; the edits stay in the trail")
 
+    def change_group(self, diff: str, floor: str = "NC") -> str:
+        """The group of the change from the diff (plans/flows.md: code decides; a model can only raise it, through
+        `floor`; only the person lowers it, with --group). Saved in the run with its reasons, for the run view."""
+        from mush import debts
+        if self.opts.group:
+            self.data["risk"] = {"group": self.opts.group, "why": ["set by the person (--group)"]}
+            return self.opts.group
+        globs = []
+        for name, area in (self.config.data.get("areas") or {}).items():
+            for glob in area.get("risky") or []:
+                repo = area.get("repo")
+                globs.append(f"{repo}/{glob}" if repo and self.ws.hub else glob)
+        try:
+            debt_files = sorted({f for n in debts.all_items(self.ws, open_only=True) for f in (n.get("files") or [])})
+        except Exception:   # a broken note must not stop the review; the notes check reports it
+            debt_files = []
+        group, why = risk(diff, globs, debt_files, self.outside(diff))
+        if group == "NC" and floor == "C":
+            group, why = "C", ["the planner's group"]
+        if (self.config.data.get("review") or {}).get("second") == "always" and group == "NC":
+            group, why = "C", ["[review] second = \"always\""]
+        self.data["risk"] = {"group": group, "why": why}
+        if why:
+            self.event("risk", f"group {group}: " + "; ".join(why))
+        return group
+
     def group(self) -> str:
         """The planner's group. A run saved before the groups has a size: S is NC, M and L are C."""
         return self.data.get("group") or ("NC" if self.data.get("size") == "S" else "C")
 
     def reviewers(self) -> list[str]:
         return self.agents_for("check")
+
+    def other_family(self) -> str | None:
+        """A reviewer of the other model family than the writer (Claude writes, Codex reviews, and the other way),
+        that may do the call now. None: only one family is logged in or may run; the reviewer is then a fresh
+        session of the same family."""
+        from mush import pick
+        writer = self.latest("writer") or self.data.get("session_writer") or self.data.get("agent")
+        own = (self.config.models.get(writer) or {}).get("cli")
+        names = [*pick.order(self.config, "review"), *self.config.models]
+        for name in dict.fromkeys(names):
+            spec = self.config.models.get(name) or {}
+            if not spec.get("cli") or spec.get("cli") == own:
+                continue
+            if pick._can(self.config, name, False) and pick.blocked(self.config, name, "review") is None:
+                return name   # it may read the trail and passes the limit rules (the reserve, no paid extra)
+        return None
+
+    def within_limits(self, agent: str) -> str:
+        """A reviewer over a limit rule (the reserve, no paid extra) is replaced before the call: by the other family,
+        else by a fresh session of the writer's model (plans/flows.md decision 3). The call layer cannot do it: the
+        writer is never in a reviewer's fallback chain, so the chain's last agent ran over the limit."""
+        from mush import pick
+        limit = pick.blocked(self.config, agent, "review")
+        if limit is None:
+            return agent
+        writer = self.latest("writer") or self.data.get("session_writer")
+        other = self.other_family()
+        if not other and writer and writer in self.config.models and pick.blocked(self.config, writer, "review") is None:
+            other = writer   # the same family: a fresh session, it does not see the writer's context
+        if other:
+            self.switch("check", None, agent, other, limit)
+            return other
+        return agent
 
     def offset(self) -> int:
         """Which agent gets which job changes from run to run, so no model always does the same job."""
@@ -1929,12 +2149,16 @@ class Flow:
     def first_checks(self, tag: str, group: str, diff: str) -> list[dict]:
         who = self.reviewers()  # solo: the one agent
         bare = self.build("check", [])  # its skills marker: the skills whose jobs the node can name
-        jobs = [self.find_job(j, bare) if j else "" for j in self.node.get('jobs', [])] or list(
-            CHECK_JOBS[:1 if group == 'NC' else len(who)])
-        if not self.council:
-            jobs = jobs[:1]
+        jobs = [self.find_job(j, bare) if j else "" for j in self.node.get('jobs', [])] or list(GROUP_JOBS[group])
         start = 0 if isinstance(self.node.get('model'), list) else self.offset()
         pairs = [(who[(start + k) % len(who)], job) for k, job in enumerate(jobs)]
+        if group == "C" and len(pairs) > 1 and not isinstance(self.node.get('model'), list):
+            other = self.other_family()   # the second opinion comes from the other family; mush picks it
+            if other:
+                pairs[1] = (other, pairs[1][1])
+                if pairs[0][0] == other:   # two jobs, two agents: the task job goes to another reviewer
+                    pairs[0] = (next((a for a in who if a != other), other), pairs[0][1])
+        pairs = [(self.within_limits(agent), job) for agent, job in pairs]
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
             (agent, self.build("check", [*prefix, *self.job_sections(job),
@@ -1966,7 +2190,19 @@ class Flow:
         return self.gather(tag, "check", [(agent, prompt, RECHECK_JOB) for agent in pairs])
 
     def check_verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
-        """LGTM without a judge when every reviewer says so; else the judge verifies. Solo: the one review is it."""
+        """The verdict, and a record of the review for calibration (plans/flows.md step 7): the findings the
+        reviewers reported, the ones the judge kept, and the kept titles (a title seen in two tasks is a lesson)."""
+        verdict = self._verdict(tag, replies, diff)
+        raw = sum(len(blocks(r["text"])) for r in replies if prompts.header("check", r["text"]) != "CHECK: LGTM")
+        kept = verdict.get("findings") or []
+        with self.lock:
+            self.data.setdefault("reviews", []).append({
+                "raw": raw, "kept": len(kept), "group": (self.data.get("risk") or {}).get("group"),
+                "titles": [finding_title(f["text"]) for f in kept if finding_title(f["text"])]})
+        return verdict
+
+    def _verdict(self, tag: str, replies: list[dict], diff: str) -> dict:
+        """LGTM without a judge when every reviewer says so; else the judge verifies (also a single reviewer)."""
         nits = "\n".join(line for r in replies for line in napkin.items(prompts.section(r["text"], "Nits")))
         if all(prompts.header("check", r["text"]) == "CHECK: LGTM" for r in replies):
             self.event(tag, "every reviewer says LGTM: no judge call")
@@ -1983,11 +2219,7 @@ class Flow:
                     found.append({'id': f'F{number}', 'text': body, 'finders': [reply['agent']]})
             return {'lgtm': False, 'text': '\n\n'.join(r['text'] for r in changes),
                     'findings': found, 'nits': nits}
-        if not self.council:
-            only = replies[0]
-            found = [{"id": f"F{k}", "text": b.replace("### ", f"### F{k} ", 1), "finders": [only["agent"]]}
-                     for k, b in enumerate(blocks(only["text"]), 1)] or [self.unparsed(only["text"], [only["agent"]])]
-            return {"lgtm": False, "text": only["text"], "findings": found, "nits": nits}
+        # plans/flows.md finding 9: the judge verifies each finding against the code, also for a single reviewer
         labelled = self.labelled(replies)
         data = "\n\n".join(prompts.block("CHECK", letter, f"Job: {r.get('job', '?')}\n\n{r['text']}")
                            for letter, r in labelled)
@@ -2147,6 +2379,10 @@ class Flow:
             saved = plans.save(self.ws, self.run.id, self.data["task"], plan, self.run.folder / "register.md")
             self.data["saved_plan"] = str(saved)
             self.event("plan", f"saved {saved}; commit it")
+            made = plans.make_tasks(self.ws, saved, (self.data.get("areas") or [""])[0])
+            if made:
+                self.event("plan", "tickets as tasks: " + ", ".join(f"{n} -> {t}" for n, t in made)
+                           + f"; build one with `mush build --task {made[0][1]}`")
         self.close_fixed()
         self.run.finish("done")
         self.event("done", "the run finished")
@@ -2204,6 +2440,10 @@ class Flow:
                     for item in detect.on_run_end(self.ws, self.data):   # a gate fail that repeats, a bug after push
                         self.data.setdefault("issues", []).append(item)
                         self.event("issue", f"{item}: found in the records (mush.detect)")
+                    from mush import triggers
+                    if "lessons-on-end" not in triggers.turned_off(self.config.data):   # plans/flows.md step 7
+                        for line in detect.lessons_of_run(self.ws, self.data):
+                            self.event("lessons-on-end", line)
                 except (OSError, ValueError) as error:
                     self.event("task log", f"not written: {error}")
 
@@ -2306,7 +2546,10 @@ def solo_agent(workspace: Workspace, flow: str, definition: dict, opts: Options)
 def council_for(workspace: Workspace, flow: str, opts: Options) -> bool:
     if opts.council is not None:
         return opts.council
-    return bool(workspace.config.data.get("flows", {}).get(flow, {}).get("council", True))
+    # plans/flows.md decision 2: a built-in flow has one agent per role by default (a council of planners or writers
+    # does not pay); a flow the person drew (its own `nodes`) keeps the members its steps name
+    settings = workspace.config.data.get("flows", {}).get(flow, {})
+    return bool(settings.get("council", "nodes" in settings))
 
 
 def heads(repos: dict[str, str]) -> dict[str, str]:

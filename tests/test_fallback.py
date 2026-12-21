@@ -24,7 +24,8 @@ D = {"cli": "claude", "model": "sonnet", "effort": "medium"}
 MODELS = {"a": {**A, "fallback": [D]}, "b": {**B, "fallback": [A, D]},
           "c": {"cli": "cursor", "model": "grok", "fallback": [A, B, D]}}
 ROLES = {"planner": "b", "critique": ["a"], "judge": "b", "review": ["c", "c"], "write": "a"}
-CONFIG = config_text(MODELS, by_role(ROLES))
+# these tests check the council shape; councils are off by default (plans/flows.md step 5)
+CONFIG = config_text(MODELS, by_role(ROLES), "[flows.build]\ncouncil = true\n")
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def test_a_failed_reviewer_goes_to_its_fallback_never_the_writer_and_is_not_aske
     assert {job(r) for agent, r in checks if agent == "c/fallback2"} == {"review#break", "review#task"}
     assert used.count("c") in (1, 2)  # the two jobs run in parallel: both may ask c before it is marked down
     switches = run.data["switches"]
-    assert switches and all(s.startswith("6. REVIEW (") for s in switches)
+    assert switches and all(s.startswith("5. REVIEW (") for s in switches)
     assert any("Cursor: grok -> Codex: gpt high. REASON: usage limit reached (down until " in s for s in switches)
     assert any("agent switches in this run:" in line for line in said)
     instead = [c for c in run.data["calls"] if c.get("instead_of") == "c"]
@@ -78,7 +79,7 @@ def test_a_failed_writer_is_undone_and_its_fallback_writes(space):
     assert run.data["nodes"]["write"]["result"]["writer"] == "a/fallback1"
     assert "junk.txt" not in run.data["nodes"]["write"]["result"]["diff"]
     assert not (Path(run.data["folder"]) / "junk.txt").exists()
-    assert run.data["switches"] == ["5. WRITE: Claude: opus high -> Claude: sonnet medium. "
+    assert run.data["switches"] == ["4. WRITE: Claude: opus high -> Claude: sonnet medium. "
                                     "REASON: exit code 1: API Error 529"]
 
 
@@ -139,15 +140,13 @@ def test_the_flow_call_gets_the_role_limits_and_a_model_timeout_only_adds_time(s
 
 def test_an_agent_that_failed_once_goes_straight_to_its_fallback(space):
     agents = team()
-    run = engine.start(runtime(space, failing(agents, {("critique", "a"): "timed out after 900 s"})),
+    run = engine.start(runtime(space, failing(agents, {("draft", "b"): "timed out after 900 s"})),
                        "build", "add the feature", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
-    assert [agent for agent, _ in calls(agents, "critique")] == ["a", "a/fallback1"]
-    assert [agent for agent, _ in calls(agents, "write")] == ["a/fallback1"]  # a is down: no second try
-    assert run.data["switches"] == [
-        "2. CRITIQUE (plan#critique): Claude: opus high -> Claude: sonnet medium. REASON: timed out after 900 s",
-        "5. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: failed earlier in this run "
-        "(timed out after 900 s)"]
+    assert [agent for agent, _ in calls(agents, "draft")] == ["b", "b/fallback1"]
+    # b is down for the rest of the run: no later step asks it again
+    assert [c["agent"] for c in run.data["calls"]].count("b") == 1
+    assert run.data["switches"][0] == "1. PLAN: Codex: gpt high -> Claude: opus high. REASON: timed out after 900 s"
 
 
 def test_a_failed_planner_hands_the_plan_to_its_fallback_which_then_does_not_write(space):
@@ -166,7 +165,7 @@ def test_the_last_agent_of_the_chain_keeps_the_old_handling(space):
     run = engine.start(runtime(space, failing(agents, {("write", "a"): "boom", ("write", "a/fallback1"): "boom"})),
                        "build", "add the feature", Options(yes=True))
     assert [agent for agent, _ in calls(agents, "write")][:2] == ["a", "a/fallback1"]
-    assert run.data["switches"][0] == "5. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: boom"
+    assert run.data["switches"][0] == "4. WRITE: Claude: opus high -> Claude: sonnet medium. REASON: boom"
     assert run.data["attempts"]["write"][0]["result"] == "the writer failed: boom"
 
 
