@@ -88,6 +88,16 @@ Each step ends with tests of what it built. The flows change only after step 1 h
 7. **lessons-on-end and calibration's reviewer precision.**
 8. **The eval again**, and the UI and config changes below. Done when: no task that passed in step 1 fails, and tokens per task are lower. Else the step that made it worse is undone.
 
+   Result 2026-12-21 (the same 9 tasks, label `new`; hidden tests pass / avg time / avg tokens):
+
+   | Flow | Baseline | New flows |
+   |---|---|---|
+   | do (7 tasks) | 1/7, 490 s, 1.09M | 1/7, 639 s, 1.57M (without U1: 0.97M) |
+   | build (7 tasks) | 1/7, 711 s, 2.76M | 2/7 (F4 now passes), 378 s, 1.24M |
+   | review R1, R2 | caught 2/3 and 2/3, 1.37M | caught 3/3 and 2/3, 0.45M |
+
+   No task that passed before fails now. Tokens are lower everywhere but `do` on U1: it asked 3 times (the intake works there) and then got stuck, because a Claude writer had no tool to delete a file. Found and fixed: a Claude writer now has `Bash` in its container (the container is the limit, as for Codex); Claude could not read the mounted skills (`--add-dir /mush/skills`); the intake did not ask in U2, where the task is itself a question (the agent recorded the open fact as a debt instead): the intake text now names that case. U1 and U2 run again with these fixes.
+
 ### The UI and config changes (step 8, decided 2026-12-20)
 
 1. **Flows and hooks in one tab.** The Hooks tab goes. The Flows tab has 3 groups: Work (do, fix, plan, build, review; the person starts them), Checks (intake, review-on-done, the repair ladder, ship-check and the other built-in checks; events start them), Routines (the person or a timer). Each flow shows "Runs when:" at its top; a command hook shows as a one-step flow.
