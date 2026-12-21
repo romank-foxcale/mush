@@ -133,10 +133,11 @@ def linked(cli: str, script: str) -> str:
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None, session: str | None = None, resume: bool = False,
-            skills: bool = False, gate: bool = False) -> list[str]:
+            skills: bool = False, gate: bool = False, kept: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
-    reasoning effort (`effort` of the model); none: the CLI's default."""
+    reasoning effort (`effort` of the model); none: the CLI's default. `kept`: free mode mounts a session folder; a new
+    codex session has no id yet (codex makes it), and its home must be kept from that first call on."""
     if cli == "claude":
         keep = (["--resume", session] if resume else ["--session-id", session]) if session else ["--no-session-persistence"]
         argv = ["claude", "--print", "--model", model, *keep, "--setting-sources", "user",
@@ -156,7 +157,7 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         # Not --ephemeral: the session log holds the subscription's windows (`rate_limits`), and `codex exec --json`
         # does not. The home is a tmpfs, so the log goes with the container; after codex ends, the shell prints the
         # last line with `rate_limits` for mush.usage, and keeps codex's exit code.
-        return ["sh", "-c", codex_kept(CODEX_LIMITS) if session else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+        return ["sh", "-c", codex_kept(CODEX_LIMITS) if session or kept else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
@@ -313,7 +314,7 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
                           session["id"] if session else None, bool(session and session.get("resume")),
-                          skills=bool(mounted), gate=request.gate is not None), image,
+                          skills=bool(mounted), gate=request.gate is not None, kept=session is not None), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
             skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None,
