@@ -2079,6 +2079,23 @@ class Flow:
                 return name   # it may read the trail and passes the limit rules (the reserve, no paid extra)
         return None
 
+    def within_limits(self, agent: str) -> str:
+        """A reviewer over a limit rule (the reserve, no paid extra) is replaced before the call: by the other family,
+        else by a fresh session of the writer's model (plans/flows.md decision 3). The call layer cannot do it: the
+        writer is never in a reviewer's fallback chain, so the chain's last agent ran over the limit."""
+        from mush import pick
+        limit = pick.blocked(self.config, agent, "review")
+        if limit is None:
+            return agent
+        writer = self.latest("writer") or self.data.get("session_writer")
+        other = self.other_family()
+        if not other and writer and writer in self.config.models and pick.blocked(self.config, writer, "review") is None:
+            other = writer   # the same family: a fresh session, it does not see the writer's context
+        if other:
+            self.switch("check", None, agent, other, limit)
+            return other
+        return agent
+
     def offset(self) -> int:
         """Which agent gets which job changes from run to run, so no model always does the same job."""
         return int(hashlib.sha256(self.run.id.encode()).hexdigest(), 16)
@@ -2110,6 +2127,7 @@ class Flow:
                 pairs[1] = (other, pairs[1][1])
                 if pairs[0][0] == other:   # two jobs, two agents: the task job goes to another reviewer
                     pairs[0] = (next((a for a in who if a != other), other), pairs[0][1])
+        pairs = [(self.within_limits(agent), job) for agent, job in pairs]
         prefix = self.check_prefix(diff)
         replies, _ = self.gather_jobs(tag, "check", [
             (agent, self.build("check", [*prefix, *self.job_sections(job),
