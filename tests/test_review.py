@@ -163,13 +163,14 @@ def test_text_before_the_format_line_is_cut_not_the_review_dropped(tmp_path):
 
 def test_a_reply_without_the_format_is_asked_once_more_and_kept(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
-    team = Agents(review=lambda agent, request, n: GOOD if agent == "a" or "# Format" in request.prompt
+    pr_job = "Find what must be fixed before the pull request merges"
+    team = Agents(review=lambda agent, request, n: GOOD if pr_job not in request.prompt or "# Format" in request.prompt
                   else "Here is my review: the migration drops a table.", review_judge=JUDGE)
     run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
     assert run.data["status"] == "done" and judge_reviews(team) == 2 and "warnings" not in run.data
-    retry = [r for role, agent, r in team.calls if role == "review" and agent == "c"]
+    retry = [r for role, agent, r in team.calls if role == "review" and pr_job in r.prompt]
     assert len(retry) == 2 and "`FINDINGS: \\d+`" in retry[1].prompt
-    kept = list(run.folder.glob("dropped-review-c-*.md"))
+    kept = list(run.folder.glob("dropped-review-*.md"))
     assert len(kept) == 1 and "Here is my review" in kept[0].read_text(encoding="utf-8")
 
 

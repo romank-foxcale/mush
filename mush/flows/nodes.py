@@ -346,15 +346,17 @@ def describe_agent(flow, node):
     role = bind(flow, node)
     if role == 'draft':
         return f'draft (the plan): {flow.planner()}'
-    if node.get('solo') == 'skip' and not flow.council or role and role.endswith('judge') and not flow.council:
+    focuses = max((len(n.get('jobs') or []) for n in flow.graph.nodes.values()), default=0)
+    if node.get('solo') == 'skip' and not flow.council or role and role.endswith('judge') and not flow.council \
+            and focuses < 2:   # a solo judge runs only when there is more than one reply to merge
         return f'{role}: skipped (solo)'
     if role == 'check' and 'loop' in node:
         judge = f", judge {flow.agents_for('check-judge')[0]}" if flow.council else ''
         return f"review loop: {', '.join(flow.agents_for(role))}{judge}, up to {node['loop']} round(s)"
     if role in ('write', 'test-first'):
         extra = []
-        if 'loop' in node:
-            extra.append(f"retries = {node['loop'] - 1}")
+        if 'loop' in node:   # the repair ladder (plans/flows.md step 3)
+            extra.append(f"ladder: {node['loop']} tries, {node['loop']} on a stronger model, 1 premise check")
         extra += [f'{k} = {node[k]}' for k in ('gate', 'red', 'keep_test') if k in node]
         return f'write {role}' + (f" ({', '.join(extra)})" if extra else '')
     if role == 'goals':
@@ -364,6 +366,9 @@ def describe_agent(flow, node):
         return 'goals (the test goals and a failing test for each, before the code): the writer'
     if role == 'planner' and 'interview' in node:
         return f"interview planner (rounds = {node['interview']})"
+    jobs = node.get('jobs') or []
+    if role == 'review' and len(jobs) > 1:   # each focus is its own fresh call, council or not
+        return f"review: {', '.join(flow.agents_for(role))}; focuses {', '.join(jobs)} (security only when risky)"
     return f"{role or node['agent']}: {', '.join(flow.agents_for(role or node['agent']))}"
 
 

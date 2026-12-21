@@ -2497,8 +2497,10 @@ def solo_agent(workspace: Workspace, flow: str, definition: dict, opts: Options)
 def council_for(workspace: Workspace, flow: str, opts: Options) -> bool:
     if opts.council is not None:
         return opts.council
-    # plans/flows.md decision 2: one agent per role by default; a council of planners or writers does not pay
-    return bool(workspace.config.data.get("flows", {}).get(flow, {}).get("council", False))
+    # plans/flows.md decision 2: a built-in flow has one agent per role by default (a council of planners or writers
+    # does not pay); a flow the person drew (its own `nodes`) keeps the members its steps name
+    settings = workspace.config.data.get("flows", {}).get(flow, {})
+    return bool(settings.get("council", "nodes" in settings))
 
 
 def heads(repos: dict[str, str]) -> dict[str, str]:
