@@ -20,7 +20,8 @@ from mush.workspace import git
 from test_flows import runtime
 from test_team_build import calls, team
 
-NOW = datetime(2026, 12, 18, 12, 0)
+# the tests run now: model_of and the flows read the real clock, so a fixed date would expire (it did on 2026-12-21)
+NOW = datetime.now().replace(second=0, microsecond=0)
 HUB = {"claude": {"cli": "claude", "model": "claude-opus-5-5"},
        "claude-max": {"cli": "claude", "model": "claude-opus-5-5", "effort": "max"},
        "sonnet": {"cli": "claude", "model": "claude-sonnet-5-5"},
