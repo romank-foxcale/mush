@@ -67,6 +67,7 @@ class Request:
     # free mode: {"dir": host folder, "cli": the CLI, "id": the session id or None, "resume": bool}; used only when the
     # model's CLI is that CLI (a fallback of another CLI starts fresh)
     session: dict | None = None
+    gate: Path | None = None  # the staged gate files of the run's repos: mounted read-only at /mush/gate
 
 
 @dataclass
@@ -117,7 +118,7 @@ def linked(cli: str, script: str) -> str:
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None, session: str | None = None, resume: bool = False,
-            skills: bool = False) -> list[str]:
+            skills: bool = False, gate: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
     reasoning effort (`effort` of the model); none: the CLI's default."""
@@ -131,8 +132,9 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         mode = "bypassPermissions" if access is Access.WRITE else "dontAsk"   # a writer's Bash runs with no prompt
         # the skills are outside the working folder: without --add-dir, Claude refuses to read them (seen in the
         # flows eval, 2026-12-21: "permission denied" on /mush/skills/*/SKILL.md)
-        from mush.sandbox.call import SKILLS_MOUNT
-        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *(["--add-dir", SKILLS_MOUNT] if skills else []),
+        from mush.sandbox.call import GATE_MOUNT, SKILLS_MOUNT
+        dirs = [d for d, on in ((SKILLS_MOUNT, skills), (GATE_MOUNT, gate)) if on]
+        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *[a for d in dirs for a in ("--add-dir", d)],
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
         return ["sh", "-c", linked("claude", 'exec claude "$@"'), *argv] if session else argv
     if cli == "codex":
@@ -296,10 +298,11 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
                           session["id"] if session else None, bool(session and session.get("resume")),
-                          skills=bool(mounted)), image,
+                          skills=bool(mounted), gate=request.gate is not None), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
-            skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None), eng)
+            skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None,
+            gate=request.gate), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:

@@ -751,8 +751,9 @@ class Flow:
 
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             seconds, cap = self.config.limits(role)
+            gate = self.gate_files()[0] if access is Access.WRITE else None
             reply = self.rt.call(agent, Request(prompt, trail, access, timeout=seconds, tool_cap=cap, agent_limits=True,
-                                                on_step=on_step, session=session,
+                                                on_step=on_step, session=session, gate=gate,
                                                 style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
@@ -857,6 +858,8 @@ class Flow:
         if "lessons" in chosen:
             out.append(("Lessons (the napkin)", self.lessons(diff)))
         out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        if node.get("tools") == "write" and (gate := self.gate_text()):
+            out.append(("Gate (what mush runs on your change)", gate))
         from mush import goals as goal_files
         fixed = goal_files.load(self.run) if (self.run.folder / goal_files.FILE).is_file() else None
         if fixed:
@@ -874,6 +877,24 @@ class Flow:
         if "chat" in chosen:
             out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
         return out
+
+    def gate_files(self) -> tuple[Path | None, dict[str, list[str]]]:
+        """The gate files of the run's repos, staged once in the run folder (mounted read-only for a writer)."""
+        from mush.gates import files as gate_files
+        folder = self.run.folder / "gate-files"
+        repos = list(self.data.get("repos") or {})
+        with self.lock:
+            if not folder.is_dir():
+                gate_files.stage(self.ws, repos, folder)
+                folder.mkdir(parents=True, exist_ok=True)
+        copied = {r: sorted(p.relative_to(folder / r).as_posix() for p in (folder / r).rglob("*") if p.is_file())
+                  for r in repos if (folder / r).is_dir()}
+        return (folder if copied else None), copied
+
+    def gate_text(self) -> str:
+        from mush.gates import files as gate_files
+        _, copied = self.gate_files()
+        return gate_files.section(self.ws, list(self.data.get("repos") or {}), copied)
 
     def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""

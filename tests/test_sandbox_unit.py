@@ -249,3 +249,10 @@ def test_the_skills_folder_is_mounted_read_only(tmp_path, kind):
 def test_collect_and_gate_mount_no_skills(tmp_path, kind):
     with pytest.raises(sandbox.SandboxError, match="mounts no skills"):
         args_for(kind, tmp_path, skills=tmp_path)
+
+
+def test_the_gate_files_are_mounted_read_only_for_a_writer(tmp_path):
+    gate = tmp_path / "gate-files"
+    assert f"{gate}:/mush/gate:ro" in mount(args_for(sc.Kind.WRITER, tmp_path, gate=gate))
+    with pytest.raises(sandbox.SandboxError, match="mounts no gate files"):
+        args_for(sc.Kind.GATE, tmp_path, gate=gate)
