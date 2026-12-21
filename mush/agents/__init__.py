@@ -145,7 +145,7 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
                 "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
-                "--color", "never", "--json", "-"]
+                *([] if session and resume else ["--color", "never"]), "--json", "-"]   # `exec resume` has no --color
     if cli == "cursor":
         return ["cursor-agent", "--print", "--trust", "--force", "--workspace", "/trail", "--model", model,
                 "--output-format", "stream-json"]

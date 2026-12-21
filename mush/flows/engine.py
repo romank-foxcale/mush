@@ -79,6 +79,7 @@ PREMISE = ("Your fixes failed on two models. Before you change code again, write
 LADDER = ("same model", "stronger model", "premise check")  # each rung gets `loop` tries (the premise check one); then the person
 PING_PONG = 6    # free mode: turns that only switch the trail between two states (A, B, A, B, ...) count as stuck
 ASK_MAX = 3      # intake: the most questions in one ASK; more go back to the agent, not to the person
+ANSWER_HEAD = "The person's answer to your question"
 INTAKE = ("Before you change code, decide if the task is clear. If an answer you cannot find in the repo or the "
           "memory would change what you build, end this turn with `ASK:` and at most 3 numbered questions, each with "
           "your recommended answer. Do not ask what the code can tell you. Ask when the task is itself a question "
@@ -1469,7 +1470,9 @@ class Flow:
             if answer is None:
                 raise Stop("waiting", f"the agent asks: {state['ask']} Resume with `mush do --resume {self.run.id}` "
                                       "in a terminal to answer")
-            message = f"The person's answer to your question ({state.pop('ask')}):\n\n{answer}"
+            question = state.pop("ask")
+            state.setdefault("answers", []).append({"q": question, "a": answer})
+            message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
         while len(state["turns"]) < turns:
             n = len(state["turns"]) + 1
             cli = self.config.models[writer].get("cli")
@@ -1480,8 +1483,12 @@ class Flow:
             if resume and message:   # the agent remembers the task: only the news
                 prompt = message
             else:                    # a new session: the whole prompt, and the news at the end
+                # the person's answers stay in every new session: a failed turn or a switch must not lose them
+                answers = "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in state.get("answers", []))
+                news = None if message and message.startswith(ANSWER_HEAD) else message
                 prompt = self.build("free", [*self.base_sections(), *([("Handoff", handoff)] if handoff else []),
-                                             *([("From mush", message)] if message else [])])
+                                             *([("The person's answers", answers)] if answers else []),
+                                             *([("From mush", news)] if news else [])])
             before = agents.snapshot(self.folder)
             self.event(label, f"turn {n} of at most {turns} ({writer})")
             _, reply = self.call("free", writer, prompt, Access.WRITE, session=session)
@@ -1551,7 +1558,8 @@ class Flow:
                     state["ask"] = question
                     raise Stop("waiting", f"the agent asks: {question} Resume with `mush do --resume {self.run.id}` "
                                           "in a terminal to answer")
-                message = f"The person's answer to your question ({question}):\n\n{answer}"
+                state.setdefault("answers", []).append({"q": question, "a": answer})
+                message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
             elif word == "STUCK":
                 stuck = head.split(":", 1)[1].strip() or "the agent says it is stuck"
             else:
