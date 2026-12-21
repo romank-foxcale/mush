@@ -98,6 +98,11 @@ Each step ends with tests of what it built. The flows change only after step 1 h
 
    No task that passed before fails now. Tokens are lower everywhere but `do` on U1: it asked 3 times (the intake works there) and then got stuck, because a Claude writer had no tool to delete a file. Found and fixed: a Claude writer now has `Bash` in its container (the container is the limit, as for Codex); Claude could not read the mounted skills (`--add-dir /mush/skills`); the intake did not ask in U2, where the task is itself a question (the agent recorded the open fact as a debt instead): the intake text now names that case. U1 and U2 run again with these fixes.
 
+   Recheck 2026-12-21 (`do`, the gaps work):
+   - **U2 passes** (275 s, 0.72M, 1 question). It asked; 2 of its 3 earlier hidden fails checked two UI details the eval answer never gave (now in the hub answer). The third (a lookup in a plain object hit its prototype) was a normal review miss.
+   - **U1 could not read the gate's files** (`gates/ai/requirements.lock`): a writer now gets a "Gate" section with each check, and the hub gate folder of each `hub:` image read-only at `/mush/gate/<repo>` (small text files only; reviewers get none). U1 then read them and ended done.
+   - **U1 still failed: the person's answer was lost.** The Codex turn that got the answer failed (`codex exec resume` has no `--color`), and the stronger model started a new session without it, then asked again and guessed. Fixed: no `--color` on resume, and each answer stays in the run and goes into every new session ("The person's answers").
+
 ### The UI and config changes (step 8, decided 2026-12-20)
 
 1. **Flows and hooks in one tab.** The Hooks tab goes. The Flows tab has 3 groups: Work (do, fix, plan, build, review; the person starts them), Checks (intake, review-on-done, the repair ladder, ship-check and the other built-in checks; events start them), Routines (the person or a timer). Each flow shows "Runs when:" at its top; a command hook shows as a one-step flow.

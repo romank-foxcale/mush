@@ -164,7 +164,10 @@ def test_the_cli_commands_and_the_container_mount_for_a_session():
     assert claude[3] == "claude" and "--session-id" in claude and "abc" in claude and "--no-session-persistence" not in claude
     assert "--resume" in agents_module.command("claude", "m", Access.WRITE, None, [], session="abc", resume=True)
     codex = agents_module.command("codex", "m", Access.WRITE, "http://x/v1", [], session="t1", resume=True)
-    assert codex[3:7] == ["codex", "exec", "resume", "t1"] and '"$HOME/.codex/sessions"' in codex[2]
+    assert codex[3:7] == ["codex", "exec", "resume", "t1"]
+    # the whole codex home is kept (its thread list is in SQLite), never the login (eval, 2026-12-21)
+    assert 'cp -a /run/mush/session/. "$HOME/.codex"/' in codex[2] and "auth.json|" in codex[2]
+    assert codex[2].endswith("exit $rc")
     assert "--color" not in codex and "--json" in codex   # `codex exec resume` has no --color (eval, 2026-12-21)
     assert "--color" in agents_module.command("codex", "m", Access.WRITE, "http://x/v1", [], session="t1")
     plain = agents_module.command("claude", "m", Access.WRITE, None, [])

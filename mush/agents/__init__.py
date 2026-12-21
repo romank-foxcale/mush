@@ -109,6 +109,21 @@ CODEX_LIMITS = ('codex "$@"; rc=$?; '
                 '[ -n "$log" ] && grep \'"rate_limits"\' "$log" | tail -n 1; exit $rc')
 
 
+CODEX_SKIP = "auth.json|tmp|cache|log|.tmp"   # never kept on the host: the login, and what codex makes again
+
+
+def codex_kept(script: str) -> str:
+    """Free mode for codex: the whole codex home (not only `sessions/`: codex 0.163 finds a thread in its SQLite
+    files, `state_*.sqlite` and `thread_history_*.sqlite`) is copied in from the mounted session folder before the
+    call and back after it, without the login (the flows eval, 2026-12-21: `no rollout found for thread id`)."""
+    from mush.sandbox.call import SESSION_MOUNT
+    home = '"$HOME/.codex"'
+    save = (f'for f in {home}/* {home}/.[!.]*; do [ -e "$f" ] || continue; case "${{f##*/}}" in {CODEX_SKIP}) ;; '
+            f'*) cp -a "$f" {SESSION_MOUNT}/ 2>/dev/null ;; esac; done')
+    run = script.rsplit("; exit $rc", 1)[0]
+    return f'mkdir -p {home} && cp -a {SESSION_MOUNT}/. {home}/ 2>/dev/null; {run}; {save}; exit $rc'
+
+
 def linked(cli: str, script: str) -> str:
     """A shell script that first links the CLI's session folder to the mounted session folder (free mode)."""
     from mush.sandbox.call import SESSION_DIRS, SESSION_MOUNT
@@ -141,7 +156,7 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         # Not --ephemeral: the session log holds the subscription's windows (`rate_limits`), and `codex exec --json`
         # does not. The home is a tmpfs, so the log goes with the container; after codex ends, the shell prints the
         # last line with `rate_limits` for mush.usage, and keeps codex's exit code.
-        return ["sh", "-c", linked("codex", CODEX_LIMITS) if session else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+        return ["sh", "-c", codex_kept(CODEX_LIMITS) if session else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
