@@ -67,6 +67,7 @@ class Request:
     # free mode: {"dir": host folder, "cli": the CLI, "id": the session id or None, "resume": bool}; used only when the
     # model's CLI is that CLI (a fallback of another CLI starts fresh)
     session: dict | None = None
+    gate: Path | None = None  # the staged gate files of the run's repos: mounted read-only at /mush/gate
 
 
 @dataclass
@@ -108,6 +109,21 @@ CODEX_LIMITS = ('codex "$@"; rc=$?; '
                 '[ -n "$log" ] && grep \'"rate_limits"\' "$log" | tail -n 1; exit $rc')
 
 
+CODEX_SKIP = "auth.json|tmp|cache|log|.tmp"   # never kept on the host: the login, and what codex makes again
+
+
+def codex_kept(script: str) -> str:
+    """Free mode for codex: the whole codex home (not only `sessions/`: codex 0.163 finds a thread in its SQLite
+    files, `state_*.sqlite` and `thread_history_*.sqlite`) is copied in from the mounted session folder before the
+    call and back after it, without the login (the flows eval, 2026-12-21: `no rollout found for thread id`)."""
+    from mush.sandbox.call import SESSION_MOUNT
+    home = '"$HOME/.codex"'
+    save = (f'for f in {home}/* {home}/.[!.]*; do [ -e "$f" ] || continue; case "${{f##*/}}" in {CODEX_SKIP}) ;; '
+            f'*) cp -a "$f" {SESSION_MOUNT}/ 2>/dev/null ;; esac; done')
+    run = script.rsplit("; exit $rc", 1)[0]
+    return f'mkdir -p {home} && cp -a {SESSION_MOUNT}/. {home}/ 2>/dev/null; {run}; {save}; exit $rc'
+
+
 def linked(cli: str, script: str) -> str:
     """A shell script that first links the CLI's session folder to the mounted session folder (free mode)."""
     from mush.sandbox.call import SESSION_DIRS, SESSION_MOUNT
@@ -117,10 +133,11 @@ def linked(cli: str, script: str) -> str:
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None, session: str | None = None, resume: bool = False,
-            skills: bool = False) -> list[str]:
+            skills: bool = False, gate: bool = False, kept: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
-    reasoning effort (`effort` of the model); none: the CLI's default."""
+    reasoning effort (`effort` of the model); none: the CLI's default. `kept`: free mode mounts a session folder; a new
+    codex session has no id yet (codex makes it), and its home must be kept from that first call on."""
     if cli == "claude":
         keep = (["--resume", session] if resume else ["--session-id", session]) if session else ["--no-session-persistence"]
         argv = ["claude", "--print", "--model", model, *keep, "--setting-sources", "user",
@@ -131,19 +148,20 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         mode = "bypassPermissions" if access is Access.WRITE else "dontAsk"   # a writer's Bash runs with no prompt
         # the skills are outside the working folder: without --add-dir, Claude refuses to read them (seen in the
         # flows eval, 2026-12-21: "permission denied" on /mush/skills/*/SKILL.md)
-        from mush.sandbox.call import SKILLS_MOUNT
-        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *(["--add-dir", SKILLS_MOUNT] if skills else []),
+        from mush.sandbox.call import GATE_MOUNT, SKILLS_MOUNT
+        dirs = [d for d, on in ((SKILLS_MOUNT, skills), (GATE_MOUNT, gate)) if on]
+        argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *[a for d in dirs for a in ("--add-dir", d)],
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
         return ["sh", "-c", linked("claude", 'exec claude "$@"'), *argv] if session else argv
     if cli == "codex":
         # Not --ephemeral: the session log holds the subscription's windows (`rate_limits`), and `codex exec --json`
         # does not. The home is a tmpfs, so the log goes with the container; after codex ends, the shell prints the
         # last line with `rate_limits` for mush.usage, and keeps codex's exit code.
-        return ["sh", "-c", linked("codex", CODEX_LIMITS) if session else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
+        return ["sh", "-c", codex_kept(CODEX_LIMITS) if session or kept else CODEX_LIMITS, "codex", "exec", *(["resume", session] if session and resume else []), "--model", model, "--dangerously-bypass-approvals-and-sandbox",
                 "--skip-git-repo-check", "--config", "features.hooks=false",
                 "--config", f'openai_base_url="{base_url}"',
                 *(["--config", f'model_reasoning_effort="{effort}"'] if effort else []),
-                "--color", "never", "--json", "-"]
+                *([] if session and resume else ["--color", "never"]), "--json", "-"]   # `exec resume` has no --color
     if cli == "cursor":
         return ["cursor-agent", "--print", "--trust", "--force", "--workspace", "/trail", "--model", model,
                 "--output-format", "stream-json"]
@@ -296,10 +314,11 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
                           session["id"] if session else None, bool(session and session.get("resume")),
-                          skills=bool(mounted)), image,
+                          skills=bool(mounted), gate=request.gate is not None, kept=session is not None), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
-            skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None), eng)
+            skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None,
+            gate=request.gate), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:

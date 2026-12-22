@@ -36,6 +36,7 @@ SESSION_DIRS = {"claude": ".claude/projects", "codex": ".codex/sessions"}  # whe
 # place (a mount inside the home would make docker create ~/.claude as root, and the login copy would fail)
 SESSION_MOUNT = "/run/mush/session"
 SKILLS_MOUNT = "/mush/skills"
+GATE_MOUNT = "/mush/gate"  # the gate files of the run's repos (Dockerfile, lock files), read-only: a writer sees what the gate runs
 INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
                  "index.crates.io", "proxy.golang.org", "sum.golang.org"]
 CURSOR_HOSTS = [".cursor.sh", ".cursor.com"]  # D11: Cursor cannot use Headroom
@@ -78,6 +79,7 @@ class Call:
     services_network: str | None = None  # gate only
     output: Path | None = None  # gate only: a writable folder mounted at /out
     skills: Path | None = None  # the skills folder, mounted read-only at /mush/skills (not in a collect call or a gate)
+    gate: Path | None = None  # the staged gate files, mounted read-only at /mush/gate (a reader or writer call only)
     session: Path | None = None  # free mode: a host folder for the CLI's sessions (SESSION_DIRS), kept between calls
     timeout: float = 600
     limits: Limits = field(default_factory=Limits)
@@ -158,6 +160,10 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
         if call.kind in (Kind.COLLECT, Kind.GATE):
             raise SandboxError(f"a {call.kind.value} call mounts no skills")
         args += ["-v", f"{call.skills}:{SKILLS_MOUNT}:ro"]
+    if call.gate is not None:
+        if call.kind in (Kind.COLLECT, Kind.GATE):
+            raise SandboxError(f"a {call.kind.value} call mounts no gate files")
+        args += ["-v", f"{call.gate}:{GATE_MOUNT}:ro"]
     if call.session is not None:
         if call.cli not in SESSION_DIRS:
             raise SandboxError(f"{call.cli} keeps no session mush can resume")

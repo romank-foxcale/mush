@@ -102,7 +102,29 @@ def test_ask_waits_for_the_person_and_an_answer_goes_back(tmp_path):
                        Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     last = [r.prompt for role, _, r in agents.calls if role == "free"][-1]
-    assert "The person's answer to your question (which file?):" in last and "feature.txt" in last
+    assert "## The person's answers" in last and "Q: which file?\nA: feature.txt" in last   # a new session
+
+
+def test_the_answer_reaches_the_next_session_when_the_turn_after_it_fails(tmp_path):
+    """Seen in the flows eval (U1, 2026-12-21): the person answered, the next turn failed, and the stronger model
+    started a new session without the answer, so it asked again and guessed. Each answer stays in every new session."""
+    space = make(tmp_path)
+    agents = Agents(free=free((None, "", "ASK: which file?"), ("feature.txt", "done", DONE)), check=LGTM)
+    free_calls = []
+
+    def call(agent, request):
+        if request.session is not None:
+            free_calls.append(agent)
+            if len(free_calls) == 2:   # the turn that gets the answer fails
+                return Reply(agent, "", "", None, 0, 1.0, [], "exit code 2: error: unexpected argument")
+        return agents(agent, request)
+    run = engine.start(runtime(space, call, gate=gate_on(feature_done), replies=["feature.txt"]), "do", "write done",
+                       Options(yes=True))
+    assert run.data["status"] == "done", run.data["reason"]
+    assert len(set(free_calls)) == 2   # the stronger model took over
+    last = [r.prompt for role, _, r in agents.calls if role == "free"][-1]
+    assert "## The person's answers" in last and "Q: which file?\nA: feature.txt" in last
+    assert "Another agent worked on this task and got stuck" in last
 
 
 def test_stuck_goes_to_a_stronger_model_with_a_handoff(tmp_path):
@@ -142,7 +164,14 @@ def test_the_cli_commands_and_the_container_mount_for_a_session():
     assert claude[3] == "claude" and "--session-id" in claude and "abc" in claude and "--no-session-persistence" not in claude
     assert "--resume" in agents_module.command("claude", "m", Access.WRITE, None, [], session="abc", resume=True)
     codex = agents_module.command("codex", "m", Access.WRITE, "http://x/v1", [], session="t1", resume=True)
-    assert codex[3:7] == ["codex", "exec", "resume", "t1"] and '"$HOME/.codex/sessions"' in codex[2]
+    assert codex[3:7] == ["codex", "exec", "resume", "t1"]
+    # the whole codex home is kept (its thread list is in SQLite), never the login (eval, 2026-12-21)
+    assert 'cp -a /run/mush/session/. "$HOME/.codex"/' in codex[2] and "auth.json|" in codex[2]
+    assert codex[2].endswith("exit $rc")
+    first = agents_module.command("codex", "m", Access.WRITE, "http://x/v1", [], kept=True)   # a new session: no id yet
+    assert "resume" not in first and 'cp -a /run/mush/session/. "$HOME/.codex"/' in first[2]
+    assert "--color" not in codex and "--json" in codex   # `codex exec resume` has no --color (eval, 2026-12-21)
+    assert "--color" in agents_module.command("codex", "m", Access.WRITE, "http://x/v1", [], session="t1")
     plain = agents_module.command("claude", "m", Access.WRITE, None, [])
     assert plain[0] == "claude" and "--no-session-persistence" in plain
 
@@ -274,6 +303,10 @@ def test_the_person_gets_the_whole_question_and_more_than_three_go_back(tmp_path
 def test_question_count_and_ping_pong():
     assert engine.question_count("which index?") == 1
     assert engine.question_count("I need:\n- the collections\n- the fields\n- the dates\n- the owner") == 4
+    three = ("Can you confirm the scope?\n\n1. What does WP1 contain?\n   Recommended: these parts.\n   - a\n   - b\n"
+             "   - c\n   - d\n2. What does pinned mean?\n   Recommended: ==.\n3. A pyproject?\n   Recommended: no.")
+    assert engine.question_count(three) == 3   # the indented list is part of question 1 (eval U1, 2026-12-21)
+    assert engine.question_count("which index? and which fields?") == 2
     assert engine.ping_pong(["a", "b", "a", "b", "a", "b"])
     assert not engine.ping_pong(["a", "b", "a", "b", "a"])
     assert not engine.ping_pong(["a", "b", "c", "b", "a", "b"])

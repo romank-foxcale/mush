@@ -79,6 +79,7 @@ PREMISE = ("Your fixes failed on two models. Before you change code again, write
 LADDER = ("same model", "stronger model", "premise check")  # each rung gets `loop` tries (the premise check one); then the person
 PING_PONG = 6    # free mode: turns that only switch the trail between two states (A, B, A, B, ...) count as stuck
 ASK_MAX = 3      # intake: the most questions in one ASK; more go back to the agent, not to the person
+ANSWER_HEAD = "The person's answer to your question"
 INTAKE = ("Before you change code, decide if the task is clear. If an answer you cannot find in the repo or the "
           "memory would change what you build, end this turn with `ASK:` and at most 3 numbered questions, each with "
           "your recommended answer. Do not ask what the code can tell you. Ask when the task is itself a question "
@@ -315,10 +316,16 @@ def ask_text(head: str, text: str) -> str:
 
 
 def question_count(question: str) -> int:
-    """How many questions an ASK holds: the larger of the question marks and the list items."""
-    items = len(re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", question))
-    marks = question.count("?") + question.count("\uff1f")
-    return max(items, marks, 1)
+    """How many questions an ASK holds: its top-level numbered items, else its top-level list items, else its question
+    marks. An indented list under a question is part of that question, not a new one (the flows eval, U1: 3 numbered
+    questions with a bulleted recommendation counted as 7, so the agent was told to ask less and guessed)."""
+    numbered = len(re.findall(r"(?m)^\d+[.)]\s+\S", question))
+    if numbered:
+        return numbered
+    items = len(re.findall(r"(?m)^[-*]\s+\S", question))
+    if items:
+        return items
+    return max(question.count("?") + question.count("\uff1f"), 1)
 
 
 def rung(attempt: int, loop: int) -> str:
@@ -751,8 +758,9 @@ class Flow:
 
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             seconds, cap = self.config.limits(role)
+            gate = self.gate_files()[0] if access is Access.WRITE else None
             reply = self.rt.call(agent, Request(prompt, trail, access, timeout=seconds, tool_cap=cap, agent_limits=True,
-                                                on_step=on_step, session=session,
+                                                on_step=on_step, session=session, gate=gate,
                                                 style=self.config.style_slot(role_agent(self.config.agents, role))))
         except Exception as error:  # one failed call must not stop the others
             reply = Reply(agent, "", "", None, 0, 0.0, [], f"{type(error).__name__}: {error}")
@@ -857,6 +865,8 @@ class Flow:
         if "lessons" in chosen:
             out.append(("Lessons (the napkin)", self.lessons(diff)))
         out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        if node.get("tools") == "write" and (gate := self.gate_text()):
+            out.append(("Gate (what mush runs on your change)", gate))
         from mush import goals as goal_files
         fixed = goal_files.load(self.run) if (self.run.folder / goal_files.FILE).is_file() else None
         if fixed:
@@ -874,6 +884,24 @@ class Flow:
         if "chat" in chosen:
             out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
         return out
+
+    def gate_files(self) -> tuple[Path | None, dict[str, list[str]]]:
+        """The gate files of the run's repos, staged once in the run folder (mounted read-only for a writer)."""
+        from mush.gates import files as gate_files
+        folder = self.run.folder / "gate-files"
+        repos = list(self.data.get("repos") or {})
+        with self.lock:
+            if not folder.is_dir():
+                gate_files.stage(self.ws, repos, folder)
+                folder.mkdir(parents=True, exist_ok=True)
+        copied = {r: sorted(p.relative_to(folder / r).as_posix() for p in (folder / r).rglob("*") if p.is_file())
+                  for r in repos if (folder / r).is_dir()}
+        return (folder if copied else None), copied
+
+    def gate_text(self) -> str:
+        from mush.gates import files as gate_files
+        _, copied = self.gate_files()
+        return gate_files.section(self.ws, list(self.data.get("repos") or {}), copied)
 
     def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
@@ -1448,7 +1476,9 @@ class Flow:
             if answer is None:
                 raise Stop("waiting", f"the agent asks: {state['ask']} Resume with `mush do --resume {self.run.id}` "
                                       "in a terminal to answer")
-            message = f"The person's answer to your question ({state.pop('ask')}):\n\n{answer}"
+            question = state.pop("ask")
+            state.setdefault("answers", []).append({"q": question, "a": answer})
+            message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
         while len(state["turns"]) < turns:
             n = len(state["turns"]) + 1
             cli = self.config.models[writer].get("cli")
@@ -1459,8 +1489,12 @@ class Flow:
             if resume and message:   # the agent remembers the task: only the news
                 prompt = message
             else:                    # a new session: the whole prompt, and the news at the end
+                # the person's answers stay in every new session: a failed turn or a switch must not lose them
+                answers = "\n\n".join(f"Q: {x['q']}\nA: {x['a']}" for x in state.get("answers", []))
+                news = None if message and message.startswith(ANSWER_HEAD) else message
                 prompt = self.build("free", [*self.base_sections(), *([("Handoff", handoff)] if handoff else []),
-                                             *([("From mush", message)] if message else [])])
+                                             *([("The person's answers", answers)] if answers else []),
+                                             *([("From mush", news)] if news else [])])
             before = agents.snapshot(self.folder)
             self.event(label, f"turn {n} of at most {turns} ({writer})")
             _, reply = self.call("free", writer, prompt, Access.WRITE, session=session)
@@ -1530,7 +1564,8 @@ class Flow:
                     state["ask"] = question
                     raise Stop("waiting", f"the agent asks: {question} Resume with `mush do --resume {self.run.id}` "
                                           "in a terminal to answer")
-                message = f"The person's answer to your question ({question}):\n\n{answer}"
+                state.setdefault("answers", []).append({"q": question, "a": answer})
+                message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
             elif word == "STUCK":
                 stuck = head.split(":", 1)[1].strip() or "the agent says it is stuck"
             else:

@@ -146,6 +146,8 @@ def test_claude_commands_limit_tools_by_access():
     assert "bypassPermissions" in write and "--add-dir" not in write
     with_skills = agents.command("claude", "m", Access.READ, None, [], skills=True)
     assert with_skills[with_skills.index("--add-dir") + 1] == "/mush/skills"   # else Claude refuses to read them
+    both = agents.command("claude", "m", Access.WRITE, None, [], skills=True, gate=True)
+    assert [both[i + 1] for i, a in enumerate(both) if a == "--add-dir"] == ["/mush/skills", "/mush/gate"]
     assert collect[-2:] == ["--allowedTools", "mcp__x__read"] and "--tools" not in collect
     assert "--strict-mcp-config" not in collect  # collect needs the account's connectors
     for argv in (read, write, collect):
