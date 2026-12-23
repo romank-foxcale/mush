@@ -100,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, state(path))
             if method == "GET" and parts == ["api", "base"]:   # the hash of mush.toml only: a cheap "did it change?"
                 return self.reply(200, {"ok": True, "base": digest(path.read_bytes())})
+            if method == "GET" and parts == ["api", "route-try"]:   # which paths a Route node takes for these files
+                from mush.ui.forms import route_try
+                return self.reply(200, route_try(path, query.get("node", [""])[0], query.get("files", [""])[0]))
             if parts[:2] == ["api", "dev"]:
                 from mush.ui import devmode
                 if method == "GET" and parts == ["api", "dev"]:
@@ -259,6 +262,41 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         return self.reply(*dashboard_api.act(path, payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "inbox"]:   # the Inbox page: Slack, Trello and Notion topics
+                from mush.ui import inbox_api
+                from mush.tomledit import LOCK
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*inbox_api.report(path))
+                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"]):
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    if parts[2] == "run":
+                        return self.reply(*inbox_api.start(path, payload))
+                    if parts[2] == "learn":
+                        return self.reply(*inbox_api.learn(path, payload))
+                    with LOCK:
+                        if parts[2] == "fact":
+                            return self.reply(*inbox_api.fact(path, payload))
+                        return self.reply(*inbox_api.act(path, payload))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the Cards page, and the keys of the Sources page
+                from mush.ui import cards_api
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*(cards_api.report(path) if parts[1] == "cards" else cards_api.key_report()))
+                if method == "POST" and len(parts) == 3:   # without LOCK: a look at Trello and GitHub takes seconds
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    if parts[1] == "cards":
+                        return self.reply(*cards_api.act(path, parts[2], payload))
+                    if parts[2] in ("set", "trello"):
+                        return self.reply(*(cards_api.set_key(str(payload.get("name") or "")) if parts[2] == "set" else cards_api.allow_trello()))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "tasks"]:   # the Tasks page: tasks, their runs, the shared/local switch
                 from mush.ui import tasks_api
                 from mush.tomledit import LOCK
@@ -266,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(*tasks_api.report(path))
                 if method == "GET" and len(parts) == 5 and parts[2] == "context":
                     return self.reply(*tasks_api.pack(path, parts[3], parts[4]))
+                if method == "GET" and len(parts) == 4 and parts[2] == "recap":
+                    return self.reply(*tasks_api.run_recap(path, parts[3]))
                 if method == "GET" and len(parts) == 3:
                     return self.reply(*tasks_api.one(path, parts[2]))
                 if method == "POST" and len(parts) == 3:
@@ -277,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         return self.reply(*tasks_api.act(path, parts[2], payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
-            if parts[:2] == ["api", "usage"]:   # the Usage page: subscription windows, ranking, model numbers
+            if parts[:2] == ["api", "usage"]:   # the Models page: subscription windows, ranking, model numbers
                 from mush.ui import usage_api
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*usage_api.report(path))
@@ -537,6 +577,8 @@ def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = Fals
     except OSError as error:
         print(error, file=sys.stderr)
         return 1
+    from mush.ui import cards_api
+    cards_api.watch(path.resolve())   # moves Trello cards after a merge, only when the person turned it on
     print(f"Editing {path}\nOpen http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()

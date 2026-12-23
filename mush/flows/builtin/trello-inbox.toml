@@ -1,0 +1,17 @@
+nodes = [
+  { id = "start", start = true, x = 0, y = 120 },
+  { id = "trello", connect = "sources", access = "read", read = ["Trello"], x = 160, y = 120 },
+  { id = "topics", agent = "agent", type = "trello-inbox", style = "user", task = "Summarize what changed on {{board}}: one topic per card that matters, and one for all other moves. Say who it is for and what it can become.", inputs = { board = "trello" }, x = 320, y = 120 },
+  { id = "inbox", connect = "memory", access = "write", write = ["inbox", "memory log"], x = 480, y = 120 },
+  { id = "approve", approve = true, x = 640, y = 120 },
+  { id = "keep", connect = "memory", access = "write", write = ["tasks", "notes"], x = 800, y = 120 },
+  { id = "end", end = true, x = 960, y = 120 },
+]
+edges = [
+  { from = "start", to = "trello" },
+  { from = "trello", to = "topics" },
+  { from = "topics", to = "inbox" },
+  { from = "inbox", to = "approve" },
+  { from = "approve", to = "keep" },
+  { from = "keep", to = "end" },
+]

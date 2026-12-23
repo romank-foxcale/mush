@@ -310,7 +310,7 @@ def one_node(node: str) -> str:
     ('{ id = "w", agent = "check", model = "a", jobs = ["break", "task"] }', "with one model, 'jobs' is a list of one job"),
     ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["plan#critique", ""], merge = "all" }',
      "unknown job 'plan#critique' (jobs of the skills of this step: review#blast, review#break, review#gates, "
-     "review#pr, review#recheck, review#reuse, review#security, review#task)"),
+     "review#pr, review#recheck, review#reuse, review#security, review#task, review#ui)"),
     ('{ id = "w", agent = "check", skills = ["plan"], model = ["a", "b"], jobs = ["plan#critique", '
      '"break"], merge = "all" }', None),   # the step's own skills add their jobs
     ('{ id = "w", agent = "agent", type = "review", model = ["a", "b"], jobs = ["break", "task"], merge = "all" }', None),

@@ -317,6 +317,13 @@
   svg .handle { fill:#fff; stroke:var(--accent); stroke-width:2; cursor:crosshair; }
   svg .edge { fill:none; stroke:#98a2b3; stroke-width:2; }
   svg .edgeg:hover .edge { stroke:#475467; }
+  svg .edge.taken { stroke:#067647; stroke-width:3; }
+  svg .etoggle.taken rect { stroke:#067647; fill:#ecfdf3; }
+  svg .node.route .ricon { fill:none; stroke:#1d4ed8; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .rpath { border:1px solid var(--line); border-radius:7px; padding:7px 9px; margin-top:7px; }
+  .rpath.taken { border-color:#75d9a5; background:#f6fef9; }
+  .rpath .row2 { display:flex; gap:6px; align-items:center; margin-top:6px; } .rpath .row2 > * { flex:1; min-width:0; } .rpath .row2 > button { flex:none; }
+  .rtry { margin-top:6px; padding:7px 10px; border-radius:6px; background:#f2f4f7; font-size:12.5px; } .rtry.ok { background:#ecfdf3; }
   svg .eplus { opacity:0; cursor:pointer; transition:opacity .1s; }
   svg .edgeg:hover .eplus { opacity:1; }
   svg .eplus rect { fill:#fff; stroke:#475467; stroke-width:1.2; }
@@ -326,7 +333,7 @@
   .insmenu button:hover { background:#f2f4f7; }
   .pi { flex:none; width:22px; height:22px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#fff; }
   .pi.ag { background:#7a5af8; } .pi.gt { background:#12b76a; } .pi.ap { background:#2e90fa; } .pi.ak { background:#f79009; }
-  .pi.if { background:#dc6803; } .pi.en { background:#344054; } .pi.cn { background:#16836f; }
+  .pi.if { background:#dc6803; } .pi.en { background:#344054; } .pi.cn { background:#16836f; } .pi.rt { background:#1d4ed8; }
   svg .edge.sel { stroke:var(--accent); stroke-width:2.6; }
   svg .hit { fill:none; stroke:transparent; stroke-width:12; cursor:grab; }
   svg .elabel { font:11px system-ui, sans-serif; fill:#475467; }
@@ -409,13 +416,9 @@
   .gpick input[type=text] { flex:1; min-width:180px; }
   /* Activity (mock): the live feed of a run, step details and branches */
   .act-mock { background:#fffaeb; border:1px solid #fedf89; color:#b54708; border-radius:6px; padding:6px 10px; font-size:12px; margin-bottom:10px; }
-  .act-wrap { display:grid; grid-template-columns: 220px minmax(320px, 1fr) minmax(440px, 1.35fr); gap:12px; align-items:start; }
-  .act-wrap.runs-closed { grid-template-columns: 36px minmax(320px, 1fr) minmax(440px, 1.35fr); }
-  .act-wrap.runs-closed #act-runs, .act-wrap.runs-closed .act-runs-head h3 { display:none; }
+  .act-wrap { display:grid; grid-template-columns:minmax(300px,1fr) minmax(420px,1.35fr); gap:12px; align-items:start; }
   .act-runs-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
   .act-runs-head h3 { margin:0; }
-  .act-wrap.runs-closed .act-runs-panel { padding:8px 4px; }
-  .act-wrap.runs-closed .act-runs-head { justify-content:center; }
   .act-right { position:sticky; top:8px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 24px); min-width:0; }
   .act-detail { overflow:auto; padding:14px 18px; flex:1; min-height:120px; }
   .act-map summary { cursor:pointer; font-size:13px; }
@@ -492,7 +495,10 @@
   .md blockquote { margin:6px 0; padding:2px 12px; border-left:3px solid var(--line); color:var(--muted); }
   .md .front { font:12px ui-monospace, Consolas, monospace; background:#f8f9fb; border:1px dashed var(--line); border-radius:6px; padding:6px 10px; margin-bottom:8px; white-space:pre-wrap; color:#475467; }
   .md hr { border:none; border-top:1px solid var(--line); margin:12px 0; }
+  .ib-bar { height:8px; border-radius:4px; background:#e3e8f0; overflow:hidden; } .ib-bar > div { height:100%; background:var(--accent); transition:width .6s; }
+  .ib-facts { margin:6px 0; padding:4px 10px; background:var(--bg, #f6f8fb); border-radius:6px; }
   .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; margin-left:-1px; }
+  #ib-tabs button { padding:6px 16px; } #ib-tabs button + button { margin-left:-1px; } #ib-tabs .n { margin-left:7px; font-size:12px; color:var(--muted); } #ib-tabs .n.me { color:#fff; background:var(--accent); border-radius:9px; padding:1px 7px; }
   .seg button.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); position:relative; }
   .skbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
   .skbar .skops { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
@@ -520,9 +526,15 @@
   .act-warn { background:#fef3f2; border:1px solid #fda29b; color:var(--bad); border-radius:6px; padding:6px 8px; font-size:12px; margin:8px 0; }
   /* Flows tab: three groups (Work, Checks, Routines), each with its own color and icon, so a routine is easy to tell apart */
   .hk-group { border:1px solid var(--line); border-left:5px solid var(--hk); border-radius:8px; margin:0 0 14px; background:#fff; }
-  .hk-group > h3 { margin:0; padding:8px 12px; display:flex; gap:8px; align-items:center; font-size:14px; background:var(--hkbg); border-radius:0 7px 0 0; }
-  .hk-group > h3 .ic { font-size:16px; color:var(--hk); }
-  .hk-group > h3 .hint { font-weight:400; }
+  .hk-group > summary { cursor:pointer; list-style:none; }
+  .hk-group > summary::-webkit-details-marker { display:none; }
+  .hk-group > summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .hk-group > summary > h3::after { content:"▸"; margin-left:auto; color:#475467; font-size:20px; line-height:1; }
+  .hk-group[open] > summary > h3::after { content:"▾"; }
+  .hk-group > summary > h3 .n { font-size:11.5px; font-weight:600; padding:0 8px; border-radius:9px; background:#fff; color:#475467; border:1px solid var(--line); }
+  .hk-group > summary > h3 { margin:0; padding:8px 12px; display:flex; gap:8px; align-items:center; font-size:14px; background:var(--hkbg); border-radius:0 7px 0 0; }
+  .hk-group > summary > h3 .ic { font-size:16px; color:var(--hk); }
+  .hk-group > summary > h3 .hint { font-weight:400; }
   .hk-group table { margin:0; }
   .hk-builtin { --hk:#667085; --hkbg:#f2f4f7; }
   .hk-work { --hk:#0e9384; --hkbg:#ecfdf3; }
@@ -536,7 +548,6 @@
   .wlegend .w-both { background:linear-gradient(90deg, #dbeafe 50%, #fff 50%); }
   .wlegend .w-nogate { color:#fff; background:#d92d20; border-radius:50%; width:13px; height:13px; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
   svg .nogate circle { fill:#d92d20; } svg .nogate text { fill:#fff; font:bold 10px system-ui, sans-serif; }
-  .pool-off td:not(.hk-sw) { opacity:.45; }
   .hk-user { --hk:#2457d6; --hkbg:#eef2ff; }
   .hk-routine { --hk:#7a3ee8; --hkbg:#f4eefe; }
   .hk-when { font-size:13px; }
@@ -550,6 +561,68 @@
   .switch:checked { background:var(--ok, #12b76a); }
   .switch:checked::after { left:16px; }
   .switch:disabled { opacity:.6; cursor:not-allowed; }
+  /* Models tab: a card per account, then the jobs side by side with their models in order. */
+  .md-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:24px 0 10px; } .md-h h3 { margin:0; font-size:15px; }
+  section.tab > .phead + .md-h { margin-top:0; }
+  .md-sp { flex:1; }
+  .md-accts { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; }
+  .md-acct { display:flex; flex-direction:column; background:#fff; border:1px solid var(--line); border-radius:8px; }
+  .md-acct.bad { border-color:#fda29b; }
+  .md-top { display:flex; align-items:center; gap:8px; padding:12px 14px 8px; } .md-top b { font-size:15px; } .md-top .st-ok, .md-top .st-bad { font-size:12px; }
+  .md-lim { padding:0 14px 12px; min-height:96px; }
+  .md-why { background:var(--badbg); color:var(--bad); border-radius:6px; padding:7px 10px; font-size:12.5px; margin-bottom:6px; }
+  .md-win { margin-top:8px; } .md-win > div:first-child { display:flex; justify-content:space-between; gap:8px; font-size:12.5px; margin-bottom:3px; }
+  .md-track { position:relative; height:12px; border-radius:4px; background:#eef1f5; overflow:hidden; } .md-track i { position:absolute; top:0; bottom:0; }
+  .md-res { background:repeating-linear-gradient(45deg,transparent 0 4px,rgba(0,0,0,.13) 4px 8px); }
+  .md-mods { border-top:1px solid var(--line); margin-top:auto; }
+  .md-mod { display:flex; align-items:center; gap:10px; padding:7px 14px; border-bottom:1px solid #eef1f5; }
+  .md-mod > .n { flex:1; min-width:0; overflow-wrap:anywhere; } .md-mod.off > .n, .md-mod.off > .hint { opacity:.5; } .md-mod .switch { flex:none; }
+  .md-link { border:0; background:none; color:var(--accent); padding:6px 14px; }
+  .md-legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; } .md-legend i { display:inline-block; width:14px; height:10px; margin-right:5px; border-radius:2px; vertical-align:-1px; }
+  .md-keys { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; } .md-keys .md-link { padding:2px 6px; }
+  details.md-menu { position:relative; } details.md-menu > summary { list-style:none; cursor:pointer; padding:0 7px; border-radius:6px; font-weight:700; color:var(--muted); }
+  details.md-menu > summary::-webkit-details-marker { display:none; } details.md-menu > summary:hover, details.md-menu[open] > summary { background:#eef1f5; color:#1d2433; }
+  .md-pop { position:absolute; right:0; top:100%; z-index:20; margin-top:4px; min-width:200px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:5px; box-shadow:0 8px 24px rgba(16,24,40,.14); }
+  .md-pop button { display:block; width:100%; text-align:left; border:0; background:none; border-radius:5px; } .md-pop button:hover { background:#f2f4f7; } .md-pop .hint { padding:5px 12px; }
+  .panel.md-board { padding:0; } .md-scroll { overflow-x:auto; }
+  .md-jobs { display:grid; grid-template-columns:repeat(5,minmax(205px,1fr)); min-width:1025px; }
+  .md-job { display:flex; flex-direction:column; padding-bottom:10px; border-right:1px solid var(--line); } .md-job:last-child { border-right:0; } .md-job.sel { background:#f8faff; }
+  .md-jh { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; text-align:left; padding:11px 12px 8px; } .md-jh b, .md-jh .hint { display:block; } .md-job.sel .md-jh { border-bottom-color:var(--accent); }
+  .md-rk { position:relative; display:flex; align-items:center; gap:8px; padding:7px 12px; cursor:grab; } .md-rk:hover { background:#eef2ff; } .md-rk:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .md-rk > .n { flex:1; min-width:0; } .md-rk > .s { font-weight:600; font-variant-numeric:tabular-nums; } .md-rk .grip { color:#98a2b3; } .md-rk:hover .grip { color:var(--accent); }
+  .md-rk.first > .n b { color:var(--accent); } .md-rk.skip > .n b { text-decoration:line-through; color:var(--muted); } .md-rk.drag { opacity:.35; }
+  .md-rk.before::before, .md-rk.after::before { content:""; position:absolute; left:8px; right:8px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none; } .md-rk.before::before { top:-1px; } .md-rk.after::before { bottom:-2px; }
+  .md-idea { margin:auto 10px 0; background:#fffaeb; border:1px solid #fedf89; border-radius:6px; padding:8px 10px; font-size:12.5px; color:#7a2e0e; } .md-idea button { margin-top:6px; }
+  .md-toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:60; display:flex; align-items:center; gap:14px; max-width:min(760px,92vw); padding:10px 14px; border-radius:8px; background:#1d2433; color:#fff; box-shadow:0 8px 24px rgba(16,24,40,.25); } .md-toast button { color:#1d2433; }
+  .md-det { border-top:1px solid var(--line); padding:12px 14px; overflow-x:auto; } .md-det table { margin-top:6px; border:0; } .md-det th { text-transform:none; letter-spacing:0; background:none; }
+  .md-det :is(th, td):nth-child(n+3) { text-align:right; font-variant-numeric:tabular-nums; }
+  .md-sw { display:grid; grid-template-columns:max-content max-content max-content minmax(160px,1fr); gap:4px 16px; font-size:13px; }
+  @media (max-width:800px) { .md-sw { grid-template-columns:max-content 1fr; } .md-sw > :nth-child(4n+3), .md-sw > :nth-child(4n) { grid-column:1/-1; } }
+  /* Tasks tab: the tasks with their runs at the left; one task, or one run with its steps and flow, at the right. */
+  .tk-wrap { display:grid; grid-template-columns:320px minmax(0,1fr); gap:12px; align-items:start; }
+  .tk-wrap.closed { grid-template-columns:40px minmax(0,1fr); } .tk-wrap.closed .tk-open { display:none; } .tk-wrap.closed .tk-side { padding:8px 4px; } .tk-wrap.closed .tk-headrow { justify-content:center; }
+  .tk-side { position:sticky; top:8px; display:flex; flex-direction:column; max-height:calc(100vh - 24px); }
+  .tk-side > input { width:100%; margin-top:8px; padding:5px 8px; font:inherit; border:1px solid var(--line); border-radius:6px; }
+  #tk-list { overflow:auto; margin-top:4px; } #tk-head .small.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); }
+  .tk-grp { font-size:12px; font-weight:600; color:var(--muted); padding:10px 6px 4px; }
+  .tk-t { display:flex; align-items:flex-start; border-radius:6px; } .tk-t:hover, .tk-r:hover { background:#f2f4f7; } .tk-t.on, .tk-r.on { background:#eef2ff; } .on > .tk-b .tk-ell, .tk-r.on .tk-ell, .tk-r.on b { color:var(--accent); }
+  .tk-t > .tk-car { border:0; background:none; padding:7px 4px; width:22px; flex:none; color:var(--muted); } .tk-t > .tk-b { border:0; background:none; text-align:left; padding:6px 6px 6px 0; flex:1; min-width:0; }
+  .tk-ell { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tk-r { display:flex; gap:8px; align-items:center; width:calc(100% - 20px); margin-left:20px; padding:4px 8px; border:0; border-left:2px solid var(--line); border-radius:0 6px 6px 0; background:none; text-align:left; font-size:13px; }
+  .tk-r.kid { width:calc(100% - 36px); margin-left:36px; } .tk-r.flat { width:100%; margin:0; border:0; border-radius:6px; padding:6px 8px; } .tk-r.flat.kid { width:calc(100% - 16px); margin-left:16px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; } .tk-r > span:first-child { flex:1; min-width:0; }
+  .tk-s { font-size:11.5px; font-weight:600; border-radius:9px; padding:0 7px; white-space:nowrap; background:#f2f4f7; color:#475467; } .tk-s.done { background:#ecfdf3; color:var(--ok); } .tk-s.waiting { background:#fffaeb; color:#b54708; } .tk-s.interrupted { background:#ffe2c7; color:#c4320a; } .tk-s.running { background:#eef2ff; color:var(--accent); } .tk-s:is(.failed, .blocked, .rejected) { background:var(--badbg); color:var(--bad); }
+  .tk-id { font-size:inherit; font-weight:700; padding:0 6px; }
+  .tk-recap { background:#fffcf5; border:1px solid #fedf89; border-radius:6px; padding:8px 12px; margin-top:10px; font-size:13px; overflow-wrap:anywhere; } .tk-recap.interrupted { border-color:#ffc999; background:#fff9f5; } .tk-recap.failed, .tk-recap.blocked { border-color:#fecdca; background:#fffbfa; } .tk-recap.gone { border-color:var(--line); background:#fafbfc; } .tk-why { margin-top:6px; font-size:13px; } #act-recap .tk-recap { margin:0 0 12px; }
+  .tk-recap > summary { cursor:pointer; } .tk-rl { display:grid; grid-template-columns:96px 1fr; gap:10px; margin-top:6px; } .tk-files { white-space:pre-wrap; font:12px/1.6 ui-monospace, Consolas, monospace; }
+  .tk-wait { background:#fffaeb; border:1px solid #fedf89; border-radius:6px; padding:8px 12px; margin-top:10px; color:#7a2e0e; font-size:13px; overflow-wrap:anywhere; }
+  .tk-facts { display:flex; gap:26px; flex-wrap:wrap; margin-top:14px; } .tk-facts b { display:block; font-size:17px; }
+  #tk-dock h3, #act-head h3 { font-size:16px; margin:8px 0 0; overflow-wrap:anywhere; } #act-head h3 { font-size:16px; } #tk-dock h4 { font-size:13px; margin:18px 0 6px; } #tk-dock table { border:0; font-size:13px; } #tk-dock th { text-transform:none; letter-spacing:0; background:none; } #tk-dock :is(th, td).num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #act-head { margin-bottom:12px; } .tk-link { border:0; background:none; padding:0; color:var(--accent); text-align:left; }
+  .tk-name { display:flex; align-items:flex-start; gap:10px; margin-top:8px; } .tk-name h3 { flex:1; min-width:0; margin:0 !important; }
+  .tk-full { margin-top:4px; font-size:13px; } .tk-full > summary { cursor:pointer; color:var(--muted); font-size:12px; } .tk-full > :last-child { margin-top:6px; max-height:40vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .tk-note > span.db-acts { flex:none; } .db-acts button { white-space:nowrap; } .db-acts { margin:0; gap:4px; flex-wrap:nowrap; align-self:flex-start; } .db-h { margin:14px 0 2px; }
+  .tk-note { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .tk-note > :nth-child(2) { flex:1; overflow-wrap:anywhere; } .tk-note.closed { opacity:.6; }
+  @media (max-width:1100px) { .tk-wrap, .tk-wrap .act-wrap { grid-template-columns:minmax(0,1fr); } .tk-side, .tk-wrap .act-right { position:static; max-height:none; } #tk-list { max-height:360px; } }
 </style>
 </head>
 <body>
@@ -567,8 +640,9 @@
   <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
   <div class="grp">Work</div>
   <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
-  <a href="#activity" data-tab="activity" title="Activity"><span class="ic">▶</span><span class="lbl">Activity</span></a>
-  <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs, PRs, debts and issues"><span class="ic">☰</span><span class="lbl">Tasks</span></a>
+  <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues"><span class="ic">☰</span><span class="lbl">Tasks</span></a>
+  <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide"><span class="ic">▤</span><span class="lbl">Cards</span></a>
+  <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
@@ -576,12 +650,10 @@
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
   <div class="grp">Setup</div>
-  <a href="#accounts" data-tab="accounts" title="Accounts"><span class="ic">⚿</span><span class="lbl">Accounts</span></a>
-  <a href="#repos" data-tab="repos" title="Repos and gates"><span class="ic">⎇</span><span class="lbl">Repos and gates</span></a>
-  <a href="#sources" data-tab="sources" title="Sources"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
+  <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job"><span class="ic">◔</span><span class="lbl">Models</span></a>
+  <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
   <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint"><span class="ic">✎</span><span class="lbl">Memory</span></a>
-  <a href="#usage" data-tab="usage" title="Usage: subscription limits, which model does which job, and how well"><span class="ic">◔</span><span class="lbl">Usage</span></a>
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
@@ -649,8 +721,37 @@
     </div>
   </section>
 
-  <section class="tab hidden" id="tab-repos">
-    <div class="phead"><h2>Repos and gates</h2><span class="hint">The code mush works on, and the checks that prove it works</span></div>
+  <section class="tab hidden" id="tab-style">
+    <div class="phead"><h2>Reply style</h2><span class="hint">How the agents write their replies</span></div>
+<div id="sec-style">
+      <div class="bar">
+        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
+        <button class="primary" id="s-save">Save style</button>
+      </div>
+      <div class="cards2" id="s-cards"></div>
+      <details class="pv" data-key="s-saved">
+        <summary>[style] as saved</summary>
+        <pre id="s-saved"></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="tab hidden" id="tab-models">
+    <div class="phead"><h2>Models</h2><span class="hint">Your accounts, how much of each is used, and which model does each job</span></div>
+    <div class="md-h"><h3>Accounts</h3><span class="hint" id="pv-when"></span><span class="md-sp"></span>
+      <button type="button" class="small" id="mp-add">+ Add model</button><button type="button" class="small" id="pv-refresh">Refresh</button></div>
+    <div class="md-accts" id="md-accts"></div>
+    <div class="md-legend hint" id="md-legend"></div>
+    <div class="panel md-keys"><b>API keys</b><span id="md-keys"></span><span class="md-sp"></span><button type="button" class="small" id="pv-add">+ Add API key</button></div>
+    <div class="md-h"><h3>Who does which job</h3><span class="hint" id="md-jobs-hint"></span><span class="md-sp"></span>
+      <span class="hint">Save the order for</span><button type="button" class="small on" data-us-scope="workspace">this hub</button><button type="button" class="small" data-us-scope="person">every hub</button></div>
+    <div class="panel md-board"><div class="md-scroll"><div class="md-jobs" id="md-jobs"></div></div><div class="md-det" id="md-det"></div></div>
+    <div class="md-h"><h3>Model switches</h3><span class="hint">When mush gave a step to another model, and why</span></div>
+    <div class="panel" id="md-switch"></div>
+  </section>
+
+  <section class="tab hidden" id="tab-sources">
+    <div class="phead"><h2>Sources</h2><span class="hint">The repos mush works on, the gates that check them, and the apps tasks come from</span></div>
     <div id="sec-github">
     <details class="sec" id="sec-repos" data-key="sec-repos" open>
       <summary>Repos</summary>
@@ -729,59 +830,16 @@
   
     </details>
     </div>
-      </section>
-
-  <section class="tab hidden" id="tab-style">
-    <div class="phead"><h2>Reply style</h2><span class="hint">How the agents write their replies</span></div>
-<div id="sec-style">
-      <div class="bar">
-        <span class="hint">Two slots. Each is "plain", "none", a file path or an https URL.</span>
-        <button class="primary" id="s-save">Save style</button>
-      </div>
-      <div class="cards2" id="s-cards"></div>
-      <details class="pv" data-key="s-saved">
-        <summary>[style] as saved</summary>
-        <pre id="s-saved"></pre>
-      </details>
-    </div>
-  </section>
-
-  <section class="tab hidden" id="tab-accounts">
-    <div class="phead"><h2>Accounts</h2><span class="hint">How mush signs in to the model providers</span></div>
-<div id="sec-providers">
-      <details class="sec" id="sec-subs" open><summary>Subscriptions</summary>
-        <div class="hint" style="margin-bottom:6px">A CLI that runs with your subscription login. "Log in" opens PowerShell with the login command; finish there, then click "Refresh".</div>
-        <table>
-          <thead><tr><th>Provider</th><th>Status</th><th>Login command</th><th></th></tr></thead>
-          <tbody id="pv-subs"></tbody>
-        </table>
-        <div class="row"><button type="button" class="small" id="pv-refresh">Refresh</button><span class="hint" id="pv-when"></span></div>
-      </details>
-      <details class="sec" id="sec-apis" open><summary>APIs</summary>
-        <div class="hint" style="margin-bottom:6px">mush.toml holds only the name of a key variable (<code>key_env</code>). "Set key" opens PowerShell with <code>mush key set &lt;VAR&gt;</code>: paste the key there (it shows as <code>****</code>) and press Enter. The key goes to the password store of Windows, never to this page or a file. A variable set in the environment wins. "Check" sends one free request (list models) to the provider.</div>
-        <table>
-          <thead><tr><th>Name</th><th>Provider</th><th>Key variable</th><th>Key</th><th>Check</th><th></th></tr></thead>
-          <tbody id="pv-apis"></tbody>
-        </table>
-        <div class="row"><button type="button" class="primary" id="pv-add">+ Add API key</button></div>
-      </details>
-      <details class="sec" id="sec-pool" data-key="sec-pool" open><summary>Model pool</summary>
-        <div class="hint" style="margin-bottom:6px">The models of <code>[models]</code>, under their login. mush picks a model for each step from this pool. Turn a model off to keep it out of the pool. The record counts the calls of the last days.</div>
-        <div id="pool"></div>
-        <div class="row"><button type="button" class="primary" id="mp-add">+ Add model</button></div>
-      </details>
-    </div>
-  </section>
-
-  <section class="tab hidden" id="tab-sources">
-    <div class="phead"><h2>Sources</h2><span class="hint">Where tasks come from</span></div>
-<details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
+    <details class="sec" id="sec-trello" data-key="sec-trello"><summary>Trello</summary>
+      <div class="panel" id="keys-trello" style="margin:8px 0"></div>
       <div id="sources-trello"></div><button type="button" id="source-add-trello">+ Board</button>
     </details>
     <details class="sec" id="sec-slack" data-key="sec-slack"><summary>Slack</summary>
+      <div class="panel" id="keys-slack" style="margin:8px 0"></div>
       <div id="sources-slack"></div>
     </details>
     <details class="sec" id="sec-notion" data-key="sec-notion"><summary>Notion</summary>
+      <div class="panel" id="keys-notion" style="margin:8px 0"></div>
       <div id="sources-notion"></div><button type="button" id="source-add-notion">+ Parent page</button>
     </details>
       </section>
@@ -846,14 +904,20 @@
 
   <section class="tab hidden" id="tab-home">
     <div class="phead"><h2>Home</h2><span class="hint">What needs you, the open work, and whether mush makes the work better: fewer questions to you, fewer failed checks.</span></div>
-    <div id="db-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:10px;align-items:start">
+    <div id="db-grid" style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start">
       <div class="panel" id="db-needs"></div>
       <div class="panel" id="db-tasks"></div>
-      <div class="panel" id="db-items"></div>
       <div class="panel" id="db-health"></div>
       <div class="panel" id="db-cal"></div>
       <div class="panel" id="db-parts"></div>
     </div>
+  </section>
+
+  <section class="tab hidden" id="tab-inbox">
+    <div class="phead"><h2>Inbox</h2><span class="hint">What is new in Slack, Trello and Notion. mush keeps a summary and a link, never the full text, and creates nothing before you click.</span></div>
+    <div class="seg" style="margin-bottom:10px" id="ib-tabs" role="group" aria-label="App"></div>
+    <div class="panel" style="margin-bottom:10px" id="ib-head"></div>
+    <div id="ib-list"></div>
   </section>
 
   <section class="tab hidden" id="tab-calibration">
@@ -864,15 +928,45 @@
     <div class="panel" id="cal-findings"></div>
   </section>
 
+  <section class="tab hidden" id="tab-cards">
+    <div class="phead"><h2>Cards</h2><span class="hint">Your Trello cards follow your work: started, pull request open, merged. mush writes a card or a comment only after you confirm the text.</span></div>
+    <div class="panel" style="margin-bottom:10px" id="cd-head"></div>
+    <div id="cd-list"></div>
+  </section>
+
   <section class="tab hidden" id="tab-tasks">
-    <div class="phead"><h2>Tasks</h2><span class="hint">Each piece of work you give gets an id (T042). Its runs, PRs, debts (T042-D1) and issues (T042-I1) link to it.</span></div>
-    <div class="panel" style="margin-bottom:10px" id="tk-head"></div>
-    <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px;align-items:start">
-      <div class="panel">
-        <div class="row" style="margin:0 0 6px;flex-wrap:wrap;gap:6px" id="tk-filters"></div>
-        <div id="tk-list" style="max-height:70vh;overflow:auto"></div>
+    <div class="phead"><h2>Tasks</h2><span class="hint">The work you give to mush, and each run that worked on it</span></div>
+    <div class="tk-wrap" id="tk-wrap">
+      <div class="act-panel tk-side">
+        <div class="row tk-headrow" style="margin:0"><span class="row tk-open" style="margin:0;flex:1;flex-wrap:wrap" id="tk-head"></span><button type="button" class="small" id="act-runs-toggle" title="Hide the list">«</button></div>
+        <input type="search" class="tk-open" id="tk-q" placeholder="Filter" aria-label="Filter the list">
+        <div class="tk-open" id="tk-list"></div>
       </div>
-      <div id="tk-dock" style="position:sticky;top:10px"><div class="panel dock-empty hint">Select a task to see it here.</div></div>
+      <div class="act-panel" id="tk-dock"><span class="hint">Loading…</span></div>
+      <div class="hidden" id="tk-run">
+        <div class="act-mock hidden" id="act-old">This run is older than the step log: it shows the mush steps only, not each agent step.</div>
+        <div class="act-panel" id="act-head"></div>
+        <div id="act-recap"></div>
+        <div class="act-wrap">
+          <div class="act-panel">
+            <div class="row" style="margin:0 0 6px"><h3 style="margin:0">Steps</h3><span class="hint" id="act-sum"></span></div>
+            <div id="act-task"></div>
+            <div id="act-feed"></div>
+          </div>
+          <div class="act-right">
+            <details class="act-panel act-map" id="act-map-box" open>
+              <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
+              <div id="act-map"></div>
+              <div class="hint" id="act-skips"></div>
+              <details class="act-usage" id="act-goals-box" open><summary>Test goals <span class="hint" id="act-goals-sum"></span></summary><div id="act-goals"></div></details>
+              <details class="act-usage" id="act-trig-box"><summary>Events and triggers <span class="hint" id="act-trig-sum"></span></summary><div id="act-trig"></div></details>
+              <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
+              <details class="act-usage" id="act-known-box"><summary>What each step knew</summary><div id="act-known"></div></details>
+            </details>
+            <div class="act-panel act-detail" id="act-detail"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -888,16 +982,6 @@
       <div id="mem-dock" style="position:sticky;top:10px"></div>
     </div>
     <div class="panel" style="margin-top:10px" id="mem-dict"></div>
-  </section>
-
-  <section class="tab hidden" id="tab-usage">
-    <div class="phead"><h2>Usage</h2><span class="hint">How much of each subscription is used, and which model mush gives each job. mush leaves you the reserve of every window.</span></div>
-    <div id="us-subs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px"></div>
-    <div class="panel" style="margin-bottom:10px" id="us-ideas"></div>
-    <div class="bar"><span class="hint">The order of the models for each job, best first. Move a model to change it.</span>
-      <span class="row" style="margin:0"><span class="hint">Save the order for</span><button type="button" class="small on" data-us-scope="workspace">this hub</button><button type="button" class="small" data-us-scope="person">every hub</button></span></div>
-    <div id="us-rank" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(680px,1fr));gap:10px;margin-bottom:10px"></div>
-    <div class="panel" id="us-switch"></div>
   </section>
 
   <section class="tab hidden" id="tab-storage">
@@ -922,35 +1006,6 @@
     <div class="panel hidden" id="st-map"></div>
   </section>
 
-  <section class="tab hidden" id="tab-activity">
-    <div class="phead"><h2>Activity</h2><span class="hint">The runs of this workspace</span></div>
-    <div class="act-mock hidden" id="act-old">This run is older than the Activity feed: it shows the mush steps only, not each agent step.</div>
-    <div class="act-wrap" id="act-wrap">
-      <div class="act-panel act-runs-panel">
-        <div class="act-runs-head"><h3>Runs</h3><button type="button" class="small" id="act-runs-toggle" title="Hide the runs">«</button></div>
-        <div id="act-runs"></div>
-      </div>
-      <div class="act-panel">
-        <div class="row" style="margin:0 0 6px; justify-content:space-between">
-          <h3 id="act-title" style="margin:0"></h3>
-          <span class="hint" id="act-sum"></span>
-        </div>
-        <div id="act-task"></div>
-        <div id="act-feed"></div>
-      </div>
-      <div class="act-right">
-        <details class="act-panel act-map" id="act-map-box" open>
-          <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
-          <div id="act-map"></div>
-          <div class="hint" id="act-skips"></div>
-          <details class="act-usage" id="act-goals-box" open><summary>Test goals <span class="hint" id="act-goals-sum"></span></summary><div id="act-goals"></div></details>
-          <details class="act-usage" id="act-trig-box"><summary>Events and triggers <span class="hint" id="act-trig-sum"></span></summary><div id="act-trig"></div></details>
-          <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
-        </details>
-        <div class="act-panel act-detail" id="act-detail"></div>
-      </div>
-    </div>
-  </section>
 
 
   <section class="tab hidden" id="tab-flow">
@@ -1051,7 +1106,7 @@
         <div id="mp-key-wrap" class="hidden">
           <label for="mp-key">Key variable</label>
           <input type="text" id="mp-key" placeholder="ANTHROPIC_API_KEY">
-          <div class="hint">The name of the variable that holds the key (<code>key_env</code>). Set the key under APIs.</div>
+          <div class="hint">The name of the variable that holds the key (<code>key_env</code>). Set the key under API keys.</div>
         </div>
         <label for="mp-model">Model name</label>
         <input type="text" id="mp-model" placeholder="claude-sonnet-5-5">
@@ -2137,7 +2192,8 @@ function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
   if (typeof ACT !== "undefined" && ACT.run) renderMap();   // an older run's map needs the flows of the state
-  renderPool(); renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderRisk(); renderHooks(); renderFlow(); renderSources();
+  drawModels(); if (CUR_TAB === "models") loadUsage();
+  renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderRisk(); renderHooks(); renderFlow(); renderSources();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -2145,8 +2201,8 @@ function render() {
   const active = S.active_runs || [];
   let notice = $("#active-runs");
   if (!notice) { notice = el("div", {id: "active-runs", class: "banner warn"}); $("#banner").after(notice); }
-  notice.textContent = active.length ? active.length + " runs are active. They keep their settings. Your save applies to the next run." : "";
-  notice.classList.toggle("hidden", !active.length);
+  notice.textContent = active.length ? active.length + " runs did not end yet. If one continues, it keeps the settings it started with. Your save applies to new runs." : "";
+  notice.classList.toggle("hidden", !active.length || NO_SETTINGS.has(CUR_TAB));
   for (const id of ["#a-add", "#s-save", "#f-new", "#p-new", "#k-new", "#h-add"]) $(id).disabled = !!S.problem;
 }
 
@@ -2205,42 +2261,6 @@ async function remove(sec, name, word) {
 // =====================================================================================================
 // Tab 1: Models
 // =====================================================================================================
-// The model pool of the Accounts tab: each model of [models] under its login, an on/off switch (`off = true`) and its
-// record (calls and failed calls, summed over the job classes of /api/usage). No fallback or escalation editing here.
-let POOL_REC = null;
-async function loadPoolRecord() {
-  const res = await api("GET", "/api/usage");
-  if (!res.ok) return;
-  POOL_REC = {};
-  for (const c of res.classes || []) for (const r of c.rows || []) {
-    const t = POOL_REC[r.name] ||= {calls: 0, failed: 0};
-    t.calls += r.calls || 0; t.failed += r.failed || 0;
-  }
-  renderPool();
-}
-function poolLogin(spec) { return spec.cli ? "Subscription: " + spec.cli : spec.api ? "API: " + spec.api + (spec.key_env ? " (" + spec.key_env + ")" : "") : "No login"; }
-function renderPool() {
-  const box = $("#pool");
-  if (!box) return;
-  const by = {};
-  for (const m of S.models || []) (by[poolLogin(m.spec)] ||= []).push(m);
-  if (!Object.keys(by).length) { box.replaceChildren(el("div", {class: "hint", text: "No models in [models]."})); return; }
-  box.replaceChildren(...Object.entries(by).map(([login, ms]) => el("div", {style: "margin:0 0 10px"},
-    el("h3", {style: "margin:6px 0 4px; font-size:14px", text: login}),
-    el("table", {}, el("thead", {}, el("tr", {}, ...["On", "Model", "Name in the provider", "Record", ""].map((t) => el("th", {text: t})))),
-      el("tbody", {}, ...ms.map((m) => {
-        const off = !!m.spec.off, rec = POOL_REC && POOL_REC[m.name];
-        const sw = el("input", {type: "checkbox", class: "switch", title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off."});
-        sw.checked = !off; sw.disabled = !!S.problem;
-        sw.addEventListener("change", () => toggleModel(m, !sw.checked));
-        return el("tr", {class: off ? "pool-off" : "", "data-name": m.name},
-          el("td", {class: "hk-sw"}, sw),
-          el("td", {class: "mono", text: m.name}),
-          el("td", {class: "mono", text: m.spec.model || ""}),
-          el("td", {class: "hint", text: off ? "off" : !POOL_REC ? "…" : rec ? rec.calls + " calls, " + rec.failed + " failed" : "no calls yet"}),
-          el("td", {class: "actions"}, el("button", {class: "danger", text: "Delete", disabled: !!S.problem || null, onclick: () => remove("models", m.name, "model")})));
-      }))))));
-}
 // "+ Add model": only the login, the model name and base_url. mush builds the fallbacks and escalations itself.
 const slug = (t) => t.toLowerCase().replace(/^claude-/, "").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 function mpCollect() {
@@ -2249,16 +2269,18 @@ function mpCollect() {
   if ($("#mp-base").value.trim()) spec.base_url = $("#mp-base").value.trim();
   return {name: $("#mp-name").value.trim(), spec, comment: ""};
 }
-function openAddModel() {
+function openAddModel(account) {   // account: a card of the Models tab, its login is picked already
   $("#mp-login").replaceChildren(...Object.entries(S.options.providers).flatMap(([kind, list]) =>
     list.map((p) => el("option", {value: kind + "/" + p, text: kind === "cli" ? "Subscription: " + p : "API: " + p}))));
   for (const id of ["#mp-key", "#mp-model", "#mp-name", "#mp-base"]) $(id).value = "";
   $("#mp-name").dataset.typed = "";
   $("#mp-general").textContent = "";
-  $("#mp-key-wrap").classList.add("hidden");
+  if (account) $("#mp-login").value = account.cli ? "cli/" + account.cli : "api/" + account.api;
+  if (account && account.row) $("#mp-key").value = account.row.env;
+  $("#mp-key-wrap").classList.toggle("hidden", !$("#mp-login").value.startsWith("api/"));
   $("#mpdlg").showModal();
 }
-$("#mp-add").addEventListener("click", openAddModel);
+$("#mp-add").addEventListener("click", () => openAddModel());
 $("#mp-login").addEventListener("change", () => $("#mp-key-wrap").classList.toggle("hidden", !$("#mp-login").value.startsWith("api/")));
 $("#mp-model").addEventListener("input", () => { if (!$("#mp-name").dataset.typed) $("#mp-name").value = slug($("#mp-model").value); });
 $("#mp-name").addEventListener("input", () => { $("#mp-name").dataset.typed = $("#mp-name").value ? "1" : ""; });
@@ -2290,43 +2312,14 @@ async function loadProviders() {
   if (!res.ok) { $("#pv-when").textContent = "Could not check: " + (res.errors || []).map(message).join(" "); return; }
   P = {subscriptions: res.subscriptions, apis: res.apis};
   $("#pv-when").textContent = "Checked at " + new Date().toLocaleTimeString();
-  renderProviders();
+  drawModels();
 }
 
-
-function providerChip(name, title) {
-  const icon = PROVIDER_ICON[name];
-  return el("span", {class: "tag", title, style: "margin:4px 6px 0 0; display:inline-flex; gap:4px; align-items:center"},
-    icon ? el("img", {src: "/icons/" + icon + ".png", alt: "", width: "14", height: "14"}) : "", name);
-}
 
 function apiCheckText(c) {
   if (!c) return "Not checked";
   const when = new Date(c.at).toLocaleString();
   return (c.ok ? "Works" : "Failed: " + c.message) + " (" + when + ")";
-}
-
-function renderProviders() {
-  if (!P) return;
-  $("#pv-subs").replaceChildren(...P.subscriptions.map((x) => el("tr", {},
-    el("td", {}, providerChip(x.cli, x.cli)),
-    el("td", {class: x.status === "logged_in" ? "st-ok" : x.status === "disconnected" ? "st-bad" : "muted", text: SUB_STATUS[x.status] || x.status}),
-    el("td", {class: "mono", text: x.login_command}),
-    el("td", {class: "actions"},
-      el("button", {type: "button", text: x.status === "logged_in" ? "Log in again" : "Log in", disabled: x.status === "not_installed",
-        onclick: () => providerLogin(x.cli, false)}), " ",
-      el("button", {type: "button", class: "danger", text: "Log out", disabled: x.status !== "logged_in",
-        onclick: () => providerLogin(x.cli, true)})))));
-  $("#pv-apis").replaceChildren(...P.apis.map((x) => el("tr", {},
-    el("td", {class: x.added ? "" : "muted", text: x.name}),
-    el("td", {}, providerChip(x.api, x.api)),
-    el("td", {class: "mono", text: x.env}),
-    el("td", {class: x.set ? "st-ok" : "st-bad", text: x.source === "env" ? "Set (environment)" : x.source === "store" ? "Stored" : "Not set"}),
-    el("td", {class: !x.check ? "muted" : x.check.ok ? "st-ok" : "st-bad", text: apiCheckText(x.check)}),
-    el("td", {class: "actions"},
-      el("button", {type: "button", text: "Edit", onclick: () => openKeyDialog(x)}), " ",
-      el("button", {type: "button", text: "Check", disabled: !x.set, onclick: (ev) => providerCheck(x, ev.target)}), " ",
-      el("button", {type: "button", class: "danger", text: "Remove", disabled: !x.set && !x.added, onclick: () => providerRemoveKey(x)})))));
 }
 
 async function providerLogin(cli, logout) {
@@ -2340,7 +2333,7 @@ async function providerRemoveKey(row) {
   if (!confirm("Remove the key " + row.env + "? The stored key is deleted from the password store and cannot be restored; you need the key again to set it.")) return;
   const res = await api("POST", "/api/providers/remove-api", {env: row.env});
   if (!res.ok) { banner("bad", "Not removed:", (res.errors || []).map(message)); return; }
-  P.apis = res.apis; renderProviders();
+  P.apis = res.apis; drawModels();
   banner(res.note ? "warn" : "ok", "Removed " + row.env + "." + (res.note ? " " + res.note + "." : ""));
 }
 
@@ -2386,7 +2379,7 @@ async function saveKeyDialog(keepOpen = false) {
     }
     return false;
   }
-  P.apis = res.apis; renderProviders();
+  P.apis = res.apis; drawModels();
   keyEdit = body.env;
   if (keepOpen) return true;
   $("#kdlg").close();
@@ -2407,7 +2400,7 @@ async function providerCheck(row, button) {
     const res = await api("POST", "/api/providers/check", {api: row.api, env: row.env});
     if (!res.ok) { banner("bad", "Not checked:", (res.errors || []).map(message)); return; }
     P.apis = res.apis;
-    renderProviders();
+    drawModels();
     banner(res.check.ok ? "ok" : "bad", row.api + " (" + row.env + "): " + apiCheckText(res.check));
   } finally { button.disabled = false; button.textContent = "Check"; }
 }
@@ -2663,7 +2656,7 @@ const atarget = () => (aedit.mode === "add" ? "/api/agents" : "/api/agents/" + e
 
 function drawPorts() {   // the container at a glance: what plugs into this agent
   const sp = acollect().spec, list = (v) => (v && v.length ? v : null);
-  const items = [["Model", sp.model ? [].concat(sp.model).join(", ") : "workspace default"],
+  const items = [["Model", sp.model ? [].concat(sp.model).join(", ") : S.default_model || "workspace default"],
     ["Skills", (list(sp.skills) || ["none"]).join(", ")], ["Tools", sp.tools === "write" ? "read + write" : "read"],
     ["Style", sp.style === "user" ? "to person" : "to agents"]];
   $("#a-ports").replaceChildren(...items.map(([k, v]) => el("div", {class: "port"}, el("b", {text: k}), el("span", {text: v}))));
@@ -4773,11 +4766,25 @@ function hookRow(h, routine) {
       el("button", {text: "View", onclick: () => openHook("edit", h.name, true)}), " ",
       el("button", {class: "danger", text: "Delete", onclick: () => remove("hooks", h.name, "hook")})));
 }
+// The built-in inbox routines: their command runs the steps (mush/inbox.py).
+const IB_APPS = {slack: ["Slack", "your Slack channels"], trello: ["Trello", "your Trello boards"], notion: ["Notion", "your Notion pages"]};
+const inboxApp = (flow) => { const kind = String(flow || "").replace(/-inbox$/, ""); return kind !== flow && Object.hasOwn(IB_APPS, kind) ? kind : null; };
+function inboxRow(kind) {
+  const flow = kind + "-inbox", ready = (S.sources || []).some((s) => s.kind === kind && s.location);
+  return el("tr", {}, el("td", {class: "hk-sw"}), el("td", {class: "mono"}, flow, el("div", {class: "hint", text: "built-in"})),
+    el("td", {class: "hk-when", text: "Runs when: you start it"}),
+    el("td", {}, el("span", {class: "hk-kind flow", text: "flow"}), el("a", {href: "#flow", class: "mono", text: flow, onclick: (ev) => { ev.preventDefault(); showFlowSteps(flow); }}),
+      el("div", {class: "hint"}, `Reads ${IB_APPS[kind][1]} and puts what is new in the `, el("a", {href: "#inbox", text: "Inbox", onclick: () => ibShow(kind)}), ". Never changes anything there.")),
+    el("td", {class: "actions"}, ready ? el("button", {class: "small", text: "▶ Run now", onclick: () => runInbox(kind)}) : el("a", {href: "#" + kind, text: "Set the source first"})));
+}
 function hookGroup(cls, icon, title, hint, head, rows, empty) {
-  return el("div", {class: "hk-group " + cls},
-    el("h3", {}, el("span", {class: "ic", text: icon}), title, el("span", {class: "hint", text: hint})),
+  const key = "hk-open-" + title.toLowerCase(), box = el("details", {class: "hk-group " + cls},   // open until the person closes it
+    el("summary", {}, el("h3", {}, el("span", {class: "ic", text: icon}), title, el("span", {class: "n", text: String(rows.length)}), el("span", {class: "hint", text: hint}))),
     el("table", {}, el("thead", {}, el("tr", {}, ...head.map((t) => el("th", {text: t})))),
       el("tbody", {}, ...(rows.length ? rows : [el("tr", {}, el("td", {colspan: String(head.length), class: "muted", text: empty}))]))));
+  box.open = localStorage.getItem(key) !== "0";
+  box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
+  return box;
 }
 const isSystemFlow = (name) => (S.system_flows || []).includes(name);
 // "Runs when:" of a flow: the events of the hooks that run it, the old trigger of its Start node, or "you start it".
@@ -4786,6 +4793,7 @@ function runsWhen(name) {
   if (hs.length) return hs.map((h) => whenText(h.spec).replace(/^When /, "")).join("; or ");
   const f = S.flows.find((x) => x.name === name), start = ((F && F.name === name ? F.nodes : f && f.spec.nodes) || []).find((n) => "start" in n);
   if (start && start.on && start.on !== "manual" && !Array.isArray(start.on)) return triggerText(start);
+  if (inboxApp(name)) return "you start it: mush run " + name;
   if (isSystemFlow(name)) return "mush starts it itself";
   return "you start it: mush " + name + (name === "review" ? " <pr>" : " \"<task>\"");
 }
@@ -4819,7 +4827,7 @@ function renderHooks() {
   $("#h-saved").textContent = S.saved.hooks || "";
   const routines = mine.filter((h) => isRoutine(h.spec)), plain = mine.filter((h) => !isRoutine(h.spec));
   const work = (S.flows || []).filter((f) => !isSystemFlow(f.name) && flowKind(f.name) === "command");
-  $("#h-count").textContent = work.length + " flow(s) you start, " + (builtin.length + plain.length) + " check(s), " + routines.length + " routine(s)";
+  $("#h-count").textContent = work.length + " flow(s) you start, " + (builtin.length + plain.length) + " check(s), " + (routines.length + 1) + " routine(s)";
   const brows = builtin.map((b) => {
     const h = hooks.find((x) => x.name === b.name), off = !!(h && h.spec.off);
     const sw = el("input", {type: "checkbox", class: "switch", title: b.always_on ? "Always on" : off ? "Off: turn it on" : "On: turn it off"});
@@ -4838,7 +4846,7 @@ function renderHooks() {
     hookGroup("hk-work", "▶", "Work", "you start them", ["Flow", "Runs when", "Steps", ""], work.map(workRow), "No flow yet. New flow adds one."),
     checks,
     hookGroup("hk-routine", "⏰", "Routines", "only you or a timer start them", ["On", "Routine", "Runs when", "Does", ""],
-      routines.map((h) => hookRow(h, true)), "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."));
+      [...Object.keys(IB_APPS).map(inboxRow), ...routines.map((h) => hookRow(h, true))], "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."));
   if (typeof paintWhen === "function" && $("#f-when")) paintWhen();
 }
 async function hookSaved(res, what) {
@@ -5000,7 +5008,7 @@ let F = null;                 // {name, isNew, nodes, edges}: the flow on the ca
 let fdirty = false, fsel = null, fdrag = null, ftmp = null, fok = false, fseq = 0, ftimer = null;
 let ferrs = [];
 const snap = (v) => Math.max(0, Math.round(v / GRID) * GRID);
-const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "ask" in n ? "ask" : "approve" in n ? "approve" : "check" in n ? "check" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
+const nkind = (n) => ("start" in n ? "start" : "if" in n ? "if" : "route" in n ? "route" : "ask" in n ? "ask" : "approve" in n ? "approve" : "check" in n ? "check" : "end" in n ? "end" : "connect" in n ? "conn" : "agent");
 const nodeById = (id) => F.nodes.find((n) => n.id === id);
 // Ports. A box (agent, connection) with several arrows on one side spreads their ends along that side, in the order
 // of the other nodes from top to bottom. A circle or a diamond keeps one port and the curves fan out from it.
@@ -5019,7 +5027,7 @@ const JW = 110, JH = 44, JGAP = 24, STACK = 8;
 const hasJudge = (n) => Array.isArray(modelOf(n)) && (n.merge || "judge") === "judge" && !("start" in n || "if" in n || "ask" in n || "end" in n || "connect" in n);
 const judgeBox = (n) => ({x: n.x + (NW - JW) / 2, y: n.y + NH + STACK + JGAP, w: JW, h: JH});
 const extraH = (n) => hasJudge(n) ? STACK + JGAP + JH - STACK : 0;   // how far the judge box reaches below the node's own box
-const SQ = ["end", "check", "approve", "ask", "if"];
+const SQ = ["end", "check", "approve", "ask", "if", "route"];
 const outPt = (n, e) => {
   if (hasJudge(n)) { const j = judgeBox(n); return {x: j.x + j.w, y: j.y + j.h / 2 + spread(n, e, "out")}; }
   return {x: n.x + (nkind(n) === "start" ? 2 * SR : NW - (SQ.includes(nkind(n)) ? (NW - 52) / 2 : 0)), y: n.y + NH / 2 + spread(n, e, "out")};
@@ -5035,6 +5043,7 @@ const agentSpec = (name) => (S.default_agents || {})[name] || (S.agents.find((a)
 // The jobs a step can pick: those of the skills of the step (its type, its agent, its own), grouped by skill.
 const stepJobs = (n) => [...nodeSkills(n).keys()].map((ref) => [ref, skillJobs(ref)]).filter(([, js]) => js.length);
 const modelOf = (n) => n.model === undefined ? (agentSpec(n.agent) || {}).model : n.model;
+const shownModel = (n) => modelOf(n) || S.default_model || "default";   // what the card says: a step with no model of its own takes the default
 const isCouncil = (n) => Array.isArray(modelOf(n));
 // The tools of an agent: "write" (pencil), "read" (eye) or "" (text only: no icon).
 const toolsOf = (name) => { const t = (agentSpec(name) || {}).tools; return t === "write" || t === "read" ? t : ""; };
@@ -5059,7 +5068,12 @@ const PROV_LOOK = {   // key: kind/provider -> [fill, stroke, ink, letter]
   "api/anthropic": ["#fff", "#d9774a", "#d9774a", "A"], "api/openai": ["#fff", "#2e9e4f", "#2e9e4f", "O"],
 };
 const PROV_PNG = {"cli/claude": "claude", "api/anthropic": "claude", "cli/cursor": "cursor", "cli/codex": "openai", "api/openai": "openai"};
+const AUTO_TIP = "auto: mush picks the model for each call, by the order on the Models tab, the used share of each limit and its reset time";
 function provIcon(name, x, y, s = 20) {
+  if (name === "auto" || name === "default") {   // mush picks the model
+    const tip = sv("title", {}), g = sv("g", {class: "mi", transform: `translate(${x},${y})`}, tip), t = sv("text", {x: s / 2, y: s * 0.8, "text-anchor": "middle", style: `font:bold ${Math.round(s * 0.85)}px system-ui,sans-serif;fill:#4f6bed`});
+    tip.textContent = AUTO_TIP; t.textContent = "A"; g.append(t); return g;
+  }
   const t = providerOf(name), look = (t && PROV_LOOK[t.kind + "/" + t.provider]) || ["#f2f4f7", "#98a2b3", "#667085", "?"];
   const tip = sv("title", {}); tip.textContent = name + (t ? " (" + provName(t.kind, t.provider) + ")" : " (not found)");
   const png = t && PROV_PNG[t.kind + "/" + t.provider];
@@ -5207,8 +5221,8 @@ function paintMode() {
 function renderPalette() {
   const pal = $("#f-palette");
   pal.replaceChildren();
-  const LOOK = {agent: ["ag", "✦"], if: ["if", "?"], ask: ["ak", "?"], approve: ["ap", "✔"], check: ["gt", "✓"], end: ["en", "■"], conn: ["cn", "⇄"]};
-  const HINT = {if: "Takes one of two ways", ask: "Asks a person a question", approve: "A person says yes or no", check: "Runs the checks", end: "Ends the run"};
+  const LOOK = {agent: ["ag", "✦"], if: ["if", "?"], route: ["rt", "⑂"], ask: ["ak", "?"], approve: ["ap", "✔"], check: ["gt", "✓"], end: ["en", "■"], conn: ["cn", "⇄"]};
+  const HINT = {if: "Takes one of two ways", route: "Takes every path that fits", ask: "Asks a person a question", approve: "A person says yes or no", check: "Runs the checks", end: "Ends the run"};
   const item = (label, payload) => {
     const [cls, glyph] = LOOK[payload.kind] || ["en", "•"];
     const spec = payload.kind === "agent" ? agentSpec(payload.name) || {} : {};
@@ -5230,7 +5244,7 @@ function renderPalette() {
   // One blank Step: the node sets its model, skills, role and task itself. A preset only fills in the defaults.
   const blank = item("Step", {kind: "agent", name: "agent"});
   blank.querySelector("small").textContent = "Blank: set it up on the step";
-  group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
+  group("Steps", [blank, item("Approve", {kind: "approve"}), item("Gate", {kind: "check"}), item("If", {kind: "if"}), item("Route", {kind: "route"}), item("Ask", {kind: "ask"}), item("End", {kind: "end"})]);
   // No presets: an Agent node holds its own settings. Reuse is Duplicate node (the node panel) or copy and paste.
   group("Connections", Object.entries(conns()).filter(([id]) => id !== "docker")
     .map(([id, c]) => item(c.label, {kind: "conn", service: id})));
@@ -5246,6 +5260,14 @@ function uniqueId(base) {
 function defaultIf() {
   const [key, c] = Object.entries(conds())[0] || ["group", {values: ["C"]}];
   return key + (c.number ? " > 0" : " == " + (c.values[0] || ""));
+}
+// A new Route node asks about the first repo of a hub, else about the docs.
+const routeRepos = () => ((S.repos || {}).items || []).map((r) => r.name);
+function newPath(used) {
+  const repo = routeRepos().find((r) => !used.some((p) => p.if === "repo " + r));
+  let name = repo || "docs", n = 2;
+  while (used.some((p) => p.name.toLowerCase() === name.toLowerCase())) name = (repo || "docs") + "-" + n++;
+  return {name, if: repo ? "repo " + repo : "only *.md, docs/*"};
 }
 function newConn(service, x, y) {
   const c = conns()[service] || {read: [], write: []};
@@ -5298,7 +5320,7 @@ canvas.addEventListener("dragover", (e) => e.preventDefault());
 function boxOf(n, x = n.x, y = n.y) {
   const k = nkind(n);
   if (k === "start") return {x0: x, y0: y + NH / 2 - SR, x1: x + 2 * SR, y1: y + NH / 2 + SR};
-  if (["end", "check", "approve", "ask", "if"].includes(k))
+  if (SQ.includes(k))
     return {x0: x + NW / 2 - SR, y0: y + NH / 2 - SR, x1: x + NW / 2 + SR, y1: y + NH / 2 + (k === "ask" ? 30 : SR)};
   const stack = k === "agent" && isCouncil(n) ? STACK : 0;   // the two copies behind a council box
   return {x0: x, y0: y, x1: x + NW + stack, y1: y + NH + stack + extraH(n) + (hasSubs(n) ? SUBH - stack : 0)};   // with the judge box under it, if any
@@ -5357,6 +5379,7 @@ function placeNode(p, cx, cy) {
     : p.kind === "approve" ? {id: uniqueId("approve"), approve: true, x, y}
     : p.kind === "check" ? {id: uniqueId("gate"), check: true, x, y}
     : p.kind === "if" ? {id: uniqueId("if"), if: defaultIf(), x, y}
+    : p.kind === "route" ? {id: uniqueId("route"), route: [newPath([])], x, y}
     : p.kind === "ask" ? {id: uniqueId("ask"), ask: "Continue?", answer: "radio", options: ["yes", "no"], x, y} : {id: uniqueId("end"), end: true, x, y};
   const spot = freeSpot(node, x, y);
   if (!spot) { flowMessage("No free place on the canvas for a new step."); return null; }
@@ -5391,8 +5414,13 @@ function insertMenu(ev, e) {
 function trim(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
 function edgePath(a, b, e) {
   const p = outPt(a, e), q = inPt(b, e);
-  const dx = Math.max(40, Math.abs(q.x - p.x) / 2);
-  return `M${p.x},${p.y} C${p.x + dx},${p.y} ${q.x - dx},${q.y} ${q.x},${q.y}`;
+  const dx = Math.max(40, Math.abs(q.x - p.x) / 2), off = bend(e);
+  return `M${p.x},${p.y} C${p.x + dx},${p.y + off} ${q.x - dx},${q.y + off} ${q.x},${q.y}`;
+}
+// Two paths of a Route can lead to the same step: their arrows bend apart, so both labels stay readable.
+function bend(e) {
+  const same = e ? F.edges.filter((x) => x.from === e.from && x.to === e.to) : [];
+  return same.length < 2 ? 0 : (same.indexOf(e) - (same.length - 1) / 2) * 44;
 }
 
 // The yes/no of an edge from an If node flips on a click. With two arrows out, the other one takes the old value.
@@ -5424,8 +5452,9 @@ function judgeNode(n) {
   let tx = j.x + 28;
   if (tk) { g.append(toolIcon(tk, tx, j.y + 7)); tx += 14; }
   const t = sv("text", {x: tx, y: j.y + 17, class: "jname"}); t.textContent = nm; g.append(t);
-  if (n.judge_model) g.append(provIcon(n.judge_model, j.x + 28, j.y + 23, 16));
-  else { const m = sv("text", {x: j.x + 28, y: j.y + 36, class: "sub"}); m.textContent = "(no model)"; g.append(m); }
+  const jm = n.judge_model || S.default_model || "default";
+  g.append(provIcon(jm, j.x + 28, j.y + 23, 16));
+  if (jm === "auto" || jm === "default") { const m = sv("text", {x: j.x + 48, y: j.y + 35, class: "sub"}); m.textContent = jm; g.append(m); }
   g.addEventListener("pointerdown", (ev) => {
     if (ev.target.dataset && ev.target.dataset.handle) return;   // the out handle works as on any node
     ev.stopPropagation(); ev.preventDefault();
@@ -5454,9 +5483,9 @@ function nodeSkills(n) {
 function subPop(ev, n, kind) {
   document.querySelector(".subpop")?.remove();
   const SRC = {type: "from type", preset: "from old agent " + n.agent, node: "this step"};
-  const models = isCouncil(n) ? modelOf(n) : [modelOf(n) || agentSpec(n.agent)?.model].flat().filter(Boolean);
+  const models = isCouncil(n) ? modelOf(n) : [shownModel(n)].flat();
   const body = kind === "model"
-    ? (models.length ? "<ul>" + models.map((m) => "<li><b>" + esc(m) + "</b> " + esc(short((S.models.find((x) => x.name === m) || {}).spec || "")) + "</li>").join("") + "</ul>" : "<div class='hint'>Workspace default</div>")
+    ? (models[0] === "auto" ? "<div><b>auto</b></div><div class='hint'>" + esc(AUTO_TIP.slice(6)) + ".</div>" : models.length ? "<ul>" + models.map((m) => "<li><b>" + esc(m) + "</b> " + esc(short((S.models.find((x) => x.name === m) || {}).spec || "")) + "</li>").join("") + "</ul>" : "<div class='hint'>Workspace default</div>")
     : kind === "skills"
       ? "<ul>" + ([...nodeSkills(n)].map(([s, src]) => "<li>" + esc(s) + "<span class='src " + src + "'>" + esc(SRC[src]) + "</span></li>").join("") || "<li>none</li>") + "</ul>"
       : kind === "memory" ? "<ul>" + (Array.isArray(n.memory) ? n.memory : ["rules", "lessons"]).map((m) => "<li>" + esc(MEM_NAME[m] || m) + "</li>").join("") + "</ul>"
@@ -5476,7 +5505,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt
 function subNodes(n) {
   const g = sv("g", {class: "subs"});
   const ports = [];
-  if (!isCouncil(n)) ports.push(["model", modelOf(n) ? [modelOf(n)] : [], "Model"]);
+  if (!isCouncil(n)) ports.push(["model", [shownModel(n)], "Model"]);
   ports.push(["skills", [...nodeSkills(n).keys()], "Skills"], ["memory", Array.isArray(n.memory) ? n.memory : ["rules", "lessons"], "Memory"],
     ["hooks", Array.isArray(n.after) ? n.after : [], "Hooks"]);
   const step = ports.length >= 4 ? 36 : ports.length === 3 ? 46 : 56;
@@ -5530,7 +5559,7 @@ function drawFlow() {
     const a = nodeById(e.from), b = nodeById(e.to);
     if (!a || !b) return;
     const d = edgePath(a, b, e), on = fsel && fsel.type === "edge" && fsel.index === i;
-    const path = sv("path", {d, class: "edge" + (on ? " sel" : ""), "marker-end": "url(#arrow)"});
+    const path = sv("path", {d, class: "edge" + (on ? " sel" : "") + (tried(e) ? " taken" : ""), "marker-end": "url(#arrow)"});
     const g = sv("g", {class: "edgeg" + (on ? " sel" : "")}, path, sv("path", {d, class: "hit"}));
     g.addEventListener("pointerdown", (ev) => edgeDown(ev, e, i));
     canvas.append(g);
@@ -5544,13 +5573,13 @@ function drawFlow() {
       }
     }
     if (e.when) {
-      const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10;
+      const p = outPt(a, e), q = inPt(b, e), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - 10 + bend(e) * .75;
       const t = sv("text", {x: mx, y: my + 4, "text-anchor": "middle"});
-      const isAsk = nkind(a) === "ask";   // an option of an Ask node: the text is fixed (rename it in the settings)
+      const isRoute = nkind(a) === "route", isAsk = isRoute || nkind(a) === "ask";   // an option of an Ask node or a path of a Route: the text is fixed (rename it in the settings)
       t.textContent = isAsk ? trim(e.when, 14) : e.when;
-      const tip = sv("title", {}); tip.textContent = isAsk ? "option: " + e.when : "click to flip yes / no";
+      const tip = sv("title", {}); tip.textContent = isRoute ? "path: " + e.when : isAsk ? "option: " + e.when : "click to flip yes / no";
       const w = isAsk ? Math.max(28, t.textContent.length * 6.4 + 12) : 28;
-      const tog = sv("g", {class: "etoggle" + (isAsk ? " fixed" : "")}, tip, sv("rect", {x: mx - w / 2, y: my - 7, width: w, height: 15, rx: 7}), t);
+      const tog = sv("g", {class: "etoggle" + (isAsk ? " fixed" : "") + (tried(e) ? " taken" : "")}, tip, sv("rect", {x: mx - w / 2, y: my - 7, width: w, height: 15, rx: 7}), t);
       tog.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); if (!isAsk) flipWhen(e); });
       canvas.append(tog);
     }
@@ -5587,7 +5616,7 @@ function drawFlow() {
       const nmt = sv("text", {x: n.x + 40, y: n.y + 22, class: "nname"}); nmt.textContent = trim(n.id, 13); g.append(nmt);   // the id is the name
       if (n.agent && n.agent !== "agent") { const ua = sv("text", {x: n.x + 4, y: n.y - 5, class: "sub"}); ua.textContent = trim("uses agent: " + n.agent, 26); g.append(ua); }
       if (isCouncil(n) || !hasSubs(n)) {   // a council shows its members as provider icons; the Activity map shows the model
-        const ms = isCouncil(n) ? modelOf(n) : [modelOf(n)].filter(Boolean);
+        const ms = isCouncil(n) ? modelOf(n) : [shownModel(n)];
         if (!ms.length) { const t = sv("text", {x: n.x + 40, y: n.y + 42, class: "sub"}); t.textContent = "(no model)"; g.append(t); }
         else {
           const IS = 16, ST = IS + 3, slots = 5, more = ms.length > slots ? ms.length - (slots - 1) : 0;
@@ -5640,9 +5669,16 @@ function drawFlow() {
       g.append(sv("g", {transform: `translate(${cx},${cy})`}, tip,
         sv("path", {class: "shield", d: "M0,-13 L11,-9 L11,1 Q11,10 0,14 Q-11,10 -11,1 L-11,-9 Z"}),
         sv("path", {class: "shield-check", d: "M-5,0 L-1,4 L6,-4"})));
-      line("Gate", SR + 14, "sub");
+      line(n.repos ? trim("Gate: " + n.repos.join(", "), 24) : "Gate", SR + 14, "sub");
     }
     else if (k === "if") { line("if", 10, "question"); line(trim(n.if, 20), SR + 14, "sub"); }
+    else if (k === "route") {
+      const tip = sv("title", {});
+      tip.textContent = "Route\n" + (n.route || []).map((x) => x.name + ": " + x.if).join("\n") + "\nelse: nothing matched";
+      g.append(sv("g", {transform: `translate(${cx},${cy})`}, tip,
+        sv("path", {class: "ricon", d: "M-14,0 L12,0 M-4,0 C2,0 2,-11 12,-11 M-4,0 C2,0 2,11 12,11 M9,-14 L13,-11 L9,-8 M9,-3 L13,0 L9,3 M9,8 L13,11 L9,14"})));
+      line(n.pick === "first" ? "Route: first" : "Route", SR + 14, "sub");
+    }
     else if (k === "ask") { line("?", 10, "question"); line("Ask", SR + 14, "sub"); }
     else if (k === "start") {
       const kind = F ? flowKind(F.name) : "command", hs = F ? hooksOfFlow(F.name) : [];
@@ -5651,7 +5687,7 @@ function drawFlow() {
         : hs.map((h) => h.name + ": " + whenText(h.spec)).join("\n") || "on " + (n.on || []).join(", ");
       g.append(tip);
       line(kind === "command" ? "Start" : kind === "routine" ? "Routine" : "Hook", 4, "", n.x + SR);
-      const sub = kind === "command" ? (n.on && n.on !== "manual" && !Array.isArray(n.on) ? triggerText(n) : "mush " + (F ? F.name : ""))
+      const sub = kind === "command" ? (n.on && n.on !== "manual" && !Array.isArray(n.on) ? triggerText(n) : "mush " + (F && inboxApp(F.name) ? "run " : "") + (F ? F.name : ""))
         : hs.length ? (hs[0].spec.on || []).map((e) => e.replace("routine.", "")).join(", ") + (hs.length > 1 ? " +" + (hs.length - 1) : "") : "on " + (n.on || []).join(", ");
       line(trim(sub, 24), SR + 14, "sub", n.x + SR);
     }
@@ -5724,7 +5760,17 @@ function nodeDown(ev, n) {
   drawFlow();
 }
 
+const pathNames = (n) => [...(n.route || []).map((x) => x.name), "else"];
 function addEdge(from, to) {
+  const a = nodeById(from);
+  if (nkind(a) === "route") {   // each path has one arrow; two paths can lead to the same step
+    const free = pathNames(a).find((w) => !F.edges.some((e) => e.from === from && e.when === w));
+    if (!free) { flowMessage("Each path of this Route has its arrow already. Add a path in the settings of the step first."); return; }
+    F.edges.push({from, to, when: free});
+    fsel = {type: "edge", index: F.edges.length - 1};
+    flowChanged(true);
+    return;
+  }
   if (F.edges.some((e) => e.from === from && e.to === to)) { flowMessage("There is an arrow between these two steps already."); return; }
   const e = {from, to}, n = nodeById(from);
   if (nkind(n) === "if") {
@@ -5782,7 +5828,7 @@ function edgeDown(ev, e, i) {
     ftmp = null;
     if (!moved) { drawFlow(); return; }
     const p = pt(m), to = F.nodes.find((n) => n.id !== e.from && nkind(n) !== "start" && containsNode(n, p));
-    if (to && F.edges.some((x) => x.from === e.from && x.to === to.id)) flowMessage("Arrow removed: there is one to " + to.id + " already.");
+    if (to && nkind(nodeById(e.from)) !== "route" && F.edges.some((x) => x.from === e.from && x.to === to.id)) flowMessage("Arrow removed: there is one to " + to.id + " already.");
     else if (to) { F.edges.push({...e, to: to.id}); flowMessage("Arrow moved to " + to.id + "."); }
     else flowMessage("Arrow removed.");
     flowChanged(true); drawFlow();
@@ -5811,11 +5857,12 @@ document.addEventListener("keydown", (e) => {
 
 // --- the settings window of a node -----------------------------------------------------------------------
 let NS = null;   // {id: the node id, collect: () => the new values, or null when a field is wrong}
-const KIND_NAME = {start: "Start", agent: "Step", approve: "Approve", check: "Check gate", if: "If", ask: "Ask", conn: "Connection", end: "End"};
+const KIND_NAME = {start: "Start", agent: "Step", approve: "Approve", check: "Check gate", if: "If", route: "Route", ask: "Ask", conn: "Connection", end: "End"};
 const ASK_NAME = {radio: "Pick one", check: "Check list", text: "Free answer"};
 const ASK_MAX = 40, ASK_MIN = {radio: 2, check: 1};   // the longest option; the fewest options per answer type
 const FLOW_HINT = {
   if: "Draw exactly one yes arrow and exactly one no arrow.",
+  route: "Code decides; no model is called. Each path has exactly one arrow, and so has else. Paths that run at the same time join at the next common step.",
   ask: "The flow stops here and asks you. Pick one: each option is a branch. Check list and Free answer: one way out; the answer is passed to the next step.",
 };
 
@@ -6019,10 +6066,15 @@ function fieldGrid(children) {
 }
 let NTAB = "task";   // the open tab of an agent node's panel
 
+// "Try it" of a Route node: the paths that these changed files would take. The server decides, with the code of a run.
+let RTRY = null, RFILES = "";
+const tried = (e) => canvas.id === "f-canvas" && !!RTRY && RTRY.id === e.from && RTRY.paths.includes(e.when);
+
 function openSettings(id, openTab) {
   if (!F) return;
   const n = nodeById(id);
   if (!n) return;
+  if (RTRY) { RTRY = null; drawFlow(); }
   const k = nkind(n), body = $("#n-body");
   body.replaceChildren();
   $("#n-title").textContent = KIND_NAME[k] + " · " + n.id;
@@ -6041,7 +6093,7 @@ function openSettings(id, openTab) {
       members: Array.isArray(n.model) ? n.model.map((m, i) => ({model: m, job: (n.jobs || [])[i] || ""})) : [{model: n.model || "", job: (n.jobs || [])[0] || ""}]};
     const modelSel = (value, onchange) => {
       const s = el("select");
-      s.append(el("option", {value: "", text: "Workspace default"}), el("option", {value: "auto", text: "auto: mush picks (Usage tab)"}), el("option", {value: "winner", text: "winner"}));
+      s.append(el("option", {value: "", text: "Workspace default" + (S.default_model ? " (" + S.default_model + ")" : "")}), el("option", {value: "auto", text: "auto: mush picks (Models tab)"}), el("option", {value: "winner", text: "winner"}));
       for (const m of S.models) s.append(el("option", {value: m.name, text: m.name + " (" + short(m.spec) + ")"}));
       if (value && !S.models.some((m) => m.name === value)) s.append(el("option", {value, text: value + " (not found)"}));
       s.value = value || "";
@@ -6250,7 +6302,7 @@ function openSettings(id, openTab) {
       memory: fieldGrid([el("label", {text: "Memory"}), memBox]),
       more: fieldGrid([el("label", {text: "Run these hooks after this step"}), hookBox,
         el("div", {class: "hint", text: "They run after this agent's step and before the gate. A fail fails the step."}),
-        el("a", {href: "#flow", class: "hint", text: "See the Checks group of the Flows tab", onclick: () => setTimeout(() => $("#h-groups").scrollIntoView({block: "start"}), 0)}),
+        el("a", {href: "#flow", class: "hint", text: "See the Checks group of the Flows tab", onclick: () => setTimeout(() => { const g = $("#h-groups .hk-builtin"); g.open = true; g.scrollIntoView({block: "start"}); }, 0)}),
         el("label", {class: "inline"}, loop, "Repeat until it passes, up to"), rounds, " rounds", ...interviewParts,
         ...(n.gate ? [el("div", {class: "hint", text: "This older flow runs a gate inside this step. Its retry behavior is preserved."})] : [])]),
     };
@@ -6277,10 +6329,25 @@ function openSettings(id, openTab) {
       expect.value = n.expect || "passed";
       const sync = () => { expect.disabled = evidence.checked; };
       evidence.addEventListener("change", sync); sync();
+      const all = [...new Set([...routeRepos(), ...(n.repos || [])])], boxes = [];
+      if (all.length) {
+        const auto = el("input", {type: "radio", name: "n-grepos"}), own = el("input", {type: "radio", name: "n-grepos"});
+        (n.repos ? own : auto).checked = true;
+        const list = el("div", {style: "margin-left:22px"}, ...all.map((name) => {
+          const c = el("input", {type: "checkbox"}); c.checked = (n.repos || []).includes(name); boxes.push([name, c]);
+          return el("label", {class: "inline"}, c, name);
+        }));
+        const show = () => list.classList.toggle("hidden", !own.checked);
+        auto.addEventListener("change", show); own.addEventListener("change", show); show();
+        boxes.own = own;
+        body.append(el("div", {class: "fgroup wide"}, el("label", {text: "Repos to check"}),
+          el("label", {class: "inline"}, auto, "The repos that changed"), el("label", {class: "inline"}, own, "Only these repos"), list));
+      }
       body.append(el("label", {text: "Expected gate result"}), expect,
         el("div", {class: "hint", text: "The flow stops if the result differs. An error does not count as an expected failure."}),
         el("label", {class: "inline"}, evidence, "Keep gate output as evidence"));
-      fields.collect = () => ({check: true, evidence: evidence.checked || undefined,
+      const picked = () => boxes.own && boxes.own.checked ? boxes.filter(([, c]) => c.checked).map(([name]) => name) : undefined;
+      fields.collect = () => picked() && !picked().length ? "Repos to check: tick at least one repo." : ({check: true, repos: picked(), evidence: evidence.checked || undefined,
         expect: !evidence.checked && expect.value === "failed" ? "failed" : undefined});
     } else {
       body.append(el("div", {class: "hint", text: "Show the plan and wait for a person's approval."}));
@@ -6317,6 +6384,8 @@ function openSettings(id, openTab) {
     body.append(el("label", {text: "Test"}), test, el("div", {class: "two fgroup"}, el("div", {}, el("label", {text: "Op"}), op), el("div", {}, el("label", {text: "Value"}), val)),
       preview);
     fields.collect = () => (/^-?\d+$/.test(cur.v) || !(conds()[cur.t] || {}).number) && cur.v !== "" ? {if: `${cur.t} ${cur.o} ${cur.v}`} : "Value: a whole number.";
+  } else if (k === "route") {
+    fields.collect = routePanel(n, body);
   } else if (k === "ask") {
     const cur = {answer: ASK_NAME[n.answer] ? n.answer : "radio", rows: (n.options || []).map((o) => ({text: o, was: o})),
       def: n.default === undefined ? null : n.default};   // radio: an option text; check: a list of option texts; text: text
@@ -6610,7 +6679,101 @@ function showNodeErrors(own) {
   $("#n-errs").replaceChildren(...mine.map((m) => el("div", {text: m})));
 }
 
-function clearSettings() { NS = null; $("#n-form").classList.add("hidden"); $("#npanel").classList.add("hidden"); }
+// The settings of a Route node: the paths, what to do when several fit, and "Try it". Returns the collect function.
+function routePanel(n, body) {
+  const rows = (n.route || []).map((x) => {
+    const [t, ...rest] = String(x.if || "").trim().split(/\s+/);
+    const own = !!(S.route_tests || {})[t];
+    return {name: x.name, was: x.name, t, op: own ? "" : rest[0] || "", v: own ? rest.join(" ") : rest.slice(1).join(" ")};
+  });
+  const box = el("div", {}), tryBox = el("div", {class: "rtry"}), cards = new Map();
+  const names = {repos: routeRepos(), areas: S.area_names || []};
+  const text = (r) => (S.route_tests[r.t] ? `${r.t} ${r.v}` : `${r.t} ${r.op} ${r.v}`).trim();
+  const pick = (v, label) => { const c = el("input", {type: "radio", name: "n-pick", value: v}); c.checked = (n.pick || "all") === v; c.addEventListener("change", run); return [c, el("label", {class: "inline"}, c, label)]; };
+  const [all, allL] = pick("all", "Run every path that matches, then join"), [first, firstL] = pick("first", "Run only the first one, from the top");
+  const spec = () => ({route: rows.map((r) => ({name: r.name.trim(), if: text(r)})), pick: first.checked ? "first" : undefined});
+  const elseCard = el("div", {class: "rpath"}, el("b", {text: "else"}), el("span", {class: "hint", text: " Nothing matched. This path is always there."}));
+  const files = el("textarea", {rows: "4", style: "min-height:70px", placeholder: (names.repos.length ? names.repos[0] + "/" : "") + "src/app.py", "aria-label": "Changed files, one per line"});
+  files.value = RFILES;
+  let timer = null, turn = 0;
+  function run() { clearTimeout(timer); timer = setTimeout(check, 250); }
+  async function check() {
+    RFILES = files.value;
+    const mine = ++turn, clear = !files.value.trim();
+    const res = clear ? {ok: true, paths: []} : await api("GET", "/api/route-try?node=" + encodeURIComponent(JSON.stringify(spec())) + "&files=" + encodeURIComponent(files.value));
+    if (mine !== turn || !body.contains(box)) return;
+    const paths = res.ok ? res.paths : [];
+    tryBox.classList.toggle("ok", !!paths.length);
+    tryBox.textContent = clear ? "Write changed files above to see which paths run." : !res.ok ? res.problem || "This did not work."
+      : (paths.length > 1 ? "These paths run: " : "This path runs: ") + paths.join(", ") + "." + ((res.unknown || []).length ? " Not known from file names alone: " + res.unknown.join(", ") + "." : "");
+    for (const [r, c] of cards) c.classList.toggle("taken", paths.includes(r.name.trim()));
+    elseCard.classList.toggle("taken", paths.includes("else"));
+    // the canvas has the saved names: a path renamed here keeps its old arrow until Apply
+    RTRY = clear || !res.ok ? null : {id: n.id, paths: paths.map((x) => { const r = rows.find((y) => y.name.trim() === x); return r && r.was || x; })};
+    drawFlow();
+  }
+  const draw = () => {
+    cards.clear();
+    box.replaceChildren(...rows.map((r, i) => {
+      const name = el("input", {type: "text", "aria-label": "Name of the path", maxlength: String(ASK_MAX)}); name.value = r.name;
+      name.addEventListener("input", () => { r.name = name.value; run(); });
+      const up = el("button", {class: "small", type: "button", title: "Move up", text: "↑"}); up.disabled = !i;
+      up.addEventListener("click", () => { rows.splice(i - 1, 0, rows.splice(i, 1)[0]); draw(); run(); });
+      const rm = el("button", {class: "small", type: "button", title: "Remove this path", text: "×"});
+      rm.addEventListener("click", () => { rows.splice(i, 1); draw(); run(); });
+      const test = el("select", {"aria-label": "Condition"},
+        el("optgroup", {label: "What changed"}, ...Object.entries(S.route_tests).filter(([key, x]) => !x.of || names[x.of].length || key === r.t).map(([key, x]) => el("option", {value: key, text: x.label}))),
+        el("optgroup", {label: "Tests of If"}, ...Object.entries(conds()).map(([key, x]) => el("option", {value: key, text: x.label}))));
+      test.value = r.t;
+      test.addEventListener("change", () => { r.t = test.value; r.op = ""; r.v = ""; draw(); run(); });
+      const own = S.route_tests[r.t], c = conds()[r.t], row = el("div", {class: "row2"}, test);
+      const select = (options, key, label) => {
+        const list = r[key] && !options.includes(r[key]) && key === "v" ? [...options, r[key]] : options;
+        if (!list.includes(r[key])) r[key] = list[0] || "";
+        const s = el("select", {"aria-label": label}, ...list.map((o) => el("option", {value: o, text: o}))); s.value = r[key];
+        s.addEventListener("change", () => { r[key] = s.value; run(); });
+        return s;
+      };
+      const input = (type, hint) => { const x = el("input", {type, placeholder: hint, "aria-label": "Value"}); x.value = r.v; x.addEventListener("input", () => { r.v = x.value; run(); }); return x; };
+      if (own && own.of) row.append(select(names[own.of], "v", "Value"));
+      else if (own) row.append(input("text", "*.md, docs/*"));
+      else if (c) { row.append(select(c.number ? [">", "<", "=="] : ["==", "!="], "op", "Op")); if (c.number && !r.v) r.v = "0"; row.append(c.number ? input("number", "0") : select(c.values, "v", "Value")); }
+      const card = el("div", {class: "rpath"}, el("div", {class: "row2", style: "margin-top:0"}, name, up, rm), row);
+      cards.set(r, card);
+      return card;
+    }));
+  };
+  draw();
+  files.addEventListener("input", run);
+  const add = el("button", {class: "small", type: "button", style: "margin-top:7px", text: "+ Add a path"});
+  add.addEventListener("click", () => { const x = newPath(rows.map((r) => ({name: r.name, if: text(r)}))), [t, ...v] = x.if.split(" "); rows.push({name: x.name, was: null, t, op: "", v: v.join(" ")}); draw(); run(); });
+  body.append(el("div", {class: "fgroup wide"}, el("label", {text: "When more than one path matches"}), allL, firstL,
+    el("label", {text: "Paths"}), box, add, elseCard,
+    el("label", {text: "Try it: changed files, one per line"}), files, tryBox));
+  check();
+  return () => {
+    const seen = new Set();
+    if (!rows.length) return "Paths: add at least one path.";
+    for (const r of rows) {
+      const name = r.name.trim(), low = name.toLowerCase();
+      if (!name) return "Paths: give every path a name.";
+      if (low === "else") return 'Paths: "else" is the path for no match. Use another name.';
+      if (seen.has(low)) return `Paths: the name "${name}" is used twice.`;
+      if (!String(r.v).trim()) return `Path "${name}": fill in the condition.`;
+      seen.add(low);
+    }
+    const out = {pick: undefined, ...spec()};
+    // the arrows follow the paths, as with the options of an Ask node
+    const mine = F.edges.filter((e) => e.from === n.id), kept = new Set(["else", ...rows.map((r) => r.was)]), gone = mine.filter((e) => !kept.has(e.when));
+    const rename = new Map(rows.filter((r) => r.was !== null && r.was !== r.name.trim()).map((r) => [r.was, r.name.trim()]));
+    Object.defineProperty(out, "__fix", {enumerable: false, value: {
+      confirm: gone.length ? `Remove ${gone.length} arrow(s) (${gone.map((e) => "to " + e.to + ", path '" + e.when + "'").join("; ")}) with the removed path(s)?` : "",
+      run: () => { for (const e of gone) F.edges.splice(F.edges.indexOf(e), 1); for (const e of mine) if (rename.has(e.when)) e.when = rename.get(e.when); }}});
+    return out;
+  };
+}
+
+function clearSettings() { NS = null; if (RTRY) { RTRY = null; if (F) drawFlow(); } $("#n-form").classList.add("hidden"); $("#npanel").classList.add("hidden"); }
 
 $("#n-cancel").addEventListener("click", () => { if (NS) openSettings(NS.id); });
 $("#n-apply").addEventListener("click", () => {
@@ -6738,18 +6901,18 @@ $("#f-save").addEventListener("click", async () => {
   }
 });
 
-function channelEditor(initial) {
+function channelEditor(initial, hint = "#channel", what = "channel") {
   const rows = el("div", {}), root = el("div", {});
   const add = (value = "") => {
-    const input = el("input", {type: "text", placeholder: "#channel"});
+    const input = el("input", {type: "text", placeholder: hint});
     input.value = value;
-    const remove = el("button", {type: "button", class: "small", text: "×", "aria-label": "Remove channel"});
+    const remove = el("button", {type: "button", class: "small", text: "×", "aria-label": "Remove " + what});
     const row = el("div", {class: "optrow", style: "margin:4px 0"}, input, remove);
     remove.addEventListener("click", () => row.remove());
     rows.append(row);
   };
   for (const channel of initial) add(channel);
-  root.append(rows, el("button", {type: "button", class: "small", text: "+ Add channel", onclick: () => add()}));
+  root.append(rows, el("button", {type: "button", class: "small", text: "+ Add " + what, onclick: () => add()}));
   return {root, values: () => [...rows.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean)};
 }
 
@@ -6758,24 +6921,23 @@ function sourceCard(kind, item) {
   name.value = kind !== "slack" ? (item?.label || "") : (item?.name || "");
   if (kind === "slack" && !item) name.value = "slack";
   name.disabled = !!item && kind === "slack";
-  const via = el("select", {}, ...S.models.filter((m) => m.spec.cli === "claude")
-    .map((m) => el("option", {value: m.name, text: m.name})));
-  if (item && ![...via.options].some((o) => o.value === item.via)) via.append(el("option", {value: item.via, text: item.via}));
-  via.value = item?.via || via.value;
   const channels = kind === "slack" ? channelEditor((item?.location || "").split("\n").filter(Boolean)) : null;
   const location = kind === "slack" ? channels.root :
     el("input", {type: "text", placeholder: kind === "trello" ? "Board URL" : "Parent page URL"});
   if (!channels) location.value = item?.location || "";
+  const me = el("input", {type: "text", placeholder: "Your name as Slack shows it", "aria-label": "Your Slack name"}), teams = channelEditor(item?.teams || [], "@team: what it works on (optional)", "team");
+  me.value = item?.me || "";
   const err = el("div", {class: "err"});
   const save = el("button", {type: "button", class: "primary", text: "Save"});
   const remove = el("button", {type: "button", class: "danger", text: "Remove"});
+  const labels = kind === "trello" ? channelEditor(item?.labels || [], "Label, for example AI", "label") : null;
   const card = el("div", {class: "panel", style: "margin:8px 0"});
   save.addEventListener("click", async () => {
     save.disabled = true;
     const label = name.value.trim();
     const id = kind !== "slack" ? (item?.name || label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")) : label;
-    const result = await api("POST", "/api/sources", {base: S.base, name: id, label, create: !item, kind, via: via.value,
-      location: channels ? channels.values().join("\n") : location.value.trim()});
+    const result = await api("POST", "/api/sources", {base: S.base, name: id, label, create: !item, kind, via: item?.via || "auto",
+      location: channels ? channels.values().join("\n") : location.value.trim(), ...(channels ? {me: me.value.trim(), teams: teams.values()} : {}), ...(labels ? {labels: labels.values()} : {})});
     save.disabled = false;
     if (!result.ok) { err.textContent = (result.errors || []).map(message).join(" "); return; }
     S = result.state; render();
@@ -6791,7 +6953,10 @@ function sourceCard(kind, item) {
   card.append(
     ...(kind === "slack" ? [] : [el("label", {text: kind === "trello" ? "Board name" : "Page name"}), name]),
     el("label", {text: kind === "trello" ? "Board URL" : kind === "notion" ? "Parent page URL" : "Channels"}),
-    location, err,
+    location,
+    ...(labels ? [el("label", {text: "Only cards with one of these labels"}), labels.root, el("div", {class: "hint", text: "mush also keeps the cards where you are a member, and comments that mention you. No label: every card of the board. mush puts these labels on the cards it makes."})] : []),
+    ...(channels ? [el("label", {text: "Your Slack name"}), me, el("div", {class: "hint", text: "The model uses it to see what is for you."}),
+      el("label", {text: "Your teams"}), teams.root, el("div", {class: "hint", text: "mush tells the model your name and your teams, so it can judge which topics matter to you, also in Trello and Notion. A few words about the work of a team help, for example \"@ai-team: search, ranking\"."})] : []), err,
     el("div", {class: "row"}, save, remove));
   return card;
 }
@@ -6819,7 +6984,7 @@ for (const d of document.querySelectorAll("details.pv[data-key]")) {  // open or
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {hooks: "flow", models: "accounts", pool: "accounts", gates: "repos", mushers: "team", providers: "accounts", subs: "accounts", apis: "accounts", trello: "sources", slack: "sources", notion: "sources"};
+const TAB_OF = {activity: "tasks", hooks: "flow", accounts: "models", usage: "models", pool: "models", repos: "sources", gates: "sources", mushers: "team", providers: "models", subs: "models", apis: "models", trello: "sources", slack: "sources", notion: "sources"};
 let CUR_TAB = "";
 // =====================================================================================================
 // Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
@@ -6948,60 +7113,213 @@ $("#st-clean").addEventListener("click", async () => {
 // =====================================================================================================
 // Tab: Memory (/api/memory): every fact, lesson and dictionary word, how often prompts used them, and the lint.
 // =====================================================================================================
-// Usage: /api/usage (the windows of each subscription, the ranking per job class with each model's numbers)
-const US = {data: null, scope: "workspace"};
-const US_CLASS = {plan: "Plan and investigate", write: "Write code", review: "Review", judge: "Judge", light: "Light jobs (triage, notes, digests)"};
+// Models tab: the accounts (login from /api/providers, limits from /api/usage, models from the state), then the order
+// of the models per job. A drag, or the up and down keys on a row, changes the order and saves it at once.
+const US = {data: null, scope: "workspace", sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
+const US_CLASS = {plan: ["Plan", "picked by the judge"], write: ["Write code", "passed the first gate"], review: ["Review", "did the job"],
+  judge: ["Judge", "did the job"], light: ["Light jobs", "triage, notes, digests"]};
+const ACCOUNT_NAME = {claude: "Claude", codex: "Codex", cursor: "Cursor", anthropic: "Anthropic", openai: "OpenAI"};
 const usPct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
 async function loadUsage() {
   const res = await api("GET", "/api/usage");
-  if (!res.ok) { $("#us-subs").textContent = "Could not read the usage."; return; }
-  US.data = res; drawUsage();
+  if (!res.ok) { $("#md-jobs-hint").textContent = "Could not read the usage."; return; }
+  if (US.waiting) return;   // a newer order is on its way to the file; its own reload follows
+  US.data = res; drawModels();
 }
-function usWindow(w, reserve) {
-  const bar = el("div", {style: "position:relative;height:14px;border-radius:4px;background:#eef1f5;border:1px solid var(--line);overflow:hidden"},
-    el("div", {style: `position:absolute;left:0;top:0;bottom:0;width:${w.used * 100}%;background:${w.used >= 1 - reserve ? "#d9534f" : w.used >= 0.6 ? "#f0ad4e" : "#5cb85c"}`}),
-    el("div", {title: "reserve: mush stops here", style: `position:absolute;top:0;bottom:0;left:${(1 - reserve) * 100}%;right:0;background:repeating-linear-gradient(45deg,transparent 0 4px,rgba(0,0,0,.08) 4px 8px)`}));
-  if (w.pace != null) bar.append(el("div", {title: "pace: the share of the window that is gone", style: `position:absolute;top:-1px;bottom:-1px;width:2px;left:calc(${w.pace * 100}% - 1px);background:#333`}));
-  return el("div", {style: "margin:6px 0"},
-    el("div", {style: "display:flex;justify-content:space-between;font-size:12px"}, el("b", {text: w.name}), el("span", {class: "hint", text: usPct(w.used) + " used · pace " + usPct(w.pace) + " · " + w.when})), bar);
+// The account of a model: a subscription CLI (with its named login), or an API with its key variable.
+const apiRow = (spec) => P && P.apis.find((r) => r.api === spec.api && (spec.key_env ? r.env === spec.key_env : !r.added && r.name === "default"));
+const healthKey = (spec) => spec.cli ? spec.cli + (spec.login ? " (" + spec.login + ")" : "") : spec.api + " api (" + (spec.key_env || spec.base_url || "default key") + ")";
+function modelAccounts() {
+  const found = new Map(), subs = US.data ? US.data.subscriptions : [];
+  const add = (id, more) => { if (!found.has(id)) found.set(id, {id, models: [], usage: null, ...more}); return found.get(id); };
+  for (const x of P ? P.subscriptions : []) add(x.cli, {cli: x.cli, title: ACCOUNT_NAME[x.cli] || x.cli, sub: x});
+  for (const x of subs) if (!x.key.includes(" api (")) { const cli = x.key.split(" ")[0]; add(x.key, {cli, title: (ACCOUNT_NAME[cli] || cli) + x.key.slice(cli.length)}).usage = x; }
+  for (const r of P ? P.apis : []) if (r.set || r.added) add("api/" + r.api + "/" + r.env, {api: r.api, title: (ACCOUNT_NAME[r.api] || r.api) + " API", row: r});
+  for (const m of S.models || []) {
+    const s = m.spec;
+    if (!s.cli && !s.api) continue;
+    const row = s.api && apiRow(s), cli = s.cli;
+    const a = cli ? add(healthKey(s), {cli, title: (ACCOUNT_NAME[cli] || cli) + (s.login ? " (" + s.login + ")" : "")})
+      : add("api/" + s.api + "/" + (row ? row.env : s.key_env || "default"), {api: s.api, title: (ACCOUNT_NAME[s.api] || s.api) + " API", row});
+    a.models.push(m);
+    if (s.api) a.usage ||= subs.find((x) => x.key === healthKey(s)) || null;
+  }
+  return [...found.values()];
 }
-function drawUsage() {
-  const d = US.data;
-  $("#us-subs").replaceChildren(...d.subscriptions.map((sub) => el("div", {class: "panel"},
-    el("div", {style: "display:flex;justify-content:space-between;gap:6px"}, el("b", {text: sub.key}),
-      el("span", {class: "hint", text: sub.reported ? "updated " + day(sub.updated) : "no report (this CLI does not send its limits)"})),
-    ...(sub.down ? [el("div", {class: "sbadge", style: "background:#fbe3e3;margin-top:4px", text: "DOWN until " + sub.down.until.replace("T", " ") + ": " + sub.down.why})] : []),
-    ...(sub.extra ? [el("div", {class: "sbadge", style: "background:#fbe3e3;margin-top:4px", text: "paid extra usage is on: mush does not use it"})] : []),
-    ...sub.windows.map((w) => usWindow(w, d.reserve)))));
-  $("#us-ideas").replaceChildren(el("b", {text: "Proposed changes "}),
-    el("span", {class: "hint", text: d.proposals.length ? "(mush never changes the order by itself)" : "none: no model does a job clearly better than a model ranked above it (" + d.days + " days)"}),
-    ...d.proposals.map((p) => el("div", {text: "• " + p})));
+const inReserve = (u) => !!u && u.windows.some((w) => w.used >= 1 - US.data.reserve);
+const loggedOut = (a) => !!a.sub && (a.sub.status === "disconnected" || a.sub.status === "not_installed");
+function mdMenu(label, ...items) {
+  return el("details", {class: "md-menu"}, el("summary", {"aria-label": label, title: label, text: "⋯"}), el("div", {class: "md-pop"}, ...items));
+}
+function mdWindow(w) {
+  const reserve = US.data.reserve, color = w.used >= 1 - reserve ? "#d9534f" : w.used >= 0.6 ? "#f0ad4e" : "#5cb85c";
+  const track = el("div", {class: "md-track", title: usPct(w.used) + " used" + (w.pace != null ? ", " + usPct(w.pace) + " of the time is gone" : "")},
+    el("i", {style: `left:0;width:${Math.min(1, w.used) * 100}%;background:${color}`}), el("i", {class: "md-res", style: `right:0;width:${reserve * 100}%`}));
+  if (w.pace != null) track.append(el("i", {style: `width:2px;left:calc(${w.pace * 100}% - 1px);background:#1d2433`}));
+  return el("div", {class: "md-win"}, el("div", {}, el("span", {}, el("b", {text: {"5h": "5 hours", "7d": "7 days"}[w.name] || w.name}), " " + usPct(w.used) + " used"), el("span", {class: "hint", text: w.when})), track);
+}
+function mdAccount(a) {
+  const u = a.usage, out = loggedOut(a), why = [], top = [], icon = PROVIDER_ICON[a.cli || a.api];
+  if (out) why.push(a.sub.status === "not_installed" ? "This CLI is not installed on this computer." : "mush cannot use this account. Log in to use it again.");
+  if (a.row && !a.row.set) why.push("No key is set. mush cannot use this account.");
+  if (u && u.down) why.push("Down" + (u.down.until ? " until " + String(u.down.until).replace("T", " ") : "") + ": " + u.down.why);
+  if (u && u.extra) why.push("Paid extra usage is on. mush does not use it.");
+  if (!out && inReserve(u)) why.push("The rest of this limit is your reserve. mush does not use it.");
+  if (a.sub) {
+    top.push(el("span", {class: a.sub.status === "logged_in" ? "st-ok" : out ? "st-bad" : "hint", text: SUB_STATUS[a.sub.status] || a.sub.status}), el("span", {class: "md-sp"}));
+    const on = a.sub.status === "logged_in";
+    top.push(el("button", {type: "button", class: on ? "small danger" : "small", text: on ? "Log out" : "Log in", disabled: a.sub.status === "not_installed", onclick: () => providerLogin(a.cli, on)}),
+      mdMenu("More for " + a.title, on ? el("button", {type: "button", text: "Log in again", onclick: () => providerLogin(a.cli, false)}) : "",
+        el("div", {class: "hint"}, "Login command", el("div", {class: "mono", text: a.sub.login_command}))));
+  } else if (a.row) {
+    const r = a.row;
+    top.push(el("span", {class: r.set ? "st-ok" : "st-bad", text: r.source === "env" ? "Key set (environment)" : r.source === "store" ? "Key stored" : "No key"}), el("span", {class: "md-sp"}),
+      r.set ? el("button", {type: "button", class: "small", text: "Check", title: "One free request (list models) to the provider", onclick: (ev) => providerCheck(r, ev.target)})
+        : el("button", {type: "button", class: "small", text: "Set key", onclick: () => openKeyDialog(r)}),
+      mdMenu("More for " + a.title, el("button", {type: "button", text: "Edit key", onclick: () => openKeyDialog(r)}),
+        el("button", {type: "button", class: "danger", text: "Remove key", disabled: !r.set && !r.added, onclick: () => providerRemoveKey(r)})));
+  } else top.push(el("span", {class: "hint", text: a.cli && !P ? "Checking…" : ""}));
+  const limits = a.row ? [el("div", {class: "hint"}, keyName(a.row), el("div", {class: a.row.check && !a.row.check.ok ? "st-bad" : "", text: apiCheckText(a.row.check)}))]
+    : out || !a.cli ? [] : u && u.windows.length ? u.windows.map(mdWindow) : [el("div", {class: "hint", style: "padding-top:8px", text: US.data ? "Limits unknown: this CLI has not reported them." : "Reading the limits…"})];
+  return el("div", {class: "md-acct" + (why.length ? " bad" : ""), "data-account": a.id},
+    el("div", {class: "md-top"}, icon ? el("img", {src: "/icons/" + icon + ".png", alt: "", width: "18", height: "18"}) : "", el("b", {text: a.title}), ...top),
+    el("div", {class: "md-lim"}, ...why.map((t) => el("div", {class: "md-why", text: t})), ...limits),
+    el("div", {class: "md-mods"}, ...a.models.map(mdModel),
+      el("button", {type: "button", class: "md-link", text: "+ Add model", disabled: !!S.problem, onclick: () => openAddModel(a)})));
+}
+const keyName = (r) => (r.name === "default" ? "" : r.name + " · ") + r.env;
+function mdModel(m) {
+  const off = !!m.spec.off, rows = US.data ? US.data.classes.flatMap((c) => c.rows.filter((r) => r.name === m.name)) : [];
+  const calls = rows.reduce((n, r) => n + r.calls, 0), failed = rows.reduce((n, r) => n + r.failed, 0);
+  const sw = el("input", {type: "checkbox", class: "switch", "aria-label": "Use " + m.name, title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off.", disabled: !!S.problem});
+  sw.checked = !off;
+  sw.addEventListener("change", () => toggleModel(m, !sw.checked));
+  return el("div", {class: "md-mod" + (off ? " off" : ""), "data-name": m.name}, sw,
+    el("div", {class: "n"}, el("b", {text: m.name}), " ", el("span", {class: "hint mono", text: m.spec.model || ""})),
+    el("span", {class: "hint", style: "white-space:nowrap", text: off ? "off" : !US.data ? "…" : calls ? calls + " calls, " + failed + " failed" : "no calls yet"}),
+    mdMenu("More for " + m.name, el("button", {type: "button", class: "danger", text: "Delete model", disabled: !!S.problem, onclick: () => remove("models", m.name, "model")})));
+}
+// Why mush passes over a model for a job now: [short text, full text], or null.
+function mdSkip(r, accounts) {
+  const b = r.blocked, a = accounts.find((x) => x.models.some((m) => m.name === r.name));
+  if (b && b.startsWith("cannot")) return ["cannot write files", b];
+  if (a && loggedOut(a)) return ["logged out", "logged out"];
+  if (a && a.row && !a.row.set) return ["no key", "no key is set"];
+  if (a && a.usage && a.usage.down) return [a.usage.down.class === "quota" ? "limit reached" : "down", a.usage.down.why];
+  if (!b) return null;
+  return [b.includes("(reserve") ? "in your reserve" : b.includes("ahead of its pace") ? "ahead of its pace" : b.includes("paid extra") ? "on paid extra usage" : b, b];
+}
+function mdJob(c, accounts) {
+  const [title, sub] = US_CLASS[c.class] || [c.class, ""], first = c.rows.find((r) => !mdSkip(r, accounts));
+  const own = c.workspace.length ? "own order of this hub" : c.person.length ? "your order for every hub" : "default order";
+  const idea = (US.data.ideas || []).filter((x) => x.class === c.class && c.rows.findIndex((r) => r.name === x.better) > c.rows.findIndex((r) => r.name === x.worse)).sort((x, y) => y.score - x.score)[0];
+  const rows = c.rows.map((r, i) => {
+    const skip = mdSkip(r, accounts);
+    return el("div", {class: "md-rk" + (r === first ? " first" : "") + (skip ? " skip" : ""), draggable: "true", tabindex: "0", role: "group", "data-md-key": c.class + "/" + r.name, "data-class": c.class, "data-model": r.name,
+      title: r.label + (skip ? "\nskipped: " + skip[1] : ""), "aria-label": `${r.name}, place ${i + 1} of ${c.rows.length}${skip ? ", skipped: " + skip[0] : ""}. Press the up or down arrow to move it.`},
+      el("span", {class: "hint", text: String(i + 1)}), el("div", {class: "n"}, el("b", {text: r.name}), el("div", {class: "hint", text: skip ? skip[0] : r.calls ? r.calls + " calls" : "no calls yet"})),
+      el("span", {class: "s", text: r.calls ? usPct(r.score) : ""}), el("span", {class: "grip", "aria-hidden": "true", text: "⠿"}));
+  });
+  const top = idea && c.rows[0].name === idea.worse;
+  return el("div", {class: "md-job" + (c.class === US.sel ? " sel" : "")},
+    el("button", {type: "button", class: "md-jh", "data-md-key": "job/" + c.class, "aria-pressed": String(c.class === US.sel), title: own, onclick: () => { US.sel = c.class; drawModels(); }}, el("b", {text: title}), el("span", {class: "hint", text: sub})),
+    ...rows, idea ? el("div", {class: "md-idea"}, el("b", {text: idea.better}), " does this better than ", el("b", {text: idea.worse}), `: ${usPct(idea.score)} against ${usPct(idea.worse_score)}.`, el("br"),
+      el("button", {type: "button", class: "small", text: top ? `Put ${idea.better} first` : `Put ${idea.better} above ${idea.worse}`, onclick: () => usMove(c, idea.better, idea.worse, false)})) : "");
+}
+function drawModels() {
+  if (!S || US.drag) return;   // no new rows under a drag; its end draws again
+  const accounts = modelAccounts(), d = US.data, focus = document.activeElement && document.activeElement.dataset.mdKey;
+  $("#md-accts").replaceChildren(...accounts.map(mdAccount));
+  const shown = new Set(accounts.map((a) => a.row));
+  $("#md-keys").replaceChildren(...(P ? P.apis.filter((r) => !shown.has(r)).map((r) => el("button", {type: "button", class: "md-link", title: r.env, text: (ACCOUNT_NAME[r.api] || r.api) + ": not set", onclick: () => openKeyDialog(r)})) : [el("span", {class: "hint", text: "Checking…"})]));
   document.querySelectorAll("[data-us-scope]").forEach((b) => b.classList.toggle("on", b.dataset.usScope === US.scope));
-  $("#us-rank").replaceChildren(...d.classes.map(usClass));
-  $("#us-switch").replaceChildren(el("b", {text: "Model switches in the last runs"}),
-    ...(d.switches.length ? d.switches.map((x) => el("div", {style: "font-size:12px;margin-top:3px"}, el("span", {class: "hint", text: day(x.started) + "  "}), x.line)) : [el("div", {class: "hint", text: "none"})]));
+  if (!d) return;
+  $("#md-legend").replaceChildren(el("span", {}, el("i", {style: "background:#5cb85c"}), "used"), el("span", {}, el("i", {style: "width:2px;height:12px;background:#1d2433"}), "time gone in this window"),
+    el("span", {}, el("i", {class: "md-res", style: "background-color:#eef1f5"}), "your reserve (" + usPct(d.reserve) + "): mush stops here"));
+  $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of the last " + d.days + " days.";
+  $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
+  const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
+  const own = c.workspace.length ? "This hub has its own order." : c.person.length ? "Your order for every hub." : "The default order.";
+  $("#md-det").replaceChildren(el("b", {text: title + ": all numbers"}), el("span", {class: "hint", text: "  " + own + " Click another job above to see its numbers."}),
+    el("table", {}, el("tr", {}, ...["Model", "Now", "Calls", "Failed", "Switched away", "Escalated", "Average time", "Average tokens", c.class === "light" ? "Did the job" : sub[0].toUpperCase() + sub.slice(1)].map((h) => el("th", {text: h}))),
+      ...c.rows.map((r) => { const skip = mdSkip(r, accounts); return el("tr", {}, el("td", {title: r.label}, el("b", {text: r.name})), el("td", {class: skip ? "st-bad" : "", text: skip ? "skipped: " + skip[1] : "ready"}),
+        ...[r.calls, r.failed, r.switched, r.escalated, r.seconds == null ? "–" : r.seconds + " s", r.tokens == null ? "–" : r.tokens.toLocaleString(), usPct(r.score)].map((v) => el("td", {text: String(v)}))); })));
+  const lines = d.switches.slice(0, US.all ? d.switches.length : 4).flatMap((x) => {
+    const m = /^\d+\. (\w+): (.*?) -> (.*?)\. REASON: (.*)$/s.exec(x.line), bare = (t) => t.replace(/^\w+: /, "");
+    return [el("span", {class: "hint", title: x.run || "", text: day(x.started)}), ...(m ? [el("span", {text: m[1][0] + m[1].slice(1).toLowerCase()}), el("span", {class: "mono", text: bare(m[2]) + " → " + bare(m[3])}), el("span", {class: "hint", text: m[4]})]
+      : [el("span"), el("span"), el("span", {class: "hint", text: x.line})])];
+  });
+  $("#md-switch").replaceChildren(lines.length ? el("div", {class: "md-sw"}, ...lines) : el("span", {class: "hint", text: "None in the last runs."}),
+    d.switches.length > 4 ? el("button", {type: "button", class: "md-link", style: "padding:8px 0 0", "data-md-key": "switches", text: US.all ? "Show fewer" : "Show all " + d.switches.length, onclick: () => { US.all = !US.all; drawModels(); }}) : "");
+  if (focus) { const again = document.querySelector(`#tab-models [data-md-key="${CSS.escape(focus)}"]`); if (again) again.focus({preventScroll: true}); }
 }
-function usClass(c) {
-  const head = el("tr", {}, ...["#", "model", "now", "calls", "failed", "switched", "escalated", "avg s", "avg tokens", c.class === "write" ? "first-try gate" : c.class === "plan" ? "picked" : "did the job", ""].map((h) => el("th", {text: h, style: h === "model" ? "text-align:left" : ""})));
-  const rows = c.rows.map((r, i) => el("tr", {},
-    el("td", {text: String(i + 1)}), el("td", {title: r.label, style: "white-space:nowrap;text-align:left"}, el("b", {text: r.name}), el("span", {class: "hint", text: " " + r.label})),
-    el("td", {style: "max-width:180px", text: r.blocked ? "skipped: " + r.blocked : "ok", class: r.blocked ? "st-bad" : ""}),
-    ...[r.calls, r.failed, r.switched, r.escalated, r.seconds ?? "–", r.tokens ?? "–", usPct(r.score)].map((v) => el("td", {text: String(v)})),
-    el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "small", text: "↑", disabled: i === 0, onclick: () => usMove(c, i, -1)}),
-      el("button", {type: "button", class: "small", text: "↓", disabled: i === c.rows.length - 1, onclick: () => usMove(c, i, 1)}))));
-  const set = c.workspace.length ? "this hub: " + c.workspace.join(", ") : c.person.length ? "every hub: " + c.person.join(", ") : "the default order";
-  return el("div", {class: "panel"}, el("div", {style: "display:flex;justify-content:space-between"}, el("b", {text: US_CLASS[c.class] || c.class}), el("span", {class: "hint", text: set})),
-    el("table", {class: "act-usage", style: "width:100%"}, head, ...rows));
+// Put a model before or after another one of the same job, show it at once, then save. Undo writes the old list back.
+function usMove(c, name, target, after) {
+  const names = c.rows.map((r) => r.name).filter((n) => n !== name), was = c.rows.map((r) => r.name);
+  if (name === target || !was.includes(name) || !names.includes(target)) return;
+  names.splice(names.indexOf(target) + (after ? 1 : 0), 0, name);
+  if (names.join("\n") === was.join("\n")) return;
+  const scope = US.scope, before = [...(scope === "person" ? c.person : c.workspace)];
+  c.rows.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+  drawModels();
+  // A saved name that is not on the page (a model of another hub, or one that is off) stays in the list, at its end.
+  const full = [...names, ...before.filter((n) => !names.includes(n))];
+  if (scope === "person") c.person = full; else c.workspace = full;
+  const title = (US_CLASS[c.class] || [c.class])[0];
+  usSave(c.class, full, scope, () => {
+    const hidden = scope === "person" && c.workspace.length;
+    usToast(`${title}: ${names.join(", ")}. Saved for ${scope === "person" ? "every hub" : "this hub"}.` + (hidden ? " This hub has its own order, and that order goes first here." : ""),
+      () => usSave(c.class, before, scope, () => usToast(title + ": the old order is back.")));
+  });
 }
-async function usMove(c, i, step) {
-  const names = c.rows.map((r) => r.name);
-  [names[i], names[i + step]] = [names[i + step], names[i]];
-  const res = await api("PUT", "/api/usage/rank", {class: c.class, names, scope: US.scope});
-  if (!res.ok) { banner("bad", (res.errors || []).map((e) => e.message).join("; ") || "could not save the order"); return; }
-  if (res.state) S = res.state;
-  loadUsage();
+let usToastTimer = null;
+function usToast(text, undo) {   // at the bottom of the window: the jobs are often below the banner at the top of the page
+  clearTimeout(usToastTimer);
+  document.querySelector(".md-toast")?.remove();
+  const box = el("div", {class: "md-toast", role: "status"}, el("span", {text}), undo ? el("button", {type: "button", class: "small", text: "Undo", onclick: () => { box.remove(); undo(); }}) : "");
+  document.body.append(box);
+  usToastTimer = setTimeout(() => box.remove(), BANNER_MS);
 }
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-us-scope]"); if (b) { US.scope = b.dataset.usScope; drawUsage(); } });
+function usSave(cls, names, scope, done) {   // one save at a time: each needs the file version that the last one wrote
+  US.waiting++;
+  US.saving = US.saving.then(async () => {
+    let res;
+    try { res = await api("PUT", "/api/usage/rank", {class: cls, names, scope}); } catch (e) { res = {ok: false, errors: [{message: "no answer from mush ui"}]}; }
+    US.waiting--;
+    if (res.ok) { if (res.state) S = res.state; if (!US.waiting) done(); }
+    else { if (res.status === 409) await load(); banner("bad", "The order is not saved", (res.errors || []).map(message)); }
+    if (!US.waiting) await loadUsage();
+  }).catch(() => {});
+}
+const usClass = (name) => US.data.classes.find((c) => c.class === name);
+{
+  const board = $("#md-jobs"), rowOf = (e) => e.target.closest ? e.target.closest(".md-rk") : null;
+  const over = (e) => { const r = rowOf(e); return US.drag && r && r.dataset.class === US.drag.cls ? r : null; };
+  const low = (e, r) => { const b = r.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
+  const clear = () => board.querySelectorAll(".before, .after").forEach((r) => r.classList.remove("before", "after"));
+  board.addEventListener("dragstart", (e) => {
+    const r = rowOf(e); if (!r) return;
+    if (S.problem) { e.preventDefault(); return; }
+    US.drag = {cls: r.dataset.class, name: r.dataset.model}; r.classList.add("drag");
+    e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.dataset.model);
+  });
+  board.addEventListener("dragover", (e) => { clear(); const r = over(e); if (!r) return; e.preventDefault(); if (r.dataset.model !== US.drag.name) r.classList.add(low(e, r) ? "after" : "before"); });
+  board.addEventListener("dragleave", (e) => { if (!board.contains(e.relatedTarget)) clear(); });
+  board.addEventListener("drop", (e) => { const r = over(e); if (!r) return; e.preventDefault(); const {cls, name} = US.drag; US.drag = null; usMove(usClass(cls), name, r.dataset.model, low(e, r)); });
+  document.addEventListener("dragend", () => { clear(); if (US.drag) { US.drag = null; drawModels(); } });
+  board.addEventListener("keydown", (e) => {
+    const r = rowOf(e), step = {ArrowUp: -1, ArrowDown: 1}[e.key];
+    if (!r || !step || S.problem) return;
+    e.preventDefault();
+    const c = usClass(r.dataset.class), next = c.rows[c.rows.findIndex((x) => x.name === r.dataset.model) + step];
+    if (next) usMove(c, r.dataset.model, next.name, step > 0);
+  });
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-us-scope]"); if (b) { US.scope = b.dataset.usScope; drawModels(); }
+  document.querySelectorAll("details.md-menu[open]").forEach((m) => { if (!m.contains(e.target) || e.target.closest(".md-pop button")) m.open = false; });
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll("details.md-menu[open]").forEach((m) => { m.open = false; m.querySelector("summary").focus(); }); });
 const MEM = {data: null, kind: "all", area: "all", status: "active", q: "", sel: null, fact: null};
 const MEM_KINDS = ["all", "rule", "decision", "debt", "lesson"];
 async function loadMemory() {
@@ -7163,6 +7481,246 @@ function drawMemDict() {
 }
 // Home (/api/dashboard): what needs the person, open tasks, debts and issues, health per week, calibration, parts.
 const DB = {data: null};
+// The keys of the apps (/api/keys): only the names come to the page. A key is typed in a terminal, never here.
+async function loadKeys() {
+  const res = await api("GET", "/api/keys");
+  if (!res.ok) return;
+  const set = async (name) => { const r = await api("POST", "/api/keys/set", {name}); if (!r.ok) banner("bad", "Not opened", (r.errors || []).map((e) => e.message)); };
+  const row = (key, title, needs) => { const k = res.keys[key];
+    return el("div", {class: "row", style: "margin:4px 0"}, el("b", {text: title, style: "min-width:150px"}),
+      el("span", {class: "tag" + (k.set ? " ok" : ""), text: k.set ? "set" : "not set"}), el("span", {class: "hint", style: "flex:1", text: k.set ? k.set : needs}),
+      dbButton(k.set ? "Replace" : "Set key", "Opens a terminal that asks for the key. It goes to the password store of Windows, never to a file or to this page.", () => set(k.name))); };
+  const again = el("div", {class: "row"}, el("span", {class: "hint", style: "flex:1", text: "After you paste a key in the terminal, look again."}), dbButton("Look again", "Read the state of the keys again", loadKeys));
+  $("#keys-slack").replaceChildren(row("slack", "Slack key", "A user token (xoxp-) of your Slack app."), el("div", {class: "hint", text: "To read the files in messages, the Slack app also needs the permission files:read. mush only reads Slack with this key."}));
+  $("#keys-notion").replaceChildren(row("notion", "Notion key", "The token of your Notion integration."), el("div", {class: "hint", text: "The integration sees only the pages that are shared with it. mush only reads Notion."}));
+  $("#keys-trello").replaceChildren(row("trello_key", "API key", "From the Power-Up admin page of Trello."), row("trello", "Token to read", "Used for the inbox and to compare the cards."),
+    row("trello_write", "Token to write", "Only for the Cards page. Without it, mush only shows what it would change."),
+    res.keys.trello_write.set ? "" : el("div", {class: "hint"}, "To get it: 1. ", dbButton("Open Trello", "Trello asks you to allow mush to read and write", async () => { const r = await api("POST", "/api/keys/trello", {}); if (!r.ok) banner("bad", "Not opened", (r.errors || []).map((e) => e.message)); }),
+      " and click Allow. 2. Copy the token that Trello shows. 3. Click \"Set key\" and paste it in the terminal. The token can change every board that you can open; you can take it back in your Trello settings."), again);
+}
+
+// Cards: what mush would change on Trello, and what the person decides (/api/cards).
+const CD = {data: null, busy: "", open: {}};
+async function loadCards() {
+  const res = await api("GET", "/api/cards");
+  if (!res.ok) { $("#cd-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
+  CD.data = res; drawCards();
+}
+async function cdAct(action, body, busy, done) {
+  if (CD.busy) return null;
+  CD.busy = busy; drawCards();
+  const res = await api("POST", "/api/cards/" + action, body);
+  CD.busy = "";
+  if (res.ok) { CD.data = res; if (body.key && action !== "draft") delete CD.open[body.key]; }
+  drawCards();
+  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return null; }
+  if ((res.problems || []).length) banner("bad", "Not everything worked", res.problems);
+  else if (done) banner("ok", done);
+  return res;
+}
+const cdUrl = (short) => "https://trello.com/c/" + short;
+const cdLink = (short, name) => el("a", {href: cdUrl(short), target: "_blank", rel: "noopener", text: name});
+function cdForm(a) {   // the text of a new card or a comment: the person changes it, then confirms
+  const f = CD.open[a.key], d = CD.data, plan = d.plan, busy = !!CD.busy || null;
+  const bind = (tag, name, attrs = {}) => { const n = el(tag, {...attrs, style: "width:100%;box-sizing:border-box"}); n.value = f[name] || ""; n.addEventListener("input", () => { f[name] = n.value; }); return n; };
+  const pick = (name, rows, none) => { const n = el("select", {style: "max-width:100%"}, ...(none === null ? [] : [el("option", {value: "", text: none})]), ...rows.map(([v, t]) => el("option", {value: v, text: t}))); n.value = f[name] || ""; n.addEventListener("change", () => { f[name] = n.value; }); return n; };
+  const cancel = el("button", {type: "button", text: "Cancel", onclick: () => { delete CD.open[a.key]; drawCards(); }});
+  if (a.kind === "comment") return el("div", {class: "panel", style: "margin:6px 0"}, el("label", {text: "Comment"}), bind("textarea", "text", {rows: 4}),
+    el("div", {class: "row"}, el("button", {type: "button", class: "primary", text: "Post the comment", disabled: busy || !d.can_write || null, onclick: () => cdAct("comment", {key: a.key, text: f.text}, "posting", "The comment is posted.")}), cancel));
+  return el("div", {class: "panel", style: "margin:6px 0"},
+    f.existing ? el("div", {class: "hint"}, "The model thinks that this card exists already: ", cdLink(f.existing, (plan.cards.find((c) => c.id === f.existing) || {name: f.existing}).name)) : "",
+    el("label", {text: "Title"}), bind("input", "title", {type: "text"}), el("label", {text: "Description"}), bind("textarea", "text", {rows: 9}),
+    el("div", {class: "row"}, el("label", {text: "List"}), pick("stage", Object.entries(d.lists), null), el("label", {text: "Parent"}), pick("parent", plan.parents.map((p) => [p.id, p.name]), "none"),
+      el("label", {text: "Due"}), bind("input", "due", {type: "date"})),
+    el("div", {class: "hint", text: `The card gets ${plan.labels.length ? "the label " + plan.labels.join(", ") : "no label"}, you as member, today as start date, and the pull request.`}),
+    el("div", {class: "row"}, el("button", {type: "button", class: "primary", text: "Create the card", disabled: busy || !d.can_write || null,
+      onclick: () => cdAct("create", {key: a.key, title: f.title, text: f.text, stage: f.stage, due: f.due, parent: f.parent}, "creating the card", "The card is created.")}), cancel));
+}
+async function cdDraft(a) {
+  const res = await cdAct("draft", {key: a.key}, "a model writes a draft");
+  if (res) { CD.open[a.key] = res.draft; drawCards(); }
+}
+function cdAsk(a) {
+  const d = CD.data, off = !!CD.busy || null, write = off || !d.can_write || null, acts = [];
+  if (a.kind === "create") {
+    const guess = d.plan.cards.find((c) => c.id === a.card) || (a.card ? {id: a.card, name: a.card} : null);
+    const other = el("select", {style: "max-width:220px", disabled: write, "aria-label": "The card of this work"}, el("option", {value: "", text: "It has a card…"}), ...d.plan.cards.map((c) => el("option", {value: c.id, text: c.name})));
+    other.addEventListener("change", () => { if (other.value) cdAct("link", {key: a.key, card: other.value}, "linking", "Linked."); });
+    acts.push(...(guess ? [el("button", {type: "button", class: "small primary", text: "Yes, this card", disabled: write, title: "Attach the pull request to it", onclick: () => cdAct("link", {key: a.key, card: guess.id}, "linking", "Linked.")})] : []), other,
+      el("button", {type: "button", class: "small", text: "Draft a new card", disabled: off, title: "A model writes the text. Nothing goes to Trello before you confirm.", onclick: () => cdDraft(a)}));
+    a.guess = guess;
+  } else if (a.kind === "comment") acts.push(el("button", {type: "button", class: "small", text: "Draft a comment", disabled: off, onclick: () => cdDraft(a)}));
+  else acts.push(el("button", {type: "button", class: "small", text: "Move to Done", disabled: write, onclick: () => cdAct("apply", {key: a.key}, "moving", "Moved to Done.")}));
+  acts.push(el("button", {type: "button", class: "small", text: a.kind === "create" ? "No card needed" : "Not now", disabled: off, onclick: () => cdAct("ignore", {key: a.key}, "saving")}));
+  return el("div", {}, el("div", {class: "tk-note"}, el("div", {style: "flex:1;overflow-wrap:anywhere"}, el("div", {}, a.kind !== "create" && a.card ? cdLink(a.card, a.title) : a.title),
+    el("div", {class: "hint"}, a.why, ...(a.guess ? [". Probably its card: ", cdLink(a.guess.id, a.guess.name)] : []))), el("span", {class: "row db-acts"}, ...acts)), CD.open[a.key] ? cdForm(a) : "");
+}
+function drawCards() {
+  const d = CD.data, plan = d.plan, changes = plan.changes || [], asks = plan.asks || [], off = !!CD.busy || null;
+  const auto = el("input", {type: "checkbox", id: "cd-auto", disabled: off || !d.can_write && !d.auto || null}); auto.checked = d.auto;
+  auto.addEventListener("change", () => {
+    if (auto.checked && !confirm("mush will move your cards, attach pull requests and tick the parent's checklist by itself, on this computer, in your name.\n\n" + (changes.length ? changes.length + " change(s) of the list are done now." : "Nothing changes now.") + " Continue?")) { auto.checked = false; return; }
+    cdAct("auto", {on: auto.checked}, "saving", auto.checked ? "Automatic moves are on." : "Automatic moves are off.");
+  });
+  $("#cd-head").replaceChildren(el("div", {class: "row"},
+    el("button", {type: "button", class: "primary", text: "Compare now", disabled: off || !d.can_read || null, onclick: () => cdAct("look", {}, "comparing Trello, GitHub and your tasks")}),
+    el("label", {class: "row", style: "margin:0"}, auto, "Move cards automatically"),
+    el("span", {class: "hint", text: CD.busy ? CD.busy[0].toUpperCase() + CD.busy.slice(1) + "…" : plan.at ? "Compared " + day(new Date(plan.at * 1000).toISOString()) : "Not compared yet. It only reads."})),
+    el("div", {class: "hint", style: "margin-top:6px"}, plan.at ? (plan.labels.length ? `Cards with the label ${plan.labels.join(", ")}, and your own cards. ` : "Only your own cards: no label is set. ") : "", el("a", {href: "#trello", text: "Trello settings"})),
+    d.can_write ? "" : el("div", {class: "hint"}, "mush cannot change Trello yet, so this page only shows. ", el("a", {href: "#trello", text: "Add the token to write"}), "."),
+    ...(plan.problems || []).map((e) => el("div", {class: "err", text: e})));
+  const group = (title, hint, rows, extra = "") => rows.length ? el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${rows.length})`}), el("div", {class: "hint", text: hint}), ...rows, extra) : "";
+  $("#cd-list").replaceChildren(
+    group("What mush would change", d.auto ? "mush does these by itself at the next look." : "Nothing is changed before you click.", changes.map((c) => el("div", {class: "tk-note"},
+      el("div", {style: "flex:1;overflow-wrap:anywhere"}, el("div", {}, cdLink(c.card, c.title), ": ", el("b", {text: c.text})), el("div", {class: "hint", text: c.why})),
+      el("span", {class: "row db-acts"}, el("button", {type: "button", class: "small", text: "Do it", disabled: off || !d.can_write || null, onclick: () => cdAct("apply", {key: c.key}, "changing the card", "Done.")}),
+        el("button", {type: "button", class: "small", text: "Never", title: "mush does not propose this change again", disabled: off, onclick: () => cdAct("ignore", {key: c.key}, "saving")})))),
+      changes.length > 1 ? el("div", {class: "row", style: "margin-top:8px"}, el("button", {type: "button", text: `Do all ${changes.length}`, disabled: off || !d.can_write || null, onclick: () => cdAct("apply", {keys: changes.map((c) => c.key)}, "changing the cards", "Done.")})) : ""),
+    group("For you to decide", "mush never does these by itself.", asks.map(cdAsk)),
+    plan.at && !changes.length && !asks.length ? el("div", {class: "panel hint", style: "margin-bottom:10px", text: "Every card agrees with your work."}) : "",
+    d.log.length ? el("details", {class: "panel"}, el("summary", {text: `What mush did (${d.log.length})`}), ...d.log.map((l) => el("div", {class: "hint", style: "margin:4px 0"}, day(new Date(l.at * 1000).toISOString()) + " · ", cdLink(l.card, l.title), `: ${l.text} (${l.why})`))) : "");
+}
+
+// Inbox: one tab per app, each with its own check: slack-inbox, trello-inbox, notion-inbox (/api/inbox).
+const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "slack"};
+if (!Object.hasOwn(IB_APPS, IB.kind)) IB.kind = "slack";
+function ibShow(kind) { IB.kind = kind; localStorage.setItem("ib-kind", kind); if (IB.data) drawInbox(); }
+const IB_WHO = {me: "For you", team: "For your team", other: "Other news"};
+const IB_MAKE = {task: "Make task", lesson: "Lesson", debt: "Debt", issue: "Issue"};
+async function loadInbox() {
+  const res = await api("GET", "/api/inbox");
+  if (!res.ok) { $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
+  IB.data = res; drawInbox();
+}
+async function runInbox(kind) {
+  const res = await api("POST", "/api/inbox/run", {kind});
+  if (!res.ok) { banner("bad", "Not started", (res.errors || []).map((e) => e.message)); return; }
+  IB.data = res; ibShow(kind);
+  if (CUR_TAB !== "inbox") location.hash = "#inbox";
+}
+async function ibAct(x, action) {
+  const body = {id: x.id, action, text: x.title};
+  if (IB_MAKE[action]) {
+    body.text = prompt({task: "Title of the task", lesson: "The lesson, as one rule for later work", debt: "What is left for later?", issue: "What is wrong?"}[action], action === "task" ? x.title : x.summary);
+    if (body.text === null) return;
+  }
+  if (action === "debt" || action === "issue") {
+    const task = prompt("Which task does it belong to? For example T012. Leave it empty for the general task T000.\n\n" + IB.data.tasks.slice(0, 12).map((t) => t.id + "  " + t.name).join("\n"), "");
+    if (task === null) return;
+    body.task = task;
+  }
+  if (action === "debt") { const when = prompt("When must it be fixed? (can be empty)", ""); if (when === null) return; body.fix_when = when; }
+  const res = await api("POST", "/api/inbox/act", body);
+  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
+  IB.data = res; drawInbox();
+  if (IB_MAKE[action]) banner("ok", action === "lesson" ? "The lesson is kept in memory/napkin.md." : res.made + " is created.");
+}
+function ibDoc(d) {   // a document of the topic: a link to it and to its message, and its key points or why it was not read
+  const link = (href, text) => el("a", {href, target: "_blank", rel: "noopener", text});
+  const head = ["📄 ", link(d.link, d.name), ...(d.message && d.message !== d.link ? [" · ", link(d.message, "message")] : []),
+    el("span", {class: "hint", text: {all: "", part: " · read in part", no: " · not read"}[d.read] + (d.why ? ": " + d.why : "")})];
+  if (!d.points.length) return el("div", {style: "margin:4px 0"}, ...head);
+  return el("details", {style: "margin:4px 0"}, el("summary", {}, ...head), el("ul", {style: "margin:4px 0 4px 20px;padding:0"}, ...d.points.map((t) => el("li", {text: t}))));
+}
+async function ibLearn(kind, ids) {   // a model compares the topics with the memory and proposes facts
+  const res = await api("POST", "/api/inbox/learn", {kind, ids});
+  if (!res.ok) { banner("bad", "Not started", (res.errors || []).map((e) => e.message)); return; }
+  IB.data = res; drawInbox();
+}
+async function ibFact(x, number, action) {
+  const f = x.facts[number], body = {id: x.id, number, action};
+  if (action === "edit") {
+    body.action = "save";
+    body.summary = prompt("The fact, as one sentence", f.summary); if (body.summary === null) return;
+    body.body = prompt("Details: the reason, the limits, what is open", f.body); if (body.body === null) return;
+  }
+  const waiting = IB.data.waiting || [];
+  if (body.action === "save" && waiting.length && !confirm(`${waiting.length} run${waiting.length > 1 ? "s wait" : " waits"} for you: ${waiting.slice(0, 3).join(", ")}.\n\nA changed memory stops a waiting run from continuing: you would have to start it again. Save the fact now?`)) return;
+  const res = await api("POST", "/api/inbox/fact", body);
+  if (!res.ok) { banner("bad", "Not saved", (res.errors || []).map((e) => e.message)); return; }
+  IB.data = res; drawInbox();
+  if (body.action === "save") banner("ok", "Saved in " + res.made + ".");
+}
+async function ibSaveAll(kind, n) {
+  const waiting = IB.data.waiting || [];
+  if (!confirm(`Save all ${n} proposed facts to the memory folder? Your team gets them with the next commit.` + (waiting.length ? `\n\n${waiting.length} run(s) wait for you: ${waiting.slice(0, 3).join(", ")}. A changed memory stops them from continuing: you would have to start them again.` : ""))) return;
+  const res = await api("POST", "/api/inbox/fact", {kind, action: "save-all"});
+  if (!res.ok) { banner("bad", "Not saved", (res.errors || []).map((e) => e.message)); return; }
+  IB.data = res; drawInbox();
+  banner(res.problems.length ? "bad" : "ok", `${res.saved} fact(s) saved.`, res.problems);
+}
+function ibFacts(x) {
+  if (!(x.facts || []).length) return x.no_facts ? el("div", {class: "hint", text: "No new knowledge: " + x.no_facts}) : "";
+  const open = x.facts.filter((f) => f.state === "open").length;
+  return el("details", {class: "ib-facts", open: open > 0 || null}, el("summary", {}, el("b", {text: "Knowledge"}), el("span", {class: "hint", text: open ? ` · ${open} to decide` : " · decided"})),
+    ...x.facts.map((f, i) => el("div", {class: "tk-note" + (f.state === "open" ? "" : " closed")},
+      el("div", {style: "flex:1;overflow-wrap:anywhere"},
+        el("div", {}, el("span", {class: "tag", style: "margin-right:6px", text: f.state === "saved" ? "saved" : f.state === "skipped" ? "skipped" : f.replaces ? "change" : "new"}), f.summary),
+        f.replaces ? el("div", {class: "hint"}, "Replaces: ", el("s", {text: f.old})) : "",
+        f.body ? el("div", {class: "hint", text: f.body}) : "",
+        el("div", {class: "hint", text: [f.area || "whole workspace", f.since, f.doc ? "from " + f.doc : "from the messages", f.path].filter(Boolean).join(" · ")})),
+      f.state === "open" ? el("span", {class: "row db-acts"}, dbButton("Save", "Write it to the memory folder, with the links to its source", () => ibFact(x, i, "save")),
+        dbButton("Edit", "Change the text, then save it", () => ibFact(x, i, "edit")), dbButton("Skip", "Do not keep it", () => ibFact(x, i, "skip"))) : "")));
+}
+function ibRow(x) {
+  const done = x.status !== "new", made = (x.made || []).map((m) => m.kind === "task" ? dbTask(m.id) : m.id);
+  const button = (action, text, title) => el("button", {type: "button", class: "small" + (!done && action === x.suggest ? " primary" : ""), text, title, onclick: () => ibAct(x, action)});
+  return el("div", {class: "tk-note" + (done ? " closed" : "")},
+    el("div", {style: "flex:1;overflow-wrap:anywhere"},
+      el("div", {}, el("b", {text: x.title}), x.updated ? el("span", {class: "tag", style: "margin-left:6px", text: "new reply"}) : ""),
+      el("div", {text: x.summary}),
+      el("div", {class: "hint"}, [x.channel, x.people.join(", "), day(new Date(+x.latest * 1000).toISOString()), ""].filter((t, i) => t || i === 3).join(" · "),
+        el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open in " + IB_APPS[IB.kind][0]}), ...made.flatMap((m) => [" · made ", m])),
+      ...(x.docs || []).map(ibDoc), ibFacts(x),
+      !done && x.who_why && x.who !== "other" ? el("div", {class: "hint", text: `${IB_WHO[x.who]}: ${x.who_why}`}) : "",
+      !done && x.why ? el("div", {class: "hint", text: (x.suggest === "info" ? "Only information: " : `Suggested: ${x.suggest}. `) + x.why}) : ""),
+    el("span", {class: "row db-acts"}, ...(done ? [button("new", "Bring back", "Put it back in the inbox")]
+      : [...Object.entries(IB_MAKE).map(([k, t]) => button(k, t, "Create it from this topic")), dbButton("Knowledge", "Propose facts for the memory from this topic; you decide on each one", () => ibLearn(IB.kind, [x.id])), button("done", "Done", "Nothing to do: remove it from the list")])));
+}
+const ibTime = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+// A bar for work that runs: full numbers when the total is known, else a moving bar with the step and the time.
+function ibBar(p, now) {
+  const known = p.total > 0, share = known ? Math.round(p.done / p.total * 100) : 0;
+  const text = [known ? `${p.done} of ${p.total} ${p.unit} (${share}%)` : "", p.doing, p.steps ? `${p.steps} steps` : "", p.started ? ibTime(now - p.started) : "",
+    !known && p.last ? `the last check took ${ibTime(p.last)}` : ""].filter(Boolean).join(" · ");
+  return el("div", {style: "margin-top:10px"},
+    el("div", {class: known ? "ib-bar" : "nkbar", role: "progressbar", "aria-label": "Progress", ...(known ? {"aria-valuenow": String(p.done), "aria-valuemin": "0", "aria-valuemax": String(p.total)} : {})}, el("div", known ? {style: `width:${Math.max(2, share)}%`} : {})),
+    el("div", {class: "hint", role: "status", text}));
+}
+function drawInbox() {
+  const all = IB.data.apps, kind = IB.kind, d = all[kind], title = d.title, last = d.last || {};
+  const fresh = d.items.filter((x) => x.status === "new"), old = d.items.filter((x) => x.status !== "new");
+  const facts = fresh.flatMap((x) => x.facts || []).filter((f) => f.state === "open").length, learn = IB.data.learn;
+  $("#ib-tabs").replaceChildren(...Object.entries(all).map(([k, a]) => {   // a blue number = topics for you; a gray one = all new topics
+    const now = a.items.filter((x) => x.status === "new" && !x.first), mine = now.filter((x) => x.who === "me").length;
+    return el("button", {type: "button", class: k === kind ? "on" : "", "aria-pressed": String(k === kind), onclick: () => ibShow(k)}, a.title,
+      a.running ? el("span", {class: "n", text: "checking…"}) : mine ? el("span", {class: "n me", text: String(mine), title: `${mine} for you, ${now.length} new in all`})
+        : now.length ? el("span", {class: "n", text: String(now.length), title: `${now.length} new, none for you`}) : "");
+  }));
+  $("#ib-head").replaceChildren(
+    el("div", {class: "row", style: "margin:0"},
+      el("button", {type: "button", class: "primary", text: d.running ? "Checking…" : `Check ${title} now`, disabled: d.running || !d.places.length || null, onclick: () => runInbox(kind)}),
+      el("button", {type: "button", text: IB.data.learn.running ? "Looking for knowledge…" : "Propose knowledge updates", title: "A model compares the new topics with the memory of mush and proposes new and changed facts. You decide on each one.",
+        disabled: IB.data.learn.running || !fresh.some((x) => !x.facts) || null, onclick: () => ibLearn(kind, [])}),
+      el("span", {class: "hint", text: d.running ? "You can leave this page. The check continues." : last.when ? `Last check ${day(new Date(last.when * 1000).toISOString())}: ${last.new} new, ${last.updated} updated` : kind === "notion" ? "Not checked yet. The first check reads every page, so it can take 10 to 30 minutes." : `Not checked yet. The first check reads the last ${d.first_days} days.`})),
+    el("div", {class: "hint", style: "margin-top:6px"}, d.places.length ? `Reads: ${d.places.join(", ")}. ` : `No ${title} source is set. `,
+      el("a", {href: "#" + kind, text: title + " settings"}), IB.data.me ? "" : el("span", {}, " · Your name is not set: add it in the ", el("a", {href: "#slack", text: "Slack settings"}), ". All three apps use it.")),
+    d.running ? ibBar(d.progress || {}, IB.data.now) : "",
+    learn.kind === kind && learn.running ? ibBar(learn.progress, IB.data.now) : learn.kind === kind && learn.say && !learn.error ? el("div", {class: "hint", text: "Knowledge: " + learn.say}) : "",
+    facts > 1 ? el("div", {class: "row", style: "margin:8px 0 0"}, dbButton(`Save all ${facts} proposed facts`, "Write every open proposal of this tab to the memory", () => ibSaveAll(kind, facts))) : "",
+    ...[d.error, IB.data.learn.kind === kind ? IB.data.learn.error : "", ...(d.running ? [] : last.errors || [])].filter(Boolean).map((e) => el("div", {class: "err", text: e})));
+  const groups = Object.entries(IB_WHO).map(([who, title]) => [title, fresh.filter((x) => x.who === who && !x.first)]).filter(([, some]) => some.length);
+  const handled = el("details", {class: "panel"}, el("summary", {text: `Handled (${old.length})`}), ...old.map(ibRow));
+  handled.open = IB.done;
+  handled.addEventListener("toggle", () => { IB.done = handled.open; });
+  // a running check draws the page every 3 seconds: the list only when it changed, so nothing closes while you read
+  const sign = kind + JSON.stringify(d.items) + IB.done;
+  if (IB.sign === sign && $("#ib-list").children.length) return;
+  IB.sign = sign;
+  const first = fresh.filter((x) => x.first), box = el("details", {class: "panel", style: "margin-bottom:10px"}, el("summary", {}, el("b", {text: `From the first full read (${first.length})`}), el("span", {class: "hint", text: " older pages: use them for knowledge"})), ...first.map(ibRow));
+  $("#ib-list").replaceChildren(...groups.map(([title, some]) => el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${some.length})`}), ...some.map(ibRow))),
+    first.length ? box : "", groups.length || first.length ? "" : el("div", {class: "panel hint", style: "margin-bottom:10px", text: last.when ? `Nothing new in ${title}.` : `Click "Check ${title} now" to see what is new.`}), old.length ? handled : "");
+}
 async function loadHome() {
   const res = await api("GET", "/api/dashboard");
   if (!res.ok) { $("#db-needs").textContent = "Could not read the dashboard."; return; }
@@ -7173,48 +7731,66 @@ function dbTable(head, rows) {
     el("tr", {}, ...head.map((h) => el("th", {text: h, style: "text-align:left;font-weight:600;padding:2px 6px"}))),
     ...rows.map((r) => el("tr", {}, ...r.map((c) => el("td", {style: "padding:2px 6px;border-top:1px solid var(--line, #ddd)"}, c ?? "")))));
 }
-function dbTask(id) { const a = el("a", {href: "#tasks", text: id}); a.addEventListener("click", () => { TK.sel = id; }); return a; }
+function dbTask(id) { const a = el("a", {href: "#tasks", text: id}); a.addEventListener("click", () => { TK.sel = id; TK.run = null; TK.view = "task"; TK.open.add(id); }); return a; }
+// One answer about a debt, an issue or a proposal, in a task or in a run. The view it came from draws itself again.
+async function dbAct(body, done) {
+  const res = await api("POST", "/api/dashboard/item", body);
+  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
+  banner("ok", done);
+  if (TK.run) { TK.recap = ""; drawRunRecap(); } else if (TK.sel) tkOpen(TK.sel);
+}
+const dbButton = (text, title, onclick) => el("button", {type: "button", class: "small", text, title, onclick});
+function dbButtons(x) {   // an open debt or issue
+  return el("span", {class: "row db-acts"},
+    x.kind === "issue" ? dbButton("Make it a debt", "We decide to fix it later", () => { const when = prompt(`When must ${x.id} be fixed?`); if (when !== null) dbAct({id: x.id, action: "debt", fix_when: when}, `${x.id} is a debt now.`); }) : "",
+    dbButton("Fixed", "It is fixed: close it (name the task that fixed it)", () => { const task = prompt(`Which task fixed ${x.id}? (T042, or empty)`); if (task !== null) dbAct({id: x.id, action: "fixed", task: task.trim()}, `${x.id} is fixed.`); }),
+    dbButton("Drop", "It does not matter any more", () => { const why = prompt(`Why drop ${x.id}?`, x.repeats ? "It only repeats " + x.repeats : ""); if (why !== null) dbAct({id: x.id, action: "drop", reason: why}, `${x.id} is dropped.`); }));
+}
+const DB_ASK = {
+  lesson: ["Lessons to keep?", "An agent learned this in a run. Keep it, and mush gives it to later agents that do similar work."],
+  debt: ["Debts to keep?", "An agent left this undone. Keep it, and mush shows it to agents with a similar task, until it is fixed."],
+};
+function dbAsked(list) {   // the proposals, a group for each kind, with Keep and No
+  return Object.entries(DB_ASK).flatMap(([kind, [title, hint]]) => {
+    const some = list.filter((n) => n.kind === kind);
+    return some.length ? [el("h4", {class: "db-h", text: `${title} (${some.length})`}), el("div", {class: "hint", text: hint}), ...some.map((n) => el("div", {class: "tk-note"},
+      el("div", {style: "flex:1;overflow-wrap:anywhere"}, ...tkText(n.text), el("div", {class: "hint", text: `from ${n.flow}, ${day(n.started)}`})),
+      el("span", {class: "row db-acts"},
+        dbButton("Keep", kind === "lesson" ? "Write it to the napkin (memory/napkin.md)" : "Make it a debt of this task", () => {
+          const when = kind === "debt" ? prompt("When must it be fixed? (can be empty)") : "";
+          if (when !== null) dbAct({action: "keep", kind, run: n.run, text: n.text, fix_when: when}, kind === "lesson" ? "The lesson is kept." : "The debt is kept.");
+        }), dbButton("No", "Do not keep it", () => dbAct({action: "refuse", kind, run: n.run, text: n.text}, "Not kept.")))))] : [];
+  });
+}
 function drawHome() {
   const d = DB.data;
-  const needs = d.needs;
-  $("#db-needs").replaceChildren(el("h3", {style: "margin-top:0", text: `Needs you (${needs.length})`}),
-    needs.length ? dbTable(["", "Task", "What"], needs.slice(0, 15).map((n) => [n.kind, n.task ? dbTask(n.task) : "", n.text]))
+  // Only counts: the person answers in the task. A closed task with something left is one line, so it is not lost.
+  const rows = d.by_task, now = rows.filter((r) => r.group !== "closed"), old = rows.filter((r) => r.group === "closed");
+  const n = (v) => v ? el("b", {text: String(v)}) : el("span", {class: "hint", text: "–"});
+  const link = (r) => r.id ? dbTask(r.id) : el("a", {href: "#tasks", text: "Open", onclick: () => { TK.run = r.run; TK.sel = null; }});
+  $("#db-needs").replaceChildren(el("h3", {style: "margin-top:0", text: `Needs you (${now.length} ${now.length === 1 ? "task" : "tasks"})`}),
+    now.length ? dbTable(["Task", "Title", "Runs waiting", "Lessons", "Debts", "Issues"], now.map((r) => [link(r), r.name, n(r.runs), n(r.lessons), n(r.debts), n(r.issues)]))
       : el("div", {class: "hint", text: "Nothing waits for you."}),
+    old.length ? el("div", {class: "hint", style: "margin-top:8px"}, "Closed tasks with something left to decide: ", ...old.flatMap((r, i) => [i ? ", " : "", link(r), ` (${r.runs + r.lessons + r.debts + r.issues})`])) : "",
+    d.inbox && d.inbox.me + d.inbox.team + d.inbox.other ? el("div", {style: "margin-top:6px"}, el("a", {href: "#inbox", text: `Inbox: ${d.inbox.me} for you, ${d.inbox.team} for your team, ${d.inbox.other} other`})) : "",
     d.calibration.pending.length ? el("div", {style: "margin-top:6px"}, el("a", {href: "#calibration", text: `${d.calibration.pending.length} calibration proposal(s) wait for your yes`})) : "");
-  $("#db-tasks").replaceChildren(el("h3", {style: "margin-top:0"}, el("a", {href: "#tasks", text: `Open tasks (${d.open_tasks})`})),
-    d.tasks.length ? dbTable(["Task", "Title", "Runs", "Asked you", "Min", "PR", "Debts"], d.tasks.slice(0, 12).map((t) =>
-      [dbTask(t.id), t.title, String(t.runs), String(t.person), String(t.minutes), (t.prs || []).join(", "), String((t.debts || []).length + (t.issues || []).length)]))
+  $("#db-tasks").replaceChildren(el("h3", {style: "margin-top:0"}, el("a", {href: "#tasks", text: `Open tasks (${d.open_tasks})`}), d.review_tasks ? el("span", {class: "hint", style: "font-weight:400", text: ` · ${d.review_tasks} to review`}) : ""),
+    d.tasks.length ? dbTable(["Task", "Title", "Runs", "Asked you", "Min", "PR", "Open debts"], d.tasks.slice(0, 12).map((t) =>
+      [dbTask(t.id), t.name || t.title, String(t.runs), String(t.person), String(t.minutes), (t.prs || []).join(", "), String(t.debts.length)]))
       : el("div", {class: "hint", text: "No open tasks."}));
-  const act = async (body, done) => {
-    const res = await api("POST", "/api/dashboard/item", body);
-    if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
-    DB.data = res; banner("ok", done); drawHome();
-  };
-  const buttons = (x) => {
-    const out = [];
-    const fixed = el("button", {type: "button", class: "small", text: "Fixed", title: "It is fixed: close it (name the task that fixed it)"});
-    fixed.addEventListener("click", () => { const task = prompt(`Which task fixed ${x.id}? (T042, or empty)`); if (task !== null) act({id: x.id, action: "fixed", task: task.trim()}, `${x.id} is fixed.`); });
-    const drop = el("button", {type: "button", class: "small", text: "Drop", title: "It does not matter any more"});
-    drop.addEventListener("click", () => { const why = prompt(`Why drop ${x.id}?`); if (why !== null) act({id: x.id, action: "drop", reason: why}, `${x.id} is dropped.`); });
-    out.push(fixed, drop);
-    if (x.kind === "issue") {
-      const debt = el("button", {type: "button", class: "small", text: "Make it a debt", title: "We decide to fix it later"});
-      debt.addEventListener("click", () => { const when = prompt(`When must ${x.id} be fixed?`); if (when !== null) act({id: x.id, action: "debt", fix_when: when}, `${x.id} is a debt now.`); });
-      out.unshift(debt);
-    }
-    return el("span", {class: "row", style: "margin:0;gap:4px"}, ...out);
-  };
-  $("#db-items").replaceChildren(el("h3", {style: "margin-top:0", text: `Debts (${d.counts.debts}) and issues (${d.counts.issues})`}),
-    el("div", {class: "hint", text: "An issue is a problem found and not decided yet: make it a debt, mark it fixed, or drop it. A debt is a gap we decided to fix later."}),
-    d.items.length ? dbTable(["Id", "What", "Days", ""], d.items.slice(0, 20).map((x) =>
-      [el("span", {}, el("b", {text: x.id}), el("div", {class: "hint", text: x.kind + (x.source ? " · " + x.source : "")})),
-       el("span", {}, x.summary, x.fix_when ? el("div", {class: "hint", text: "fix when: " + x.fix_when}) : ""), String(x.days), buttons(x)]))
-      : el("div", {class: "hint", text: "No open debts or issues."}));
   const pct = (v) => v === null || v === undefined ? "–" : Math.round(v * 100) + "%";
+  // "2026-W52" -> "26.12.21 – 12.27": Monday to Sunday of the ISO week (January 4 is always in week 1).
+  const weekRange = (week) => {
+    const m = /^(\d{4})-W(\d{2})$/.exec(week);
+    if (!m) return week;
+    const jan4 = new Date(Date.UTC(+m[1], 0, 4));
+    const day = (n) => new Date(Date.UTC(+m[1], 0, 4 - (jan4.getUTCDay() + 6) % 7 + (+m[2] - 1) * 7 + n)).toISOString().slice(2, 10).replaceAll("-", ".");
+    return `${day(0)} – ${day(6).slice(3)}`;
+  };
   $("#db-health").replaceChildren(el("h3", {style: "margin-top:0", text: "Health per week"}),
     el("div", {class: "hint", text: "Asked you per task: lower is better. First-try gate: how often the first attempt passed the gate. From the task logs."}),
     d.health.length ? dbTable(["Week", "Tasks", "Asked you / task", "First-try gate", "Proof fails", "Findings / run", "Tokens / task"],
-      d.health.map((w) => [w.week, String(w.tasks), String(w.person_per_task), pct(w.first_try_gate), String(w.proof_fails), String(w.findings_per_run), w.tokens_per_task.toLocaleString()]))
+      d.health.map((w) => [weekRange(w.week),String(w.tasks), String(w.person_per_task), pct(w.first_try_gate), String(w.proof_fails), String(w.findings_per_run), w.tokens_per_task.toLocaleString()]))
       : el("div", {class: "hint", text: "No task logs yet. Run `mush tasks migrate` to make them from old runs."}));
   const cal = d.calibration;
   $("#db-cal").replaceChildren(el("h3", {style: "margin-top:0"}, el("a", {href: "#calibration", text: "Calibration"})),
@@ -7281,13 +7857,54 @@ function drawCal() {
 }
 
 // Tasks (/api/tasks): the list, one task with its runs, status changes, the shared/local switch, migrate.
-const TK = {data: null, status: "open", q: "", sel: null, one: null};
+// Tasks tab: a task (T042) holds its runs. TK.run is the open run; without one, the task TK.sel shows. The run view is
+// drawn by the ACT code below (feed, flow map, step).
+const TK = {data: null, view: "task", q: "", sel: null, run: null, open: new Set(), all: false, draft: null, full: null, recap: ""};
 function tkErrors(res) { return (res.errors || []).map((e) => e.message); }
-async function loadTasks() {
-  const res = await api("GET", "/api/tasks");
-  if (!res.ok) { $("#tk-head").textContent = "Could not read the tasks."; return; }
-  TK.data = res; drawTasks();
-  if (TK.sel) tkOpen(TK.sel);
+const tkTaskOf = (run) => TK.data && TK.data.tasks.find((t) => t.runs.includes(run));
+const tkStatus = (s) => el("span", {class: "tk-s " + s, text: s || "?"});
+// The tag of a run in a list. A run that a later run replaced does not need the person: its tag is gray.
+const tkLink = (id) => (TK.data && TK.data.links || {})[id];
+const tkGone = (r) => TK_OPEN.includes(r.status) && !!(tkLink(r.id) || {}).replaced;
+const tkRunTag = (r) => tkGone(r) ? el("span", {class: "tk-s", title: `It is ${r.status}, but a later run on the same trail did the work.`, text: "replaced"}) : tkStatus(r.status);
+function tkNext(r) {   // "continued by do, 15:07"; on another day: "continued by do, 17 Dec"
+  const n = tkLink(r.id), a = new Date(r.started), b = new Date(n && n.started);
+  const when = a.toDateString() === b.toDateString() ? b.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : b.toLocaleDateString([], {month: "short", day: "numeric"});
+  return n && r.status !== "running" ? el("span", {class: "hint tk-ell", title: day(n.started), text: `→ continued by ${n.flow}, ${when}`}) : "";
+}
+// The id of a task in the color of its newest run by start time, so closing an old run does not change it. A run that works now wins.
+function tkId(t) {
+  const runs = [...t.runs].sort().reverse().map(tkRunRow), r = runs.find((x) => x.status === "running") || runs[0];
+  return el("b", {class: "tk-s tk-id " + ((r && r.status) || ""), text: t.id, title: r && r.status ? `Newest run: ${r.flow}, ${r.status}` : null});
+}
+// A run that is not in the run list (only the newest are): its flow and its time are in its id, 20261222-124733-do-dd34.
+function tkRunRow(id) {
+  const known = ACT.runs.find((r) => r.id === id), m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(.+)-[0-9a-f]+$/.exec(id);
+  return known || {id, flow: m ? m[7] : id, task: "", name: "", status: "", started: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : ""};
+}
+function tkText(text) {   // `commands` in a message as code
+  return String(text || "").split("`").map((part, i) => i % 2 ? el("code", {text: part}) : part);
+}
+async function loadTasks(open = true) {   // open = false: only the list, so a refresh never clears what the person types
+  const [res, runs] = await Promise.all([api("GET", "/api/tasks"), api("GET", "/api/runs")]);
+  if (!res.ok) { $("#tk-dock").replaceChildren(el("span", {class: "hint", text: "Could not read the tasks."})); return; }
+  TK.data = res;
+  if (runs.ok) ACT.runs = runs.runs;
+  if (!TK.sel && !TK.run) {
+    const task = TK.data.tasks.find((t) => t.group === "open") || TK.data.tasks.find((t) => t.group === "review") || TK.data.tasks[0];
+    if (TK.view === "run" && ACT.runs.length) TK.run = ACT.runs[0].id;
+    else if (task) { TK.sel = task.id; TK.open.add(task.id); }
+    else if (ACT.runs.length) TK.run = ACT.runs[0].id;
+  }
+  drawTasks();
+  if (!open) return;
+  if (TK.run) { if (ACT.open !== TK.run || !ACT.run) await openRun(TK.run); }
+  else if (TK.sel) await tkOpen(TK.sel);
+  else tkShow("dock", el("span", {class: "hint", text: "No tasks yet. Start one with + New task, or run mush plan, build, fix or review."}));
+}
+function tkShow(which, ...kids) {
+  $("#tk-dock").classList.toggle("hidden", which !== "dock"); $("#tk-run").classList.toggle("hidden", which !== "run");
+  if (which === "dock") $("#tk-dock").replaceChildren(...kids);
 }
 async function tkPost(action, body, done) {
   const res = await api("POST", "/api/tasks/" + action, body);
@@ -7295,95 +7912,165 @@ async function tkPost(action, body, done) {
   if (res.tasks) TK.data = res;
   if (done) banner("ok", done);
   drawTasks();
-  if (TK.sel) tkOpen(TK.sel);
+  if (!TK.run && TK.sel) tkOpen(TK.sel);
   return res;
 }
 function drawTasks() {
-  const d = TK.data, c = d.counts;
-  const share = el("input", {type: "checkbox"}); share.checked = d.settings.share;
-  share.addEventListener("change", async () => {
-    const text = share.checked ? "Share the tasks with the team? The files move to memory/tasks/; commit them after it."
-                               : "Keep the tasks local? The files move to .mush/tasks/ (not committed).";
-    if (!confirm(text)) { share.checked = !share.checked; return; }
-    const res = await tkPost("share", {share: share.checked}, share.checked ? "The tasks are shared now." : "The tasks are local now.");
-    if (!res) share.checked = !share.checked;
-  });
-  const add = el("button", {type: "button", class: "small primary", text: "+ New task"});
-  add.addEventListener("click", async () => {
+  const d = TK.data, view = (v, label) => el("button", {type: "button", class: "small" + (TK.view === v ? " on" : ""), "aria-pressed": String(TK.view === v), text: label, onclick: () => { TK.view = v; drawTasks(); }});
+  const share = () => {
+    const on = !d.settings.share;
+    if (confirm(on ? "Share the tasks with the team? The files move to memory/tasks/; commit them after it." : "Keep the tasks local? The files move to .mush/tasks/ (not committed)."))
+      tkPost("share", {share: on}, on ? "The tasks are shared now." : "The tasks are local now.");
+  };
+  const add = async () => {
     const title = prompt("The title of the new task:");
-    if (title && title.trim()) { const res = await tkPost("new", {title: title.trim()}); if (res) { TK.sel = res.id; tkOpen(res.id); } }
-  });
-  const migrate = el("button", {type: "button", class: "small", text: "Tasks from old runs",
-    title: "Make a task for each trail (or run) of the runs that have no task. A second click makes nothing new."});
-  migrate.addEventListener("click", async () => {
-    const res = await tkPost("migrate", {});
-    if (res) banner("ok", `Made ${res.made.length} task(s) from old runs.`);
-  });
-  $("#tk-head").replaceChildren(el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"},
-    el("div", {}, el("b", {text: `${c.open} open task(s)`}), el("span", {class: "hint", text: ` · ${c.done} done · ${c.dropped} dropped · files in ${d.folder}/`})),
-    el("div", {class: "row", style: "margin:0;gap:8px;align-items:center"},
-      el("label", {class: "inline", title: "Shared: the task files are committed in memory/tasks/. Local: they stay in .mush/tasks/."}, share, " Share with the team"),
-      migrate, add)));
-  const q = el("input", {type: "search", placeholder: "Filter", value: TK.q, style: "width:180px"});
-  q.addEventListener("input", () => { TK.q = q.value; drawTkList(); });
-  $("#tk-filters").replaceChildren(...["open", "done", "dropped", "all"].map((s) => {
-    const b = el("button", {type: "button", class: "small" + (TK.status === s ? " on" : ""), text: s});
-    b.addEventListener("click", () => { TK.status = s; drawTasks(); });
-    return b;
-  }), q);
+    if (!title || !title.trim()) return;
+    const res = await tkPost("new", {title: title.trim()});
+    if (res) { TK.view = "task"; TK.run = null; TK.sel = res.id; drawTasks(); tkOpen(res.id); }
+  };
+  const migrate = async () => { const res = await tkPost("migrate", {}); if (res) banner("ok", `Made ${res.made.length} task(s) from old runs.`); };
+  $("#tk-head").replaceChildren(view("task", "By task"), view("run", "Latest runs"), el("span", {class: "md-sp"}),
+    mdMenu("More for the tasks", el("button", {type: "button", text: d.settings.share ? "Keep the tasks local" : "Share the tasks with the team", onclick: share}),
+      el("button", {type: "button", text: "Make tasks from old runs", title: "One task for each trail (or run) that has no task. A second click makes nothing new.", onclick: migrate}),
+      el("div", {class: "hint", text: "Files: " + d.folder + "/"})),
+    el("button", {type: "button", class: "small primary", text: "+ New", title: "New task", onclick: add}));
   drawTkList();
 }
 function drawTkList() {
-  const q = TK.q.toLowerCase();
-  const rows = TK.data.tasks.filter((t) => (TK.status === "all" || t.status === TK.status) && (!q || (t.id + " " + t.title).toLowerCase().includes(q)));
-  $("#tk-list").replaceChildren(...(rows.length ? rows.map((t) => {
-    const row = el("div", {class: "act-run" + (TK.sel === t.id ? " sel" : ""), style: "cursor:pointer;padding:6px 8px;border-bottom:1px solid var(--line, #ddd)"},
-      el("b", {text: t.id + " "}), el("span", {text: t.title}),
-      el("div", {class: "hint", text: [t.status, t.area && "area " + t.area, t.runs.length + " run(s)", t.prs.length && "PR " + t.prs.join(", "),
-        t.debts.length && t.debts.length + " debt(s)", t.issues.length && t.issues.length + " issue(s)", t.created].filter(Boolean).join(" · ")}));
-    row.addEventListener("click", () => { TK.sel = t.id; drawTkList(); tkOpen(t.id); });
-    return row;
-  }) : [el("div", {class: "hint", text: "No tasks here."})]));
+  const q = TK.q.toLowerCase(), hit = (...t) => !q || t.join(" ").toLowerCase().includes(q), focus = document.activeElement && document.activeElement.dataset.tkKey;
+  const kids = (id) => ACT.runs.filter((r) => r.parent === id), listed = new Set(ACT.runs.map((r) => r.id));
+  const runRow = (r, flat, kid) => {
+    const t = flat && tkTaskOf(r.id), why = r.trigger ? "on " + r.trigger + " · " : "";
+    return el("button", {type: "button", class: "tk-r" + (flat ? " flat" : "") + (kid ? " kid" : "") + (TK.run === r.id ? " on" : ""), title: (r.task || r.id).slice(0, 300), "data-tk-key": "run/" + r.id, onclick: () => openRun(r.id)},
+      flat ? el("span", {}, el("span", {class: "tk-ell", text: r.name || r.id}), el("span", {class: "hint", text: (t ? t.id + " · " : "") + why + r.flow + " · " + day(r.started)}), tkNext(r))
+        : el("span", {}, el("b", {text: r.flow}), el("span", {class: "hint", text: " " + why + day(r.started)}), r.named ? el("span", {class: "tk-ell hint", text: r.name}) : "", tkNext(r)),
+      r.status ? tkRunTag(r) : "");
+  };
+  const withKids = (r, flat) => [runRow(r, flat, false), ...kids(r.id).map((k) => runRow(k, flat, true))];
+  const group = (name, n) => el("div", {class: "tk-grp", text: `${name} (${n})`}), out = [];
+  if (TK.view === "run") {
+    const roots = ACT.runs.filter((r) => (!r.parent || !listed.has(r.parent)) && hit(r.id, r.name, r.task, r.flow, (tkTaskOf(r.id) || {}).id));
+    const live = roots.filter((r) => [r, ...kids(r.id)].some((x) => x.status === "running" || x.status === "waiting" && !tkGone(x))), rest = roots.filter((r) => !live.includes(r));
+    if (live.length) out.push(group("Running or waiting", live.length), ...live.flatMap((r) => withKids(r, true)));
+    if (rest.length) out.push(group("Ended", rest.length), ...rest.flatMap((r) => withKids(r, true)));
+  } else {
+    const row = (t) => {
+      const runs = [...t.runs].sort().reverse().map(tkRunRow), open = TK.open.has(t.id);
+      const count = (s) => { const n = runs.flatMap((r) => [r, ...kids(r.id)]).filter((r) => r.status === s && !tkGone(r)).length; return n ? el("span", {class: "tk-s " + s, style: "margin-left:4px", text: n + " " + s}) : ""; };
+      return [el("div", {class: "tk-t" + (!TK.run && TK.sel === t.id ? " on" : "")},
+        el("button", {type: "button", class: "tk-car", "aria-expanded": String(open), "aria-label": "Runs of " + t.id, "data-tk-key": "open/" + t.id, text: runs.length ? (open ? "▾" : "▸") : "", onclick: () => { open ? TK.open.delete(t.id) : TK.open.add(t.id); drawTkList(); }}),
+        el("button", {type: "button", class: "tk-b", title: t.title, "data-tk-key": "task/" + t.id, onclick: () => { TK.sel = t.id; TK.run = null; TK.open.add(t.id); drawTkList(); tkOpen(t.id); }},
+          el("span", {class: "tk-ell"}, tkId(t), " ", t.name), el("span", {class: "hint", text: runs.length + (runs.length === 1 ? " run" : " runs") + (t.prs.length ? " · PR " + t.prs.join(", ") : "")}), count("running"), count("waiting"))),
+        ...(open ? runs.flatMap((r) => withKids(r, false)) : [])];
+    };
+    const found = TK.data.tasks.filter((t) => hit(t.id, t.title, t.prompt, t.prs.join(" "))), live = found.filter((t) => t.group === "open"), check = found.filter((t) => t.group === "review"), rest = found.filter((t) => t.group === "closed");
+    const some = TK.all || q ? rest : rest.slice(0, 8), loose = ACT.runs.filter((r) => !tkTaskOf(r.id) && (!r.parent || !listed.has(r.parent)) && hit(r.id, r.name, r.task, r.flow));
+    if (live.length) out.push(group("Open", live.length), ...live.flatMap(row));
+    if (check.length) out.push(group("Review", check.length), ...check.flatMap(row));
+    if (rest.length) out.push(group("Closed", rest.length), ...some.flatMap(row));
+    if (some.length < rest.length) out.push(el("button", {type: "button", class: "md-link", text: "Show all " + rest.length, onclick: () => { TK.all = true; drawTkList(); }}));
+    if (loose.length) out.push(group("Other runs", loose.length), ...loose.flatMap((r) => withKids(r, true)));
+  }
+  $("#tk-list").replaceChildren(...(out.length ? out : [el("div", {class: "hint", style: "padding:8px", text: q ? "Nothing matches the filter." : "Nothing here yet."})]));
+  if (focus) { const again = document.querySelector(`#tk-list [data-tk-key="${CSS.escape(focus)}"]`); if (again) again.focus({preventScroll: true}); }
 }
 async function tkOpen(id) {
+  clearTimeout(ACT.timer); ACT.open = null; ACT.run = null;   // no run is open: its poll ends
   const res = await api("GET", "/api/tasks/" + encodeURIComponent(id));
-  if (!res.ok) { $("#tk-dock").replaceChildren(el("div", {class: "panel hint", text: tkErrors(res).join("; ")})); return; }
-  const t = res.task;
-  const summary = el("textarea", {rows: 4, style: "width:100%", placeholder: "What was done, and what was decided (no chat text)"});
-  summary.value = t.summary || "";
-  const status = (s, label) => { const b = el("button", {type: "button", class: "small" + (s === "done" ? " primary" : ""), text: label, disabled: t.status === s});
-    b.addEventListener("click", () => tkPost("status", {id: t.id, status: s, summary: summary.value}, `${t.id} is ${s} now.`)); return b; };
-  const save = el("button", {type: "button", class: "small", text: "Save the summary"});
-  save.addEventListener("click", () => tkPost("status", {id: t.id, status: t.status, summary: summary.value}, "Saved."));
-  const list = (label, items) => items.length ? el("div", {style: "margin-top:4px"}, el("span", {class: "hint", text: label + ": "}), items.join(", ")) : "";
-  const runs = res.runs.map((r) => {
-    const move = el("button", {type: "button", class: "small", text: "Move…", title: "Move this run to another task"});
-    move.addEventListener("click", () => { const to = prompt(`Move run ${r.id} to which task (T042)?`); if (to) tkPost("move", {run: r.id, id: to.trim()}, `Run moved to ${to.trim()}.`); });
-    return el("div", {style: "padding:4px 0;border-top:1px solid var(--line, #ddd)"},
-      el("a", {href: "#activity", text: r.id, onclick: () => { location.hash = "#activity"; }}), " ",
-      r.missing ? el("span", {class: "hint", text: "(the run folder is gone)"}) :
-        el("span", {class: "hint", text: `${r.flow} · ${r.status}${r.reason ? " (" + r.reason + ")" : ""} · ${r.calls} call(s) · ${r.tokens} tokens`}), " ", move,
-      r.known ? el("div", {class: "hint", text: r.known}) : "",
-      (r.context || []).length ? el("details", {}, el("summary", {text: "What each step knew"}),
-        ...r.context.map((name) => { const box = el("pre", {style: "white-space:pre-wrap;max-height:320px;overflow:auto;display:none"});
-          const a = el("a", {href: "#", text: name.replace(/\.md$/, "")});
-          a.addEventListener("click", async (e) => { e.preventDefault();
-            if (box.style.display === "none") { const res = await api("GET", `/api/tasks/context/${encodeURIComponent(r.id)}/${encodeURIComponent(name)}`);
-              box.textContent = res.ok ? res.text : tkErrors(res).join("; "); box.style.display = "block"; } else box.style.display = "none"; });
-          return el("div", {}, a, box); })) : "");
-  });
-  $("#tk-dock").replaceChildren(el("div", {class: "panel"},
-    el("h3", {style: "margin-top:0", text: `${t.id}: ${t.title}`}),
-    el("div", {class: "hint", text: `${t.status}${t.closed ? " " + t.closed : ""} · created ${t.created}${t.area ? " · area " + t.area : ""}`}),
-    res.total && res.total.runs ? el("div", {style: "margin-top:6px", title: "From the task log: one line per ended run, kept after the run folder is cleaned"},
-      el("b", {text: `Asked you ${res.total.person} time(s)`}),
-      el("span", {class: "hint", text: ` · ${res.total.runs} ended run(s) · ${Math.round(res.total.seconds / 60)} min · ${res.total.calls} call(s)`
-        + ` · ${res.total.input + res.total.cached} tokens in, ${res.total.output} out · gate fails ${res.total.gate_fails}`
-        + ` · proof fails ${res.total.proof_fails} · review findings ${res.total.review_findings}`})) : "",
-    list("From", t.from), list("Repos", t.repos), list("PRs", t.prs), list("Debts", t.debts), list("Issues", t.issues), list("Related", t.related),
-    el("label", {text: "Summary", style: "display:block;margin-top:8px"}), summary,
-    el("div", {class: "row", style: "margin:6px 0;gap:6px"}, save, status("done", "Close as done"), status("dropped", "Drop"), status("open", "Open again")),
-    el("h4", {text: `Runs (${res.runs.length})`}), ...(runs.length ? runs : [el("div", {class: "hint", text: "No runs yet."})])));
+  const recaps = !res.ok ? [] : (await Promise.all(res.runs.filter((r) => TK_OPEN.includes(r.status)).map((r) => api("GET", "/api/tasks/recap/" + encodeURIComponent(r.id))))).filter((r) => r.ok).map((r) => r.recap).sort((a, b) => !!a.done_later - !!b.done_later || (b.status === "waiting") - (a.status === "waiting") || b.id.localeCompare(a.id));
+  if (TK.run || TK.sel !== id) return;   // something else was opened meanwhile
+  if (!res.ok) { tkShow("dock", el("div", {class: "err", text: tkErrors(res).join("; ")})); return; }
+  const t = res.task, total = res.total || {}, runs = [...res.runs].sort((a, b) => b.id.localeCompare(a.id));
+  const summary = el("textarea", {rows: 3, style: "min-height:64px;font:inherit", placeholder: "What was done, and what was decided (no chat text)", "aria-label": "Summary"});
+  summary.value = TK.draft && TK.draft.id === id ? TK.draft.text : t.summary || "";
+  summary.addEventListener("input", () => { TK.draft = {id, text: summary.value}; });
+  const post = async (status, done) => { if (await tkPost("status", {id, status, summary: summary.value}, done)) TK.draft = null; };
+  const button = (status, label, cls = "") => el("button", {type: "button", class: "small" + cls, text: label, onclick: () => post(status, `${id} is ${status} now.`)});
+  const fact = (value, label, title) => el("div", {title}, el("b", {text: String(value)}), el("span", {class: "hint", text: label}));
+  const notes = (want, name, hint) => { const list = (res.items || []).filter(want).sort((a, b) => b.open - a.open); return list.length ? [el("h4", {class: hint ? "db-h" : "", text: `${name} (${list.length})`}), hint ? el("div", {class: "hint", text: hint}) : "", ...list.map((x) => el("div", {class: "tk-note" + (x.open ? "" : " closed")}, el("b", {style: "white-space:nowrap", text: x.id}),
+    el("div", {}, x.summary, x.open && x.fix_when ? el("div", {class: "hint", text: "fix when: " + x.fix_when}) : "", x.open && x.repeats ? el("div", {class: "hint", text: "only repeats " + x.repeats}) : ""), x.open ? dbButtons(x) : el("span", {class: "tk-s", text: "closed"})))] : []; };
+  const meta = ["created " + t.created, t.closed && t.status !== "open" && "closed " + t.closed, t.area && "area " + t.area, t.repos.length && "repos " + t.repos.join(", "), t.related.length && "related " + t.related.join(", ")].filter(Boolean).join(" · ");
+  tkShow("dock",
+    el("div", {class: "row", style: "margin:0;flex-wrap:wrap"}, el("span", {class: "tk-s", text: t.group}), el("span", {class: "hint", style: "flex:1", text: meta}),
+      ...(t.status === "open" ? t.group === "closed" ? [] : [button("done", "Close task", " primary"), button("dropped", "Drop")] : [button("open", "Open again")])),
+    el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
+    (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
+    el("div", {class: "tk-why", text: t.why}),
+    ...recaps.map((r) => tkRecap(r, true)),
+    ...dbAsked(res.asked || []),
+    ...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Make it a debt (fix it later), mark it fixed, or drop it."),
+    el("div", {class: "tk-facts"}, fact(runs.length, "runs"), ...(total.runs ? [fact(Math.round(total.seconds / 60) + " min", "work time", `Of the ${total.runs} ended run(s) in the task log`), fact(kTok(total.input + total.cached + total.output), "tokens", `${total.calls} call(s) of the ${total.runs} ended run(s)`),
+      fact(total.person, "times it asked you"), fact(total.gate_fails + total.proof_fails, "failed checks", `gate ${total.gate_fails}, proof ${total.proof_fails}`), fact(total.review_findings, "review findings")] : []), t.prs.length ? fact(t.prs.join(", "), "PR") : ""),
+    el("h4", {text: "Summary"}), summary, el("div", {class: "row"}, el("button", {type: "button", class: "small", text: "Save the summary", onclick: () => post(t.status, "Saved.")})),
+    el("h4", {text: "Runs"}), runs.length ? el("table", {}, el("tr", {}, ...["Started", "Flow", "Status", "Name", "Calls", "Tokens"].map((h, i) => el("th", {text: h, class: i > 3 ? "num" : ""}))),
+      ...runs.map((r) => r.missing ? el("tr", {}, el("td", {colspan: "6", class: "hint", text: r.id + ": the run folder is gone"})) : el("tr", {},
+        el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "tk-link", text: day(r.started), title: r.id, onclick: () => openRun(r.id)})), el("td", {text: r.flow}), el("td", {}, tkRunTag(r)), el("td", {title: r.task}, r.name, tkNext(r)),
+        el("td", {class: "num", text: String(r.calls)}), el("td", {class: "num", text: kTok(r.tokens)})))) : el("div", {class: "hint", text: "No runs yet."}),
+    ...notes((x) => x.kind === "debt", "Debts"), ...notes((x) => x.kind === "issue" && !x.open, "Closed issues"));
+}
+// What an unfinished run was about, so the person can decide: continue it or close it. In a task, a run whose work a
+// later run did is folded.
+const TK_OPEN = ["waiting", "interrupted", "blocked", "failed"];
+function tkRecap(r, inTask) {
+  const line = (label, ...kids) => el("div", {class: "tk-rl"}, el("span", {class: "hint", text: label}), el("div", {}, ...kids));
+  const link = (x) => el("button", {type: "button", class: "tk-link", text: `${x.flow}, ${day(x.started)}`, title: x.name, onclick: () => openRun(x.id)});
+  const runs = r.later.slice(0, 4).flatMap((x) => [" ", link(x), " ", tkRunTag(x)]);
+  const later = r.done_later ? [el("b", {text: "Probably not. "}), `The ${r.done_later.flow} run of ${day(r.done_later.started)} did this work. Later runs:`, ...runs]
+    : r.later.length ? ["Not clear. Later runs exist, but none of them finished this work:", ...runs] : ["Probably yes. No later run worked on this."];
+  const close = el("button", {type: "button", class: "small", text: "I do not need this run", title: "Marks the run as stopped. Its files stay, and you can still resume it.", onclick: async () => {
+    if (!await tkPost("close-run", {run: r.id}, `The ${r.flow} run is stopped. To continue it later: ${r.resume}`)) return;
+    await loadTasks(false);
+    if (TK.run === r.id) openRun(r.id);
+  }});
+  return el("details", {class: "tk-recap " + (r.done_later ? "gone" : r.status), open: !inTask || !r.done_later ? "" : undefined},
+    el("summary", {}, r.done_later ? tkRunTag(r) : tkStatus(r.status), " ", el("b", {text: inTask ? r.name : "What this run was about"}), el("span", {class: "hint", text: inTask ? ` ${r.flow}, ${day(r.started)}` : ""})),
+    line("Goal", r.goal), line("So far", r.so_far + " " + r.stopped, r.files.length ? el("details", {}, el("summary", {class: "hint", text: "Show the files"}), el("div", {class: "tk-files", text: r.files.join("\n")})) : ""),
+    line("Still needed?", ...later), line("To continue", el("code", {text: r.resume})),
+    r.plan ? el("details", {class: "tk-full"}, el("summary", {text: "Read the plan"}), el("pre", {text: r.plan})) : "",
+    el("div", {class: "row", style: "margin:8px 0 0"}, inTask ? el("button", {type: "button", class: "small", text: "Open this run", onclick: () => openRun(r.id)}) : "", close));
+}
+async function drawRunRecap() {   // once per run and status: the run view polls every 2 s, and this box keeps its open texts
+  const run = ACT.run, key = run.id + "/" + run.status;
+  if (TK.recap === key) return;
+  TK.recap = key;
+  const res = await api("GET", "/api/tasks/recap/" + encodeURIComponent(run.id));
+  if (TK.recap !== key || !res.ok) return;
+  const asked = dbAsked(res.asked);
+  $("#act-recap").replaceChildren(TK_OPEN.includes(run.status) ? tkRecap(res.recap, false) : "", asked.length ? el("div", {class: "act-panel", style: "margin-bottom:12px"}, ...asked) : "");
+}
+function tkRename(id, name, done) {   // a task or a run
+  return el("button", {type: "button", class: "small", text: "Rename", onclick: async () => {
+    const to = prompt(`The name of ${id} (at most 80 characters). Leave it empty for the automatic name.`, name || "");
+    if (to === null || to.trim() === name || !await tkPost("rename", {id, name: to.trim()}, "Renamed.")) return;
+    await loadTasks(false);   // the run list has the names of the runs
+    if (done) done((ACT.runs.find((r) => r.id === id) || {}).name || to.trim());
+  }});
+}
+// The head of the run view: the way back to its task, the status, what was asked, and what it waits for.
+function renderRunHead() {
+  const run = ACT.run, t = tkTaskOf(run.id), u = (ACT.usage || {}).total || {};
+  const move = async () => { const to = prompt(`Move run ${run.id} to which task (T042)?`); if (to && to.trim() && await tkPost("move", {run: run.id, id: to.trim()}, `Run moved to ${to.trim()}.`)) renderRunHead(); };
+  const full = el("details", {class: "tk-full"}, el("summary", {text: "Show the full prompt"}), el("pre", {text: run.task}));
+  full.open = TK.full === run.id;   // a live run draws its head again every 2 s
+  full.addEventListener("toggle", () => { TK.full = full.open ? run.id : TK.full === run.id ? null : TK.full; });
+  $("#act-head").replaceChildren(
+    el("div", {class: "row", style: "margin:0"}, t ? el("button", {type: "button", class: "tk-link tk-ell", style: "flex:1;min-width:0", text: `← ${t.id}: ${t.name}`, onclick: () => { TK.sel = t.id; TK.run = null; TK.view = "task"; TK.open.add(t.id); drawTasks(); tkOpen(t.id); }}) : el("span", {class: "hint", style: "flex:1", text: "This run belongs to no task."}),
+      t ? el("button", {type: "button", class: "small", text: "Move to another task…", onclick: move}) : ""),
+    el("div", {class: "row", style: "margin:8px 0 0;flex-wrap:wrap"}, run.status === "running" ? el("span", {class: "act-live", style: "margin:0"}) : "", tkRunTag(run), el("b", {text: run.flow}),
+      el("span", {class: "hint", text: [day(run.started), u.calls && u.calls + " agent calls", u.total && kTok(u.total) + " tokens", u.wall && secs(u.wall)].filter(Boolean).join(" · ")})),
+    el("div", {class: "tk-name"}, el("h3", {title: run.id, text: run.name || run.id}), tkRename(run.id, run.name, (name) => { run.name = name; renderRunHead(); })),
+    run.task && run.task !== run.name ? full : "",
+    run.reason && run.status !== "done" && !TK_OPEN.includes(run.status) ? el("div", {class: "tk-wait"}, ...tkText(run.reason)) : "");
+  drawRunRecap();
+  const known = run.context || [], box = $("#act-known");
+  $("#act-known-box").classList.toggle("hidden", !known.length && !run.known);
+  if (box.dataset.run === run.id + known.length) return;   // drawn already: keep the open texts
+  box.dataset.run = run.id + known.length;
+  box.replaceChildren(run.known ? el("div", {class: "hint", text: run.known}) : "", ...known.map((name) => {
+    const pre = el("pre", {style: "white-space:pre-wrap;max-height:320px"}), fold = el("details", {}, el("summary", {text: name.replace(/\.md$/, "")}), pre);
+    fold.addEventListener("toggle", async () => { if (!fold.open || pre.textContent) return; const res = await api("GET", `/api/tasks/context/${encodeURIComponent(run.id)}/${encodeURIComponent(name)}`); pre.textContent = res.ok ? res.text : tkErrors(res).join("; "); });
+    return fold;
+  }));
 }
 
 async function memMigrate() {
@@ -7393,12 +8080,14 @@ async function memMigrate() {
   else banner("bad", "Not migrated", memErrors(res));
 }
 
+const NO_SETTINGS = new Set(["home", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
 function showTab() {
   const links = [...document.querySelectorAll("#tabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : links[0].dataset.tab;
   CUR_TAB = tab;
+  if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
@@ -7407,11 +8096,14 @@ function showTab() {
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
+  if (hash === "activity") TK.view = "run";   // the old Activity tab: its flat list of runs
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
   if (tab === "home" && typeof loadHome === "function") loadHome();
+  if (tab === "inbox" && typeof loadInbox === "function") loadInbox();
+  if (tab === "cards" && typeof loadCards === "function") loadCards();
+  if (tab === "sources" && typeof loadKeys === "function") loadKeys();
   if (tab === "calibration" && typeof loadCal === "function") loadCal();
-  if (tab === "usage" && typeof loadUsage === "function") loadUsage();
-  if (tab === "accounts" && typeof loadPoolRecord === "function") loadPoolRecord();
+  if (tab === "models" && typeof loadUsage === "function") loadUsage();
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
@@ -7419,7 +8111,7 @@ const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, sel
 const ICON = {event: "•", say: "💬", result: "✅", error: "⛔", tool: "🔧", prompt: "📨", reply: "📬"};
 const TOOL_ICON = [[/^(read|view|cat)\b/i, "📄"], [/^(grep|glob|search|ls|find|web search)/i, "🔎"], [/^(edit|write|multiedit|notebookedit|apply_patch)/i, "✏️"],
   [/^(bash|shell|run)/i, "▶"], [/^mcp_/i, "🔌"], [/^(webfetch|fetch)/i, "🌐"], [/^(task|todo)/i, "📝"]];
-const STATUS_CLASS = {done: "st-ok", running: "", waiting: "", failed: "st-bad", stopped: "st-bad", blocked: "st-bad", rejected: "st-bad"};
+const STATUS_CLASS = {done: "st-ok", running: "", waiting: "", failed: "st-bad", stopped: "st-bad", blocked: "st-bad", rejected: "st-bad", interrupted: "st-bad"};
 const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}); };
 const day = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}); };
 function stepIcon(s) {
@@ -7433,33 +8125,16 @@ function stepDetail(s) {
   return "";
 }
 
-async function loadRuns() {
-  const res = await api("GET", "/api/runs");
-  if (!res.ok) return;
-  ACT.runs = res.runs;
-  if (!ACT.open && ACT.runs.length) ACT.open = ACT.runs[0].id;
-  renderRuns();
-  if (ACT.open && (!ACT.run || ACT.run.id !== ACT.open)) await openRun(ACT.open);
-}
-
-function renderRuns() {
-  const box = $("#act-runs");
-  if (!ACT.runs.length) { box.replaceChildren(el("div", {class: "hint", text: "No runs yet. Start one with mush plan, build, fix or review."})); return; }
-  const kids = (id) => ACT.runs.filter((r) => r.parent === id);
-  const row = (r, child) => el("div", {class: "act-run" + (r.id === ACT.open ? " on" : "") + (child ? " child" : ""), title: r.task,
-    onclick: () => openRun(r.id)},
-    el("span", {class: "act-run-name"},
-      r.status === "running" ? el("span", {class: "act-live", title: "running"}) : "",
-      r.task || r.id),
-    el("span", {class: "hint"}, (r.trigger ? "trigger on " + r.trigger + " · " : "") + r.flow + " · ", el("span", {class: STATUS_CLASS[r.status] || "", text: r.status}), " · " + day(r.started)));
-  box.replaceChildren(...ACT.runs.filter((r) => !r.parent || !ACT.runs.some((p) => p.id === r.parent))
-    .flatMap((r) => [row(r, false), ...kids(r.id).map((k) => row(k, true))]));
-}
-
 async function openRun(id) {
   clearTimeout(ACT.timer);
   ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true; ACT.folded = new Set();
-  renderRuns();
+  const task = tkTaskOf(id);
+  TK.run = id;
+  if (task) { TK.sel = task.id; TK.open.add(task.id); }
+  drawTkList(); tkShow("run");
+  TK.recap = "";
+  for (const part of ["#act-head", "#act-recap", "#act-task", "#act-map", "#act-detail"]) $(part).replaceChildren();
+  $("#act-feed").replaceChildren(el("div", {class: "hint", text: "Loading…"}));
   await pollRun();
 }
 
@@ -7476,7 +8151,7 @@ async function pollRun() {
   if (ACT.selected === null && ACT.steps.length) ACT.selected = ACT.steps[ACT.steps.length - 1].n;
   else if (ACT.follow && res.steps.length) ACT.selected = res.steps[res.steps.length - 1].n;
   renderFeed();
-  if (wasStatus && wasStatus !== res.run.status) loadRuns();
+  if (wasStatus && wasStatus !== res.run.status) loadTasks(false);
   if (res.run.status === "running" || res.run.status === "waiting") ACT.timer = setTimeout(pollRun, 2000);
 }
 
@@ -7494,8 +8169,7 @@ function riskLine(run) {
 function renderFeed() {
   const run = ACT.run;
   $("#act-old").classList.toggle("hidden", run.detailed);
-  $("#act-title").textContent = run.task || run.id;
-  $("#act-title").title = run.id;
+  renderRunHead();
   const briefDone = run.brief && !ttNoDone(run.brief);
   $("#act-task").replaceChildren(
     ...(riskLine(run) ? [riskLine(run)] : []),
@@ -7506,7 +8180,7 @@ function renderFeed() {
   const outside = ACT.steps.filter((s) => s.outside).length;
   const tools = ACT.steps.filter((s) => s.kind === "tool").length;
   $("#act-sum").textContent = ACT.steps.length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
-    (outside ? " · " + outside + " outside changes" : "") + " · " + run.status + (run.status === "running" ? " (live)" : "");
+    (outside ? " · " + outside + " outside changes" : "");
   const feed = $("#act-feed");
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   feed.replaceChildren();
@@ -7558,7 +8232,7 @@ function runFlow() {
   const known = ((S && S.flows) || []).find((f) => f.name === ACT.run.flow);   // an older run: the flow as it is now
   if (!known) return null;
   const labels = {};   // the engine's step numbers: control nodes (start, if, end) have none
-  (known.spec.nodes || []).filter((n) => !("start" in n || "if" in n || "end" in n)).forEach((n, i) => { labels[n.id] = String(i + 1); });
+  (known.spec.nodes || []).filter((n) => !("start" in n || "if" in n || "route" in n || "end" in n)).forEach((n, i) => { labels[n.id] = String(i + 1); });
   return {nodes: known.spec.nodes || [], edges: known.spec.edges || [], labels};
 }
 
@@ -7606,10 +8280,11 @@ function renderMap() {
   }
   $("#act-skips").replaceChildren(...Object.entries(skips).map(([id, why]) => el("div", {text: "Skipped " + id + ": " + why})));
   const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
-  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + 2 * pad - x0 + pad, h = Math.max(...ys) + NH + 2 * pad - y0;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + pad - x0, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
-  // A readable size (75 %) that scrolls sideways, not shrunk to the width of the panel.
-  svg.setAttribute("width", Math.round(w * 0.75)); svg.setAttribute("height", Math.round(h * 0.75));
+  // As wide as the panel, between 45 % (a long flow stays readable and scrolls sideways) and 85 %.
+  const scale = Math.min(0.85, Math.max(0.45, (box.clientWidth || w * 0.75) / w));
+  svg.setAttribute("width", Math.floor(w * scale)); svg.setAttribute("height", Math.round(h * scale));
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");
@@ -7674,7 +8349,7 @@ function renderTriggers() {   // the events of the run, and each trigger: ran or
     el("div", {}, el("span", {class: "hint", text: hhmm(e.time) + "  "}), el("b", {text: e.event}), " " + (e.summary || "").replace(e.event + ": ", "")),
     ...(e.triggers || []).map((t) => el("div", {style: "margin-left:18px;font-size:12px"},
       el("span", {class: STATUS_CLASS[t.status] || "", text: (t.status || "") + " "}), el("b", {text: t.flow + (t.builtin ? " (built-in)" : "")}),
-      ": " + (t.why || ""), ...(t.run ? [" · ", el("a", {href: "#activity", text: "open its run", onclick: (ev) => { ev.preventDefault(); openRun(t.run); }})] : []))))));
+      ": " + (t.why || ""), ...(t.run ? [" · ", el("a", {href: "#tasks", text: "open its run", onclick: (ev) => { ev.preventDefault(); openRun(t.run); }})] : []))))));
 }
 function renderUsage(flow) {
   renderTriggers();
@@ -7789,21 +8464,17 @@ async function markDrift(n, drift) {
 }
 
 $("#act-runs-toggle").addEventListener("click", () => {
-  const closed = $("#act-wrap").classList.toggle("runs-closed");
+  const closed = $("#tk-wrap").classList.toggle("closed");
   $("#act-runs-toggle").textContent = closed ? "»" : "«";
-  $("#act-runs-toggle").title = closed ? "Show the runs" : "Hide the runs";
+  $("#act-runs-toggle").title = closed ? "Show the list" : "Hide the list";
   localStorage.setItem("act-runs-closed", closed ? "1" : "");
 });
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
-let actLoaded = false;
-function activityShown() {   // load when the tab opens; refresh the run list each 10 s while it is open
-  if (CUR_TAB !== "activity") return;
-  if (!actLoaded) { actLoaded = true; loadRuns(); setInterval(() => { if (CUR_TAB === "activity") loadRuns(); }, 10000); }
-}
+$("#tk-q").addEventListener("input", (e) => { TK.q = e.target.value; if (TK.data) drawTkList(); });
+setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
+setInterval(() => { if (CUR_TAB === "inbox" && IB.data && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
 window.addEventListener("hashchange", showTab);
 showTab();
-window.addEventListener("hashchange", activityShown);
-activityShown();
 
 dockDialog($("#skdlg"), $("#k-dock"));
 {

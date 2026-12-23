@@ -39,10 +39,10 @@ JOBS = [
     ("Review a pull request", "`mush review <pr>` (in a hub: `--repo <repo>`; `--council` for the whole team)"),
     ("My tasks, what waits on me, what to do as the lead of an area", "`mush next [area]`"),
     ("Build or test code, run the checks before a push", "`mush check [trail]` (the gates in `mush.toml`)"),
-    ("Change code, add a feature (the default)", "`mush do \"<task>\"`: one agent does the task; mush checks it "
+    ("Change code, add a feature (the default)", "`mush do --name \"<name>\" \"<task>\"`: one agent does the task; mush checks it "
      "(gate, review, your yes)"),
-    ("Fix a bug", "`mush fix \"<bug>\"` (a failing test first), or `mush do` for a small one"),
-    ("Large or unclear work", "`mush plan \"<task>\"`, then `mush build --task <id>` for each ticket of the approved plan"),
+    ("Fix a bug", "`mush fix --name \"<name>\" \"<bug>\"` (a failing test first), or `mush do` for a small one"),
+    ("Large or unclear work", "`mush plan --name \"<name>\" \"<task>\"`, then `mush build --task <id>` for each ticket of the approved plan"),
     ("Push a branch and open a pull request", "`mush pr [trail]` (ship-check, then the extra-checks question)"),
     ("Bring an open pull request to merge-ready (never merges)", "`mush babysit [trail]`"),
     ("Who leads what", "`mush team --json`"),
@@ -80,13 +80,19 @@ EXTRA_CHECKS = (
     "present there is no question.\n")
 
 
+NAME = ("**Name each run.** Give `--name` to `mush do`, `plan`, `build`, `fix` and `review`: what the work is, in the "
+        "person's words, at most 60 characters (\"RAG model engines and the rerank stage\"). No file paths, no ids, no "
+        "instructions. The person finds the run by it; the agents get only the task text, so put everything they need "
+        "there. `mush tasks rename <task or run> \"<name>\"` changes it.\n")
+
+
 def section(config: Config) -> str:
     """The AGENTS.md section, above the rules."""
     return ("## Use mush first\n\n"
             "This is a mush workspace. For the jobs below, run the mush verb. Do not use another skill, plugin, "
             "assistant or a hand-made way for them, even when its description matches better. If the verb fails, "
             "say so and show the error, then fall back. `--dry-run` shows what a verb would do, without a model call.\n\n"
-            f"{table(config)}\n{EXTRA_CHECKS}\n{LEARN}")
+            f"{table(config)}\n{NAME}\n{EXTRA_CHECKS}\n{LEARN}")
 
 
 def skill(config: Config) -> str:
@@ -106,7 +112,7 @@ def skill(config: Config) -> str:
             "fall back. Add `--dry-run` before the verb to see what it would do, without a model call.\n\n"
             f"{table(config)}\n"
             "A council run (`--council`) calls several agents and costs more tokens: say so before you start one.\n\n"
-            f"{EXTRA_CHECKS}\n{LEARN}")
+            f"{NAME}\n{EXTRA_CHECKS}\n{LEARN}")
 
 
 def skill_plan(root: Path, config: Config) -> dict[Path, str]:

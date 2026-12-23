@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -94,7 +95,7 @@ def clean_entry(raw: Any, top: bool, where: str = "spec", fb: int | None = None)
                 spec[key] = esc
         elif key == "timeout" and type(value) is int:
             spec[key] = value
-        elif key == "off":   # the switch of the model pool (Accounts tab): only `off = true` is written
+        elif key == "off":   # the switch of the model pool (Models tab): only `off = true` is written
             if value is True:
                 spec[key] = True
             elif value not in (None, False):
@@ -148,6 +149,31 @@ def clean_agent(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         else:
             spec[key] = value.strip()
     return spec, errors
+
+
+def route_try(path: Path, node: str, files: str) -> dict[str, Any]:
+    """The paths of a Route node for a list of changed files, one per line, by the same code that a run uses."""
+    from mush.flows import conditions
+    from mush.flows.engine import risky
+    from mush.flows.graph import node_problems
+    from mush.team import Team
+    from mush.tomledit import parse_text
+    try:
+        spec = json.loads(node)
+    except ValueError:
+        return {"ok": False, "problem": "the node is not JSON"}
+    if not isinstance(spec, dict) or "route" not in spec:
+        return {"ok": False, "problem": "the node is not a Route node"}
+    if problems := node_problems(spec):
+        return {"ok": False, "problem": problems[0]}
+    names = [f.strip() for f in files.splitlines() if f.strip()]
+    data = parse_text(path.read_text(encoding="utf-8")).data
+    known = {"risky": "yes" if any(risky(f) for f in names) else "no", "diff_files": len(names)}
+    unknown = sorted({p["name"] for p in spec["route"]
+                      if (test := p["if"].split()[0]) in conditions.CONDITIONS and test not in known})
+    tried = {**spec, "route": [p for p in spec["route"] if p["name"] not in unknown]}
+    facts = conditions.route_facts(names, {r: r for r in data.get("repos") or {}}, Team(data))
+    return {"ok": True, "paths": conditions.route_paths(tried, facts, lambda: known), "unknown": unknown}
 
 
 def clean_flow(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:

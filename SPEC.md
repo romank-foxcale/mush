@@ -335,10 +335,14 @@ Plan: `plans/core.md` (A). A task is one piece of work the person gives: `T042` 
 - **Where:** `[tasks] share = false` (default) keeps the files in `.mush/tasks/` (local). `share = true` keeps them in `memory/tasks/` (committed); they are not notes. `mush tasks share on|off` or the switch on the Tasks page moves the files once and writes the setting. An id is one more than the highest in either folder.
 - **A file:** `T042.md`, front matter `id`, `title`, `status` (`open`, `done`, `dropped`), `area`, `repos`, `from`, `runs`, `prs`, `debts`, `issues`, `related`, `created`, `closed`, then one paragraph: what was done and what was decided. Never chat or message text. `index.md` is generated.
 - **The task of a run:** `--task T042` on `plan`, `build`, `fix`, `do` and `review`; else the open task of a run on the same trail; else (with `[tasks] match`, default true) the open task whose title holds at least 60% of the new task's words; else a new task. The run's `task_id` names it, and the run says which task it got. System flows, hook runs and routines get no task. `mush tasks move <run> <task>` moves a run.
+- **Groups** (`mush/recap.py`, a display rule; the task file keeps its status): **Open**: a run works or needs the person, or no run started. **Review**: the work ended, but a run is still waiting, interrupted, blocked or failed, or the newest run stopped. **Closed**: the newest run is done and nothing is left, or the person closed or dropped the task. A run is `replaced` when a later `build` or `do` on the same trail is done (a `fix`: only by a `fix` with the same name; a `review`: by a later review of the same PR). A replaced run needs nobody: gray tag, not on Home.
+- **Proposals** (`mush/proposals.py`): a lesson or a debt that an agent proposed with nobody to ask stays in its run. The task and the run show it with Keep and No; Home only counts what each task needs (runs that wait, lessons, debts, issues) and links to the task: a kept lesson goes to the napkin, a kept debt becomes a debt of the task. A line that starts with the id of an existing debt or issue is a note about it, never a new item.
+- **Recap** (`mush/recap.py`): for a run that waits, is blocked or was interrupted, the Tasks page shows its goal, what it did so far, why it stopped, and later runs of the same task or trail (the work may be done already). It comes from the saved state, with no model call. "I do not need this run" marks the run as stopped; `--resume` still continues it.
+- **Names** (`mush/names.py`): a run and a task have a short name for the person; no agent gets it. `--name "<name>"` on `do`, `plan`, `build`, `fix` and `review` names the run and a new task (at most 80 characters); the guide of `mush sync` tells the chat agent to give one. Without it: the first sentence of the task text, at most 70 characters. `mush tasks rename <task or run> [name]`, or Rename on the Tasks page, changes it; an empty name brings the automatic one back. A rename of a run is the file `name` in its folder. A named task keeps its first prompt line as `prompt`, so a new run still matches it.
 - **PRs:** a pull request means the task is done. `mush pr` finds the task of the newest work run of the trail and the parts its runs left (`## Left for later`: `- <part> -- why: <reason> -- fix when: <condition>`, kept in the run as `left`). A part with no reason stops `mush pr` before the push ("later is easier" is not a reason; do it, or give one). The parts are shown before the push; when the PR opens, each becomes a debt of the task (`source: pr`, its reason in the body), `<repo>#<n>` is added, and the task is `done`.
 - **Commands:** `mush tasks [--all] [--json]`, `show <id>`, `new <title>`, `close <id> [summary]`, `drop <id>`, `open <id>`, `move <run> <id>`, `migrate [--dry-run]` (one task per trail, or per run with no trail, for runs that have none), `share on|off`.
 - **The task log** (`mush/tasklog.py`): `.mush/task-logs/<task>.jsonl` (local), one line per ended run, written at the end of the run, so the numbers stay after the run folder is cleaned: time (start to end, and in model calls), calls, tokens, per step (calls, seconds, tokens, models, skills from the run snapshot), per model, hooks, gate fails, proof fails, review findings, issues, debts, fixes, lessons, stuck, switches, and `person`: how many times the run asked the person and got an answer (each answer is also in the run, `person_asks`). `mush tasks log <id> [--json]`. `mush tasks migrate` writes the lines of the old runs.
-- **The Tasks page** (`mush ui`, menu Work): the list by status with a filter, one task with its runs (flow, status, calls, tokens), its summary, Close, Drop, Open again, Move a run, New task, Tasks from old runs, and the share switch.
+- **The Tasks page** (`mush ui`, menu Work; the old link `#activity` opens it). The list at the left: "By task" (open tasks first, each opens to show its runs; a running or waiting run is marked on its task; runs with no task, such as hook runs and routines, are "Other runs") or "Latest runs" (every run, running and waiting first). A task shows what waits for the person, its totals, summary, runs, debts and issues, with Close, Drop and Open again. A run shows its steps, its flow map (the drawing of the Flows canvas, scaled to the panel), test goals, events, tokens, what each step knew, and Move to another task. The "⋯" menu has the share switch and Make tasks from old runs. A run whose mush process is gone but whose file says `running` shows as "interrupted" with its `--resume` command (`owner` in the run state: the process token; `runs.shown_status`).
 
 ## Debts and issues
 
@@ -372,10 +376,20 @@ Plan: `plans/core.md` (step 8). The person's routines (Notion, GitHub, Slack) wr
 
 `mush next` collects tasks from where the team actually puts them. Each source returns items as `{id, title, link, source, area?, assignee?, due?, status}`.
 
-A source is read **through an agent that has the connection** (`via`), not through API code in mush. mush gives that agent a fixed prompt and the JSON schema above, allows only the connector's read tools, and checks the reply against the schema. Any agent that can use MCP tools can be `via`:
+**With an API key, code reads the source and no model is called** (`mush/apps/`): Slack, Trello and Notion, when `via` is `auto` and the key is set. A key comes from the environment or the password store (`mush key set <NAME>`), and only goes into a request header.
+
+| App | Key | mush uses it to |
+|---|---|---|
+| Slack | `MUSH_SLACK_TOKEN` or `NEWS_SLACK_TOKEN` | read; files need the permission `files:read` |
+| Notion | `MUSH_NOTION_TOKEN` or `NEWS_NOTION_TOKEN` | read the pages that are shared with the integration |
+| Trello | `MUSH_TRELLO_KEY` and `MUSH_TRELLO_TOKEN`, or `NEWS_TRELLO_KEY` and `NEWS_TRELLO_TOKEN` | read |
+| Trello | the same key and `MUSH_TRELLO_WRITE_TOKEN` | change cards (see Cards) |
+
+Without a key, `mush next` reads a source **through an agent that has the connection** (`via`). mush gives that agent a fixed prompt and the JSON schema above, allows only the connector's read tools, and checks the reply against the schema.
 
 | `via` | Where the connection lives |
 |---|---|
+| `auto` (the default) | mush picks a Claude model for each call: the order for its job class (`mush next`: light), the used share of each limit and its reset time (`mush.pick`). Only Claude models can use the connectors today, so when the Claude limit is reached, no other provider can take over |
 | `claude` | claude.ai connectors in the user's Claude account |
 | `gpt` (codex) | MCP servers in `~/.codex/config.toml` |
 | `grok` (cursor) | MCP servers in Cursor's `mcp.json` |
@@ -388,8 +402,10 @@ Many apps run an official remote MCP server (Trello, Slack, Notion, Linear, Atla
 ```toml
 [sources.trello]
 via     = "claude"
-board   = "<board name or id>"
+board   = "<board URL>"
+labels  = ["AI"]                      # only cards with one of these labels, and your own cards; none: every card
 area_by = "label"                     # label "db" → area db; or "list"
+# card_lists = { doing = "In progress" }   # other list names; keys: todo, doing, review, done
 
 [sources.notion]
 via      = "claude"
@@ -419,6 +435,38 @@ Only the read tools of each connector are allowed in a collect call. Writing bac
 3. **Filter** by your areas. Show three groups: *yours*, *in your areas but owned by someone else*, *waiting on your parent lead*.
 4. **Show** each task with its links. Nothing is written anywhere.
 
+### The inbox: Slack, Trello and Notion
+
+`mush run slack-inbox`, `mush run trello-inbox` and `mush run notion-inbox` (also "Run now" in the Flows tab, the check button of each tab on the Inbox page, and `mush poll <name>` for a timer) are built-in routines that tell the person what is new in one app (`mush/inbox.py`, one role each). They only read. Each app has its own check, file and lock, so the checks can run at the same time.
+
+- **Code reads, a model summarizes.** The check needs the API key of the app (above). Code finds what changed and its text; text calls with no tools (job class judge, `model = "auto"`, 8 items in a call, 3 calls at a time) return for each item a title, a summary, who it is for (`me`, `team`, `other`) with the reason, and what it can become (`task`, `lesson`, `debt`, `issue`, `info`). Code sets the id, the link, the time and the people.
+- **Settings.** Trello reads the `board` (with `labels`) and Notion the `meetings` page or database of each source. Slack has `channels`, `me` (the person's name) and `teams` (free text such as `@ai-team: search, ranking`). Both only tell the model who the person is, for all three apps. `via` and `allow_agents` limit which models see the text.
+- **Slack:** every thread with a new message, also an old thread. Files (text, HTML, Word, Excel, PowerPoint), canvases and linked Notion pages are read too, at most 60 000 characters each. The topic keeps their key points (never the text), a link to the document and to its message, and says when a document was read in part or not at all. A file that the key may not open is tried again at each check.
+- **Trello:** one topic per changed card. With `labels`: only cards with one of them, cards of the person, and comments that mention the person. Without: also one topic "Board progress" with the counts of all other changes.
+- **Notion:** one topic per page that was made or edited, with its comments. Notion does not show what changed in a page, so the summary covers the page. **The first check reads every page**; pages older than 7 days are in their own group and do not count as news.
+- **Time:** each channel, board or page has its own last check; the first one reads 7 days (Trello: 3). It moves only when everything was read and has a summary. Each group is saved at once, and an item that is saved is not summarized again, so a stopped check continues. The page shows a progress bar.
+- **Knowledge** (`mush/knowledge.py`, role `inbox-knowledge`): on request, one text call compares the topics with the active facts and proposes new facts and changed ones, which name the fact they replace. The person saves, edits or skips each one. A saved fact is a company fact with its source and the links to the document, its message and the topic. The page warns when a run waits for the person, because a changed memory stops it from continuing.
+- **The Inbox page** shows the topics, those for the person first. The person makes a task, a lesson, a debt or an issue of a topic, or marks it done; a newer reply brings it back. A debt or an issue with no task goes to `T000`.
+- **Stored:** `.mush/inbox/<app>.json` (local). A handled topic is deleted after 90 days.
+
+### Cards: Trello follows the work
+
+`mush cards` and the Cards page compare the Trello board with the pull requests (`gh`) and the tasks (`mush/cards.py`). Code decides, no model.
+
+| When | On the card | Asks first |
+|---|---|---|
+| a run of a task with a card changes code | To Do → In progress; the person as member when nobody is; the start date | no |
+| a pull request is open and not a draft | the PR attached; → In review | no |
+| all its pull requests are merged | → Done, marked complete; its item in the parent's checklist ticked | no |
+| your own pull request is on a card with no member | you as member | no |
+| own work has no card; all children of a parent are done; a merged card has open checklist items; parts were left for later | a new card, Done, a comment | yes |
+
+- **Scope:** cards with one of the `labels` of the source, cards of the person, and cards of their own pull requests.
+- **Proof:** a pull request belongs to a card when it is attached to it or when a task has both. A link in its text or a similar title is only a question.
+- **Only forward, and each move once.** A card that a person moves back stays there. Cards in other lists (Blocked) only move to Done. Before a write, mush looks at the card again.
+- **No spam:** mush never comments by itself. A model drafts a new card (role `card-draft`) or a comment (role `card-comment`) in Japanese; the person changes and confirms the text.
+- **Off by default.** "Move cards automatically" is saved in `.mush/cards.json` on this computer, not in `mush.toml`, and needs the write token. Then mush looks every 5 minutes while `mush ui` is open, when a run of a task with a card starts, after `mush pr`, and on `mush cards sync`. There is no daemon.
+
 ### Writing back
 
 - A task from chat or from triage goes to Trello as a card **only after you confirm** the exact card; else it stays in `.mush/tasks.toml` (local, git-ignored).
@@ -426,8 +474,8 @@ Only the read tools of each connector are allowed in a collect call. Writing bac
 
 ### Privacy
 
-- With `via = "claude"`, mush holds no tokens: the connectors stay in your Claude account.
-- mush stores ids, titles and links. It never stores message bodies or meeting transcripts; the triage call sees them in memory only.
+- A key stays in the environment or the password store. With `via = "claude"`, mush holds no tokens: the connectors stay in your Claude account.
+- mush stores ids, titles and links, and for the Slack inbox a short summary with secrets masked. It never stores message bodies or meeting transcripts; the agent call sees them in memory only.
 
 ## Agents
 
@@ -458,7 +506,7 @@ A model entry has these keys: `cli` or `api` (exactly one), `model` (required), 
 
 **Model records.** `mush usage models` reads the run records of the workspace: per model (`<cli>:<model>` and its effort) and job class, the calls, the failed calls, how often it was switched away (a call with `instead_of`), escalated (a `<model>/escalate` call), the average time and tokens; for `write` the first attempt that passed the gate, for `plan` how often the judge picked its proposal. mush never changes the ranking by itself: when a model ranked lower does a class better by at least 15 points over at least 10 calls each, the command proposes it, and the person changes `[rank]`.
 
-**The Usage page** (`mush ui`, `/api/usage`). One card per subscription: each window as a bar with the used share, the pace mark and the reserve (hatched); a subscription with no report or that is down says so. The proposed ranking changes. One table per job class in ranking order: why a model is skipped now (a limit rule, or it cannot do the job), and its numbers of the last 30 days; ↑ and ↓ change the order and write `[rank]` of this hub (`mush.toml`) or of every hub (`~/.mush/models.toml`). The model switches of the last runs.
+**The Models page** (`mush ui`, `/api/usage` and `/api/providers`; the old links `#accounts` and `#usage` open it). One card per account: a subscription with its login state, its windows (the used share, the pace mark and the reserve, hatched) and its models, each with an on/off switch and its record; or an API key that is set or that a model uses. A card says why mush cannot use the account now (logged out, down, in the reserve, paid extra usage). Below, the job classes side by side, each with its models in ranking order: the first one that is ready is blue, and a skipped one says why. A drag inside a job, or ↑ and ↓ on a selected row, changes the order and writes `[rank]` of this hub (`mush.toml`) or of every hub (`~/.mush/models.toml`) at once; Undo writes the old list back. A saved name that this hub does not have stays in the list, at its end. A proposed ranking change shows inside its job with a button that applies it. One table gives all numbers of the picked job (the last 30 days). Then the model switches of the last runs.
 
 **Limit rules** (every call, named or auto; `mush.pick`, from `~/.mush/usage.json`). A rule that stops a model sends the call to the next entry of its chain, with a switch line (`REASON: claude 7d window at 85% (reserve 20%), resets in 2d 3h (Mon 10:00)`). The last entry of the chain is always asked.
 
@@ -778,7 +826,7 @@ The runtime no longer reads `.mush/flows/` overrides or the `steps` key.
 |---|---|
 | `do` (the default) | one agent session does the task; mush checks it at the borders (see Free mode) |
 | `plan` | plan interview (at most 3 rounds; the planner asks only what the code cannot answer; `--yes` lets it decide) → one plan review (the critic, rubric: scope, data flow, tests, open debts; its problems go into the plan) → approve → each ticket of `## Tickets` becomes a task (`from: plan:<file>#<n>`) |
-| `build` | plan (one planner; none when the task is a ticket of an approved plan: `--task <id>`) → approve → write (another agent) → gate → review loop. See Build: plan, write, review. |
+| `build` | plan (one planner; none when the task is a ticket of an approved plan: `--task <id>`) → approve → write (another agent) → gate → a UI review when a UI file changed → review loop. See Build: plan, write, review. |
 | `fix` | diagnose (one investigator; a council with `--council`) → approve → failing test (must fail) → fix (test unchanged) → gate |
 | `review` | the focuses `break` and `pr` (and `security` for a risky change), each a fresh call → the judge verifies each finding, merges and keeps at most 7 → one review |
 
@@ -821,9 +869,10 @@ The agents and models that the example names (`check`, `check-judge`) are set in
 | Start | `start = true` | The one entry. `on` is the trigger: `"manual"` (default), `"trello"` (`board`, `list`) or `"github"` (`repo`, `event`, `label`). A trigger other than `manual` is stored; it starts a run only through `mush poll <flow>`. The events that start a flow are in a hook (`[hooks.<name>] flow = "<flow>"`, see Events and hooks); `on` as a list of events in the Start node is the shape before hooks: it still works for one release, and `mush migrate` moves it. |
 | Step | `agent = "<agents name>"` | One call, or a council. Keys: `model`, `jobs`, `min_ok`, `merge`, `judge`, `judge_model`, `solo`, `gate`, `loop`, `after`, `interview`, `red`, `keep_test`. |
 | If | `if = "<test> <op> <value>"` | Two arrows out: one `when = "yes"` and one `when = "no"`. |
+| Route | `route = [{ name = "<path>", if = "<condition>" }, ...]` | Sends the work down the paths that fit the change. Code decides, with no model call. One arrow per path with `when = "<path>"`, and one with `when = "else"` for no match. `pick = "all"` (default) runs every path whose condition is true; `"first"` runs only the first one, from the top. |
 | Ask | `ask = "<question>"` | Asks the person. `answer` is `"radio"` (pick one), `"check"` (pick any) or `"text"`. `options` (radio at least 2, check at least 1; each at most 40 characters, unique). `default` is the answer `--yes` takes; with none, the run waits. |
 | Approve | `approve = true` | The person approves the plan: the plan, the checks that are missing, the group and the areas are shown. `--yes` approves, except a "not checked" job or a high finding. |
-| Check | `check = true` | A gate run with no writer. `expect = "failed"` requires a check failure. With `evidence = true`, its output is evidence for the investigators. |
+| Check | `check = true` | A gate run with no writer. In a hub it checks the repos that changed; `repos = ["<repo>", ...]` names the repos to check instead (none of them in the trail: the gate is skipped, not passed). `expect = "failed"` requires a check failure. With `evidence = true`, its output is evidence for the investigators. |
 | Connect | `connect = "<service>"` | A service: `trello`, `slack`, `notion`, `github`, `docker`. Keys: `access` (`"read"` or `"write"`), `read` and `write` (the items the node uses), `target`. At run, only the Trello card and GitHub work, each after a yes; mush never posts to Slack or Notion on its own. |
 | End | `end = true` | Ends the run. `outcome` is `"done"` (default), `"failed"` or `"person"` (needs a person: the run waits). |
 
@@ -834,7 +883,7 @@ Keys of a Step:
 - `min_ok`: how many members must answer. A failed member first tries the fallback of its model. Fewer answers than `min_ok` fail the step. Between `min_ok` and all, the "not checked" rule applies as before.
 - `merge`: `"judge"` (default; a judge reads the replies under shuffled, anonymous labels), `"all"` (every reply goes on unchanged) or `"vote"` (the most common first line; a tie counts as the agent's "no"). `judge` names an agent and `judge_model` a model; both are for `merge = "judge"` only.
 - `solo = "skip"`: the node is skipped in a solo run (the critique).
-- `gate = true`: the gate runs after the write step. A write agent is never a council.
+- `gate = true`: the gate runs after the write step. A write agent is never a council. In a hub every gate of a flow (a write step, a Gate node, free mode) checks only the repos that the trail changed; before any change (the evidence of `fix`), the repos of the run's areas, else all.
 - `loop = N`: on a write node, N attempts. On a review node, N rounds: review, fix by the nearest write node upstream, gate, recheck of the fix diff only.
 - `after = ["<hook>", ...]`: hooks that run after the step and before the gate (see Hooks). A failing hook fails the attempt, and the writer retries.
 - `interview = N`: the agent asks the person up to N rounds of questions; answers survive a resume (the `plan` flow).
@@ -843,8 +892,9 @@ Keys of a Step:
 Rules of the graph:
 
 - Exactly one Start node. At least one End node. Every other node is reachable from Start. A node that nothing leads to is an error: "not connected".
-- Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or a Step run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If skipped does not count. Two arrows between the same two nodes are an error.
+- Any node except End may have several arrows out; any node except Start may have several arrows in. Several arrows out of a Start or a Step run in parallel. A node with several arrows in waits for every branch that runs; a branch that an If or a Route skipped does not count. Two arrows between the same two nodes are an error, except two paths of one Route.
 - An If node has exactly one yes arrow and one no arrow. A radio Ask has one arrow per option, each with `when = "<option>"`. A check or text Ask has exactly one arrow, with no `when`.
+- A Route node has one arrow per path and one `else` arrow. A path name is unique, at most 40 characters, and not `else`. Its conditions are `repo <name>` and `area <name>` (a changed file is in it; an area counts its sub-areas), `file <patterns>` (a changed file matches), `only <patterns>` (every changed file matches), and every If test. Patterns have a comma between them, and match the path in the trail or in the repo. With no change, only `else` runs. When several paths have a gate, the end of the run stamps the last gate result of each repo.
 - The If tests are `group` (`NC`, `C`), `gate` (`passed`, `failed`), `review` (`LGTM`, `findings`), `risky` (`yes`, `no`) with `==` or `!=`, and `diff_lines`, `diff_files` with `>`, `<` or `==` and a whole number. The tests, the services and the triggers are tables in `mush/flows/conditions.py`; the engine and the UI read the same tables.
 - Flow keys next to `nodes` and `edges`: `council`, `solo_model`, `comments` (the review flow), `on_wait` and `on_end` (the shape before hooks: a run.wait or run.end hook replaces them, and `mush migrate` moves them). See Hooks.
 
@@ -905,6 +955,7 @@ One agent plans, other agents check the plan, a different agent writes, and fres
    |---|---|---|
    | `review#break` | diff, code | How does this break, lose data or leak? It is also the security review: injection, secrets, trust boundaries, authorization, unsafe defaults, dependencies. |
    | `review#task` | task, plan, handoff note, diff | Does this do what the task asks (read the task first: a plan can misread it)? Is every plan step done, and done right? |
+   | `review#ui` | task, diff, code | What goes wrong for the user of a changed screen: states, actions, access, fit with the app, layout? It reads code only, not the screen. A Route before the review runs it only when a UI file changed (`*.tsx`, `*.css`, `*.html`, ...), for at most 2 rounds. |
    | `review#recheck` | the last findings, the fix diff | Is each finding fixed? Did a fix break something? |
 
    - `NC`: one `review#task` (it sees the task and its "Done when"). `C`: `review#task` and `review#break`, and `review#break` goes to a reviewer of the other model family than the writer (Claude writes, Codex reviews; mush picks it, within the limit rules; with one family only, a fresh call of the same). Which agent gets which job changes from run to run.

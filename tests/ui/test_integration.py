@@ -387,12 +387,15 @@ def test_page_menu_splits_setup_into_pages(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
     assert 'data-tab="gates"' not in page and '>Connections<' not in page
-    for tab in ('accounts', 'repos', 'sources', 'team', 'flow'):
+    for tab in ('models', 'sources', 'team', 'flow'):
         assert f'data-tab="{tab}"' in page and f'id="tab-{tab}"' in page
-    for tab in ('hooks', 'models'):   # step 8: the hooks are in the Flows tab, the model pool on the Accounts tab
+    for tab in ('hooks', 'accounts', 'usage', 'repos'):   # hooks: Flows tab; accounts and usage: Models tab; repos: Sources tab
         assert f'data-tab="{tab}"' not in page and f'id="tab-{tab}"' not in page
     for section in ('sec-github', 'sec-repos', 'sec-gates', 'sec-mushers', 'id="f-back"', 'id="f-mode"'):
         assert section in page
+    sources = page.split('id="tab-sources"')[1].split('</section>')[0]
+    assert all(f'id="sec-{s}"' in sources for s in ('repos', 'gates', 'trello', 'slack', 'notion'))
+    assert 'repos: "sources", gates: "sources"' in page   # the old links #repos and #gates still open their section
     assert page.count('id="h-add"') == 1 and 'id="m-add"' not in page
 
 
@@ -418,7 +421,7 @@ def test_reply_style_has_its_own_page(live):
     call, _ = live
     page = call('GET', '/')[1].decode('utf-8')
     assert 'data-tab="prompts"' in page and 'data-tab="style"' in page
-    assert page.index('id="tab-style"') < page.index('id="sec-style"') < page.index('id="tab-accounts"')
+    assert page.index('id="tab-style"') < page.index('id="sec-style"') < page.index('id="tab-models"')
     assert 'id="sec-prompts"' in page
     assert '#p-list { overflow-y:auto;' in page
 

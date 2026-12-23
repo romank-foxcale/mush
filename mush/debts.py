@@ -116,6 +116,15 @@ def items(section: str) -> list[Item]:
     return out
 
 
+def repeats(summary: str, section: str = "") -> str:
+    """The id an item starts with ("T000-D2 left: not in this task"): an agent's note about an item that exists, not a
+    new one. An issue id under `## Debt` (section "debt") is new: the agent asks to carry the issue as a debt."""
+    match = ID.match((summary or "").lstrip(" `*[("))
+    if not match or section == "debt" and "-I" in match.group(0):
+        return ""
+    return match.group(0)
+
+
 def fixes(section: str) -> list[str]:
     return sorted(set(m.group(0) for m in ID.finditer(section or "")))
 

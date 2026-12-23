@@ -46,7 +46,7 @@ def test_hooks_order_retry_and_formatted_diff_reaches_gate(tmp_path, monkeypatch
         (tmp_path / 'feature.txt').write_text('formatted', encoding='utf-8')
         return SimpleNamespace(returncode=0, stdout='ok', stderr='')
 
-    def gate(*args):
+    def gate(*args, **kwargs):
         seen.append('gate')
         assert (tmp_path / 'feature.txt').read_text() == 'formatted'
         return GateRun(True, 'ok')

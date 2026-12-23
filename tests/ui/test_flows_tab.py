@@ -1,7 +1,7 @@
 """The Flows tab (plans/flows.md, step 8): the flows and the hooks in one tab, in 3 groups (Work, Checks, Routines).
 Every hook can be turned on, turned off and changed from the page, the built-in hooks included (except the ones that
 cannot be turned off), and a flow that a hook runs cannot be deleted. Also the other UI cuts of step 8: the node
-colors, the model pool on the Accounts tab, the risk settings on the Team tab and the review group of a run."""
+colors, the accounts and models on the Models tab, the risk settings on the Team tab and the review group of a run."""
 
 from __future__ import annotations
 
@@ -91,16 +91,18 @@ def test_hooks_live_in_the_flows_tab_and_old_links_land_there():
     assert all(f'id="{i}"' in flow for i in ("h-add", "h-groups", "h-saved", "f-when", "f-legend"))
     assert all(f'"{g}"' in PAGE for g in ("Work", "Checks", "Routines"))
     tab_of = re.search(r"const TAB_OF = \{(.*?)\};", PAGE)[1]
-    assert 'hooks: "flow"' in tab_of and 'models: "accounts"' in tab_of
+    assert 'hooks: "flow"' in tab_of and 'accounts: "models"' in tab_of and 'usage: "models"' in tab_of
     assert '"Runs when: "' in PAGE and '"1 step: command"' in PAGE
 
 
-def test_the_models_tab_is_gone_and_accounts_has_the_model_pool():
-    assert 'data-tab="models"' not in PAGE and 'id="tab-models"' not in PAGE
-    accounts = section("accounts")
-    assert 'id="sec-pool"' in accounts and 'id="pool"' in accounts
-    assert "fallback" not in accounts.lower() and "escalat" not in accounts.lower()
-    assert 'id="mp-add"' in accounts and 'id="dlg"' not in PAGE   # the old model dialog is gone
+def test_the_models_tab_has_the_accounts_their_limits_and_the_order_per_job():
+    for gone in ("accounts", "usage"):
+        assert f'data-tab="{gone}"' not in PAGE and f'id="tab-{gone}"' not in PAGE
+    models = section("models")
+    assert all(f'id="{i}"' in models for i in ("md-accts", "md-keys", "md-jobs", "md-det", "md-switch", "pv-add", "pv-refresh"))
+    assert models.count("data-us-scope=") == 2 and 'draggable: "true"' in PAGE and "ArrowUp: -1" in PAGE   # drag, or the keys
+    assert "fallback" not in models.lower() and "escalat" not in models.lower()
+    assert 'id="mp-add"' in models and 'id="dlg"' not in PAGE   # the old model dialog is gone
     form = re.search(r'<dialog id="mpdlg".*?</dialog>', PAGE, re.S)[0]
     assert all(f'id="{i}"' in form for i in ("mp-login", "mp-key", "mp-model", "mp-name", "mp-base", "mp-save"))
     assert not re.search(r"fallback|escalat|effort", form, re.I)

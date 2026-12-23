@@ -189,18 +189,23 @@ def settings_problems(data: dict[str, Any]) -> list[tuple[str, str]]:
 
 def changed_repos(repos: dict[str, str], folder, files: list[str]) -> set[str] | None:
     """The repos a change touches (the gate checks only them); None when the trail is one repo."""
-    from pathlib import Path
     if len(repos) <= 1:
         return None
-    out = set()
+    return {repo for repo, prefix in prefixes(repos, folder).items()
+            if not prefix or any(f.replace("\\", "/").startswith(prefix + "/") for f in files)} or None
+
+
+def prefixes(repos: dict[str, str], folder) -> dict[str, str]:
+    """repo -> its folder in the trail, "" when the repo is the trail itself. A repo outside the trail is left out."""
+    from pathlib import Path
+    out = {}
     for repo, path in repos.items():
         try:
             prefix = Path(path).resolve().relative_to(Path(folder).resolve()).as_posix()
         except ValueError:
             continue
-        if prefix in ("", ".") or any(f.replace("\\", "/").startswith(prefix + "/") for f in files):
-            out.add(repo)
-    return out or None
+        out[repo] = "" if prefix == "." else prefix
+    return out
 
 
 def summary(event: str, data: dict[str, Any]) -> str:

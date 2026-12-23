@@ -264,9 +264,9 @@ def agents_text(text: str) -> tuple[str, list[str]]:
             at = where[1]
             while at > where[0] + 1 and not lines[at - 1].strip():
                 at -= 1
-            lines[at:at] = [f'model = "auto"   # every step: mush picks the model (the Usage tab){eol}']
+            lines[at:at] = [f'model = "auto"   # every step: mush picks the model (the Models tab){eol}']
         else:
-            lines[0:0] = [f"[defaults]{eol}", f'model = "auto"   # every step: mush picks the model (the Usage tab){eol}', eol]
+            lines[0:0] = [f"[defaults]{eol}", f'model = "auto"   # every step: mush picks the model (the Models tab){eol}', eol]
     out = "".join(lines)
     try:
         tomllib.loads(out)
@@ -350,7 +350,7 @@ def models_text(text: str) -> tuple[str, list[str]]:
     notes = []
     if keys:
         notes.append("removed the hand-written fallback and escalate of the models: mush makes them from the ranking "
-                     "and the limits (the Usage tab)")
+                     "and the limits (the Models tab)")
     if gone:
         notes.append(f"removed the effort copies {', '.join(gone)}: mush raises the effort by itself on a stuck step")
     return (te.BOM if bom else "") + out, notes

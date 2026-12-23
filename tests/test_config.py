@@ -175,7 +175,6 @@ def test_source_via_must_be_a_model_with_tools():
     text = '[models.glm]\napi = "openai"\nmodel = "m"\n[sources.slack]\nvia = "glm"\n[sources.notion]\n'
     assert errors_of(text) == [
         "sources.slack.via: api model 'glm' has no connector tools",
-        "sources.notion: 'via' is required",
     ]
 
 

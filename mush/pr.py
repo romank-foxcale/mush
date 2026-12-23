@@ -619,6 +619,8 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
             rt.say(f"task {task.id} is done with PR {pr.repo}#{pr.number}" + (f"; debts {', '.join(made)}" if made else ""))
     except (OSError, ValueError) as error:
         rt.say(f"the task is not updated: {error}")
+    from mush import cards
+    cards.nudge(workspace, rt.say, wait=True)   # a PR that is ready moves its Trello card to In review
     if not checks:
         return "open"
     who = reviewers(pr, config.reviewers, opts.me)

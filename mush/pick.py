@@ -98,7 +98,7 @@ def problems(data: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _named(config) -> dict[str, dict[str, Any]]:
-    """The models mush may pick: `off = true` (the switch on the Accounts tab) keeps a model in the file, unused."""
+    """The models mush may pick: `off = true` (the switch on the Models tab) keeps a model in the file, unused."""
     models = config.data.get("models", {})
     return {k: v for k, v in models.items() if isinstance(v, dict) and not v.get("off")} if isinstance(models, dict) else {}
 
@@ -180,6 +180,49 @@ def best(config, cls: str, writes: bool | None = None, now: datetime | None = No
     writes = cls == "write" if writes is None else writes
     able = [n for n in order(config, cls, now) if _can(config, n, writes)]
     return next((n for n in able if blocked(config, n, cls, now) is None), able[0] if able else None)
+
+
+def able(config, cls: str, access, allowed=lambda name: True, now: datetime | None = None) -> list[str]:
+    """The models that may do a call with this access, in the order to try them: first the ones that no limit stops
+    now (a limit rule, or a subscription that is down), then the others."""
+    from mush import agents
+
+    def can(name: str) -> bool:
+        try:
+            agents.check_access(config, name, access)
+        except agents.AgentError:
+            return False
+        return allowed(name)
+
+    names = [n for n in order(config, cls, now) if can(n)]
+    stopped = {n for n in names if blocked(config, n, cls, now) or health.down(health.subscription(config.models[n]), now)}
+    return [n for n in names if n not in stopped] + [n for n in names if n in stopped]
+
+
+def ask(config, cls: str, call, request, allowed=lambda name: True, pinned: str = "", say=lambda text: None):
+    """One call outside a flow with `model = "auto"`: returns (model, reply). The choice is made new for each call,
+    from the used share and the reset time of each subscription. A failed call goes to the next model; a usage limit or
+    a broken login marks the subscription, as in a run. `pinned` is a model that the person named: only that one."""
+    names = [pinned] if pinned else able(config, cls, request.access, allowed)[:MAX_FALLBACKS]
+    if not names:
+        raise ValueError("no model can do this; add one on the Models tab")
+    dead: set[str] = set()
+    name = reply = None
+    for n, candidate in enumerate(names):
+        key = health.subscription(config.models[candidate])
+        if key in dead:
+            continue
+        if reply is not None:
+            say(f"{name} failed ({' '.join(reply.error.split())[:100]}); {candidate} does it")
+        name, reply = candidate, call(candidate, request)
+        if reply.ok:
+            health.ok(key)
+            break
+        kind = health.classify(reply.error)
+        if kind in ("quota", "login"):
+            health.mark(key, kind, reply.error)
+            dead.add(key)
+    return name, reply
 
 
 def council(config, cls: str, now: datetime | None = None, size: int = 3) -> list[str]:

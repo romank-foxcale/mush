@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
 from mush import pick
 
@@ -105,22 +106,30 @@ def collect(workspace, days: int = DAYS, now: datetime | None = None) -> dict[tu
     return out
 
 
-def proposals(workspace, found: dict[tuple[str, str], Stats]) -> list[str]:
+def better(workspace, found: dict[tuple[str, str], Stats]) -> list[dict[str, Any]]:
+    """Each model that does a job class clearly better than a model ranked above it, by their names in `[models]`."""
     config = workspace.config
     out = []
     for cls in pick.CLASSES:
-        ranked = [label(config, n) for n in pick.ranking(config, cls)]
+        ranked = pick.ranking(config, cls)
         for high_n, high in enumerate(ranked):
-            a = found.get((cls, high))
+            a = found.get((cls, label(config, high)))
             for low in ranked[high_n + 1:]:
-                b = found.get((cls, low))
+                b = found.get((cls, label(config, low)))
                 if not a or not b or a.calls < MIN_CALLS or b.calls < MIN_CALLS:
                     continue
                 sa, sb = a.score(cls), b.score(cls)
                 if sa is not None and sb is not None and sb - sa >= GAP:
-                    out.append(f"{cls}: {low} does better than {high} ranked above it ({sb:.0%} vs {sa:.0%}, "
-                               f"{b.calls} and {a.calls} calls); to rank it first, set [rank] {cls} in mush.toml")
+                    out.append({"class": cls, "better": low, "worse": high, "score": sb, "worse_score": sa,
+                                "calls": b.calls, "worse_calls": a.calls})
     return out
+
+
+def proposals(workspace, found: dict[tuple[str, str], Stats]) -> list[str]:
+    config = workspace.config
+    return [f"{x['class']}: {label(config, x['better'])} does better than {label(config, x['worse'])} ranked above it "
+            f"({x['score']:.0%} vs {x['worse_score']:.0%}, {x['calls']} and {x['worse_calls']} calls); to rank it first, "
+            f"set [rank] {x['class']} in mush.toml" for x in better(workspace, found)]
 
 
 def lines(workspace, days: int = DAYS, now: datetime | None = None) -> list[str]:

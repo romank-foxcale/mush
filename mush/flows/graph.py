@@ -2,7 +2,7 @@
 
 `flow_problems` returns `(message, field)` pairs for one `[flows.<name>]` table that has `nodes`. `mush.config`
 turns them into problems with the flow's name. The rules are in SPEC (Flows): one Start, at least one End, every
-node reachable, an If with one yes and one no arrow, an Ask with one arrow per option, a join that waits for the
+node reachable, an If with one yes and one no arrow, an Ask with one arrow per option, a Route with one per path, a join that waits for the
 branches that run.
 """
 
@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
 
-from mush.flows.conditions import (CONNECTIONS, LABEL_ADDED, TRIGGER_KEYS, TRIGGERS, condition_problem)
+from mush.flows.conditions import (CONNECTIONS, ELSE, LABEL_ADDED, PICKS, ROUTE_TESTS, TRIGGER_KEYS, TRIGGERS,
+                                   condition_problem, route_problem)
 
 NAME = re.compile(r"[A-Za-z0-9_-]+")
-NODE_KINDS = ("start", "agent", "if", "ask", "approve", "check", "connect", "end")
+NODE_KINDS = ("start", "agent", "if", "route", "ask", "approve", "check", "connect", "end")
 NODE_ORDER = ("id", "start", "on", "match", "board", "list", "repo", "event", "label", "agent", "type", "judges", "task", "inputs", "skills", "memory", "role", "tools", "style", "model", "jobs", "min_ok",
-              "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "evidence", "expect",
-              "connect", "access", "read", "write", "target", "channels", "since", "if", "ask", "answer", "options", "default", "end",
+              "merge", "judge", "judge_model", "solo", "interview", "red", "keep_test", "approve", "check", "repos", "evidence", "expect",
+              "connect", "access", "read", "write", "target", "channels", "since", "if", "route", "pick", "ask", "answer", "options", "default", "end",
               "outcome", "after", "gate", "loop", "free", "turns", "x", "y")
 EDGE_ORDER = ("from", "to", "when")
 FLOW_KEYS = ("council", "solo_model", "comments", "on_wait", "on_end", "nodes", "edges")
@@ -74,7 +75,10 @@ class Graph:
             return False
         if state.get('status') != 'done':
             return None
-        return 'when' not in edge or edge['when'] == state['result'].get('branch')
+        if 'when' not in edge:
+            return True
+        branch = state['result'].get('branch')   # a Route node takes a list of paths
+        return edge['when'] in branch if isinstance(branch, list) else edge['when'] == branch
 
     def ready(self, states: dict, running: set[str]) -> tuple[list[str], list[str]]:
         ready, dead = [], []
@@ -92,7 +96,9 @@ class Graph:
         for e in self.incoming[nid]:
             state = states.get(e['from'], {})
             if state.get('status') == 'done' and 'when' in e:
-                return f"the {kind(self.nodes[e['from']])} step '{e['from']}' took '{state['result'].get('branch')}'"
+                branch = state['result'].get('branch')
+                took = "', '".join(branch) if isinstance(branch, list) else branch
+                return f"the {kind(self.nodes[e['from']])} step '{e['from']}' took '{took}'"
         for e in self.incoming[nid]:
             reason = (states.get(e['from'], {}).get('result') or {}).get('reason')
             if reason:
@@ -185,6 +191,7 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
     ids: set[str] = set()
     kinds: dict[str, str] = {}
     asks: dict[str, tuple[str, list[Any]]] = {}
+    routes: dict[str, list[str]] = {}
     for n in nodes:
         nid = n.get("id")
         label = f"node '{nid}'"
@@ -211,10 +218,12 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
                 bad(f"{label}: {message}")
         if kind[0] == "ask" and n.get("answer") in ASK_ANSWERS:
             asks[nid] = (n["answer"], n.get("options") if isinstance(n.get("options"), list) else [])
+        if kind[0] == "route":
+            routes[nid] = [*(p["name"] for p in _paths(n) if isinstance(p.get("name"), str)), ELSE]
     incoming: set[str] = set()
     outgoing: dict[str, list[str]] = {}
     whens: dict[str, list[Any]] = {}
-    pairs: set[tuple[Any, Any]] = set()
+    pairs: set[tuple[Any, ...]] = set()
     for e in edges:
         for key in sorted(set(e) - set(EDGE_ORDER)):
             bad(f"edge: unknown key '{key}'")
@@ -222,9 +231,10 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
         if a not in ids or b not in ids:
             bad(f"edge {a} -> {b}: a node does not exist")
             continue
-        if (a, b) in pairs:
+        pair = (a, b, str(e.get("when"))) if a in routes else (a, b)   # two paths of a Route can lead to one node
+        if pair in pairs:
             bad(f"edge {a} -> {b}: two arrows between the same two nodes")
-        pairs.add((a, b))
+        pairs.add(pair)
         if kinds.get(a) == "end":
             bad(f"edge {a} -> {b}: the End node has no outgoing edge")
         incoming.add(b)
@@ -233,18 +243,29 @@ def flow_problems(flow: dict[str, Any], agents: dict[str, Any], models: dict[str
             if kinds.get(a) == "if":
                 if e["when"] not in ("yes", "no"):
                     bad(f"edge {a} -> {b}: when is \"yes\" or \"no\"")
+            elif a in routes:
+                if e["when"] not in routes[a]:
+                    bad(f"edge {a} -> {b}: when = {e['when']!r} is not a path of the Route node")
             elif a in asks and asks[a][0] == "radio":
                 if e["when"] not in asks[a][1]:
                     bad(f"edge {a} -> {b}: when = {e['when']!r} is not an option of the Ask node")
             elif a in asks:
                 bad(f"edge {a} -> {b}: 'when' is only for a Pick one (radio) Ask node")
             else:
-                bad(f"edge {a} -> {b}: 'when' is only for an edge from an if node or a Pick one Ask node")
-        if kinds.get(a) == "if" or a in asks:
+                bad(f"edge {a} -> {b}: 'when' is only for an edge from an if node, a Route node or a Pick one Ask node")
+        if kinds.get(a) == "if" or a in asks or a in routes:
             whens.setdefault(a, []).append(e.get("when"))
     for nid, kind in kinds.items():
         if kind == "if" and sorted(map(str, whens.get(nid, []))) != ["no", "yes"]:
             bad(f"node '{nid}': an if node needs exactly one yes arrow and exactly one no arrow")
+    for nid, names in routes.items():
+        given = whens.get(nid, [])
+        if None in given:
+            bad(f"node '{nid}': every arrow out of a Route node needs a 'when' (the name of a path, or \"{ELSE}\")")
+        for name in dict.fromkeys(names):
+            if given.count(name) != 1:
+                bad(f"node '{nid}': the path '{name}' needs exactly one arrow with when = \"{name}\"; "
+                    f"found {given.count(name)}")
     for nid, (answer, options) in asks.items():
         given = whens.get(nid, [])
         if answer == "radio":
@@ -383,6 +404,8 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
         problem = condition_problem(n["if"]) if isinstance(n["if"], str) else "the condition must be text"
         if problem:
             bad(f"{label}: {problem}")
+    elif kind == "route":
+        _route(n, bad, label)
     elif kind == "ask":
         _ask(n, bad, label)
     elif kind in ("end", "start", "approve", "check") and n[kind] is not True:
@@ -410,6 +433,13 @@ def _node(n: dict[str, Any], kind: str, label: str, agents: dict[str, Any], mode
         for key in ("model", "after", "gate", "loop", "solo", "interview", "red", "keep_test", *COUNCIL_KEYS):
             if key in n:
                 bad(f"{label}: '{key}' is only for an agent node")
+    if kind != "route" and "pick" in n:
+        bad(f"{label}: 'pick' is only for a Route node")
+    if "repos" in n:
+        if kind != "check":
+            bad(f"{label}: 'repos' is only for a check node")
+        elif not isinstance(n["repos"], list) or not n["repos"] or not all(isinstance(r, str) and r for r in n["repos"]):
+            bad(f"{label}: repos is a list of repo names; without it, the gate checks the repos that changed")
     if kind != "check" and "evidence" in n:
         bad(f"{label}: 'evidence' is only for a check node")
     if "expect" in n and (kind != "check" or n["expect"] not in ("passed", "failed")):
@@ -465,6 +495,58 @@ def _flow_hooks(flow: dict[str, Any], names: dict[str, Any], bad: Any) -> None:
             bad("on_end is the name of a hook", "on_end")
         elif value not in names:
             bad(f"on_end: no hook '{value}'", "on_end")
+
+
+def _paths(n: dict[str, Any]) -> list[dict[str, Any]]:
+    value = n.get("route")
+    return [p for p in value if isinstance(p, dict)] if isinstance(value, list) else []
+
+
+def _route(n: dict[str, Any], bad: Any, label: str) -> None:
+    value = n["route"]
+    if not isinstance(value, list) or not value or not all(isinstance(p, dict) for p in value):
+        bad(f"{label}: route is a list of paths, each {{ name = \"...\", if = \"...\" }}")
+        return
+    if "pick" in n and n["pick"] not in PICKS:
+        bad(f"{label}: pick is \"all\" (every path that matches) or \"first\"")
+    seen: set[str] = set()
+    for path in value:
+        for key in sorted(set(path) - {"name", "if"}):
+            bad(f"{label}: a path has a name and an if; unknown key '{key}'")
+        name, test = path.get("name"), path.get("if")
+        if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > OPTION_MAX or "\n" in name:
+            bad(f"{label}: the name of a path is one line of text, at most {OPTION_MAX} characters")
+            continue
+        if name.lower() == ELSE:
+            bad(f"{label}: \"{ELSE}\" is the path for no match; give this path another name")
+        if name.lower() in seen:
+            bad(f"{label}: the path '{name}' is used twice")
+        seen.add(name.lower())
+        problem = route_problem(test) if isinstance(test, str) else "the condition must be text"
+        if problem:
+            bad(f"{label}: path '{name}': {problem}")
+
+
+def node_problems(n: dict[str, Any]) -> list[str]:
+    """The problems of one Route node, for the editor."""
+    out: list[str] = []
+    _route(n, out.append, "this step")
+    return out
+
+
+def named(flow: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """(node id, "repos" or "areas", name): each repo and area that a Route or a Gate node of the flow names."""
+    out = []
+    for n in flow.get("nodes") if isinstance(flow.get("nodes"), list) else []:
+        if not isinstance(n, dict):
+            continue
+        out += [(str(n.get("id")), "repos", r) for r in (n["repos"] if isinstance(n.get("repos"), list) else [])
+                if isinstance(r, str)]
+        for path in _paths(n):
+            test, _, value = str(path.get("if", "")).strip().partition(" ")
+            if "of" in ROUTE_TESTS.get(test, {}) and value.strip():
+                out.append((str(n.get("id")), ROUTE_TESTS[test]["of"], value.strip()))
+    return out
 
 
 def _ask(n: dict[str, Any], bad: Any, label: str) -> None:

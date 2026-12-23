@@ -1,4 +1,4 @@
-"""The Usage page (plans/models.md, step 4): each subscription's windows, the ranking per job class with each model's
+"""The Models page (plans/models.md, step 4): each subscription's windows, the ranking per job class with each model's
 numbers, and the order the person sets (`[rank]` of the workspace, or of `~/.mush/models.toml` for every hub)."""
 
 from __future__ import annotations
@@ -64,7 +64,8 @@ def report(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]
         for line in run.data.get("switches", []) or []:
             switches.append({"run": run.data.get("id"), "started": run.data.get("started"), "line": line})
     return 200, {"ok": True, "subscriptions": subscriptions(config, now), "classes": classes,
-                 "proposals": records.proposals(space, found), "reserve": reserve, "pace_margin": margin,
+                 "proposals": records.proposals(space, found), "ideas": records.better(space, found),
+                 "reserve": reserve, "pace_margin": margin,
                  "switches": switches[:40], "base": digest(read_file(path)[0]), "days": records.DAYS}
 
 

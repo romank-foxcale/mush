@@ -17,7 +17,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from mush import agents, health, hooks, napkin, notes, trails
+from mush import agents, health, hooks, names, napkin, notes, trails
 from mush.agents import Access, Reply, Request
 from mush.agents import skills as skill_files
 from mush.config import WINNER, WRITING_CLIS, role_agent
@@ -140,6 +140,7 @@ class Options:
     chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
     goals: str | None = None  # a goals.toml the person gives (--goals): fixed before the first step (plans/proof.md)
     task: str | None = None  # the task id (--task T042); else mush finds or makes the task (mush.tasks)
+    name: str | None = None  # a short name for the person (--name); no agent sees it (mush.names)
 
 
 def debts_message(missing: list[str]) -> str:
@@ -165,6 +166,9 @@ def link_task(rt, ws: Workspace, run, wanted: str | None) -> None:
     run.save()
     rt.say(f"task {task.id}: {task.title}" + {"new": " (new)", "same trail": " (same trail)", "same PR": " (same PR)",
                                                "title match": " (its title matches; mush tasks move to change)"}.get(how, ""))
+    if task.get("cards"):
+        from mush import cards
+        cards.nudge(ws, rt.say)   # its Trello card moves to In progress, when automatic moves are on
 
 
 def diff_group(diff: str) -> str:
@@ -1608,8 +1612,8 @@ class Flow:
         after the person's yes (the built-in yes-on-memory); the ids in `## Fixes` are closed when the run ends done."""
         from mush import debts, triggers
         task_id = self.data.get("task_id")
-        found_issues = debts.items(prompts.section(text, "Issue"))
-        found_debts = debts.items(prompts.section(text, "Debt"))
+        found_issues = [i for i in debts.items(prompts.section(text, "Issue")) if not debts.repeats(i.summary, "issue")]
+        found_debts = [d for d in debts.items(prompts.section(text, "Debt")) if not debts.repeats(d.summary, "debt")]
         fixed = debts.fixes(prompts.section(text, "Fixes"))
         left = debts.items(prompts.section(text, "Left for later"))
         if left:   # parts of the task left on purpose: they become debts when `mush pr` opens the PR
@@ -2076,7 +2080,7 @@ class Flow:
                 self.recheck(tag, state["rounds"][-1]["findings"], state.get("fix_diff", ""), state["rounds"][:-1])
             verdict = self.check_verdict(tag, replies, diff)
             state["rounds"].append({"replies": replies, **verdict})
-            self.report(state["rounds"])
+            self.report()
             self.run.save()
             if verdict["lgtm"]:
                 self.event(tag, "LGTM" + (" (with nits)" if verdict["nits"] else ""))
@@ -2173,13 +2177,14 @@ class Flow:
                 ("Changed files", files), ("Diff", prompts.block("DIFF", "", diff))]
 
     def job_sections(self, job: str) -> list[tuple[str, str]]:
-        """Each job sees only what it needs: the break check sees no task and no plan. The task check sees the task
+        """Each job sees only what it needs: the break check sees no task and no plan, the ui check
+        sees the task. The task check sees the task
         first, then the plan and the handoff note. One job, not a separate plan check and gap pass: each was a full
         reviewer call on the same diff (2026-12-06)."""
         task = ("Task", self.data["task"])
         plan = ("Plan", prompts.block("PLAN", "", self.latest("instructions") or ""))
         handoff = ("Handoff", prompts.block("HANDOFF", "", self.latest("handoff") or "None"))
-        return [task, plan, handoff] if job.rpartition("#")[2] == "task" else []
+        return {"task": [task, plan, handoff], "ui": [task]}.get(job.rpartition("#")[2], [])
 
     def first_checks(self, tag: str, group: str, diff: str) -> list[dict]:
         who = self.reviewers()  # solo: the one agent
@@ -2304,12 +2309,13 @@ class Flow:
             parts += ["", f["text"]]
         return "\n".join(parts)
 
-    def report(self, rounds: list[dict]) -> None:
-        """`review.md` in the run folder: each round's verdict, the open findings and the nits."""
+    def report(self) -> None:
+        """`review.md` in the run folder: each round's verdict, the open findings and the nits, of every review loop."""
         lines = [f"# Review of the build: {self.data['task']}", ""]
-        for n, r in enumerate(rounds, 1):
+        loops = {nid: loop["rounds"] for nid, loop in self.data["loops"].items() if loop.get("rounds")}
+        for nid, n, r in ((nid, n, r) for nid, rounds in loops.items() for n, r in enumerate(rounds, 1)):
             result = "LGTM" if r["lgtm"] else f"{len(r['findings'])} finding(s)"
-            lines += [f"## Round {n}: {result}", ""]
+            lines += [f"## {nid + ', round' if len(loops) > 1 else 'Round'} {n}: {result}", ""]
             lines += [f["text"] + "\n" for f in r["findings"]]
             if r["nits"]:
                 lines += ["Nits (they do not block):", "", r["nits"], ""]
@@ -2319,7 +2325,13 @@ class Flow:
     def gate(self, i: str, step: dict) -> dict:
         label = f"{self.label(i)} gate"
         expected_failure = step.get("expect") == "failed"
-        gate = self.gate_run(label, block=not (step.get("evidence") or expected_failure))
+        only = None
+        if step.get("repos"):
+            only = set(step["repos"]) & set(self.data["repos"])
+            if not only:   # never "passed": nothing was checked
+                self.event(label, f"skipped: this trail has none of its repos ({', '.join(step['repos'])})")
+                return {"gate_status": "skipped"}
+        gate = self.gate_run(label, block=not (step.get("evidence") or expected_failure), only=only)
         if step.get("evidence"):
             return {"evidence": "" if gate.ok else tail(gate.output), "gate_status": "passed" if gate.ok else "failed"}
         if expected_failure:
@@ -2339,7 +2351,20 @@ class Flow:
             raise Stop("failed", "the gate failed")
         return {"gate_status": "passed", "gate": [asdict(o) | {"stamp": None} for o in gate.outcomes]}
 
+    def gate_repos(self) -> set[str] | None:
+        """The repos of a hub whose gate has to run: those that the trail changed; before any change (the evidence of
+        `fix`), those of the run's areas. None: every repo of the trail."""
+        from mush import triggers
+        repos = self.data.get("repos") or {}
+        files = scan.files(agents.diff(self.folder)) if len(repos) > 1 else []
+        if files:
+            return triggers.changed_repos(repos, self.folder, files)
+        if len(repos) <= 1:
+            return None
+        return {self.team.areas[a].repo for a in self.data.get("areas") or [] if a in self.team.areas} & set(repos) or None
+
     def gate_run(self, label: str, block: bool, only: set[str] | None = None) -> GateRun:
+        only = only if only is not None else self.gate_repos()
         if block:  # no stamp, and no `mush check` by hand, while the flow runs (M07)
             for path in self.data["repos"].values():
                 tree = source.tree(Path(path))
@@ -2348,7 +2373,7 @@ class Flow:
                     if tree not in self.data.setdefault("blocked", []):
                         self.data["blocked"].append(tree)
             self.run.save()
-        self.event(label, "running the gate")
+        self.event(label, "running the gate" + (f" of {', '.join(sorted(only))}" if only else ""))
         try:
             gate = self.rt.gate(self.ws, self.data["trail"], only=only) if only is not None else \
                 self.rt.gate(self.ws, self.data["trail"])
@@ -2367,6 +2392,14 @@ class Flow:
 
     # ------------------------------------------------------------ run
 
+    def gate_outcomes(self) -> list[dict]:
+        """The last gate outcome of each repo: the paths of a Route can each have a gate for their own repo."""
+        out: dict[str, dict] = {}
+        for state in sorted(self.data["nodes"].values(), key=lambda s: s.get("seq", 0)):
+            if state["status"] == "done":
+                out |= {outcome["repo"]: outcome for outcome in (state.get("result") or {}).get("gate") or []}
+        return list(out.values())
+
     def finish(self) -> None:
         if self.latest("severity") == "high":
             self.rt.say(f"\n{self.latest('summary')}\n")
@@ -2380,8 +2413,7 @@ class Flow:
         if outside:
             self.ask_person("areas", f"the diff leaves the named areas: {', '.join(outside)}; "
                                      "do their leads agree?", self.opts.yes)
-        outcomes = self.latest("gate") or []
-        for outcome in outcomes:
+        for outcome in self.gate_outcomes():
             folder = Path(self.data["repos"][outcome["repo"]])
             if source.tree(folder) != outcome["tree"]:
                 self.event("stamp", f"{outcome['repo']} changed after the gate; run `mush check` to stamp it")
@@ -2625,7 +2657,7 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     extra = dict(extra or {})
     trail = None
     if flow in ("build", "fix", "do"):
-        trail = opts.trail or f"{flow}-{slug(task)}-{secrets.token_hex(2)}"
+        trail = opts.trail or f"{flow}-{slug(opts.name or task)}-{secrets.token_hex(2)}"
         opened = trails.open_trail(ws, trail)
         folder = trails.root(ws, trail) if ws.hub else next(iter(opened.values()))
         repos = {repo: str(path) for repo, path in opened.items()}
@@ -2641,7 +2673,8 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
         repos = {repo: str(path) for repo, path in ws.repos().items() if (path / ".git").exists()}
     run = runs.new(ws, flow, task, trail, {
         "council": council, "agent": agent, "areas": list(opts.areas), "folder": str(folder), "repos": repos,
-        "inputs": runs.inputs(ws, task, heads(repos)), **extra})
+        "inputs": runs.inputs(ws, task, heads(repos)), **extra,
+        **({"name": names.clean(opts.name)} if names.clean(opts.name or "") else {})})
     if opts.chat:   # C18: the chat is kept as a file; the agents read the brief the person approved
         from mush import memory
         memory.save_chat(run.folder, opts.chat)
@@ -2681,6 +2714,8 @@ def resume(rt: Runtime, flow: str, run_id: str, opts: Options) -> runs.Run:
         raise FlowError(f"run {run_id} is a {run.data['flow']} run; use `mush {run.data['flow']} --resume {run_id}`")
     if run.data["status"] in ("done", "rejected") and not opts.from_node:
         raise FlowError(f"run {run_id} is {run.data['status']}; start a new run")
+    if opts.name:
+        names.rename_run(run.folder, opts.name)
     if 'nodes' not in run.data or not (run.folder / 'snapshot' / 'config.json').is_file():
         raise FlowError(f'run {run_id} uses the old step format; start a new run')
     frozen, definition = snapshots.load(ws, run)
@@ -2708,7 +2743,7 @@ def resume(rt: Runtime, flow: str, run_id: str, opts: Options) -> runs.Run:
 
 def describe(workspace: Workspace, flow: str, opts: Options) -> list[str]:
     """Describe graph nodes through the same handler table used by execution."""
-    from mush.flows.nodes import DESCRIBE, visible
+    from mush.flows.nodes import DESCRIBE, only_when, visible
 
     definition = load_graph(workspace, flow)
     config = copy.deepcopy(workspace.config)
@@ -2723,5 +2758,5 @@ def describe(workspace: Workspace, flow: str, opts: Options) -> list[str]:
     lines = [f"{flow}: {'council' if council else f'solo ({agent})'}"]
     for n, node in enumerate(visible(definition), 1):
         probe.node, probe.config = node, config   # each node starts from the same settings, as a run's worker does
-        lines.append(f"{n}. " + DESCRIBE[graph.kind(node)](probe, node))
+        lines.append(f"{n}. " + DESCRIBE[graph.kind(node)](probe, node) + only_when(probe.graph, node))
     return lines

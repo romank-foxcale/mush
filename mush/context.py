@@ -117,7 +117,7 @@ def related(workspace: Workspace, task_id: str, text: str, n: int) -> list[tasks
     if n <= 0:
         return []
     others = [t for t in tasks.load_all(workspace) if t.id not in (task_id, "T000")]
-    bags = {t.id: tasks.words(f"{t.title} {t.summary}") for t in others}
+    bags = {t.id: tasks.words(f"{t.title} {t.prompt} {t.summary}") for t in others}
     seen: dict[str, int] = {}
     for bag in bags.values():
         for word in bag:

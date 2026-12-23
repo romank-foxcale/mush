@@ -80,10 +80,12 @@ def gate_on(check):
     """A gate that passes when check(folder) is true; outcomes as the real gate gives them."""
     calls = []
 
-    def gate(workspace, trail):
+    def gate(workspace, trail, only=None):
         calls.append(trail)
         outcomes, ok = [], True
         for repo in trails.list_trails(workspace)[trail]:
+            if only is not None and repo not in only:
+                continue
             folder = trails.path(workspace, trail, repo)
             passed, output = check(folder)
             ok &= passed

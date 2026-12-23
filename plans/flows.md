@@ -110,9 +110,10 @@ Each step ends with tests of what it built. The flows change only after step 1 h
 1. **Flows and hooks in one tab.** The Hooks tab goes. The Flows tab has 3 groups: Work (do, fix, plan, build, review; the person starts them), Checks (intake, review-on-done, the repair ladder, ship-check and the other built-in checks; events start them), Routines (the person or a timer). Each flow shows "Runs when:" at its top; a command hook shows as a one-step flow.
 2. **Where a step runs, as the node color.** No "Docker" badge: light blue = Docker, white = the person's machine or mush itself, light yellow = waits for the person, blue and white split = Docker + Host. The tooltip keeps the details. "No gate" stays as a small red mark.
 3. **No Models tab.** The Accounts tab shows the model pool of each login: each model with an on/off switch and its record (calls, failures). The Usage tab keeps the limits. No fallback or escalation editing; `[rank]` stays for experts, not in the UI.
+   Changed 2026-12-23: Accounts and Usage are one tab, Models (accounts with their limits and models, then the order per job by drag). The old model editor does not come back.
 4. **Models hold only what mush cannot know:** the login (`cli`), the model name and `base_url`. mush makes every fallback and escalation (`mush/pick.py`). `mush migrate` removes the hand-written `fallback` and `escalate` and the `-max` copies, with a backup and the diff first.
 5. **Risk, visible and set in the UI.** The Team tab sets the `risky` paths of each area and `[review] second = "always"`. The run view shows the group (NC or C) and why, for example "a test was removed".
-6. **Small cuts.** "What is a repo here?" goes from the Repos and gates tab. The built-in checks show their limits (the repair ladder 2 + 2, the stuck limits) read-only.
+6. **Small cuts.** "What is a repo here?" goes from the Sources tab (Repos and gates are part of it). The built-in checks show their limits (the repair ladder 2 + 2, the stuck limits) read-only.
 
 The eval results stay in each hub (`.mush/eval/flows/results/`), with no page.
 

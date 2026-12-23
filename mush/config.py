@@ -32,7 +32,7 @@ ENVS = {"none", "mise", "pixi", "nix", "docker"}
 TARGETS = {"linux", "windows", "macos"}
 GATE_KEYS = {"env", "image", "check", "services", "target", "timeout"}
 ENGINES = {"docker", "podman"}
-VIA_BUILTIN = {"mcp", "api", "paste"}
+VIA_BUILTIN = {"mcp", "api", "paste", "auto"}
 WINNER = graph.WINNER
 AUTO = "auto"  # the model that mush picks (mush.pick)
 
@@ -82,7 +82,9 @@ ROLE_AGENT = {
     "planner": "planner", "draft": "planner", "write": "writer", "test-first": "writer", "free": "writer", "goals": "writer", "goal-judge": "judge",
     "check": "reviewer", "review": "reviewer", "security": "reviewer",
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
-    "skill-compare": "judge", "memory-lint": "helper", "calibrate": "helper"}
+    "skill-compare": "judge", "memory-lint": "helper", "calibrate": "helper", "slack-inbox": "helper",
+    "trello-inbox": "helper", "notion-inbox": "helper", "inbox-knowledge": "helper",
+    "card-draft": "helper", "card-comment": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
                  "check": "check", "critique": "critique", "review-judge": "review-judge",
@@ -141,7 +143,7 @@ SECTIONS = {
     "triggers": None,  # checked by mush.triggers.settings_problems; free mode: the built-in triggers turned off, the paths that are docs (mush.triggers)
 }
 ENTRY_KEYS = {"cli", "api", "model", "base_url", "key_env", "login", "effort", "timeout"}
-MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate", "off"}  # off: mush never picks it (the Accounts tab switch)
+MODEL_KEYS = ENTRY_KEYS | {"fallback", "escalate", "off"}  # off: mush never picks it (the Models tab switch)
 # the reasoning effort each CLI takes; Cursor puts it in the model name (`grok-4.7-high-fast`)
 EFFORTS = {"claude": ("low", "medium", "high", "xhigh", "max"), "codex": ("minimal", "low", "medium", "high", "xhigh", "max")}
 AGENT_KEYS = {"prompt", "skills", "output", "tools", "style", "model", "role", "timeout", "tool_cap"}
@@ -545,6 +547,9 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         if "nodes" in value:
             for message, field_ in graph.flow_problems(value, agent_defaults(agents), models, hooks, WRITING_CLIS):
                 bad(f"flows.{flow}", message, flow, field_)
+            for nid, section, wanted in graph.named(value):
+                if wanted not in (data.get(section) or {}):
+                    bad(f"flows.{flow}", f"node '{nid}': '{wanted}' is not in [{section}]", flow, "nodes")
             for node in value["nodes"] if isinstance(value["nodes"], list) else []:
                 own = node.get("skills") if isinstance(node, dict) else None
                 for s in own if isinstance(own, list) else []:
@@ -613,10 +618,18 @@ def _check(data: dict[str, Any]) -> list[Problem]:
         if not isinstance(source, dict):
             bad(f"sources.{name}", "must be a table")
             continue
-        via = source.get("via")
-        if via is None:
-            bad(f"sources.{name}", "'via' is required")
-        elif via not in VIA_BUILTIN:
+        if "me" in source and not isinstance(source["me"], str):
+            bad(f"sources.{name}.me", "your name in this app, as text")
+        teams = source.get("teams", [])
+        if not isinstance(teams, list) or not all(isinstance(t, str) and t.strip() for t in teams):
+            bad(f"sources.{name}.teams", 'a list of your teams, e.g. ["@ai-team: search, ranking"]')
+        labels, lists = source.get("labels", []), source.get("card_lists", {})
+        if not isinstance(labels, list) or not all(isinstance(x, str) and x.strip() for x in labels):
+            bad(f"sources.{name}.labels", 'a list of Trello labels, e.g. ["AI"]')
+        if not isinstance(lists, dict) or not all(k in ("todo", "doing", "review", "done") and isinstance(v, str) for k, v in lists.items()):
+            bad(f"sources.{name}.card_lists", 'the names of the lists, e.g. { doing = "In progress" }; keys: todo, doing, review, done')
+        via = source.get("via", "auto")   # auto: mush picks a Claude model by its limits (sources.reader)
+        if via not in VIA_BUILTIN:
             if via not in models:
                 bad(f"sources.{name}.via", f"unknown model '{via}'")
             elif "api" in models[via]:

@@ -8,12 +8,13 @@ A task is the unit the person thinks in. Runs, debts (`T042-D1`), issues (`T042-
 | `[tasks] share = true` | `memory/tasks/` (committed, the team shares them) |
 
 One file per task, `T042.md`: front matter (`id`, `title`, `status`, `area`, `repos`, `from`, `runs`, `prs`,
-`debts`, `issues`, `related`, `created`, `closed`) and one paragraph: what was done and what was decided. Never the
+`cards` (Trello, mush.cards), `debts`, `issues`, `related`, `created`, `closed`, and `prompt` for a task with a given name: the first line of its
+work text, used only to match a new run to it) and one paragraph: what was done and what was decided. Never the
 chat or message text. `index.md` in the same folder is generated: one line per task, open tasks first.
 
 How a run gets its task (`link_run`): `--task T042`; a resumed run keeps its task; a run on the trail of a task's
 earlier run; a task whose title has most of the new task's words; else a new task. System flows and hook runs have no
-task. `mush tasks move <run> <task>` moves a run.
+task. `mush tasks move <run> <task>` moves a run; `mush tasks rename <task or run> <name>` names one (mush.names).
 """
 
 from __future__ import annotations
@@ -25,13 +26,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mush import names
 from mush.workspace import Workspace
 
 ID = re.compile(r"^T(\d{3,})$")
 STATUSES = ("open", "done", "dropped")
-LISTS = ("repos", "from", "runs", "prs", "debts", "issues", "related")
-KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "debts", "issues", "related", "created",
-        "closed")
+LISTS = ("repos", "from", "runs", "prs", "cards", "debts", "issues", "related")
+KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "created",
+        "closed", "prompt")
 SETTINGS = {"share", "match"}
 # flows that are not work: they get no task (as memorylint.NOT_WORK, plus the flows that only read)
 NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "sessions", "threads", "calibrate")
@@ -49,6 +51,7 @@ class Task:
     created: str = ""
     closed: str = ""
     summary: str = ""
+    prompt: str = ""   # only of a task with a given name: the title it would have without one
 
     def get(self, key: str) -> list[str]:
         return self.lists.setdefault(key, [])
@@ -74,11 +77,18 @@ class Task:
         lines.append(f"created: {self.created}")
         if self.closed:
             lines.append(f"closed: {self.closed}")
+        if self.prompt:
+            lines.append(f"prompt: {one_line(self.prompt)}")
         lines.append("---")
         return "\n".join(lines) + "\n" + (self.summary.strip() + "\n" if self.summary.strip() else "")
 
+    @property
+    def name(self) -> str:
+        """The short name: the given one, else the first sentence of the title."""
+        return self.title if self.prompt else names.short(self.title) or self.title
+
     def as_dict(self) -> dict:
-        return {"id": self.id, "title": self.title, "status": self.status, "area": self.area, "created": self.created,
+        return {"id": self.id, "title": self.title, "name": self.name, "prompt": self.prompt, "status": self.status, "area": self.area, "created": self.created,
                 "closed": self.closed, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
 
 
@@ -160,7 +170,8 @@ def parse(text: str) -> Task | None:
     status = str(fields.get("status", "open"))
     return Task(str(fields["id"]), str(fields.get("title", "")), status if status in STATUSES else "open",
                 str(fields.get("area", "")), {k: list(fields.get(k, [])) for k in LISTS if fields.get(k)},
-                str(fields.get("created", "")), str(fields.get("closed", "")), "\n".join(lines[end + 1:]).strip())
+                str(fields.get("created", "")), str(fields.get("closed", "")), "\n".join(lines[end + 1:]).strip(),
+                str(fields.get("prompt", "")))
 
 
 def load_all(workspace: Workspace) -> list[Task]:
@@ -305,7 +316,7 @@ def match(tasks: list[Task], text: str) -> Task | None:
     for task in tasks:
         if task.status != "open":
             continue
-        have = words(task.title)
+        have = words(f"{task.title} {task.prompt}")
         share = len(want & have) / len(want)
         if share >= MATCH and share > score:
             best, score = task, share
@@ -329,13 +340,24 @@ def is_work(data: dict) -> bool:
 
 
 def title_of(task_text: str) -> str:
-    from mush.flows import tasktemplate
-    try:
-        goal = tasktemplate.parse(task_text).get("Goal") or task_text
-    except Exception:   # an odd task text still gets a title
-        goal = task_text
-    first = next((l.strip(" #-*") for l in str(goal).splitlines() if l.strip(" #-*")), "")
-    return one_line(first)[:120]
+    return one_line(names.first_line(task_text))[:120]
+
+
+def rename(workspace: Workspace, item: str, name: str) -> str:
+    """Name a task (T042) or a run. An empty name brings the automatic one back. Returns the name it has now."""
+    if is_id(item):
+        task = get(workspace, item)
+        if names.clean(name):
+            task.prompt = task.prompt or task.title
+            task.title = names.clean(name)
+        elif task.prompt:
+            task.title, task.prompt = task.prompt, ""
+        save(workspace, task)
+        return task.name
+    from mush.flows import runs
+    run = runs.load(workspace, item)   # KeyError: no such run
+    names.rename_run(run.folder, name)
+    return names.of_run(run.folder, run.data)
 
 
 def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) -> tuple[Task | None, str]:
@@ -355,11 +377,14 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
         task = next((t for t in tasks if t.status == "open" and trail in trails_of(workspace, t)), None)
         how = "same trail" if task else ""
     if task is None and settings(workspace)["match"]:
-        task = match(tasks, run_data.get("task", ""))
+        task = match(tasks, run_data.get("task", "")) or match(tasks, run_data.get("name", ""))
         how = "title match" if task else ""
     if task is None:
-        task = new(workspace, title_of(run_data.get("task", "")), "chat" if run_data.get("chat") else "",
+        title, given = title_of(run_data.get("task", "")), names.clean(run_data.get("name", ""))
+        task = new(workspace, given or title, "chat" if run_data.get("chat") else "",
                    (run_data.get("areas") or [""])[0])
+        if given:
+            task.prompt = title
         how = "new"
     task.add("runs", run_data["id"])
     if pr:
@@ -513,7 +538,7 @@ def lines(tasks: list[Task], all_: bool = False) -> list[str]:
     shown = [t for t in tasks if all_ or t.status == "open"]
     if not shown:
         return ["no open tasks" if not all_ else "no tasks yet"]
-    return [f"{t.id}  {t.status:<7} {t.title[:70]}" + (f"  [{t.area}]" if t.area else "")
+    return [f"{t.id}  {t.status:<7} {t.name[:70]}" + (f"  [{t.area}]" if t.area else "")
             + f"  runs {len(t.get('runs'))}" + (f"  prs {', '.join(t.get('prs'))}" if t.get("prs") else "")
             for t in shown]
 
