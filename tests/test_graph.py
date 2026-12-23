@@ -107,7 +107,7 @@ W = '  { id = "w", agent = "writer" },\n'
     (START + W + END, '  { from = "w", to = "end" },\n', "the Start node needs at least one outgoing edge"),
     (START + '  { id = "w", agent = "writer" },\n  { id = "w", agent = "writer" },\n' + END, LINE, "the id is used twice"),
     (START + '  { id = "w w", agent = "writer" },\n' + END, LINE, "a node id is letters, digits"),
-    (START + '  { id = "w" },\n' + END, LINE, "set exactly one of start, agent, if, ask, approve, check, connect, end"),
+    (START + '  { id = "w" },\n' + END, LINE, "set exactly one of start, agent, if, route, ask, approve, check, connect, end"),
     (START + '  { id = "w", agent = "writer", end = true },\n' + END, LINE, "set exactly one of"),
     (START + '  { id = "w", agent = "ghost" },\n' + END, LINE, "no agent 'ghost'"),
     (START + '  { id = "w", agent = "writer", shape = "x" },\n' + END, LINE, "unknown key 'shape'"),
