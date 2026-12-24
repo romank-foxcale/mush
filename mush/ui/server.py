@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,6 +134,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(*activity.run_steps(path.parent, parts[2], int(since) if since.isdigit() else 0))
                 if method == "GET" and len(parts) == 5 and parts[3] == "blob":
                     return self.reply(*activity.blob(path.parent, parts[2], parts[4]))
+                if method == "GET" and len(parts) in (4, 5) and parts[3] == "caller":
+                    return self.reply(*activity.caller_steps(path.parent, parts[2], parts[4] if len(parts) == 5 else None))
                 if method == "PUT" and len(parts) == 4 and parts[3] == "goals":
                     payload = self.body(method)
                     if payload is None:
@@ -569,6 +572,8 @@ def offer_backup_ignore(root: Path) -> None:
 
 def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = False, ask: bool = True) -> int:
     """`ask=False`: the child of the dev supervisor; it has no terminal, and the supervisor asked already."""
+    from mush import caller
+    os.environ.pop(caller.VARIABLE, None)   # a run the person starts in the page is not started by the agent session
     if not 1 <= port <= 65535:
         print('port must be between 1 and 65535', file=sys.stderr)
         return 2
