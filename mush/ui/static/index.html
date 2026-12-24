@@ -113,6 +113,9 @@
   body { display:grid; grid-template-columns:var(--navw, 210px) minmax(0, 1fr); grid-template-rows:auto 1fr; min-height:100vh; }
   body.navc { --navw:52px; }
   header { grid-column:1 / -1; }
+  /* Inside the desktop app (?embed): the app has the menu and the workspace name. */
+  body.embed { grid-template-columns:minmax(0, 1fr); } body.embed nav.side, body.embed header h1, body.embed #project { display:none; }
+  body.embed header { padding:8px 24px; } body.embed #pagehead { border-left:0; padding-left:0; margin-left:0; }
   nav.side { position:sticky; top:0; align-self:start; height:100vh; overflow:auto; background:#fff; border-right:1px solid var(--line); padding:10px 8px; }
   nav.side .navhead { display:flex; align-items:center; justify-content:space-between; padding:0 4px 8px; border-bottom:1px solid var(--line); margin-bottom:4px; }
   nav.side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:12px 8px 4px; }
@@ -624,7 +627,7 @@
   .tk-note > span.db-acts { flex:none; } .db-acts button { white-space:nowrap; } .db-acts { margin:0; gap:4px; flex-wrap:nowrap; align-self:flex-start; } .db-h { margin:14px 0 2px; }
   .tk-note { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .tk-note > :nth-child(2) { flex:1; overflow-wrap:anywhere; } .tk-note.closed { opacity:.6; }
   /* Work: the tabs Timeline, Tasks, Cards and Inbox, and the timeline itself. */
-  .worktabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .worktabs.hidden { display:none !important; } .worktabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
   .tl-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; } .tl-bar label { margin:0; display:inline-flex; gap:6px; align-items:center; } .tl-bar select { width:auto; } .tl-bar form { margin-left:auto; display:flex; gap:6px; } .tl-bar form input { width:230px; }
   .tl-cols { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:12px; height:calc(100vh - 232px); min-height:340px; }
   .tl { --name:310px; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; position:relative; } .tl-in { width:calc(var(--name) + var(--days) * var(--w)); }
@@ -8357,13 +8360,24 @@ $("#tl-add").addEventListener("submit", async (e) => {
 setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden) loadTimeline(); }, 30000);
 
 const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
+const EMBED = new URLSearchParams(location.search).has("embed");
+document.body.classList.toggle("embed", EMBED);
+if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
+  if (!e.altKey || e.ctrlKey || !(e.shiftKey ? /^Arrow/ : /^[0-3]$/).test(e.key)) return;
+  e.preventDefault(); parent.postMessage({mush: "key", key: e.key, shift: e.shiftKey}, "*");
+});
 function showTab() {
+  if (location.hash.startsWith("#run/")) {   // a link to one run
+    TK.run = decodeURIComponent(location.hash.slice(5)); TK.view = "run";
+    history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : "timeline";
   if (tab !== CUR_TAB) { tlTip(); tlCancel(); }
   CUR_TAB = tab;
+  if (EMBED) parent.postMessage({mush: "tab", tab}, "*");   // the app marks the page in its menu
   if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
   links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(tab)));   // Work is one menu entry with 4 tabs
   $("#worktabs").classList.toggle("hidden", !WORK.includes(tab));
