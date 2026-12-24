@@ -290,6 +290,10 @@ def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: di
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{flow}-{secrets.token_hex(2)}"
     path = folder(workspace) / run_id
     path.mkdir(parents=True)
+    from mush import caller
+    session = caller.here()   # only the id of the agent session that started the run, never its text
+    if session:
+        extra = {"caller": session, **extra}
     run = Run(path, {"id": run_id, "flow": flow, "task": task, "trail": trail, "status": "running", "reason": "",
                      "started": now(), "nodes": {}, "seq": 0, "calls": [], **extra})
     run.save()

@@ -225,6 +225,20 @@ def blob(base: Path, run_id: str, n: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, **data}
 
 
+def caller_steps(base: Path, run_id: str, n: str | None = None) -> tuple[int, dict[str, Any]]:
+    """The steps of the agent session that started the run (mush.caller), or the full text of its step `n`."""
+    from mush import caller
+    folder = run_folder(base, run_id)
+    if folder is None:
+        return 404, {"ok": False, "errors": [{"message": f"no run '{run_id}'"}]}
+    if n is None:
+        return 200, {"ok": True, **caller.view(base, folder)}
+    found = caller.full(base, folder, n)
+    if found is None:
+        return 404, {"ok": False, "errors": [{"message": "no such step of the session"}]}
+    return 200, {"ok": True, **found}
+
+
 def goals_view(folder: Path, data: dict[str, Any]) -> dict[str, Any] | None:
     path = folder / "goals.toml"
     if not path.is_file():

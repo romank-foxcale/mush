@@ -434,6 +434,7 @@
   #act-map svg .node { cursor:pointer; }
   #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
   #act-map svg .node.skipped { opacity:.4; }
+  #act-map svg .node.caller .shape, #act-map svg .caller-edge { stroke-dasharray:5 4; }
   .act-skipped { background:#f7f7f8; border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; font-size:13px; }
   .act-skipped ul { margin:4px 0 0; padding-left:18px; }
   .tt-grid { display:grid; grid-template-columns:110px 1fr; gap:4px 8px; margin:6px 0; align-items:start; }
@@ -8385,7 +8386,7 @@ function showTab() {
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
-const ACT = {runs: [], run: null, steps: [], starts: [], marks: {}, last: 0, selected: null, open: null, timer: null, follow: true, folded: new Set()};
+const ACT = {runs: [], run: null, steps: [], starts: [], caller: null, callerTimer: null, marks: {}, last: 0, selected: null, open: null, timer: null, follow: true, folded: new Set()};
 const ICON = {event: "•", say: "💬", result: "✅", error: "⛔", tool: "🔧", prompt: "📨", reply: "📬"};
 const TOOL_ICON = [[/^(read|view|cat)\b/i, "📄"], [/^(grep|glob|search|ls|find|web search)/i, "🔎"], [/^(edit|write|multiedit|notebookedit|apply_patch)/i, "✏️"],
   [/^(bash|shell|run)/i, "▶"], [/^mcp_/i, "🔌"], [/^(webfetch|fetch)/i, "🌐"], [/^(task|todo)/i, "📝"]];
@@ -8405,7 +8406,8 @@ function stepDetail(s) {
 
 async function openRun(id) {
   clearTimeout(ACT.timer);
-  ACT.open = id; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true; ACT.folded = new Set();
+  clearTimeout(ACT.callerTimer);
+  ACT.open = id; ACT.caller = null; ACT.run = null; ACT.steps = []; ACT.starts = []; ACT.last = 0; ACT.selected = null; ACT.follow = true; ACT.folded = new Set();
   const task = tkTaskOf(id);
   TK.run = id;
   if (task) { TK.sel = task.id; TK.open.add(task.id); }
@@ -8414,6 +8416,23 @@ async function openRun(id) {
   for (const part of ["#act-head", "#act-recap", "#act-task", "#act-map", "#act-detail"]) $(part).replaceChildren();
   $("#act-feed").replaceChildren(el("div", {class: "hint", text: "Loading…"}));
   await pollRun();
+  pollCaller(id);
+}
+
+// The agent session that started the run (mush.caller): its steps before, during and after the run, read from the
+// log of Claude Code. It can go on after the run ends, so it has its own timer.
+const CALLER = {before: "Before the run", during: "While the run worked", after: "After the run"};
+const callerSteps = (phase) => ((ACT.caller && ACT.caller.steps) || []).filter((s) => s.phase === phase);
+const allSteps = () => [...callerSteps("before"), ...ACT.steps, ...callerSteps("during"), ...callerSteps("after")];
+async function pollCaller(id) {
+  const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "/caller");
+  if (id !== ACT.open || !res.ok) return;
+  const old = Object.fromEntries(((ACT.caller && ACT.caller.steps) || []).map((s) => [s.n, s]));
+  const changed = !ACT.caller || JSON.stringify(res.steps.map((s) => [s.n, s.phase, !!s.output])) !== JSON.stringify(ACT.caller.steps.map((s) => [s.n, s.phase, !!s.output]));
+  if (!ACT.caller) ACT.folded.add("caller:during");   // parallel work: closed until the person opens it
+  ACT.caller = {...res, steps: res.steps.map((s) => ({...(old[s.n] && old[s.n].full && !!old[s.n].output === !!s.output ? old[s.n] : s), phase: s.phase, node: CALLER[s.phase], node_id: "caller:" + s.phase}))};
+  if (changed && ACT.run) renderFeed();
+  if (res.live) ACT.callerTimer = setTimeout(() => pollCaller(id), 5000);
 }
 
 async function pollRun() {
@@ -8463,16 +8482,17 @@ function renderFeed() {
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   feed.replaceChildren();
   let group = null, folded = false;   // a group is folded by the n of its first step
-  ACT.steps.forEach((s, i) => { s.no = i + 1; });   // shown numbers: 1, 2, 3 (n also counts tool result lines)
+  const shown = allSteps();
+  shown.forEach((s, i) => { s.no = i + 1; });   // shown numbers: 1, 2, 3 (n also counts tool result lines)
   const agentsOf = {};   // node -> the agents that worked in it, for the group header
-  for (const s of ACT.steps) if (s.agent && s.agent !== "mush") {
+  for (const s of shown) if (s.agent && s.agent !== "mush" && s.agent !== "person") {
     const tag = s.agent + (s.model ? " · " + s.model : "");
     (agentsOf[s.node] ||= new Set()).add(tag);
   }
-  for (const s of ACT.steps) {
+  for (const s of shown) {
     if (s.node !== group) {
       group = s.node;
-      const key = s.n;
+      const key = s.phase ? s.node_id : s.n;
       folded = ACT.folded.has(key);
       feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
           onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
@@ -8484,13 +8504,15 @@ function renderFeed() {
     const drift = ACT.marks[String(s.n)] === "drift";
     const title = s.kind === "tool" ? s.title || s.tool : s.title || s.kind;
     feed.append(el("div", {class: "act-step" + (s.n === ACT.selected ? " on" : "") + (s.outside ? " outside" : "") + (drift ? " drift" : "") +
-        (s.kind === "tool" && s.output === undefined && run.status === "running" ? " pending" : ""),
-      title: title, onclick: () => { ACT.selected = s.n; ACT.follow = false; renderFeed(); }},
+        (s.kind === "tool" && s.output === undefined && (s.phase ? ACT.caller.live : run.status === "running") ? " pending" : ""),
+      "data-n": s.n, title: title, onclick: () => { ACT.selected = s.n; ACT.follow = false; renderFeed(); }},
       el("span", {class: "ico", text: stepIcon(s)}),
       el("div", {class: "t"}, s.no + ". " + title, el("span", {class: "d" + (s.failed ? " st-bad" : ""), text: stepDetail(s)})),
       el("span", {class: "time", text: hhmm(s.time)})));
   }
   if (!ACT.steps.length) feed.append(el("div", {class: "hint", text: "No steps yet."}));
+  if (ACT.caller && (ACT.caller.why || ACT.caller.matched)) feed.append(el("div", {class: "hint", style: "margin-top:8px",
+    text: ACT.caller.why ? "Before and after the run: " + ACT.caller.why + "." : "The steps before and after the run are from a session that was matched by the run id."}));
   if (ACT.follow && atEnd) feed.scrollTop = feed.scrollHeight;
   renderMap();
   renderStep();
@@ -8526,6 +8548,31 @@ function nodeStates(flow) {
   return out;
 }
 
+// The session that started the run: a node left of Start and one right of End, drawn on the map of this run only.
+function drawCaller(svg, flow, selected) {
+  const ends = flow.nodes.filter((n) => "end" in n), start = flow.nodes.find((n) => "start" in n);
+  const left = Math.min(...flow.nodes.map((n) => n.x || 0)), right = Math.max(...flow.nodes.map((n) => n.x || 0));
+  const out = [];
+  for (const [phase, at, links] of [["before", start, [start]], ["after", ends[0], ends]]) {
+    const steps = callerSteps(phase);
+    if (!steps.length || !at) continue;
+    const id = "caller:" + phase, x = phase === "before" ? left - NW - 60 : right + NW + 20, y = at.y || 0, cy = y + NH / 2;
+    for (const n of links) {
+      const ny = (n.y || 0) + NH / 2, [x1, y1, x2, y2] = phase === "before" ? [x + NW, cy, n.x, ny] : [n.x + NW / 2 + SR, ny, x, cy];
+      const mid = (x1 + x2) / 2;
+      svg.append(sv("path", {class: "edge caller-edge", d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`, "marker-end": "url(#arrow)"}));
+    }
+    const live = phase === "after" && ACT.caller.live;
+    const text = (dy, cls, words) => { const t = sv("text", {x: x + NW / 2, y: cy + dy, "text-anchor": "middle", class: cls}); t.textContent = words; return t; };
+    const tip = sv("title", {}); tip.textContent = CALLER[phase] + ": the agent session that started it";
+    svg.append(sv("g", {class: "node caller " + (live ? "running" : "done") + (selected === id ? " sel" : ""), "data-id": id}, tip,
+      sv("rect", {class: "shape", x, y, width: NW, height: NH, rx: 10}), text(-3, "nname", phase === "before" ? "Before" : "After"),
+      text(15, "sub", "claude · " + steps.length + " steps")));
+    out.push({x, y});
+  }
+  return out;
+}
+
 // The steps mush writes when the run ends ("the run finished", the saved plan, a failure) belong to the End node.
 const FINISH = new Set(["done", "failed", "stopped", "rejected", "blocked", "plan"]);
 function endNodeId(flow) {
@@ -8548,7 +8595,7 @@ function renderMap() {
   const flow = runFlow();
   if (!flow || !flow.nodes.length) { box.replaceChildren(el("div", {class: "hint", text: "The flow of this run is not known."})); $("#act-map-sum").textContent = ""; return; }
   const states = nodeStates(flow);
-  const sel = ACT.steps.find((x) => x.n === ACT.selected);
+  const sel = allSteps().find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
   drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
   const skips = ACT.run.skips || {};
@@ -8557,7 +8604,8 @@ function renderMap() {
     if (skips[g.dataset.id]) g.append(sv("title", {}, "skipped: " + skips[g.dataset.id]));
   }
   $("#act-skips").replaceChildren(...Object.entries(skips).map(([id, why]) => el("div", {text: "Skipped " + id + ": " + why})));
-  const xs = flow.nodes.map((n) => n.x || 0), ys = flow.nodes.map((n) => n.y || 0), pad = 30;
+  const boxes = [...flow.nodes, ...drawCaller(svg, flow, stepNodeId(sel, flow))];
+  const xs = boxes.map((n) => n.x || 0), ys = boxes.map((n) => n.y || 0), pad = 30;
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + pad - x0, h = Math.max(...ys) + NH + 2 * pad - y0;
   svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
   // As wide as the panel, between 45 % (a long flow stays readable and scrolls sideways) and 85 %.
@@ -8650,21 +8698,25 @@ function renderUsage(flow) {
 
 function jumpToNode(n) {
   const flow = runFlow();
-  const s = (flow && ACT.steps.find((x) => stepNodeId(x, flow) === n.id)) ||
+  if (n.id.startsWith("caller:")) ACT.folded.delete(n.id);
+  const s = (flow && allSteps().find((x) => stepNodeId(x, flow) === n.id)) ||
     ACT.steps.find((x) => x.node === n.label || (x.node || "").startsWith(n.label + " "));
   if (!s) return;
   ACT.selected = s.n; ACT.follow = false; renderFeed(); scrollToStep(s.n);
 }
 function scrollToStep(n) {
-  const i = ACT.steps.findIndex((x) => x.n === n);
-  const row = $("#act-feed").querySelectorAll(".act-step")[i];
+  const row = $("#act-feed").querySelector(`.act-step[data-n="${n}"]`);   // a folded group has no rows
   if (row) row.scrollIntoView({block: "center"});
 }
 
 // A long step keeps a preview in the feed; its whole text is loaded once, when the step is opened.
 async function loadFull(s) {
   s.loading = true;
-  for (const [key, n] of [["input", s.blob_in], ["output", s.blob_out]]) {
+  if (s.phase) {
+    const res = await api("GET", "/api/runs/" + encodeURIComponent(ACT.open) + "/caller/" + s.n);
+    if (res.ok) { if (res.input) s.input = res.input; if (res.output !== undefined) s.output = res.output; }
+    else s.fullError = (res.errors || []).map(message).join(" ");
+  } else for (const [key, n] of [["input", s.blob_in], ["output", s.blob_out]]) {
     if (!n) continue;
     const res = await api("GET", "/api/runs/" + encodeURIComponent(ACT.open) + "/blob/" + n);
     if (res.ok && res[key] !== undefined) s[key] = res[key];
@@ -8676,9 +8728,9 @@ async function loadFull(s) {
 
 function renderStep() {
   const box = $("#act-detail");
-  const s = ACT.steps.find((x) => x.n === ACT.selected);
+  const s = allSteps().find((x) => x.n === ACT.selected);
   if (!s) { box.replaceChildren(el("div", {class: "hint", text: "Click a step to see what the agent did."})); return; }
-  if ((s.blob_in || s.blob_out) && !s.full && !s.loading) loadFull(s);
+  if ((s.blob_in || s.blob_out || s.more) && !s.full && !s.loading) loadFull(s);
   const drift = ACT.marks[String(s.n)] === "drift";
   const input = s.input && Object.keys(s.input).length ? s.input : null;
   const diffText = input && (input.old_string !== undefined || input.new_string !== undefined)
@@ -8703,8 +8755,8 @@ function renderStep() {
       ...jobRefs(s.output).flatMap((r, i) => [i ? " · " : "", el("a", {href: "#skills", class: "mono", text: r, title: "Open the job on the Skills tab",
         onclick: (e) => { e.preventDefault(); openJob(r); }})])))] : []),
     ...(s.output ? [el("div", {class: "sect"}, el("span", {text: s.failed ? "Result (failed)" : "Result"}), actShowBar(s)), actResult(s)] :
-      s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: ACT.run.status === "running" ? "Waiting for the result…" : "No result was recorded."})] : []),
-    el("div", {class: "row", style: "margin-top:12px"},
+      s.kind === "tool" ? [el("div", {class: "sect", text: "Result"}), el("div", {class: "hint", text: (s.phase ? ACT.caller.live : ACT.run.status === "running") ? "Waiting for the result…" : "No result was recorded."})] : []),
+    s.phase ? "" : el("div", {class: "row", style: "margin-top:12px"},
       el("button", {type: "button", class: "primary", text: "🌿 Branch from here", disabled: true,
         title: "Coming next: start a new run from this step"}),
       el("button", {type: "button", text: drift ? "Unmark drift" : "Mark as drift", onclick: () => markDrift(s.n, !drift)})));
