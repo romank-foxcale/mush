@@ -8,7 +8,8 @@ A task is the unit the person thinks in. Runs, debts (`T042-D1`), issues (`T042-
 | `[tasks] share = true` | `memory/tasks/` (committed, the team shares them) |
 
 One file per task, `T042.md`: front matter (`id`, `title`, `status`, `area`, `repos`, `from`, `runs`, `prs`,
-`cards` (Trello, mush.cards), `debts`, `issues`, `related`, `created`, `closed`, and `prompt` for a task with a given name: the first line of its
+`cards` (Trello, mush.cards), `debts`, `issues`, `related`, `start` and `due` (days, set by the person: mush.timeline),
+`created`, `closed`, and `prompt` for a task with a given name: the first line of its
 work text, used only to match a new run to it) and one paragraph: what was done and what was decided. Never the
 chat or message text. `index.md` in the same folder is generated: one line per task, open tasks first.
 
@@ -30,9 +31,10 @@ from mush import names
 from mush.workspace import Workspace
 
 ID = re.compile(r"^T(\d{3,})$")
+DAY = re.compile(r"\d{4}-\d\d-\d\d")
 STATUSES = ("open", "done", "dropped")
 LISTS = ("repos", "from", "runs", "prs", "cards", "debts", "issues", "related")
-KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "created",
+KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "start", "due", "created",
         "closed", "prompt")
 SETTINGS = {"share", "match"}
 # flows that are not work: they get no task (as memorylint.NOT_WORK, plus the flows that only read)
@@ -51,6 +53,8 @@ class Task:
     created: str = ""
     closed: str = ""
     summary: str = ""
+    start: str = ""    # the days that the person set (mush.timeline); of a task with a card, Trello's dates count
+    due: str = ""
     prompt: str = ""   # only of a task with a given name: the title it would have without one
 
     def get(self, key: str) -> list[str]:
@@ -74,6 +78,7 @@ class Task:
         for key in LISTS:
             if self.lists.get(key):
                 lines.append(f"{key}: [{', '.join(self.lists[key])}]")
+        lines += [f"{key}: {value}" for key, value in (("start", self.start), ("due", self.due)) if value]
         lines.append(f"created: {self.created}")
         if self.closed:
             lines.append(f"closed: {self.closed}")
@@ -88,7 +93,7 @@ class Task:
         return self.title if self.prompt else names.short(self.title) or self.title
 
     def as_dict(self) -> dict:
-        return {"id": self.id, "title": self.title, "name": self.name, "prompt": self.prompt, "status": self.status, "area": self.area, "created": self.created,
+        return {"id": self.id, "title": self.title, "name": self.name, "prompt": self.prompt, "status": self.status, "area": self.area, "start": self.start, "due": self.due, "created": self.created,
                 "closed": self.closed, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
 
 
@@ -171,7 +176,7 @@ def parse(text: str) -> Task | None:
     return Task(str(fields["id"]), str(fields.get("title", "")), status if status in STATUSES else "open",
                 str(fields.get("area", "")), {k: list(fields.get(k, [])) for k in LISTS if fields.get(k)},
                 str(fields.get("created", "")), str(fields.get("closed", "")), "\n".join(lines[end + 1:]).strip(),
-                str(fields.get("prompt", "")))
+                prompt=str(fields.get("prompt", "")), **{k: v if DAY.fullmatch(v := str(fields.get(k, ""))) else "" for k in ("start", "due")})
 
 
 def load_all(workspace: Workspace) -> list[Task]:

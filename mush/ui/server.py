@@ -297,6 +297,18 @@ class Handler(BaseHTTPRequestHandler):
                     if parts[2] in ("set", "trello"):
                         return self.reply(*(cards_api.set_key(str(payload.get("name") or "")) if parts[2] == "set" else cards_api.allow_trello()))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "timeline"]:   # the Timeline: tasks, the person's cards and new topics by day
+                from mush.ui import timeline_api
+                if method == "GET" and len(parts) == 2:
+                    return self.reply(*timeline_api.report(path))
+                if method == "POST" and len(parts) == 3:   # without LOCK: Trello takes a second
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    return self.reply(*timeline_api.act(path, parts[2], payload))
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] == ["api", "tasks"]:   # the Tasks page: tasks, their runs, the shared/local switch
                 from mush.ui import tasks_api
                 from mush.tomledit import LOCK

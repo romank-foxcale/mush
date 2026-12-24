@@ -20,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from mush import names, recap, tasks
+from mush import names, recap, tasks, timeline
 
 
 def _workspace(path: Path):
@@ -71,7 +71,7 @@ def one(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
               "open": n.get("status") == "active", "repeats": debts.repeats(str(n.get("summary") or ""))} for n in debts.all_items(ws) if n.get("id") in named]
     from mush.ui.dashboard_api import needs
     asked = [n for n in needs(ws) if n["kind"] != "run" and n["task"] == task_id]
-    return 200, {"ok": True, "items": items, "asked": asked, "task": {**task.as_dict(), **recap.overview(ws)["groups"].get(task_id, {})}, "runs": out, "total": tasklog.total(log), "log": log}
+    return 200, {"ok": True, "items": items, "asked": asked, "dates": timeline.dates_of(ws, task), "task": {**task.as_dict(), **recap.overview(ws)["groups"].get(task_id, {})}, "runs": out, "total": tasklog.total(log), "log": log}
 
 
 def run_recap(path: Path, run_id: str) -> tuple[int, dict[str, Any]]:
