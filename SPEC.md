@@ -632,7 +632,8 @@ Plan: `plans/core.md` (D). `mush/context.py`. Besides the recall (rules, decisio
 
 Every call starts empty; state lives on disk. No summary is made at a token threshold.
 
-- **Input = note + file (C16).** A node output longer than 6,000 characters reaches the next node as its first line and its handoff section; the full text is in `.mush-context/<node>.md` in the working folder (ignored by git). The diff and the PR text stay inline.
+- **Input = note + file (C16).** A node output longer than 6,000 characters reaches the next node as its first line and its handoff section; the full text is in `.mush-context/<node>.md` in the working folder (ignored by git). The diff and the PR text stay inline. A judge gets the replies it judges in full, under their labels: an input that is these replies names that section and is never a shortened copy.
+- **Every review gets a decision.** The PR review judge names each review that reports findings in a `Found by:` line, `## Refuted` or `## Nits`. When its verdict skips one, mush asks the judge once more; when it skips one again, the run fails and keeps both verdicts (`dropped-*.md`). It never reports `CLEAN` over a finding nobody judged.
 - **Loops keep a ledger (C17).** A write retry gets the last attempt in full and one line per earlier attempt; a recheck gets one line per finding of the earlier rounds.
 - **Chat = the brief (C18).** See Memory.
 - **Real limits (C19).** Every prompt states the tool-call cap and the timeout of its agent (by default 100 and 900 s; 250 and 1800 s for a writer).

@@ -123,18 +123,28 @@ def label(name: str) -> str:
     return name.upper().replace("-", "_")
 
 
-def sections(node: dict[str, Any], resolve) -> list[tuple[str, str]]:
+def sections(node: dict[str, Any], resolve, shown=lambda source: None) -> list[tuple[str, str]]:
     """The prompt sections of a node: its task (placeholders become the label of their input) and one fenced block
-    per input. `resolve(source)` gives the text of a source."""
+    per input. `resolve(source)` gives the text of a source. `shown(source)` gives the title of the section that
+    already has every reply of that source in full, or None: the task then names that section, and the input gets no
+    block. A judge that read a shortened copy judged one review of three (PR #27 of pv-edge, 2026-12-24)."""
     from mush.flows.prompts import block
 
     task = node.get("task") or ""
     pairs = mapping(node)
+    titles = {name: shown(source) for name, source in pairs.items()}
+
+    def fill(m: re.Match) -> str:
+        name = m.group(1)
+        if name not in pairs:
+            return m.group(0)
+        return f"`{titles[name]}` (above: every reply in full)" if titles[name] else f"`{label(name)}` (below)"
+
     out: list[tuple[str, str]] = []
     if task.strip():
-        filled = PLACEHOLDER.sub(lambda m: f"`{label(m.group(1))}` (below)" if m.group(1) in pairs else m.group(0),
-                                 task)
-        out.append(("Your task", filled.strip()))
+        out.append(("Your task", PLACEHOLDER.sub(fill, task).strip()))
     for name, source in pairs.items():
+        if titles[name]:
+            continue
         out.append((f"Input: {name}", block(label(name), "", resolve(source) or "(empty)")))
     return out
