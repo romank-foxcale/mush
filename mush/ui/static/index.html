@@ -622,6 +622,30 @@
   .tk-full { margin-top:4px; font-size:13px; } .tk-full > summary { cursor:pointer; color:var(--muted); font-size:12px; } .tk-full > :last-child { margin-top:6px; max-height:40vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
   .tk-note > span.db-acts { flex:none; } .db-acts button { white-space:nowrap; } .db-acts { margin:0; gap:4px; flex-wrap:nowrap; align-self:flex-start; } .db-h { margin:14px 0 2px; }
   .tk-note { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .tk-note > :nth-child(2) { flex:1; overflow-wrap:anywhere; } .tk-note.closed { opacity:.6; }
+  /* Work: the tabs Timeline, Tasks, Cards and Inbox, and the timeline itself. */
+  .worktabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .tl-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; } .tl-bar label { margin:0; display:inline-flex; gap:6px; align-items:center; } .tl-bar select { width:auto; } .tl-bar form { margin-left:auto; display:flex; gap:6px; } .tl-bar form input { width:230px; }
+  .tl-cols { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:12px; height:calc(100vh - 232px); min-height:340px; }
+  .tl { --name:310px; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; position:relative; } .tl-in { width:calc(var(--name) + var(--days) * var(--w)); }
+  .tl-hd { position:sticky; top:0; z-index:5; background:#fafbfc; border-bottom:1px solid var(--line); display:flex; height:46px; } .tl-hd .tl-name { background:#fafbfc; font-size:12px; color:var(--muted); align-items:flex-end; padding-bottom:6px; }
+  .tl-name { position:sticky; left:0; z-index:4; flex:none; width:var(--name); background:#fff; border-right:1px solid var(--line); display:flex; align-items:center; gap:7px; padding:0 10px; }
+  .tl-scale { position:relative; flex:1; } .tl-scale span { position:absolute; white-space:nowrap; font-size:12px; color:var(--muted); } .tl-scale .m { top:4px; color:#1d2433; } .tl-scale .m b { position:sticky; left:calc(var(--name) + 6px); padding-left:6px; }
+  .tl-scale .d { top:25px; width:var(--w); text-align:center; } .tl-scale .d.wk { text-align:left; padding-left:3px; } .tl-scale .d.now { background:var(--accent); color:#fff; border-radius:9px; font-weight:600; }
+  .tl-grp { display:flex; height:30px; background:var(--bg); border-bottom:1px solid var(--line); } .tl-grp .tl-name { background:var(--bg); border-right:0; } .tl-grp button { border:0; background:none; padding:0; font-weight:600; font-size:12.5px; }
+  .tl-r { display:flex; height:38px; border-bottom:1px solid #eef1f5; } .tl-r:hover .tl-name { background:#f8f9fb; } .tl-t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:0; background:none; padding:4px 0; text-align:left; } .tl-t:hover { color:var(--accent); text-decoration:underline; }
+  .tl-id { font-size:12px; color:var(--muted); min-width:34px; } .tl-src { flex:none; width:18px; height:18px; border-radius:4px; font-size:11px; font-weight:700; display:grid; place-items:center; color:#fff; background:#667085; } .tl-src.trello { background:#0c66e4; } .tl-src.slack { background:#611f69; } .tl-src.notion { background:#2f3437; }
+  .tl-lane { position:relative; flex:1; background-image:linear-gradient(90deg,transparent calc(5 * var(--w)),#f4f5f8 0); background-size:calc(7 * var(--w)) 100%; } .tl-lane::before { content:""; position:absolute; top:0; bottom:-1px; left:calc((var(--today) + .5) * var(--w)); border-left:2px solid #2457d655; pointer-events:none; }
+  .tl-b { position:absolute; top:6px; height:25px; border-radius:6px; border:1px solid; cursor:grab; touch-action:none; user-select:none; display:flex; align-items:center; font-size:12px; z-index:1; } .tl-b:hover, .tl-b.drag { box-shadow:0 2px 8px #10182833; z-index:3; } .tl-b.drag { cursor:grabbing; } .tl-b.fixed { cursor:pointer; }
+  .tl-b .l { position:sticky; left:var(--name); padding:0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; } .tl-b.out .l { position:absolute; left:100%; overflow:visible; color:#475467; padding:0 7px; }
+  .tl-b.planned { background:#eef2ff; border-color:#a4b8f0; color:#1e3a8a; } .tl-b.doing { background:var(--accent); border-color:#1d47b3; color:#fff; } .tl-b.review { background:#ede9fe; border-color:#a78bfa; color:#4c1d95; } .tl-b.needs { background:#fef0c7; border-color:#f79009; color:#7a2e0e; } .tl-b.done { background:#ecfdf3; border-color:#abefc6; color:var(--ok); }
+  .tl-b.late { border-color:var(--bad); border-right-width:3px; } .tl-b.open { border-right-style:dashed; border-right-width:2px; border-radius:6px 0 0 6px; } .tl-b.point { border-style:dashed; } .tl-b.wait { opacity:.65; }
+  .tl-h { position:absolute; top:0; bottom:0; width:9px; cursor:ew-resize; touch-action:none; z-index:2; } .tl-h.a { left:-3px; } .tl-h.z { right:-3px; } .tl-b:hover .tl-h::after, .tl-b:focus .tl-h::after { content:""; position:absolute; top:6px; bottom:6px; left:3px; width:3px; border-radius:2px; background:currentColor; opacity:.65; }
+  .tl-over { position:absolute; top:11px; height:15px; background:repeating-linear-gradient(135deg,#fda29b 0 4px,#fef3f2 4px 8px); border-radius:0 4px 4px 0; } .tl-ghost { position:absolute; top:6px; height:25px; border-radius:6px; border:2px dashed var(--accent); background:#2457d61a; pointer-events:none; }
+  .tl-tip { position:fixed; z-index:70; background:#1d2433; color:#fff; border-radius:6px; padding:4px 9px; font-size:12.5px; pointer-events:none; max-width:420px; }
+  .tl-tray { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; } .tl-tray.hot { outline:2px dashed var(--accent); outline-offset:-4px; } .tl-tray h3 { font-size:13px; margin:14px 0 2px; } .tl-tray h3:first-child { margin-top:0; }
+  .tl-c { border:1px solid var(--line); border-radius:6px; padding:7px 9px; margin-top:7px; cursor:grab; touch-action:pan-y; user-select:none; background:#fff; display:flex; gap:8px; } .tl-c:hover { border-color:#98a2b3; } .tl-c.topic { border-style:dashed; } .tl-c > div { min-width:0; overflow-wrap:anywhere; } .tl-fly { position:fixed; z-index:69; width:230px; opacity:.92; pointer-events:none; box-shadow:0 6px 18px #10182840; margin:0; }
+  .tl-dates { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:12px; } .tl-dates label { margin:0; display:grid; gap:3px; } .tl-dates input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  @media (max-width:1100px) { .tl { --name:200px; } .tl-cols { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 220px; } .tl-bar form { margin-left:0; } }
   @media (max-width:1100px) { .tk-wrap, .tk-wrap .act-wrap { grid-template-columns:minmax(0,1fr); } .tk-side, .tk-wrap .act-right { position:static; max-height:none; } #tk-list { max-height:360px; } }
 </style>
 </head>
@@ -640,9 +664,7 @@
   <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
   <div class="grp">Work</div>
   <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
-  <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues"><span class="ic">☰</span><span class="lbl">Tasks</span></a>
-  <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide"><span class="ic">▤</span><span class="lbl">Cards</span></a>
-  <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
+  <a href="#timeline" data-tab="timeline" title="Work: the timeline, your tasks, the Trello cards and the inbox"><span class="ic">☰</span><span class="lbl">Work</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <div class="grp">Library</div>
@@ -657,6 +679,12 @@
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
+  <nav class="worktabs hidden" id="worktabs" aria-label="Work">
+    <a href="#timeline" data-tab="timeline" title="Timeline: your tasks and cards by day; drag to plan">Timeline</a>
+    <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues">Tasks</a>
+    <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide">Cards</a>
+    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it">Inbox</a>
+  </nav>
   <div id="banner"></div>
 
   <section class="tab hidden" id="tab-agents">
@@ -911,6 +939,17 @@
       <div class="panel" id="db-cal"></div>
       <div class="panel" id="db-parts"></div>
     </div>
+  </section>
+
+  <section class="tab hidden" id="tab-timeline">
+    <div class="phead"><h2>Work</h2><span class="hint">Your tasks and your Trello cards by day. Drag a bar to move it, drag an edge to change its start or its deadline.</span></div>
+    <div class="tl-bar">
+      <button type="button" id="tl-today">Today</button><span class="seg" id="tl-zoom" role="group" aria-label="Zoom"></span>
+      <label>Group by <select id="tl-by"><option value="state">State</option><option value="area">Area</option><option value="src">Where it came from</option></select></label>
+      <label><input type="checkbox" id="tl-done"> Show done</label><span class="hint" id="tl-sum"></span>
+      <form id="tl-add"><input type="text" id="tl-new" placeholder="New task: what do you want done?" aria-label="New task"><button class="primary">Add</button></form>
+    </div>
+    <div class="tl-cols"><div class="tl" id="tl"><div class="hint" style="padding:12px">Loading…</div></div><aside class="tl-tray" id="tl-tray" aria-label="Without dates"></aside></div>
   </section>
 
   <section class="tab hidden" id="tab-inbox">
@@ -7570,7 +7609,10 @@ function drawCards() {
     d.can_write ? "" : el("div", {class: "hint"}, "mush cannot change Trello yet, so this page only shows. ", el("a", {href: "#trello", text: "Add the token to write"}), "."),
     ...(plan.problems || []).map((e) => el("div", {class: "err", text: e})));
   const group = (title, hint, rows, extra = "") => rows.length ? el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${rows.length})`}), el("div", {class: "hint", text: hint}), ...rows, extra) : "";
+  const sel = CD.sel && TL.data && TL.data.items.find((x) => x.id === CD.sel);   // the card that was clicked on the timeline
   $("#cd-list").replaceChildren(
+    sel ? el("div", {class: "panel", style: "margin-bottom:10px"}, el("div", {class: "row", style: "margin:0"}, el("h3", {style: "flex:1"}, cdLink(sel.card, sel.title)), el("span", {class: "tag", text: sel.list || TL_STATE[sel.state]}), el("button", {type: "button", class: "small", text: "Close", onclick: () => { CD.sel = null; drawCards(); }})),
+      tlDates(sel.id, "card", {start: tlIso(sel.start), due: tlIso(sel.due), card: sel.card})) : "",
     group("What mush would change", d.auto ? "mush does these by itself at the next look." : "Nothing is changed before you click.", changes.map((c) => el("div", {class: "tk-note"},
       el("div", {style: "flex:1;overflow-wrap:anywhere"}, el("div", {}, cdLink(c.card, c.title), ": ", el("b", {text: c.text})), el("div", {class: "hint", text: c.why})),
       el("span", {class: "row db-acts"}, el("button", {type: "button", class: "small", text: "Do it", disabled: off || !d.can_write || null, onclick: () => cdAct("apply", {key: c.key}, "changing the card", "Done.")}),
@@ -7977,6 +8019,7 @@ function drawTkList() {
 async function tkOpen(id) {
   clearTimeout(ACT.timer); ACT.open = null; ACT.run = null;   // no run is open: its poll ends
   const res = await api("GET", "/api/tasks/" + encodeURIComponent(id));
+  if (!TL.data || !TL.data.items.some((x) => x.id === id)) await loadTimeline();   // the date fields change its items
   const recaps = !res.ok ? [] : (await Promise.all(res.runs.filter((r) => TK_OPEN.includes(r.status)).map((r) => api("GET", "/api/tasks/recap/" + encodeURIComponent(r.id))))).filter((r) => r.ok).map((r) => r.recap).sort((a, b) => !!a.done_later - !!b.done_later || (b.status === "waiting") - (a.status === "waiting") || b.id.localeCompare(a.id));
   if (TK.run || TK.sel !== id) return;   // something else was opened meanwhile
   if (!res.ok) { tkShow("dock", el("div", {class: "err", text: tkErrors(res).join("; ")})); return; }
@@ -7996,6 +8039,7 @@ async function tkOpen(id) {
     el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
     (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
     el("div", {class: "tk-why", text: t.why}),
+    t.status === "open" ? tlDates(t.id, "task", res.dates) : "",
     ...recaps.map((r) => tkRecap(r, true)),
     ...dbAsked(res.asked || []),
     ...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Make it a debt (fix it later), mark it fixed, or drop it."),
@@ -8080,15 +8124,248 @@ async function memMigrate() {
   else banner("bad", "Not migrated", memErrors(res));
 }
 
-const NO_SETTINGS = new Set(["home", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
+// =====================================================================================================
+// Work, Timeline (/api/timeline): tasks, the person's Trello cards and new topics by day. A bar is dragged to move it, an
+// edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
+// that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
+// =====================================================================================================
+const WORK = ["timeline", "tasks", "cards", "inbox"], TL_WAIT = 6000;
+const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
+const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
+const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
+if (!Object.hasOwn(TL_W, TL.zoom)) TL.zoom = "Month";
+if (!["state", "area", "src"].includes(TL.by)) TL.by = "state";
+const tlW = () => TL_W[TL.zoom];
+const tlDate = (n) => new Date(TL.now.getFullYear(), TL.now.getMonth(), TL.now.getDate() + n);
+const tlDay = (iso) => iso ? Math.round((new Date(iso + "T12:00") - new Date(TL.now.getFullYear(), TL.now.getMonth(), TL.now.getDate(), 12)) / 864e5) : null;
+const tlIso = (n) => { if (n == null) return ""; const d = tlDate(n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const tlText = (n) => tlDate(n).toLocaleDateString("en-GB", {day: "numeric", month: "short"});
+const tlLate = (x) => x.state !== "done" && x.due != null && x.due < 0;
+const tlFixed = (x) => x.state === "done" || !!x.card && !TL.data.can_write;   // a bar that cannot be dragged
+const tlSpan = (x) => x.e - x.s + 1;
+function tlWhen(x) {
+  if (x.s == null) return "no dates";
+  if (x.state === "done") return `${tlText(x.s)} to ${tlText(x.e)}`;
+  if (x.open) return `since ${tlText(x.s)}, no deadline`;
+  if (x.point) return `deadline ${tlText(x.due)}, no start`;
+  return `${tlText(x.s)} to ${tlText(x.e)}, ${tlSpan(x)} day${tlSpan(x) > 1 ? "s" : ""}`;
+}
+function tlTake(res) {
+  TL.now = new Date(); TL.data = res;
+  for (const x of res.items) Object.assign(x, {due: tlDay(x.due), start: tlDay(x.start), s: tlDay(x.from), e: tlDay(x.to), open: x.open_end, point: x.state !== "done" && !x.from && !!x.to});
+  for (const x of res.items) if (x.point) x.s = x.e;
+  for (const x of res.topics) Object.assign(x, {s: null, e: null, start: null, due: null});
+}
+const tlIdle = () => !TL.drag && !TL.wait && !TL.busy;
+async function loadTimeline() {
+  if (!tlIdle()) return;
+  const res = await api("GET", "/api/timeline");
+  if (!tlIdle()) return;   // a drag started meanwhile: its item must not be replaced
+  if (!res.ok) { $("#tl").replaceChildren(el("div", {class: "err", text: tkErrors(res).join("; ")})); return; }
+  tlTake(res); drawTimeline();
+  if (res.can_read && Date.now() / 1000 - res.at > 300) tlLook(false);
+}
+async function tlLook(asked) {   // read the dates of the cards again; without a click, at most once in 5 minutes
+  if (TL.looking || !asked && Date.now() - (TL.tried || 0) < 300000) return;
+  TL.looking = true; TL.tried = Date.now(); tlHead();
+  const res = await api("POST", "/api/timeline/look", {});
+  TL.looking = false;
+  TL.problem = res.ok ? "" : tkErrors(res).join("; ");
+  if (res.ok && tlIdle()) { tlTake(res); drawTimeline(); } else if (TL.data) tlHead();
+}
+function tlHead() {
+  const live = TL.data.items.filter((x) => x.state !== "done"), at = TL.data.at;
+  $("#tl-sum").replaceChildren(`${live.length} open · ${live.filter(tlLate).length} late · ${live.filter((x) => x.due != null && x.due >= 0 && x.due <= 7).length} due in 7 days`,
+    ...(!TL.data.can_read ? [] : [TL.looking ? " · reading Trello…" : TL.problem ? el("span", {class: "err", text: " · Trello: " + TL.problem + " "}) : at ? ` · Trello of ${day(new Date(at * 1000).toISOString())} ` : " · Trello not read yet ",
+      TL.looking ? "" : el("button", {type: "button", class: "tk-link", text: "Refresh", title: "Read the dates of the cards from Trello again", onclick: () => tlLook(true)})]),
+    ...(TL.data.can_write || !TL.data.items.some((x) => x.card) ? [] : [" · Cards are fixed: ", el("a", {href: "#trello", text: "add the token to write"})]));
+}
+function drawTimeline() {
+  const box = $("#tl"), left = box.scrollLeft, top = box.scrollTop, old = TL.first, w = tlW(), was = document.activeElement && document.activeElement.dataset.tlId;
+  const some = TL.data.items.filter((x) => x.s != null && (TL.done || x.state !== "done"));
+  const monday = -((TL.now.getDay() + 6) % 7);
+  TL.first = Math.max(-182, Math.min(-35, ...some.map((x) => x.s - 7))); TL.first = monday + Math.floor((TL.first - monday) / 7) * 7;
+  TL.days = Math.min(400, Math.max(100, ...some.map((x) => x.e + 40))) - TL.first;
+  for (const [k, v] of [["--w", w + "px"], ["--days", TL.days], ["--today", -TL.first]]) box.style.setProperty(k, v);
+  const scale = el("div", {class: "tl-scale"});
+  for (let i = 0; i < TL.days; i++) {
+    const d = tlDate(TL.first + i), now = TL.first + i === 0, x = `left:${i * w}px`;
+    if (d.getDate() === 1 || !i) scale.append(el("span", {class: "m", style: `${x};width:${Math.min(TL.days - i, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1) * w}px`}, el("b", {text: d.toLocaleDateString("en-GB", {month: "long", year: "numeric"})})));
+    if (w > 20 || d.getDay() === 1) scale.append(el("span", {class: "d" + (now ? " now" : "") + (w > 20 ? "" : " wk"), style: x, text: (w > 50 ? d.toLocaleDateString("en-GB", {weekday: "short"}) + " " : "") + d.getDate()}));
+  }
+  const inner = el("div", {class: "tl-in"}, el("div", {class: "tl-hd"}, el("div", {class: "tl-name", text: "Click a name or a bar to open it"}), scale));
+  const shown = some.filter((x) => x.e >= TL.first), keys = TL.by === "state" ? Object.keys(TL_STATE) : TL.by === "src" ? Object.keys(TL_SRC) : [...new Set(shown.map((x) => x.area))].sort((a, b) => !a - !b || a.localeCompare(b));
+  for (const g of keys) {
+    const rows = shown.filter((x) => x[TL.by] === g).sort((a, b) => g === "done" ? b.e - a.e : a.s - b.s || a.e - b.e); if (!rows.length) continue;
+    const key = TL.by + "/" + g, shut = TL.folded.has(key), title = TL.by === "state" ? TL_STATE[g] : TL.by === "src" ? TL_SRC[g][1] : g || "No area";
+    inner.append(el("div", {class: "tl-grp"}, el("div", {class: "tl-name"}, el("button", {type: "button", "aria-expanded": String(!shut), text: `${shut ? "▸" : "▾"} ${title} (${rows.length})`, onclick: () => { shut ? TL.folded.delete(key) : TL.folded.add(key); drawTimeline(); }}))));
+    if (!shut) inner.append(...rows.map(tlRow));
+  }
+  if (!shown.length) inner.append(el("div", {class: "hint", style: "padding:16px", text: "Nothing has a date yet. Drag a task from the list at the right onto a day."}));
+  box.replaceChildren(inner);
+  if (TL.shown) { box.scrollLeft = left + (old - TL.first) * w; box.scrollTop = top; } else if (box.offsetParent) { TL.shown = true; tlToday(); }
+  tlHead(); tlTray();
+  $("#tl-zoom").replaceChildren(...Object.keys(TL_W).map((z) => el("button", {type: "button", class: z === TL.zoom ? "on" : "", "aria-pressed": String(z === TL.zoom), text: z, onclick: () => { TL.zoom = z; localStorage.setItem("tl-zoom", z); drawTimeline(); tlToday(); }})));
+  if (was) document.querySelector(`#tab-timeline [data-tl-id="${CSS.escape(was)}"]`)?.focus({preventScroll: true});
+}
+const tlToday = () => { $("#tl").scrollLeft = (-TL.first - {"2 weeks": 3, Month: 5, Quarter: 21}[TL.zoom]) * tlW(); };
+const tlIcon = (x) => el("span", {class: "tl-src " + x.src, title: TL_SRC[x.src][1], text: TL_SRC[x.src][0]});
+function tlPlace(node, x) {
+  node.style.left = (x.s - TL.first) * tlW() + 1 + "px"; node.style.width = tlSpan(x) * tlW() - 2 + "px";
+  node.classList.toggle("out", tlSpan(x) * tlW() < 110 && !tlLate(x)); node.classList.toggle("point", x.point); node.classList.toggle("open", x.open); node.classList.toggle("late", tlLate(x));
+}
+function tlRow(x) {
+  const fixed = tlFixed(x), label = tlLate(x) ? `${-x.due} day${x.due < -1 ? "s" : ""} late` : x.point ? "◆ Deadline" : x.open ? TL_STATE[x.state] + ", no deadline" : TL_STATE[x.state];
+  const about = `${x.title}: ${tlWhen(x)}. ${TL_STATE[x.state]}${x.list ? ", in " + x.list : ""}.` + (x.card && fixed && x.state !== "done" ? " mush has no token to change Trello." : "");
+  const bar = el("div", {class: `tl-b ${x.state}${fixed ? " fixed" : ""}${TL.wait && TL.wait.x === x ? " wait" : ""}`, tabindex: "0", role: "button", "aria-label": about, "data-tl-id": x.id, onkeydown: (e) => tlKey(e, x), onpointerdown: (e) => tlGrab(e, x, "move", bar),
+    onpointerenter: (e) => { if (!TL.drag) tlTip(e, about); }, onpointerleave: () => { if (!TL.drag) tlTip(); }}, el("span", {class: "l", text: label}));
+  if (!fixed) for (const [c, mode] of [["a", "start"], ["z", "end"]]) bar.append(el("span", {class: "tl-h " + c, onpointerdown: (e) => { e.stopPropagation(); tlGrab(e, x, mode, bar); }}));
+  tlPlace(bar, x);
+  const lane = el("div", {class: "tl-lane"}, bar);
+  if (tlLate(x)) lane.append(el("div", {class: "tl-over", title: "Past the deadline", style: `left:${(x.e + 1 - TL.first) * tlW()}px;width:${(-x.e - .5) * tlW()}px`}));
+  return el("div", {class: "tl-r"}, el("div", {class: "tl-name"}, tlIcon(x), el("span", {class: "tl-id", text: x.kind === "task" ? x.id : "card"}), el("button", {type: "button", class: "tl-t", title: x.title, text: x.title, onclick: () => tlOpen(x)})), lane);
+}
+function tlTray() {
+  const card = (x) => el("div", {class: "tl-c" + (x.kind === "topic" ? " topic" : ""), tabindex: "0", role: "button", title: "Open it, or drag it onto a day", "data-tl-id": x.id, onpointerdown: (e) => tlGrab(e, x, "tray", e.currentTarget), onkeydown: (e) => { if (e.key === "Enter") tlOpen(x); }},
+    tlIcon(x), el("div", {}, x.title, el("div", {class: "hint", text: x.kind === "topic" ? "Not a task yet" : [x.kind === "task" ? x.id : x.list || "card", x.area].filter(Boolean).join(" · ")})));
+  const none = TL.data.items.filter((x) => x.s == null && x.state !== "done"), topics = TL.data.topics.filter((x) => x.s == null);
+  $("#tl-tray").replaceChildren(el("h3", {text: `No dates yet (${none.length})`}), el("div", {class: "hint", text: "Drag one onto a day. Drop a bar here to remove its dates."}), ...none.map(card),
+    el("h3", {text: `New in your inbox (${topics.length})`}), el("div", {class: "hint"}, "Slack and Notion. Drag one onto a day to make a task of it. ", el("a", {href: "#inbox", text: "Open the inbox"})), ...topics.slice(0, 15).map(card));
+}
+function tlTip(e, text) {
+  let tip = $(".tl-tip"); if (!text) { if (tip) tip.remove(); return; }
+  if (!tip) document.body.append(tip = el("div", {class: "tl-tip"}));
+  tip.textContent = text; tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + "px"; tip.style.top = Math.min(e.clientY + 20, innerHeight - tip.offsetHeight - 8) + "px";
+}
+function tlOpen(x) {
+  tlTip();
+  if (x.kind === "topic") { ibShow(x.src); location.hash = "#inbox"; }
+  else if (x.kind === "card") { CD.sel = x.id; location.hash = "#cards"; }
+  else { TK.sel = x.id; TK.run = null; TK.view = "task"; TK.open.add(x.id); location.hash = "#tasks"; }
+}
+// ---- drag: a move under 4 px is a click
+const tlCopy = (x) => ({start: x.start, due: x.due, s: x.s, e: x.e, open: x.open, point: x.point});
+function tlGrab(e, x, mode, node) { if (e.button || TL.busy) return; e.preventDefault(); node.focus({preventScroll: true}); TL.drag = {x, mode, node, x0: e.clientX, y0: e.clientY, scroll: $("#tl").scrollLeft, was: tlCopy(x), moved: false, day: null, out: false}; }
+function tlShift(x, was, mode, d) {   // an edge changes only its own day; a move keeps the length
+  if (mode === "move") { x.s = was.s + d; x.e = was.e + d; if (!was.point) x.start = x.s; x.due = x.e; x.open = false; }
+  if (mode === "start") { x.s = Math.min(was.s + d, was.e); x.start = x.s; x.point = false; }
+  if (mode === "end") { x.e = Math.max(was.e + d, was.point ? -Infinity : was.s); x.due = x.e; x.open = false; if (was.point) x.s = x.e; }
+}
+function tlStop() { TL.drag = null; tlTip(); $(".tl-fly")?.remove(); $(".tl-ghost")?.remove(); $("#tl-tray").classList.remove("hot"); }
+function tlCancel() { if (TL.drag) { Object.assign(TL.drag.x, TL.drag.was); tlStop(); drawTimeline(); } }
+addEventListener("pointermove", (e) => {
+  const g = TL.drag; if (!g || !g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 4 || tlFixed(g.x)) return;
+  g.moved = true;
+  const box = $("#tl"), r = box.getBoundingClientRect(), t = $("#tl-tray").getBoundingClientRect(), names = r.left + $(".tl-hd .tl-name").offsetWidth, within = (q) => e.clientX > q.left && e.clientX < q.right && e.clientY > q.top && e.clientY < q.bottom;
+  if (within(r)) { if (e.clientX > r.right - 40) box.scrollLeft += 12; else if (e.clientX < names + 30 && (g.mode !== "tray" || e.clientX > names)) box.scrollLeft -= 12; }
+  if (g.mode === "tray") {
+    let fly = $(".tl-fly"); if (!fly) document.body.append(fly = el("div", {class: "tl-c tl-fly", text: g.x.title}));
+    fly.style.left = e.clientX + 10 + "px"; fly.style.top = e.clientY - 48 + "px"; $(".tl-ghost")?.remove();
+    g.day = within(r) && e.clientX > names ? Math.floor((e.clientX - $(".tl-scale").getBoundingClientRect().left) / tlW()) + TL.first : null;
+    if (g.day == null) { tlTip(); return; }
+    const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest(".tl-lane") || $(".tl-lane");
+    if (lane) lane.append(el("div", {class: "tl-ghost", style: `left:${(g.day - TL.first) * tlW()}px;width:${2 * tlW()}px`}));
+    tlTip(e, `${tlText(g.day)} to ${tlText(g.day + 1)}`); return;
+  }
+  g.out = g.mode === "move" && within(t); $("#tl-tray").classList.toggle("hot", g.out);
+  const d = Math.round((e.clientX - g.x0 + box.scrollLeft - g.scroll) / tlW());
+  Object.assign(g.x, g.was); if (d) tlShift(g.x, g.was, g.mode, d);
+  g.node.classList.add("drag"); tlPlace(g.node, g.x); tlTip(e, g.out ? "Remove the dates" : tlWhen(g.x));
+});
+addEventListener("pointerup", () => {
+  const g = TL.drag; if (!g) return;
+  tlStop();
+  if (!g.moved) return tlOpen(g.x);
+  if (g.mode === "tray") { if (g.day == null) return; Object.assign(g.x, {start: g.day, due: g.day + 1, s: g.day, e: g.day + 1, open: false, point: false}); }
+  if (g.out) Object.assign(g.x, {start: null, due: null, s: null, e: null, open: false, point: false});
+  tlChanged(g.x, g.was);
+});
+addEventListener("pointercancel", tlCancel);
+addEventListener("keydown", (e) => { if (e.key === "Escape") tlCancel(); });
+function tlKey(e, x) {   // arrows move a bar by one day, Shift and arrows change its deadline
+  if (e.key === "Enter") return tlOpen(x);
+  const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!d || tlFixed(x) || TL.busy) return;
+  e.preventDefault(); const was = tlCopy(x); tlShift(x, was, e.shiftKey ? "end" : "move", d); tlChanged(x, was);
+}
+// ---- save: one change waits at a time; another item, another page or a closed window sends it at once
+function tlToast(text, undo) {
+  document.querySelector(".md-toast")?.remove();
+  const box = el("div", {class: "md-toast", role: "status"}, el("span", {text}), el("button", {type: "button", class: "small", text: "Undo", onclick: () => { box.remove(); undo(); }}));
+  document.body.append(box); setTimeout(() => box.remove(), TL_WAIT);
+}
+const tlBody = (x, was) => ({id: x.id, ...(x.start !== was.start ? {start: tlIso(x.start)} : {}), ...(x.due !== was.due ? {due: tlIso(x.due)} : {})});
+const tlDraw = () => { if (CUR_TAB === "timeline") drawTimeline(); };
+async function tlChanged(x, was) {
+  if (TL.wait && TL.wait.x === x) { was = TL.wait.was; clearTimeout(TL.wait.timer); TL.wait = null; } else if (TL.wait) { TL.busy++; await tlSend(); TL.busy--; }   // busy: the reply must not replace x
+  if (x.start === was.start && x.due === was.due) return tlDraw();
+  const what = `${x.kind === "task" ? x.id : x.title}: ${tlWhen(x)}.`;
+  if (x.card || x.kind === "topic") {
+    TL.wait = {x, was, timer: setTimeout(tlSend, TL_WAIT)}; tlDraw();
+    tlToast(what + (x.card ? " Trello gets the new dates in 6 seconds." : " It becomes a task in 6 seconds."), () => { if (!TL.wait || TL.wait.x !== x) return; clearTimeout(TL.wait.timer); TL.wait = null; Object.assign(x, was); tlDraw(); tlSaved(); });
+    return;
+  }
+  tlDraw();
+  const back = {id: x.id, ...(x.start !== was.start ? {start: tlIso(was.start)} : {}), ...(x.due !== was.due ? {due: tlIso(was.due)} : {})};
+  if (await tlPost(tlBody(x, was))) tlToast(what, () => tlPost(back));
+}
+function tlSend() {
+  const w = TL.wait; if (!w) return;
+  clearTimeout(w.timer); TL.wait = null; document.querySelector(".md-toast")?.remove();
+  return tlPost(tlBody(w.x, w.was), w.x.kind === "topic");
+}
+async function tlPost(body, made) {
+  TL.busy++;
+  const res = await api("POST", "/api/timeline/dates", body).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]}));
+  TL.busy--;
+  if (!res.ok) banner("bad", "The dates are not changed", tkErrors(res)); else if (made) banner("ok", res.id + " is created.");
+  if (res.ok && tlIdle()) { tlTake(res); tlDraw(); } else if (!res.ok) await loadTimeline();   // the bar goes back
+  if (!TL.busy) tlSaved();
+  return res.ok;
+}
+function tlSaved() { if (CUR_TAB === "tasks" && TK.sel && !TK.run) tkOpen(TK.sel); if (CUR_TAB === "cards" && CD.data) drawCards(); }   // the page that shows these dates
+addEventListener("pagehide", () => {
+  const w = TL.wait; if (!w) return;
+  clearTimeout(w.timer); TL.wait = null;
+  fetch("/api/timeline/dates", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: JSON.stringify({base: S && S.base, ...tlBody(w.x, w.was)})});
+});
+// The two dates of a task or a card, on its own page. `d`: {start, due, card} as days in text.
+function tlDates(id, kind, d) {
+  const live = TL.data && TL.data.items.find((x) => x.id === id), locked = !!d.card && !(TL.data && TL.data.can_write), pending = TL.wait && TL.wait.x === live && live;
+  const field = (key, label) => { const n = el("input", {type: "date", min: "2000-01-01", disabled: locked || !live}); n.value = pending ? tlIso(live[key]) : d[key];
+    n.addEventListener("change", () => {
+      if (!n.value && n.validity.badInput || n.value && n.value < "2000") return;   // half typed
+      const was = tlCopy(live), now = tlDay(n.value), other = key === "start" ? "due" : "start";
+      if (now != null && live[other] != null && (key === "start" ? now > live.due : now < live.start)) { banner("bad", "The dates are not changed", ["The start is after the deadline."]); n.value = tlIso(live[key]); return; }
+      live[key] = now; const begun = live.start ?? (was.start == null && !was.point ? was.s : null);   // no start is set: the first run
+      live.s = begun ?? live.due; live.e = live.due ?? begun; live.open = live.due == null && begun != null; live.point = begun == null && live.due != null;
+      tlChanged(live, was);
+    });
+    return el("label", {}, label, n); };
+  return el("div", {class: "tl-dates"}, field("start", "Start"), field("due", "Deadline"),
+    el("span", {class: "hint"}, ...(d.card ? [locked ? "These are the dates of " : "Also changes ", d.card_name ? cdLink(d.card, d.card_name) : "the card", " in Trello."] : []), ...(locked ? [" ", el("a", {href: "#trello", text: "Add the token to write"}), "."] : [])));
+}
+$("#tl-today").addEventListener("click", tlToday);
+$("#tl-by").value = TL.by; $("#tl-by").addEventListener("change", (e) => { TL.by = e.target.value; localStorage.setItem("tl-by", TL.by); drawTimeline(); });
+$("#tl-done").checked = TL.done; $("#tl-done").addEventListener("change", (e) => { TL.done = e.target.checked; localStorage.setItem("tl-done", TL.done ? "1" : "0"); drawTimeline(); });
+$("#tl-add").addEventListener("submit", async (e) => {
+  e.preventDefault(); const title = $("#tl-new").value.trim(); if (!title) return;
+  const res = await api("POST", "/api/tasks/new", {title});
+  if (!res.ok) { banner("bad", "Not created", tkErrors(res)); return; }
+  $("#tl-new").value = ""; banner("ok", res.id + " is created. Drag it onto a day to plan it."); loadTimeline();
+});
+setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden) loadTimeline(); }, 30000);
+
+const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
 function showTab() {
-  const links = [...document.querySelectorAll("#tabs a")];
+  const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
-  const tab = links.some(a => a.dataset.tab === name) ? name : links[0].dataset.tab;
+  const tab = links.some(a => a.dataset.tab === name) ? name : "timeline";
+  if (tab !== CUR_TAB) { tlTip(); tlCancel(); }
   CUR_TAB = tab;
   if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
-  links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab));
+  links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(tab)));   // Work is one menu entry with 4 tabs
+  $("#worktabs").classList.toggle("hidden", !WORK.includes(tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
@@ -8097,6 +8374,7 @@ function showTab() {
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
   if (hash === "activity") TK.view = "run";   // the old Activity tab: its flat list of runs
+  if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
   if (tab === "home" && typeof loadHome === "function") loadHome();
   if (tab === "inbox" && typeof loadInbox === "function") loadInbox();

@@ -6,6 +6,7 @@
 | a pull request is open, not a draft | the PR attached, -> In review | no |
 | all its pull requests are merged | -> Done, marked complete, its item in the parent's checklist ticked | no |
 | the person's own PR is on a card with no member | the person as member | no |
+| the person drags its task on the timeline | the start and the due date (`set_dates`) | the person did it |
 | own work has no card; a parent has only finished children; parts were left for later | a new card, Done, a comment | yes |
 
 Code decides, no model: `plan` compares the board with GitHub and the tasks and returns the changes. A model only drafts
@@ -99,7 +100,7 @@ def load(ws: Workspace) -> dict[str, Any]:
         data = json.loads(_path(ws).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return {"auto": False, "applied": [], "ignored": [], "log": [], "plan": {}, **(data if isinstance(data, dict) else {})}
+    return {"auto": False, "applied": [], "ignored": [], "log": [], "plan": {}, "dates": {}, **(data if isinstance(data, dict) else {})}
 
 
 def change(ws: Workspace, fn: Callable[[dict[str, Any]], Any]) -> Any:
@@ -340,8 +341,63 @@ def look(ws: Workspace, client: Trello | None = None, gh=None, now: datetime | N
                          now or datetime.now())
     shown = {"at": int(time.time()), "changes": [asdict(c) for c in changes], "asks": [asdict(a) for a in asks], "problems": seen["problems"],
              "labels": seen["spec"].get("labels") or [], "board": seen["board"].url, "parents": _parents(seen), "cards": _open_cards(seen)}
-    change(ws, lambda d: d.update(plan=shown))
+    change(ws, lambda d: d.update(plan=shown, dates=_dates(ws, seen["board"], seen["me"], seen["spec"])))
     return seen, changes, asks
+
+
+def _day(text: str | None) -> str:
+    """The local day of a Trello time."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone().date().isoformat() if text else ""
+
+
+def _dated(card: dict, stage: str, list_name: str, me: str) -> dict[str, Any]:
+    return {"name": card["name"], "list": list_name, "stage": stage, "start": card.get("start") or "", "due": card.get("due") or "", "done": bool(card.get("dueComplete")) or stage == "done",
+            "last": card.get("dateLastActivity") or "", "mine": me in card["idMembers"]}
+
+
+def _dates(ws: Workspace, board: Board, me: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """The dates of the person's own cards, and of the cards of their tasks (mush.timeline)."""
+    stage = {board.list_id(name): key for key, name in {**LISTS, **(spec.get("card_lists") or {})}.items()}
+    named = {c for t in tasks.load_all(ws) for c in t.get("cards")}
+    return {"at": int(time.time()), "cards": {s: _dated(c, stage.get(c["idList"], ""), board.lists.get(c["idList"], ""), me) for s, c in board.cards.items()
+                                              if not c.get("closed") and (me in c["idMembers"] or s in named)}}
+
+
+def look_dates(ws: Workspace, client: Trello | None = None) -> dict[str, Any]:
+    """Read only the dates: two requests to Trello, nothing from GitHub."""
+    _, spec = source(ws)
+    client = client or Trello()
+    found = _dates(ws, client.board(spec["board"], "visible"), client.me()["id"], spec)
+    change(ws, lambda d: d.update(dates=found))
+    return found
+
+
+def set_dates(ws: Workspace, short: str, new: dict[str, str], client: Writer | None = None) -> None:
+    """Write the start or the due day that the person chose on the timeline; '' removes it. The time of day stays. When
+    the dates changed in Trello since the last look, nothing is written."""
+    known = load(ws)["dates"].get("cards", {}).get(short)
+    if known is None:
+        raise CardError("mush does not know this card yet: refresh the timeline")
+    client = client or Writer()
+    now = client.get(f"cards/{short}", fields="start,due,closed")
+    if now.get("closed"):
+        raise CardError(f"{known['name']}: the card is archived in Trello")
+    if any(_day(now.get(k)) != _day(known[k]) for k in ("start", "due")):
+        change(ws, lambda d: d["dates"]["cards"][short].update(start=now.get("start") or "", due=now.get("due") or ""))
+        raise CardError(f"{known['name']}: the dates were changed in Trello just now, so mush left them")
+
+    def moment(key: str) -> str:
+        if not new[key]:
+            return ""
+        old = datetime.fromisoformat(now[key].replace("Z", "+00:00")).astimezone() if now.get(key) else None
+        return datetime.fromisoformat(f"{new[key]}T{old.strftime('%H:%M') if old else '18:00' if key == 'due' else '09:00'}").astimezone().isoformat()
+    sent = {k: moment(k) for k in ("start", "due") if k in new and new[k] != _day(now.get(k))}
+    if not sent:
+        return
+    client.put(f"cards/{short}", **{k: v or "null" for k, v in sent.items()})
+    words = ", ".join(f"{k} {_day(now.get(k)) or 'none'} -> {new[k] or 'none'}" for k in sent)
+    change(ws, lambda d: (d["dates"]["cards"][short].update(sent),
+                          d["log"].append({"at": int(time.time()), "card": short, "title": known["name"], "text": words, "why": "you changed it on the timeline"})))
 
 
 def _scope(seen: dict[str, Any]) -> list[dict]:
