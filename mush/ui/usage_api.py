@@ -45,7 +45,7 @@ def report(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]
     classes = []
     for cls in pick.CLASSES:
         rows = []
-        for name in pick.order(config, cls, now):
+        for name in pick.ranking(config, cls):   # the saved order, without the temporary use-before-reset move
             label = records.label(config, name)
             stats = found.get((cls, label))
             able = pick._can(config, name, cls == "write")
