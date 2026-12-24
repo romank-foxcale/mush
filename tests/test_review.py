@@ -9,12 +9,12 @@ import pytest
 from conftest import make_remote
 from mush import review, trails
 from mush import workspace as ws
-from mush.flows import engine
+from mush.flows import engine, prompts
 from mush.flows.engine import Options
 from mush.workspace import WorkspaceError, git, git_out
 from test_flows import CONFIG, Agents, runtime
 
-JUDGE = ("VERDICT: 1 finding(s)\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\n\n"
+JUDGE = ("VERDICT: 1 finding(s)\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\nFound by: Review A, Review B, Review C\n\n"
          "## Refuted\n\nReview B · style nit · db/m.sql:1 shows it is fine\n")
 # what `gh api .../pulls/<n>/comments --paginate --jq ...` prints: one object per line, over every page
 REVIEW_COMMENTS = [{"login": "erin", "path": "db/m.sql", "line": 1, "original_line": 1, "body": "This loses data."},
@@ -113,7 +113,8 @@ def test_the_comment_drafts_come_last_and_alone_in_comments_md(tmp_path):
 def test_the_comment_language_comes_from_the_config_and_none_writes_no_file(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
     space.config.data.setdefault("flows", {})["review"] = {"comments": "Japanese"}
-    team = Agents(review=GOOD, review_judge="VERDICT: CLEAN\n\n## Findings\n\nNone\n\n## Comments\n\nNone\n")
+    team = Agents(review=GOOD, review_judge="VERDICT: CLEAN\n\n## Findings\n\nNone\n\n"
+                  "## Refuted\n\nReview A · x · y\nReview B · x · y\n\n## Comments\n\nNone\n")
     run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
     prompt = next(r.prompt for role, _, r in team.calls if role == "review-judge")
     assert "## Comment language\n\nJapanese\n" in prompt
@@ -181,6 +182,55 @@ def test_a_focus_with_no_usable_reply_is_named_and_needs_the_persons_yes(tmp_pat
                   review_judge=JUDGE)
     run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
     assert run.data["status"] == "waiting" and "these checks did not run: review review#pr" in run.data["reason"]
+
+
+def test_the_judge_reads_long_reviews_in_full_and_no_shortened_copy(tmp_path):
+    """Review of pv-edge PR #27 (2026-12-24): three reviews had 8,722 characters together, the `findings` input kept
+    only the first one's findings, and the judge judged only that review: CLEAN over four findings."""
+    space, fake_gh, _ = make_pr(tmp_path)
+    seen = []
+
+    def long_review(agent, request, n):
+        seen.append(f"finding number {len(seen) + 1}")
+        return f"FINDINGS: 1\n\n## Findings\n\n[BREAK] db/m.sql:1 · {seen[-1]}.\n" + "Evidence: a long line.\n" * 200
+    team = Agents(review=long_review, review_judge=JUDGE)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "done", run.data["reason"]
+    prompt = next(r.prompt for role, _, r in team.calls if role == "review-judge")
+    assert len(seen) == 2 and all(prompt.count(f"· {s}.") == 1 for s in seen)
+    assert "Keep only the findings in `Reviews` (above: every reply in full)" in prompt
+    assert "BEGIN FINDINGS" not in prompt and prompt.index("\n## Reviews\n") < prompt.index("\n## Your task\n")
+
+
+ONLY_B = "VERDICT: CLEAN\n\n## Findings\n\nNone\n\n## Refuted\n\nReview B · x · y\n\n## Not checked\n\nReview A\n"
+
+
+def test_a_verdict_that_skips_a_review_is_asked_once_more(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    team = Agents(review=GOOD, review_judge=lambda agent, request, n: ONLY_B if n == 1 else JUDGE)
+    run = review.review(runtime(space, team), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "done" and team.roles().count("review-judge") == 2
+    assert "no decision on the findings of Review A." in team.calls[-1][2].prompt
+    assert "VERDICT: 1 finding(s)" in (run.folder / "review.md").read_text(encoding="utf-8")
+
+
+def test_a_verdict_that_skips_a_review_twice_fails_the_run(tmp_path):
+    space, fake_gh, _ = make_pr(tmp_path)
+    run = review.review(runtime(space, Agents(review=GOOD, review_judge=ONLY_B)), "7", Options(), run_gh=fake_gh)
+    assert run.data["status"] == "failed" and "no decision on the findings of Review A, twice" in run.data["reason"]
+    assert not (run.folder / "review.md").exists() and len(list(run.folder.glob("dropped-review-judge-*.md"))) == 2
+
+
+@pytest.mark.parametrize("verdict, missed", [
+    ("## Findings\n\n[BREAK] a:1 · x\nFound by: A, B\n", []),
+    ("## Findings\n\n[BREAK] a:1 · x\n**Found by:** Reviews A and B\n", []),
+    ("## Refuted\n\n- `Review A` · x · a:1\n- B · y · a:2\n", []),
+    ("## Findings\n\nNone\n\n## Nits\n\n- a:1 · x (Review A)\n", ["B"]),
+    ("## Findings\n\nNone\n\n## Not checked\n\nReviews A and B\n", ["A", "B"]),
+])
+def test_only_a_decision_counts_as_judged_and_a_review_with_no_finding_needs_none(verdict, missed):
+    reviews = {"A": GOOD, "B": GOOD, "C": "FINDINGS: 0\n\n## Findings\n\nNone\n"}
+    assert prompts.undecided_reviews("VERDICT: CLEAN\n\n" + verdict, reviews) == missed
 
 
 def test_a_stale_head_or_a_dirty_trail_is_refused(tmp_path):

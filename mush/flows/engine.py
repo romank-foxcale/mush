@@ -446,10 +446,12 @@ class Flow:
                 hits.append(path)
         return hits
 
-    def build(self, role: str, sections: list[tuple[str, str]], **kw) -> str:
+    def build(self, role: str, sections: list[tuple[str, str]], judged: tuple[str, list[dict]] | None = None,
+              **kw) -> str:
         """A prompt for a call of this node: the role's text and sections, then the node's own parts (the agent's
         role line, the node's task and its inputs). A call for another role (a judge of the node) gets none of them.
-        A node that names its jobs gets those, each call one (`nodes.requests`), not the role's own."""
+        A node that names its jobs gets those, each call one (`nodes.requests`), not the role's own.
+        judged: the section title and the replies a judge reads in full; an input that is these replies names it."""
         if self.own_role(role) and self.node.get('jobs'):
             kw.setdefault('jobs', ())
         sections = [*sections, *self.pack_sections(role)]
@@ -458,7 +460,7 @@ class Flow:
             context.save(self.run.folder, str((getattr(self, 'node', None) or {}).get('id') or role), role, sections)
         except OSError:
             pass
-        return prompts.build(role, [*sections, *self.node_sections(role)], config=self.config, **kw)
+        return prompts.build(role, [*sections, *self.node_sections(role, judged)], config=self.config, **kw)
 
     def pack_items(self, diff: str | None = None) -> list:
         """The open debts and issues of this task (mush.context), per diff."""
@@ -510,7 +512,7 @@ class Flow:
         node = getattr(self, 'node', None) or {}
         return bool(node.get('agent')) and role in (getattr(self, 'role', None), getattr(self, 'agent_name', None))
 
-    def node_sections(self, role: str) -> list[tuple[str, str]]:
+    def node_sections(self, role: str, judged: tuple[str, list[dict]] | None = None) -> list[tuple[str, str]]:
         if not self.own_role(role):
             return []
         own = getattr(self, 'agent_name', None)
@@ -518,16 +520,26 @@ class Flow:
         line = self.config.agents.get(own, {}).get('role') if own else None
         if line:
             out.append(("Your role", line.strip()))
-        return out + inputs.sections(self.node, self.source)
+
+        def shown(source) -> str | None:
+            result = self.data.get('nodes', {}).get(self.ran(source), {}).get('result') if judged else None
+            return judged[0] if isinstance(result, dict) and result.get('replies') == judged[1] else None
+        return out + inputs.sections(self.node, self.source, shown)
+
+    def ran(self, name) -> str | None:
+        """The source of an input; of a list, the first that ran (a node that was skipped or did not run is passed
+        over), or None."""
+        if not isinstance(name, list):
+            return name
+        nodes = self.data.get('nodes', {})
+        return next((s for s in name if s in inputs.SOURCES or nodes.get(s, {}).get('status') == 'done'
+                     and not (nodes[s].get('result') or {}).get('skipped')), None)  # solo = skip also counts as not run
 
     def source(self, name) -> str:
-        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output. For a list,
-        the first source that ran (a node that was skipped or did not run is passed over)."""
-        if isinstance(name, list):
-            nodes = self.data.get('nodes', {})
-            ran = [s for s in name if s in inputs.SOURCES or nodes.get(s, {}).get('status') == 'done'
-                   and not (nodes[s].get('result') or {}).get('skipped')]  # solo = skip also counts as not run
-            return self.source(ran[0]) if ran else ''
+        """The text of an input source: the person's task, the diff, the PR, or an earlier node's output."""
+        name = self.ran(name)
+        if name is None:
+            return ''
         if name == 'user':
             return self.data.get('task', '')
         if name == 'diff':
@@ -1084,13 +1096,20 @@ class Flow:
         sections.append((f"{word}s", data))
         agent = self.agents_for(role)[0]
         self.event(label, f"judging {len(labelled)} anonymous {word.lower()}(s)")
-        _, reply = self.call(role, agent, self.build(role, sections), self.access(agent))
-        if not reply.ok:
-            raise Stop("failed", f"the judge failed: {reply.error[:300]}")
-        head = prompts.header(role, reply.text)
-        if head is None:
-            raise Stop("failed", "the judge's reply does not start with a VERDICT line")
-        text = prompts.clean(reply.text)
+        prompt = self.build(role, sections, judged=(f"{word}s", replies))
+        invocation, head, text = self.verdict(role, agent, prompt)
+        if role == "review-judge":   # a verdict that skips a review is never a result: a CLEAN one would hide findings
+            reviews = {letter: r["text"] for letter, r in labelled}
+            missed = prompts.undecided_reviews(text, reviews)
+            if missed:
+                self.event(label, f"no decision on the findings of Review {', '.join(missed)}; asking the judge once more")
+                self.keep_dropped(invocation, text, f"no decision on the findings of Review {', '.join(missed)}")
+                invocation, head, text = self.verdict(role, agent, prompt + prompts.coverage_reminder(missed))
+                missed = prompts.undecided_reviews(text, reviews)
+            if missed:
+                self.keep_dropped(invocation, text, f"no decision on the findings of Review {', '.join(missed)}")
+                raise Stop("failed", f"the judge gave no decision on the findings of Review {', '.join(missed)}, twice; "
+                                     f"its verdicts are in {self.run.folder} (dropped-*.md)")
         result = {"labels": {letter: r["id"] for letter, r in labelled}, "verdict": text, "head": head}
         self.event(label, head)
         if role == "judge":
@@ -1101,6 +1120,16 @@ class Flow:
             result["pick"] = chosen["agent"] if chosen else None
             result["instructions"] = prompts.section(text, "Instructions for the writer") or text
         return self.after_judge(role, result)
+
+    def verdict(self, role: str, agent: str, prompt: str) -> tuple[str, str, str]:
+        """One call of a judge: (invocation, its VERDICT line, its text)."""
+        invocation, reply = self.call(role, agent, prompt, self.access(agent))
+        if not reply.ok:
+            raise Stop("failed", f"the judge failed: {reply.error[:300]}")
+        head = prompts.header(role, reply.text)
+        if head is None:
+            raise Stop("failed", "the judge's reply does not start with a VERDICT line")
+        return invocation, head, prompts.clean(reply.text)
 
     def after_judge(self, role: str, result: dict) -> dict:
         if role in ("assess-judge", "review-judge"):
@@ -1264,7 +1293,8 @@ class Flow:
                     ("Critiques", data)]
         agent = self.agents_for("plan-judge")[0]
         self.event(label, f"judging {len(labelled)} anonymous critique(s)")
-        _, reply = self.call("plan-judge", agent, self.build("plan-judge", sections), self.access(agent))
+        _, reply = self.call("plan-judge", agent, self.build("plan-judge", sections, judged=("Critiques", replies)),
+                             self.access(agent))
         if not reply.ok:
             raise Stop("failed", f"the plan judge failed: {reply.error[:300]}")
         head = prompts.header("plan-judge", reply.text)

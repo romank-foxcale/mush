@@ -231,6 +231,34 @@ def section(text: str, title: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+REVIEWS_NAMED = re.compile(r"\bReviews?\s+([A-Z]\b(?:(?:\s*(?:,|/|&|\band\b))+\s*(?:Review\s+)?[A-Z]\b)*)")
+
+
+def undecided_reviews(verdict: str, reviews: dict[str, str]) -> list[str]:
+    """The labels of the reviews that report findings and that the review judge's verdict never names in a decision:
+    a `Found by:` line, `## Refuted` or `## Nits`. Any other place (`## Not checked`) is no decision.
+    reviews: label -> the text of the review."""
+    named: set[str] = set()
+    for title in ("Findings", "Refuted", "Nits"):
+        for line in re.sub(r"[*`]", "", section(verdict, title)).splitlines():
+            found_by = re.match(r"[\s-]*Found by:(.*)", line)
+            first = re.match(r"[\s-]*([A-Z])\s*·", line) if title == "Refuted" else None
+            for part in ([found_by.group(1)] if found_by else []) + ([first.group(1)] if first else []) + \
+                    REVIEWS_NAMED.findall(line):
+                named.update(re.findall(r"\b[A-Z]\b", part))
+    return [letter for letter, text in reviews.items()
+            if letter not in named and not re.fullmatch(r"FINDINGS: 0+", header("review", text) or "FINDINGS: 0")]
+
+
+def coverage_reminder(missed: list[str]) -> str:
+    """Added to the review judge's prompt when its verdict decided nothing about some reviews."""
+    names = ", ".join(f"Review {letter}" for letter in missed)
+    return (f"\n\n# Missing decisions\n\nYour first verdict has no decision on the findings of {names}. Judge every "
+            "finding of every review under `## Reviews`, and write the complete verdict again. Each finding is kept "
+            "under `## Findings` with its reviews on the `Found by:` line, or listed under `## Refuted` or `## Nits` "
+            "with its review label.\n")
+
+
 SKIPPED = re.compile(r"^[*_`]*Skipped(?::[*_`]*|[*_`]+:)\s*(.*)$")
 ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
 
