@@ -37,17 +37,20 @@ def week_of(stamp: str) -> str:
 
 def needs(ws) -> list[dict[str, Any]]:
     """Runs that wait for the person, and what waits for a yes in them."""
+    from mush import names, proposals, recap
     from mush.flows import runs
-    out = []
-    for run in runs.all_runs(ws)[:200]:
+    out, asked = [], []
+    everything = runs.all_runs(ws)
+    linked = recap.links(everything)
+    for run in everything[:200]:
         data = run.data
-        if data.get("status") == "waiting":
+        if data.get("status") == "waiting" and not linked.get(run.id, {}).get("replaced"):   # a later run did the work
             out.append({"kind": "run", "run": run.id, "task": data.get("task_id", ""), "flow": data.get("flow"),
+                        "name": names.of_run(run.folder, data), "started": data.get("started", ""),
                         "text": str(data.get("reason") or "waits for you")[:300]})
-        for key, what in (("proposed_lessons", "lesson"), ("proposed_debts", "debt")):
-            for text in data.get(key) or []:
-                out.append({"kind": what, "run": run.id, "task": data.get("task_id", ""), "text": str(text)[:300]})
-    return out
+        asked += [{"kind": kind, "run": run.id, "task": data.get("task_id", ""), "flow": data.get("flow"),
+                   "started": data.get("started", ""), "text": text} for kind, text in proposals.of_run(run)]
+    return out + asked
 
 
 def health(logs: dict[str, list[dict]]) -> list[dict[str, Any]]:
@@ -117,30 +120,56 @@ def items(ws) -> list[dict[str, Any]]:
             since = date.fromtimestamp((ws.root / note.path).stat().st_mtime)
         except OSError:
             since = today
-        out.append({"id": note.get("id"), "kind": note.get("kind"), "summary": note.get("summary"), "area": note.area,
+        out.append({"id": note.get("id"), "kind": note.get("kind"), "summary": note.get("summary"),
+                    "repeats": debts.repeats(str(note.get("summary") or "")), "area": note.area,
                     "task": note.get("from_task"), "fix_when": note.get("fix_when") or "", "source": note.get("source") or "",
                     "files": note.get("files") or [], "days": (today - since).days, "path": note.path})
     return sorted(out, key=lambda x: (x["kind"] != "issue", -x["days"]))
 
 
+def by_task(asked: list[dict], found: list[dict], all_tasks: list, groups: dict) -> list[dict[str, Any]]:
+    """One row for each task that needs an answer: how many runs wait, lessons and debts to keep, and issues to decide.
+    An open debt is decided already (fix it later), so it needs no answer. Work with no task has the id ''."""
+    rows: dict[str, dict[str, Any]] = {}
+    known = {t.id: t for t in all_tasks}
+    keys = {"run": "runs", "lesson": "lessons", "debt": "debts", "issue": "issues"}
+    for x in [*asked, *(i for i in found if i["kind"] == "issue")]:
+        task = known.get(str(x.get("task") or ""))
+        row = rows.setdefault(task.id if task else "", {
+            "id": task.id if task else "", "name": task.name if task else "Runs with no task", "run": x.get("run", ""),
+            "group": groups.get(task.id, {}).get("group", "open") if task else "open", "runs": 0, "lessons": 0, "debts": 0, "issues": 0})
+        row[keys[x["kind"]]] += 1
+    order = {"open": 0, "review": 1, "closed": 2}
+    return sorted(rows.values(), key=lambda r: (order[r["group"]], -tasks.number(r["id"])))
+
+
 def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     logs = detect.all_logs(ws)
-    open_tasks = []
-    for task in tasks.load_all(ws):
-        if task.status != "open":
+    from mush import recap
+    groups, review = recap.overview(ws)["groups"], 0
+    open_tasks, everything, found = [], tasks.load_all(ws), items(ws)
+    for task in everything:
+        where = groups.get(task.id, {}).get("group", task.status)
+        review += where == "review"
+        if where != "open":
             continue
         t = tasklog.total(logs.get(task.id, []))
-        open_tasks.append({"id": task.id, "title": task.title, "area": task.area, "prs": task.get("prs"),
-                           "debts": task.get("debts"), "issues": task.get("issues"), "runs": len(task.get("runs")),
+        open_tasks.append({"id": task.id, "title": task.title, "name": task.name, "area": task.area, "prs": task.get("prs"),
+                           "debts": [x["id"] for x in found if x["kind"] == "debt" and x["task"] == task.id], "runs": len(task.get("runs")),
                            "person": t["person"], "minutes": round(t["seconds"] / 60), "tokens": t["input"] + t["cached"] + t["output"]})
     try:
         from mush import calibrate
         cal = calibrate.state(ws)
     except Exception:   # calibration is optional for the page
         cal = {"pending": [], "changes": []}
-    found = items(ws)
-    return 200, {"ok": True, "needs": needs(ws), "tasks": open_tasks[:50], "open_tasks": len(open_tasks),
+    asked = needs(ws)
+    from mush import inbox
+    try:
+        slack = inbox.counts(ws)
+    except inbox.InboxError:   # the Inbox page shows the problem
+        slack = {}
+    return 200, {"ok": True, "inbox": slack, "needs": asked, "by_task": by_task(asked, found, everything, groups), "tasks": open_tasks[:50], "open_tasks": len(open_tasks), "review_tasks": review,
                  "items": found, "health": health(logs), "parts": parts(logs), "calibration": cal,
                  "counts": {"debts": sum(1 for x in found if x["kind"] == "debt"),
                             "issues": sum(1 for x in found if x["kind"] == "issue")}}
@@ -151,7 +180,14 @@ def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     item_id, action = str(payload.get("id") or ""), str(payload.get("action") or "")
     reason = str(payload.get("reason") or "")
     try:
-        if action == "fixed":
+        if action in ("keep", "refuse"):   # a lesson or a debt that an agent proposed (mush.proposals)
+            from mush import proposals
+            kind = str(payload.get("kind") or "")
+            if kind not in proposals.KEYS:
+                return 422, _err("kind must be lesson or debt")
+            proposals.answer(ws, str(payload.get("run") or ""), kind, str(payload.get("text") or ""), action == "keep",
+                             str(payload.get("fix_when") or ""))
+        elif action == "fixed":
             task = str(payload.get("task") or "")
             debts.close(ws, item_id, "fixed", task if tasks.is_id(task) else "", reason)
         elif action == "drop":
@@ -162,4 +198,6 @@ def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             return 404, _err(f"no action '{action}'")
     except (debts.DebtError, tasks.TaskError) as error:
         return 422, _err(str(error))
+    except KeyError as error:
+        return 404, _err(str(error).strip("'\""))
     return report(path)

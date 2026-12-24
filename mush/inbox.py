@@ -1,0 +1,435 @@
+"""The inbox: what is new in Slack, Trello and Notion. One built-in routine per app (`mush run slack-inbox`,
+`trello-inbox`, `notion-inbox`), each with its own check, file and lock, so one app never waits for another.
+
+Code reads what changed since the last check, with the person's own API keys (mush.apps). A model only gets that text
+and returns topics: a short summary, who it is for (the person, a team of the person, other) and what it could become. It
+has no tools, so any model can do it. mush keeps the topics in `.mush/inbox/<app>.json` (local, never in git) and
+creates nothing: the person makes a task, a lesson, a debt or an issue out of a topic on the Inbox page.
+
+- **Never a message, a card or a page body** is stored: only the title, the summary (secrets masked), the names and the link.
+- **A place** is a Slack channel, a Trello board or a Notion page. Its time moves only when every change in it was read
+  and summarized, so a failed check loses nothing. A topic that is saved already is not summarized again.
+- **Slack**: threads with a new reply, also old ones; files, canvases and linked Notion pages are read too. A file that the
+  key may not open is tried again at the next check.
+- **Trello**: one topic per changed card. With `labels` in the source, only cards with one of them, cards of the person,
+  and comments that mention the person.
+- **Notion**: one topic per page that was made or edited. The first check reads every page.
+- **Progress**: `<app>.progress.json` says what a running check does, for the page, also when another process runs it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from mush import apps, pick, sources
+from mush.agents import Access, Reply, Request
+from mush.apps import Doc, Unit
+from mush.team import Team
+from mush.workspace import Workspace
+
+
+@dataclass(frozen=True)
+class App:
+    title: str
+    first_days: int      # the first check of a place reads this far back
+
+
+APPS = {"slack": App("Slack", 7), "trello": App("Trello", 3), "notion": App("Notion", 7)}   # a busy board has 100s of changes a week
+FLOWS = {f"{kind}-inbox": kind for kind in APPS}
+KEEP_DAYS = 90     # a handled topic is deleted after this time
+SUMMARY_MAX = 1500  # a topic with documents: the summary tells what they say
+DAY = 86400
+WHO = ("me", "team", "other")
+KINDS = ("task", "lesson", "debt", "issue", "info")
+GROUP, GROUP_CHARS = 8, 90_000   # topics and characters in one model call
+CALLS = 3                        # model calls at the same time
+READS = "judge"                  # the job class of the summaries: they are what the person and the knowledge step build on
+GENERAL = "T000"   # the task of a debt or an issue that belongs to no other task
+
+
+class InboxError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- the file
+
+
+def folder(ws: Workspace) -> Path:
+    return ws.state / "inbox"
+
+
+@contextmanager
+def _locked(path: Path, wait: float) -> Iterator[None]:
+    """Hold an OS lock on a file: it is free again when the process ends, also when it is killed."""
+    from mush.sandbox import clean
+    path.parent.mkdir(parents=True, exist_ok=True)
+    end = time.monotonic() + wait
+    with open(path, "a+b") as handle:
+        while True:
+            try:
+                clean._lock(handle)
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    raise InboxError("this inbox is in use by another check; wait until it ends") from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            clean._unlock(handle)
+
+
+def running(ws: Workspace, kind: str) -> bool:
+    path = folder(ws) / f"{kind}.run.lock"
+    if not path.is_file():
+        return False
+    try:
+        with _locked(path, 0):
+            return False
+    except InboxError:
+        return True
+
+
+class Progress:
+    """What a check does now, for the person. A failed write never stops the check."""
+
+    def __init__(self, ws: Workspace, kind: str, last: float = 0):
+        self.path, self.lock = folder(ws) / f"{kind}.progress.json", threading.Lock()
+        self.data: dict[str, Any] = {"started": time.time(), "done": 0, "total": 0, "unit": "", "doing": "starting", "last": last}
+        self.write()
+
+    def write(self, **new: Any) -> None:
+        with self.lock:
+            self.data.update(new)
+            try:
+                tmp = self.path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(self.data), encoding="utf-8")
+                os.replace(tmp, self.path)
+            except OSError:
+                pass
+
+
+def progress(ws: Workspace, kind: str) -> dict[str, Any]:
+    try:
+        return json.loads((folder(ws) / f"{kind}.progress.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def load(ws: Workspace, kind: str) -> dict[str, Any]:
+    path = folder(ws) / f"{kind}.json"
+    data: Any = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            raise InboxError(f"{path} is not valid JSON; repair it or delete it") from None
+    if not isinstance(data, dict):
+        data = {}
+    return {"channels": {}, "items": [], "last": {}, **data}
+
+
+@contextmanager
+def change(ws: Workspace, kind: str) -> Iterator[dict[str, Any]]:
+    """Read, change and write the inbox as one step: the page and a check can work at the same time."""
+    with _locked(folder(ws) / f"{kind}.file.lock", 10):
+        data = load(ws, kind)
+        yield data
+        path = folder(ws) / f"{kind}.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8", newline="\n")
+        for attempt in range(40):   # Windows refuses the replace while a reader has the file open
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.05)
+
+
+def counts(ws: Workspace, *kinds: str) -> dict[str, int]:
+    """The new topics of these apps (none given: all), by who they are for. Old pages of the first Notion check do not count."""
+    new = [x for kind in kinds or APPS for x in load(ws, kind)["items"] if x.get("status") == "new" and not x.get("first")]
+    return {who: sum(1 for x in new if x.get("who") == who) for who in WHO}
+
+
+# ---------------------------------------------------------------- the check
+
+
+def sources_of(ws: Workspace, kind: str) -> dict[str, dict[str, Any]]:
+    table = ws.config.data.get("sources") or {}
+    return {n: s for n, s in table.items() if isinstance(s, dict) and sources.kind_of(n, s) == kind}
+
+
+def places_of(kind: str, name: str, spec: dict[str, Any]) -> dict[str, str]:
+    """Place -> its area ('' = none): the channels of a Slack source (a table or a list), the board or the page of another."""
+    if kind != "slack":
+        return {str(spec.get("label") or name): ""} if spec.get("board" if kind == "trello" else "meetings") else {}
+    value = spec.get("channels") or {}
+    return {str(k): str(v or "") for k, v in value.items()} if isinstance(value, dict) else {str(k): "" for k in value}
+
+
+def person(ws: Workspace) -> tuple[str, list[str]]:
+    """The person's name and teams. They are set once, in the Slack source, and every app uses them."""
+    found = list(sources_of(ws, "slack").values())
+    return (next((str(s["me"]).strip() for s in found if str(s.get("me") or "").strip()), ""),
+            list(dict.fromkeys(str(t) for s in found for t in s.get("teams") or [])))
+
+
+def _time(epoch: float) -> str:
+    return f"{int(epoch)} ({datetime.fromtimestamp(epoch).astimezone().isoformat(timespec='minutes')})"
+
+
+def since_of(data: dict[str, Any], kind: str, name: str, place: str, now: float) -> float:
+    return float(data["channels"].get(f"{name}/{place}", {}).get("read") or now - APPS[kind].first_days * DAY)
+
+
+def _prompt(ws: Workspace, kind: str, units: list[Unit], now: float) -> str:
+    from mush import tasks
+    from mush.flows import prompts, system
+    from mush.plugins.sessions import redact
+    me, teams = person(ws)
+    blocks = []
+    for u in units:
+        lines = [f"### {u.id}", f"Place: {u.place}", f"Title: {u.title}", f"Known: {'; '.join(u.facts) or 'nothing'}", "", redact(u.text)]
+        for n, d in enumerate(u.docs, 1):
+            lines += ["", f"--- Document {n}: {d.name} ({ {'all': 'complete', 'part': 'cut: ' + d.why, 'no': 'not read: ' + d.why}[d.read]})", d.text]
+        blocks.append("\n".join(lines))
+    known = [f"- {t.id}: {t.name}" for t in tasks.load_all(ws) if t.status == "open" and t.id != GENERAL]
+    return system.prompt(ws.config, f"{kind}-inbox", [
+        ("Me", me or "not set"), ("My teams", "\n".join(f"- {t}" for t in teams) or "none"), ("Now", _time(now)),
+        ("Open tasks", "\n".join(known[:60]) or "none"), ("Areas", ", ".join(sorted(Team(ws.config.data).areas)) or "none"),
+        ("Items", prompts.block("ITEMS", "", "\n\n".join(blocks))),
+    ], heading="#")
+
+
+def _clean(value: Any, limit: int) -> str:
+    from mush.plugins.sessions import redact
+    return redact(" ".join(str(value or "").split()))[:limit]
+
+
+def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dict[str, str], areas: set[str]) -> tuple[list[dict], set[str], list[str]]:
+    """The topics of one reply, the ids that it handled, and its problems. Code sets the id, the link, the time and the
+    names; the model only says what it means. A bad topic is named by its position, never by its content."""
+    by_id, out, done, errors = {u.id: u for u in units}, [], set(), []
+    if not isinstance(reply.get("topics"), list):
+        return [], set(), [f"{source}: the reply has no `topics` list"]
+    for n, raw in enumerate(reply["topics"], 1):
+        raw = raw if isinstance(raw, dict) else {}
+        u = by_id.get(str(raw.get("id") or ""))
+        bad = [k for k, ok in (("id", u and u.id not in done), ("title", _clean(raw.get("title"), 100)), ("summary", _clean(raw.get("summary"), SUMMARY_MAX)),
+                               ("who", raw.get("who") in WHO), ("suggest", raw.get("suggest") in KINDS)) if not ok]
+        if bad:
+            errors.append(f"{source}: topic {n} dropped: bad {', '.join(bad)}")
+            continue
+        done.add(u.id)
+        points = {str(d.get("number")): d.get("points") for d in raw.get("docs") or [] if isinstance(d, dict)} if isinstance(raw.get("docs"), list) else {}
+        area = raw.get("area") if raw.get("area") in areas else spec_areas.get(u.place, "")
+        out.append({"id": u.id, "source": source, "channel": u.place, "title": _clean(raw["title"], 100), "summary": _clean(raw["summary"], SUMMARY_MAX),
+                    "people": [_clean(p, 60) for p in u.people[:8]], "link": u.link, "latest": f"{u.latest:.6f}", "who": raw["who"],
+                    "suggest": raw["suggest"], "why": _clean(raw.get("why"), 200), "who_why": _clean(raw.get("who_why"), 200),
+                    "area": area if area in areas else "", "docs": [_doc(d, points.get(str(i))) for i, d in enumerate(u.docs[:10], 1)],
+                    **({"first": True} if u.first else {}), **({"force": True} if u.force else {})})
+    skipped = {str(x) for x in reply.get("skipped") or []} & by_id.keys() if isinstance(reply.get("skipped"), list) else set()
+    return out, done | skipped, errors
+
+
+def _doc(d: Doc, points: Any) -> dict[str, Any]:
+    found = [t for t in (_clean(x, 300) for x in (points if isinstance(points, list) else [])[:12]) if t] if d.read != "no" else []
+    return {"name": _clean(d.name, 120), "link": d.link, "message": d.message, "read": d.read, "points": found, "why": _clean(d.why, 200),
+            **({"retry": True} if d.retry else {})}
+
+
+def docs_text(item: dict[str, Any]) -> str:
+    """The documents of a topic, for the task, the debt or the issue that the person makes of it."""
+    return "".join(f"\n\nDocument: {d['name']}" + {"all": "", "part": " (read in part)", "no": " (not read)"}[d["read"]]
+                   + f" {d['link']}" + "".join(f"\n- {x}" for x in d["points"]) for d in item.get("docs") or [])
+
+
+def merge(data: dict[str, Any], topics: list[dict], since: Callable[[str], float]) -> tuple[int, int]:
+    """Add new topics, and bring a known one back when it has a newer message. Returns (new, updated)."""
+    by_id = {x["id"]: x for x in data["items"]}
+    new = updated = 0
+    for topic in topics:
+        old, force = by_id.get(topic["id"]), topic.pop("force", False)
+        if not force and float(topic["latest"]) <= (float(old["latest"]) if old else since(topic["channel"])):
+            continue   # nothing after the last check
+        if old:
+            was_mine = old["status"] == "new" and WHO.index(old["who"]) < WHO.index(topic["who"])
+            keep = {"who": old["who"], "who_why": old.get("who_why", "")} if was_mine else {}
+            names = {d["name"] for d in topic["docs"]}   # a newer reply does not repeat the documents of an earlier check
+            docs = [*topic["docs"], *(d for d in old.get("docs") or [] if d["name"] not in names)]
+            old.update({**topic, **keep, "docs": docs, "status": "new", "updated": True})
+            updated += 1
+        else:
+            by_id[topic["id"]] = item = {**topic, "status": "new", "made": []}
+            data["items"].append(item)
+            new += 1
+    return new, updated
+
+
+def ask(ws: Workspace, flow: str, cls: str, call: Callable[[str, Request], Reply], prompt: str, spec: dict[str, Any] | None = None,
+        say: Callable[[str], None] = lambda text: None) -> dict[str, Any]:
+    """One text call that must return JSON. A reply that is not JSON is asked for once more."""
+    from mush.flows import system
+    models, spec = ws.config.data.get("models", {}), spec or {}
+    pinned = next((m for m in (spec.get("via"), system.agent_node(ws.config, flow).get("model") if flow in system.SYSTEM else None) if m in models), "")
+    if pinned and not sources.allowed(spec, pinned):
+        raise InboxError(f"the model '{pinned}' is not in `allow_agents` of this source")
+    timeout, cap = ws.config.limits(flow)
+    for last in (False, True):
+        _, reply = pick.ask(ws.config, cls, call, Request(prompt, None, Access.TEXT, timeout=timeout, tool_cap=cap, style=system.style(ws.config, flow)
+                            if flow in system.SYSTEM else "to_agents"), lambda n: sources.allowed(spec, n), pinned, say)
+        if not reply.ok:
+            raise InboxError(reply.error[:300])
+        try:
+            return sources.parse_json(reply.text)
+        except sources.SourceError:
+            if last:
+                raise
+    raise AssertionError("unreachable")
+
+
+def groups_of(units: list[Unit]) -> list[list[Unit]]:
+    out: list[list[Unit]] = []
+    size = 0
+    for u in units:
+        n = len(u.text) + sum(len(d.text) for d in u.docs)
+        if not out or len(out[-1]) >= GROUP or size + n > GROUP_CHARS:
+            out.append([])
+            size = 0
+        out[-1].append(u)
+        size += n
+    return out
+
+
+def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Callable[[str], None] = print,
+        now: float | None = None, gather: Any = None) -> dict[str, Any]:
+    """One check of every source of this app. Returns {new, updated, errors, counts}."""
+    from mush.apps.gather import Gather
+    from mush.flows import system
+    found, flow, app = sources_of(ws, kind), f"{kind}-inbox", APPS[kind]
+    if not any(places_of(kind, n, s) for n, s in found.items()):
+        raise InboxError(f"no {app.title} source is set: add one in `mush ui`, Sources, {app.title}")
+    with _locked(folder(ws) / f"{kind}.run.lock", 1):
+        now, began = time.time() if now is None else now, time.time()
+        new, updated, errors, titles = 0, 0, [], []
+        areas, before = set(Team(ws.config.data).areas), load(ws, kind)
+        bar = Progress(ws, kind, before["last"].get("seconds", 0))
+        try:
+            gather = gather or Gather(kind, folder(ws))
+        except apps.AppError as error:
+            raise InboxError(str(error)) from None
+        known = {x["id"]: x for x in before["items"]}
+        work: list[tuple[str, dict[str, Any], list[Unit]]] = []
+        open_ids: dict[tuple[str, str], set[str]] = {}   # (source, place) -> the units that have no summary yet
+        ids: dict[tuple[str, str], str] = {}
+        for name, spec in found.items():
+            for place in places_of(kind, name, spec):
+                key, since = f"{name}/{place}", since_of(before, kind, name, place, now)
+                first = kind == "notion" and key not in before["channels"]
+                say(f"{name}: reading {place}")
+                tell = lambda done, total, unit, p=place: bar.write(done=done, total=total, unit=unit, doing=f"reading {p}")  # noqa: E731
+                try:
+                    units, place_id, problems = gather.place(spec, place, before["channels"].get(key, {}).get("id", ""), since, now, known, first, tell)
+                except apps.AppError as error:   # one place that fails must not stop the others
+                    errors.append(f"{place}: {error}")
+                    continue
+                errors += [f"{place}: {p}; the next check reads it again" for p in dict.fromkeys(problems)]
+                for u in units:
+                    u.first = first and u.latest < now - app.first_days * DAY   # old: it is for the knowledge, not news
+                    if first:
+                        known[u.id] = {"id": u.id, "latest": u.latest}   # two places can hold the same page
+                ids[name, place], open_ids[name, place] = place_id, {u.id for u in units} | ({"?"} if problems else set())
+                work += [(name, spec, g) for g in groups_of(units)]
+        total = sum(len(g) for _, _, g in work)
+        bar.write(done=0, total=total, unit="topics", doing="writing the summaries")
+        if total:
+            say(f"{total} item(s) with news; a model writes the summaries")
+        done = 0
+        with ThreadPoolExecutor(CALLS) as pool:
+            jobs = {pool.submit(lambda g=g, s=spec: ask(ws, flow, READS, call, _prompt(ws, kind, g, now), s, say)): (name, spec, g) for name, spec, g in work}
+            for job in as_completed(jobs):
+                name, spec, units = jobs[job]
+                done += len(units)
+                bar.write(done=done)
+                try:
+                    topics, handled, problems = check(job.result(), units, name, places_of(kind, name, spec), areas)
+                except Exception as error:
+                    errors.append(f"{name}: {len(units)} item(s) have no summary; the next check tries again: {type(error).__name__}: {error}"[:400])
+                    continue
+                left = [u for u in units if u.id not in handled]
+                errors += problems + ([f"{name}: {len(left)} item(s) are missing in the reply; the next check tries again"] if left else [])
+                for u in units:
+                    if u.id in handled:
+                        open_ids[name, u.place].discard(u.id)
+                with change(ws, kind) as data:   # each group is saved at once: a check that is stopped continues later
+                    a, b = merge(data, topics, lambda c: -1.0)
+                new, updated = new + a, updated + b
+                titles += [t["title"] for t in topics]
+        with change(ws, kind) as data:
+            for (name, place), rest in open_ids.items():
+                if not rest:
+                    data["channels"][f"{name}/{place}"] = {**({"id": ids[name, place]} if ids[name, place] else {}), "read": int(now)}
+            data.pop("queue", None)
+            data["items"] = [x for x in data["items"] if x["status"] == "new" or float(x["latest"]) > now - KEEP_DAYS * DAY]
+            data["last"] = {"when": int(now), "new": new, "updated": updated, "errors": errors, "seconds": round(time.time() - began)}
+        if new + updated and "memory log" in system.steps(ws.config, flow, "memory"):
+            system.remember(ws.root, flow, f"{new} new and {updated} updated {app.title} topic(s): " + "; ".join(titles[:20]))
+        return {"new": new, "updated": updated, "errors": errors, "counts": counts(ws, kind)}
+
+
+# ---------------------------------------------------------------- the person's answer
+
+
+def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str = "", fix_when: str = "") -> str:
+    """`task`, `lesson`, `debt` or `issue` makes that thing and marks the topic as handled; `done` and `new` only mark it.
+    Returns the id of what was made, or ''."""
+    from mush import debts, napkin, tasks
+    if action not in ("task", "lesson", "debt", "issue", "done", "new"):
+        raise InboxError(f"no action '{action}'")
+    kind = item_id.partition(":")[0]
+    if kind not in APPS:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    app = APPS[kind].title
+    with change(ws, kind) as data:
+        item = next((x for x in data["items"] if x["id"] == item_id), None)
+        if item is None:
+            raise KeyError("this topic is not in the inbox any more; load the page again")
+        text, made = " ".join(text.split()), ""
+        if action not in ("done", "new") and not text:
+            raise InboxError("write a text first")
+        if action == "task":
+            task = tasks.new(ws, text, item["link"], item.get("area", ""))
+            task.summary = f"{item['summary']}\n\nFrom {app}, {item['channel']}: {item['link']}{docs_text(item)}"
+            tasks.save(ws, task)
+            made = task.id
+        elif action == "lesson":
+            napkin.add(ws, [text], f"{app} {item['channel']}, kept by the person")
+            made = "lesson"
+        elif action in ("debt", "issue"):
+            task_id = task_id or GENERAL
+            if task_id == GENERAL:
+                try:
+                    tasks.get(ws, GENERAL)
+                except tasks.TaskError:
+                    tasks.save(ws, tasks.Task(GENERAL, "General: debts and issues of no task", "open", "", {}, tasks.today()))
+            made = debts.add(ws, action, debts.Item(text, [], " ".join(fix_when.split())), task_id, "person", item.get("area", ""),
+                             f"{item['summary']}\n\nFrom {app}, {item['channel']}.{docs_text(item)}", [item["link"]])
+        item["status"] = "new" if action == "new" else "done"
+        if made:
+            item.setdefault("made", []).append({"kind": action, "id": made})
+        item.pop("updated", None)
+        return made

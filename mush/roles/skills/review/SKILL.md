@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use when you check a finished change against its task, look for how a diff breaks, recheck the fix of earlier findings, review a pull request, review a diff for security, look for code a diff duplicates, check that a diff does not weaken its own tests and checks, or prove that a change to a shared function, format or contract is safe for its other users. Skip when you judge the reviews of others (use judge).
+description: Use when you check a finished change against its task, look for how a diff breaks, recheck the fix of earlier findings, review a pull request, review a diff for security, check the changed screens of a diff, look for code a diff duplicates, check that a diff does not weaken its own tests and checks, or prove that a change to a shared function, format or contract is safe for its other users. Skip when you judge the reviews of others (use judge).
 ---
 
 # Review
@@ -66,6 +66,7 @@ The input names your job under `## Your job`, with its text. Do that job first a
 
 - task: use when the change is finished and you check that it does what the task asks. Returns findings and the status of each task and plan item, or none.
 - break: use when the change is a diff and you look for how it breaks or is unsafe. Returns ranked findings, or none.
+- ui: use when the change touches screens, components or styles and you check what the user of the screen gets. Returns ranked findings, or none.
 - recheck: use when a later round checks the fix of the last round's findings. Returns the findings that are not fixed and the new breaks, or none.
 - pr: use when you review a pull request against its text and cards. Returns findings and nits, or none.
 - security: use when you review a diff only for the security holes it adds or exposes. Returns findings with a severity, or none.

@@ -1,9 +1,9 @@
-"""The Usage page API: the windows of each subscription, the ranking per job class with the numbers, and the order the
+"""The Models page API: the windows of each subscription, the ranking per job class with the numbers, and the order the
 person sets for this hub or every hub."""
 
 from datetime import datetime, timedelta
 
-from mush import health, usage
+from mush import health, records, usage
 from mush.tomledit import digest
 from mush.ui import usage_api
 
@@ -58,6 +58,19 @@ def test_the_order_for_every_hub_goes_to_the_persons_file(tmp_path):
     text = (health.STATE / "models.toml").read_text(encoding="utf-8")
     assert '[cli]\nclaude = ["x"]' in text and '[rank]\nlight = ["cursor"]' in text
     assert "[rank]" not in path.read_text(encoding="utf-8")
+
+
+def test_a_better_model_below_is_an_idea_with_its_name(tmp_path, monkeypatch):
+    path = setup(tmp_path)
+    found = {("review", "codex:gpt-6.1-sol"): records.Stats(calls=20, failed=10), ("review", "claude:claude-opus-5-5"): records.Stats(calls=20)}
+    monkeypatch.setattr(records, "collect", lambda *a, **k: found)
+    usage_api.set_rank(path, {"class": "review", "names": ["gpt", "claude"], "base": digest(path.read_bytes())}, dry=False)
+    _, body = usage_api.report(path, now=NOW)
+    [idea] = body["ideas"]
+    assert (idea["class"], idea["better"], idea["worse"]) == ("review", "claude", "gpt") and idea["score"] > idea["worse_score"]
+    assert body["proposals"][0].startswith("review: claude:claude-opus-5-5 does better than codex:gpt-6.1-sol")
+    usage_api.set_rank(path, {"class": "review", "names": ["claude", "gpt"], "base": digest(path.read_bytes())}, dry=False)
+    assert usage_api.report(path, now=NOW)[1]["ideas"] == []
 
 
 def test_a_stale_page_is_refused(tmp_path):

@@ -1,4 +1,4 @@
-"""The Activity tab: the runs of the workspace and the steps of one run, read from `.mush/runs/<id>/`.
+"""The run view of the Tasks tab: the runs of the workspace and the steps of one run, read from `.mush/runs/<id>/`.
 
 A new run writes `steps.jsonl` (each mush event and each agent step). An older run has only `events.jsonl`; its
 events are shown as steps. A tool's output arrives as its own line ({"kind": "output", "id": ...}) and is joined
@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from mush import names
 from mush.flows import runs as run_store
 from mush.workspace import STATE
 
@@ -70,7 +71,7 @@ def _list_state(path: Path) -> dict[str, Any] | None:
         if len(_PACKED_CACHE) > 2000:
             _PACKED_CACHE.clear()
         _PACKED_CACHE[key] = {k: data[k] for k in ("id", "flow", "task", "status", "reason", "started", "updated",
-                                                   "branch_of") if k in data}
+                                                   "branch_of", "name") if k in data}
     return _PACKED_CACHE[key]
 
 
@@ -84,8 +85,10 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
         data = _list_state(path)
         if not isinstance(data, dict):
             continue
+        status, reason = run_store.shown_status(path, data)
         out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
-                    "status": data.get("status", ""), "reason": str(data.get("reason", ""))[:300],
+                    "name": names.of_run(path, data), "named": bool(names.given(path, data)),
+                    "status": status, "reason": reason[:300],
                     "started": data.get("started", ""), "updated": data.get("updated", ""),
                     "parent": data.get("trigger_of") or (data.get("branch_of", {}).get("run")
                                                           if isinstance(data.get("branch_of"), dict) else None),
@@ -136,8 +139,12 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
     states = {k: v for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}
     results = {k: v["result"] if isinstance(v.get("result"), dict) else {} for k, v in states.items()}
     brief = folder / "brief.md"
+    status, reason = run_store.shown_status(folder, data)
     return 200, {"ok": True, "run": {"id": data.get("id", run_id), "flow": data.get("flow", ""), "task": data.get("task", ""),
-                                     "status": data.get("status", ""), "reason": data.get("reason", ""),
+                                     "name": names.of_run(folder, data),
+                                     "status": status, "reason": reason, "known": data.get("known_before", ""),
+                                     # what each step knew: its saved context packs (GET /api/tasks/context/<run>/<file>)
+                                     "context": sorted(p.name for p in (folder / "context").glob("*.md")),
                                      "started": data.get("started", ""), "detailed": (folder / "steps.jsonl").is_file(),
                                      # the events of the run and the triggers each one started, with why (mush.triggers)
                                      "triggers": [t for t in data.get("triggers", []) if isinstance(t, dict)],

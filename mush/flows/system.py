@@ -1,4 +1,4 @@
-"""The system flows: note, triage, digest, learn, skill-check and memory-lint.
+"""The system flows: note, triage, digest, learn, skill-check, memory-lint, calibrate, slack-inbox, trello-inbox and notion-inbox.
 
 Each one is a built-in flow (`mush/flows/builtin/<name>.toml`) that a workspace can customize like build or fix. Its
 command (`mush note`, `mush next`, `mush sessions`, `mush learn`, `mush skills check --review`) runs the steps: the fetch node says what is read,
@@ -17,7 +17,8 @@ from typing import Any
 
 from mush.config import Config
 
-SYSTEM = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "calibrate")
+SYSTEM = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "calibrate", "slack-inbox",
+          "trello-inbox", "notion-inbox")
 
 
 def definition(config: Config, name: str) -> dict[str, Any]:

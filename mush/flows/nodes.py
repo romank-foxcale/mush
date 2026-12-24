@@ -5,6 +5,7 @@ from collections import Counter
 from copy import copy, deepcopy
 import re
 
+from mush import agents, triggers
 from mush.config import BUILTIN_AGENTS, ROLE_AGENT, role_agent
 from mush.flows import conditions, graph, inputs, prompts, scan
 from mush.flows.engine import FlowError, Stop, risky
@@ -84,16 +85,30 @@ def start(flow, node, upstream):
     return {'trigger': node.get('on', 'manual')}
 
 
-def branch(flow, node, upstream):
-    diff = flow.latest('diff') or flow.data.get('diff', '')
+def tests(flow, diff):
+    """The values of the If tests for this change."""
     group = flow.change_group(diff, floor=flow.group())
-    values = {'group': group, 'gate': flow.latest('gate_status', 'failed'),
+    return {'group': group, 'gate': flow.latest('gate_status', 'failed'),
               'review': flow.latest('review', 'findings'),
               'risky': 'yes' if any(risky(p) for p in scan.files(diff)) else 'no',
               'diff_files': len(scan.files(diff)),
               'diff_lines': sum(line[:1] in '+-' and not line.startswith(('+++', '---'))
                                 for line in diff.splitlines() if line)}
+
+
+def branch(flow, node, upstream):
+    values = tests(flow, flow.latest('diff') or flow.data.get('diff', ''))
     return {'branch': 'yes' if conditions.evaluate(node['if'], values) else 'no'}
+
+
+def route(flow, node, upstream):
+    """Code decides: every path whose condition is true runs (or only the first), else the `else` path."""
+    repos = flow.data.get('repos') or {}
+    diff = flow.latest('diff') or flow.data.get('diff') or (agents.diff(flow.folder) if repos else '')
+    facts = conditions.route_facts(scan.files(diff), triggers.prefixes(repos, flow.folder) if repos else {}, flow.team)
+    paths = conditions.route_paths(node, facts, lambda: tests(flow, diff))
+    flow.event(flow.label(node['id']), f"route: {', '.join(paths)}")
+    return {'branch': paths}
 
 
 def validate_answer(node, value):
@@ -316,7 +331,7 @@ def _connect(flow, node):
     return run(flow, node)
 
 
-NODES = {'start': start, 'agent': agent, 'if': branch, 'ask': ask, 'approve': approve,
+NODES = {'start': start, 'agent': agent, 'if': branch, 'route': route, 'ask': ask, 'approve': approve,
          'check': check, 'connect': connect, 'end': end}
 
 
@@ -334,7 +349,7 @@ def visible(definition):
     out = []
     g = graph.Graph(definition)
     for node in definition['nodes']:
-        if graph.kind(node) in ('start', 'if', 'end'):
+        if graph.kind(node) in ('start', 'if', 'route', 'end'):
             continue
         if 'loop' in node and any(exclusive_reviews(g, n, node) for n in out):
             continue
@@ -372,6 +387,18 @@ def describe_agent(flow, node):
     return f"{role or node['agent']}: {', '.join(flow.agents_for(role or node['agent']))}"
 
 
+def only_when(g, node):
+    """The conditions of a step that only the paths of a Route lead to, for the dry run."""
+    tests = []
+    for e in g.incoming[node['id']]:
+        source = g.nodes[e['from']]
+        if graph.kind(source) != 'route' or e.get('when') == conditions.ELSE:
+            return ''
+        tests += [p['if'] for p in source['route'] if p['name'] == e.get('when')]
+    return f" (only when: {'; '.join(tests)})" if tests else ''
+
+
 DESCRIBE = {'agent': describe_agent, 'approve': lambda f, n: 'approve',
-            'check': lambda f, n: 'gate' + (' (evidence = True)' if n.get('evidence') else ''),
+            'check': lambda f, n: 'gate' + (f" of {', '.join(n['repos'])}" if n.get('repos') else '')
+            + (' (evidence = True)' if n.get('evidence') else ''),
             'ask': lambda f, n: f"ask {n['ask']}", 'connect': lambda f, n: f"connect {n['connect']}"}

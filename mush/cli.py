@@ -56,6 +56,7 @@ VERBS = {
              "checks on the result; prints done, checks passed, time, tokens and questions per flow", "flows"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
     "ui": ("edit workspace settings in the local browser", "ui"),
+    "cards": ("Trello cards that follow the work: shows what would change; `sync` does it, `auto on|off` (this computer)", "cards"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
     "poll": ("poll a flow trigger once, or start a routine.timer routine once; no daemon", "graph"),
     "run": ("start a routine: a hook with a flow on routine.manual (its name or its flow's name); the text after the name is its input",
@@ -170,6 +171,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
             sub.add_argument("--task", metavar="ID", help="the task of this run (T042); default: the task of the same "
                                                           "trail, a task with the same title, or a new one")
+            sub.add_argument("--name", help="a short name of this run for the person (at most 80 characters); a new task "
+                                            "gets it too. Default: the first sentence of the task text")
             sub.add_argument("--yes", action="store_true", help="approve the plan without asking")
             sub.add_argument("--chat", metavar="FILE", help="the chat that led to this run ('-' reads stdin); kept in "
                                                            "the run folder, read by nodes with memory = [\"chat\"]")
@@ -307,7 +310,7 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
                          group=getattr(args, "group", None), from_node=args.from_node,
                          answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)),
                          goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None,
-                         task=getattr(args, "task", None))
+                         task=getattr(args, "task", None), name=getattr(args, "name", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -343,7 +346,7 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 2
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new,
-                         task=getattr(args, "task", None))
+                         task=getattr(args, "task", None), name=getattr(args, "name", None))
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)
@@ -432,7 +435,11 @@ def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
             return add_task(space, args, sources)
         if args.dry_run:
             for name, spec in config.data.get("sources", {}).items():
-                via = spec["via"]
+                from mush import apps
+                if spec.get("via", "auto") == "auto" and "tools" not in spec and sources.kind_of(name, spec) in apps.NAMES and apps.ready(sources.kind_of(name, spec)):
+                    print(f"would collect {name} with your {sources.kind_of(name, spec).title()} key; no model call")
+                    continue
+                via = sources.reader(config, spec)
                 tools = "" if via in sources.VIA_LATER | {"paste"} else ": " + ", ".join(sources.tools(name, spec))
                 print(f"would collect {name} via {via}{tools}")
             return 0
@@ -753,6 +760,9 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
             task = tasks.move_run(space, rest[0], rest[1])
             print(f"run {rest[0]} is now in {task.id}")
             return 0
+        if action == "rename" and rest:
+            print(f"{rest[0]}: {tasks.rename(space, rest[0], ' '.join(rest[1:]))}")
+            return 0
         if action == "migrate" and not rest:
             dry = getattr(args, "dry_run", False)
             made = tasks.migrate(space, dry)
@@ -771,7 +781,7 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(str(error).strip("'\""), file=sys.stderr)
         return 1
     print("usage: mush tasks [show <id> | log <id> | new <title> | close <id> [summary] | drop <id> | open <id> | "
-          "move <run> <id> | migrate | share on|off] [--all] [--json]", file=sys.stderr)
+          "move <run> <id> | rename <id or run> [name] | migrate | share on|off] [--all] [--json]", file=sys.stderr)
     return 1
 
 
@@ -1316,7 +1326,50 @@ def clean_after(config: cfg.Config) -> None:
             print(f"clean: {error}", file=sys.stderr)
 
 
+def cards_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    from mush import apps, cards, inbox
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    try:
+        return cards.command(workspace.Workspace(config.root, config), [] if args.dry_run else args.args)
+    except (cards.CardError, apps.AppError, inbox.InboxError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
+    """`mush run slack-inbox` (also trello-inbox, notion-inbox), and `mush poll ...` for a timer: one check, reads only."""
+    from mush import inbox
+    from mush.sandbox import SandboxError
+    space = workspace.Workspace(config.root, config)
+    try:
+        if dry_run:
+            names = [p for n, s in inbox.sources_of(space, kind).items() for p in inbox.places_of(kind, n, s)]
+            print(f"would read {', '.join(names) or 'nothing'}; code reads it, a model writes the summaries; no writes to {inbox.APPS[kind].title}")
+            return 0
+        result = inbox.run(space, kind, flows.real_runtime(space).call)
+    except (inbox.InboxError, SandboxError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    for error in result["errors"]:
+        print(error, file=sys.stderr)
+    left = result["counts"]
+    print(f"{result['new']} new and {result['updated']} updated topic(s). In the inbox: {left['me']} for you, "
+          f"{left['team']} for your team, {left['other']} other. Open the Inbox page of `mush ui`.")
+    return 1 if result["errors"] else 0
+
+
 def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
+    if args.verb in ('run', 'poll') and config.root is not None and args.args:
+        from mush.inbox import FLOWS
+        hook = (config.data.get("hooks") or {}).get(args.args[0])
+        kind = FLOWS.get(str(hook.get("flow") if isinstance(hook, dict) else args.args[0]))
+        if kind:
+            if isinstance(hook, dict) and hook.get("off"):
+                print(f"the routine '{args.args[0]}' is off", file=sys.stderr)
+                return 1
+            return inbox_command(config, kind, bool(getattr(args, "dry_run", False)))
     if args.verb == 'poll':
         from mush.flows.poll import poll
 
@@ -1373,6 +1426,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return napkin_command(config, args)
     if args.verb == "tasks":
         return tasks_command(config, args)
+    if args.verb == "cards":
+        return cards_command(config, args)
     if args.verb in ("debt", "issue"):
         return debts_command(config, args)
     if args.verb == "calibrate":

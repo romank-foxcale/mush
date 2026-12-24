@@ -79,6 +79,12 @@ ITEMS = [
          "What note, triage, digest and learn kept: a summary line each, so agents can find it later.",
          "the system flows (their save step)", "agents, mush storage find",
          '{"when":"2026-12-17T10:02:00","kind":"learn","summary":"2 rule note(s) from merged PR comments","notes":["notes/db/migrations.md"]}'),
+    Item("inbox", "memory", "Inbox", [".mush/inbox/*.json"], "local", "JSON, one file per app",
+         "New Slack, Trello and Notion topics as short summaries with a link, and the time each channel, board or page was "
+         "read. Never a message, a card or a page text. A handled "
+         "topic is deleted after 90 days.", "mush run slack-inbox, trello-inbox or notion-inbox, the Inbox page", "you",
+         '{"channels":{"slack/#dev-api":{"id":"C0123456789","read":1796000000}},"items":[{"id":"slack:C0123456789/1795990000.000100",'
+         '"title":"Decide the upload limit","who":"me","suggest":"task","status":"new"}]}'),
     Item("skill-tests", "memory", "Skill blind tests", [".mush/skill-tests/*/*.json"], "local", "JSON, one file per test",
          "Each blind test of a skill change: the saved steps it ran on, which label was new, the judge's scores and "
          "text, and the person's decision. Not the outputs.", "mush skills compare, the Compare button",
@@ -100,7 +106,7 @@ ITEMS = [
          "mush status, Activity", '{"id": "20261216-1004-fix", "flow": "fix", "status": "done", "nodes": {...}}',
          unit="run", rules=RULE_KEYS, defaults={"keep_days": 90, "archive": True, "summarize": True}),
     Item("steps", "runs", "Activity steps", [".mush/runs/*/steps.jsonl", ".mush/runs/*/blobs"], "local",
-         "JSONL + gzip JSON", "Every prompt and reply of a run, for the Activity page. Large, and holds diffs and PR "
+         "JSONL + gzip JSON", "Every prompt and reply of a run, for the Tasks page. Large, and holds diffs and PR "
          "text (secrets masked).", "the engine", "Activity",
          '{"n":12,"kind":"reply","node":"judge","title":"VERDICT: PICK B","blob":12}',
          unit="run", rules=("keep_days",), defaults={"keep_days": 30}, note="Also [clean] steps_days."),

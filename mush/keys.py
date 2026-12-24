@@ -26,7 +26,8 @@ def _ring():
         import keyring
         import keyring.errors
     except ImportError as error:  # pragma: no cover - a dependency of mush
-        raise KeyError_("the keyring package is missing; run `uv sync`") from error
+        raise KeyError_("this mush has no keyring package; run: "
+                        f"uv pip install --python \"{sys.executable}\" keyring") from error
     return keyring
 
 

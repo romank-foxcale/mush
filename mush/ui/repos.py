@@ -29,6 +29,7 @@ REPO_LINE = re.compile(r"^(?P<indent>[ \t]*)(?P<name>[A-Za-z0-9_-]+)(?P<gap>[ \t
 
 def repo_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
     """The blocks that name a repo: its gate, the areas, the `after` of other repos and the flow nodes with `repo`."""
+    from mush.flows import graph
     from mush.tomledit import _names
     gates = data.get("gates") if isinstance(data.get("gates"), dict) else {}
     areas = data.get("areas") if isinstance(data.get("areas"), dict) else {}
@@ -37,7 +38,7 @@ def repo_users(data: dict[str, Any], name: str) -> dict[str, list[str]]:
     nodes = []
     for flow, value in flows.items():
         for n in (value.get("nodes") if isinstance(value, dict) and isinstance(value.get("nodes"), list) else []):
-            if isinstance(n, dict) and n.get("repo") == name:
+            if isinstance(n, dict) and (n.get("repo") == name or (str(n.get("id")), "repos", name) in graph.named(value)):
                 nodes.append(f"{flow} (node {n.get('id', '?')})")
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     return {"gates": [name] if name in gates else [],

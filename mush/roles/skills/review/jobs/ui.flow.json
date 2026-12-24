@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    {"id": "in", "kind": "input", "label": "Task, diff, UI code", "detail": "The task, the diff, and the components and styles it touches."},
+    {"id": "s1", "kind": "step", "step": 1, "label": "List files + screens"},
+    {"id": "s2", "kind": "step", "step": 2, "label": "Check the states", "detail": "Loading, empty, error, one, many, long text, a missing value."},
+    {"id": "s3", "kind": "step", "step": 3, "label": "Check the actions", "detail": "Double click, slow or failed request, messages, kept input."},
+    {"id": "s4", "kind": "step", "step": 4, "label": "Check access", "detail": "Names, keyboard, focus, labels, color."},
+    {"id": "s5", "kind": "step", "step": 5, "label": "Compare with the app", "detail": "Shared components, design tokens, translations."},
+    {"id": "s6", "kind": "step", "step": 6, "label": "Check the layout"},
+    {"id": "d1", "kind": "decision", "label": "A problem for the user?"},
+    {"id": "s7", "kind": "step", "step": 7, "side": true, "label": "Rank + confidence"},
+    {"id": "e1", "kind": "end", "side": true, "label": "Report: findings", "detail": "Findings, what is not visible in code, then the Skipped: list."},
+    {"id": "e2", "kind": "end", "label": "Report: None", "detail": "None, what is not visible in code, then the Skipped: list."}
+  ],
+  "edges": [
+    ["in", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "s4"], ["s4", "s5"], ["s5", "s6"], ["s6", "d1"],
+    ["d1", "s7", "yes"], ["d1", "e2", "no"], ["s7", "e1"]
+  ]
+}

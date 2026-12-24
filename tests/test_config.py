@@ -175,7 +175,6 @@ def test_source_via_must_be_a_model_with_tools():
     text = '[models.glm]\napi = "openai"\nmodel = "m"\n[sources.slack]\nvia = "glm"\n[sources.notion]\n'
     assert errors_of(text) == [
         "sources.slack.via: api model 'glm' has no connector tools",
-        "sources.notion: 'via' is required",
     ]
 
 
@@ -350,7 +349,7 @@ def test_repo_checks_protect_and_after_cycles():
 
 def test_a_flow_with_nodes_is_checked_and_a_flow_without_must_be_built_in():
     assert errors_of('[flows.mine]\ncouncil = true\n') == [
-        "flows.mine: unknown flow; flows are ['build', 'calibrate', 'digest', 'do', 'fix', 'learn', 'memory-lint', 'note', 'plan', 'review', 'skill-check', 'triage'], or a flow with `nodes`"]
+        "flows.mine: unknown flow; flows are ['build', 'calibrate', 'digest', 'do', 'fix', 'learn', 'memory-lint', 'note', 'notion-inbox', 'plan', 'review', 'skill-check', 'slack-inbox', 'trello-inbox', 'triage'], or a flow with `nodes`"]
     assert errors_of('[flows.build]\nsolo_model = "zz"\n') == ["flows.build.solo_model: unknown model 'zz'"]
 
 

@@ -3,19 +3,22 @@ build: council
 2. approve
 3. goals: skipped (off; [proof] goals = true turns it on)
 4. write write (ladder: 2 tries, 2 on a stronger model, 1 premise check, gate = True)
-5. review loop: a, c, judge c, up to 3 round(s)
+5. review loop: a, c, judge c, up to 2 round(s) (only when: file *.tsx, *.jsx, *.vue, *.svelte, *.css, *.scss, *.sass, *.less, *.html)
+6. review loop: a, c, judge c, up to 3 round(s)
 build: council
 1. draft (the plan): c
 2. approve
 3. goals: skipped (off; [proof] goals = true turns it on)
 4. write write (ladder: 2 tries, 2 on a stronger model, 1 premise check, gate = True)
-5. review loop: a, c, judge c, up to 3 round(s)
+5. review loop: a, c, judge c, up to 2 round(s) (only when: file *.tsx, *.jsx, *.vue, *.svelte, *.css, *.scss, *.sass, *.less, *.html)
+6. review loop: a, c, judge c, up to 3 round(s)
 build: solo (b)
 1. draft (the plan): b
 2. approve
 3. goals: skipped (off; [proof] goals = true turns it on)
 4. write write (ladder: 2 tries, 2 on a stronger model, 1 premise check, gate = True)
-5. review loop: b, up to 3 round(s)
+5. review loop: b, up to 2 round(s) (only when: file *.tsx, *.jsx, *.vue, *.svelte, *.css, *.scss, *.sass, *.less, *.html)
+6. review loop: b, up to 3 round(s)
 fix: council
 1. gate (evidence = True)
 2. investigate: a, b

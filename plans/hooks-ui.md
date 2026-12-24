@@ -128,7 +128,7 @@ A click on the badge shows one line: what the node can read, what it can write, 
   - The role: one line, read-only. The full role file is in the Contracts view.
   - Skills: editable.
   - Tools and the reply header: read-only.
-  - The model: "auto", with a link to the Usage tab. A hand-set model shows as an override.
+  - The model: "auto", with a link to the Models tab. A hand-set model shows as an override.
 - Skills move to the node. The node already accepts `skills`.
 - `[agents]` stays in `mush.toml` for configs that need it, and it stays valid. The UI no longer has a tab for it. `mush migrate` removes an agent whose settings are the same as the built-in default.
 

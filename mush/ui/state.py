@@ -38,11 +38,16 @@ def state(path: Path) -> dict[str, Any]:
                                      "mushers": mushers_text(text)},
                            "prompts": ctx["prompts"], "skills": ctx["skills"], "catalog_problem": catalog_problem,
                            "connections": conditions.CONNECTIONS, "conditions": conditions.CONDITIONS,
+                           "route_tests": conditions.ROUTE_TESTS, "area_names": sorted(parsed.data.get("areas") or {}) if not parsed.problem else [],
                            "triggers": TRIGGERS, "events": _events(), "gate_where": [] if parsed.problem else gate_where(parsed.data)}
-    out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", ""),
+    defaults = parsed.data.get("defaults") if isinstance(parsed.data.get("defaults"), dict) else {}
+    out["default_model"] = defaults.get("model") if isinstance(defaults.get("model"), str) else ""
+    out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", "auto"),
                        "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), dict) else "")
                        if spec.get("kind", name) == "slack" else spec.get("board", "") if spec.get("kind", name) == "trello"
-                       else spec.get("meetings", "")}
+                       else spec.get("meetings", ""), "me": str(spec.get("me") or ""),
+                       "teams": [str(t) for t in spec.get("teams") or []] if isinstance(spec.get("teams", []), list) else [],
+                       "labels": [str(x) for x in spec.get("labels") or []] if isinstance(spec.get("labels", []), list) else []}
                       for name, spec in parsed.data.get("sources", {}).items()
                       if isinstance(spec, dict) and spec.get("kind", name) in ("trello", "slack", "notion")]
     out["skill_items"] = skill_list(path.parent)

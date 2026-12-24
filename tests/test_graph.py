@@ -107,7 +107,7 @@ W = '  { id = "w", agent = "writer" },\n'
     (START + W + END, '  { from = "w", to = "end" },\n', "the Start node needs at least one outgoing edge"),
     (START + '  { id = "w", agent = "writer" },\n  { id = "w", agent = "writer" },\n' + END, LINE, "the id is used twice"),
     (START + '  { id = "w w", agent = "writer" },\n' + END, LINE, "a node id is letters, digits"),
-    (START + '  { id = "w" },\n' + END, LINE, "set exactly one of start, agent, if, ask, approve, check, connect, end"),
+    (START + '  { id = "w" },\n' + END, LINE, "set exactly one of start, agent, if, route, ask, approve, check, connect, end"),
     (START + '  { id = "w", agent = "writer", end = true },\n' + END, LINE, "set exactly one of"),
     (START + '  { id = "w", agent = "ghost" },\n' + END, LINE, "no agent 'ghost'"),
     (START + '  { id = "w", agent = "writer", shape = "x" },\n' + END, LINE, "unknown key 'shape'"),
@@ -310,7 +310,7 @@ def one_node(node: str) -> str:
     ('{ id = "w", agent = "check", model = "a", jobs = ["break", "task"] }', "with one model, 'jobs' is a list of one job"),
     ('{ id = "w", agent = "check", model = ["a", "b"], jobs = ["plan#critique", ""], merge = "all" }',
      "unknown job 'plan#critique' (jobs of the skills of this step: review#blast, review#break, review#gates, "
-     "review#pr, review#recheck, review#reuse, review#security, review#task)"),
+     "review#pr, review#recheck, review#reuse, review#security, review#task, review#ui)"),
     ('{ id = "w", agent = "check", skills = ["plan"], model = ["a", "b"], jobs = ["plan#critique", '
      '"break"], merge = "all" }', None),   # the step's own skills add their jobs
     ('{ id = "w", agent = "agent", type = "review", model = ["a", "b"], jobs = ["break", "task"], merge = "all" }', None),

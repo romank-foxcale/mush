@@ -15,6 +15,7 @@ def save_source(path: Path, payload: dict) -> tuple[int, dict]:
         return 422, {"ok": False, "errors": [_err("source", message)]}
 
     name, kind, via, location = (payload.get(k) for k in ("name", "kind", "via", "location"))
+    via = via or "auto"
     if not isinstance(name, str) or not NAME.fullmatch(name):
         return error("Name must contain only letters, digits, hyphens and underscores.")
     if kind not in ("trello", "slack", "notion"):
@@ -55,9 +56,9 @@ def save_source(path: Path, payload: dict) -> tuple[int, dict]:
             return error("A source with that name already exists.")
         if old is not None and (not isinstance(old, dict) or old.get("kind", name) != kind):
             return error("A source with that name already exists.")
-        if via not in parsed.data.get("models", {}):
+        if via != "auto" and via not in parsed.data.get("models", {}):
             return error("Choose an existing model.")
-        if parsed.data["models"][via].get("cli") != "claude":
+        if via != "auto" and parsed.data["models"][via].get("cli") != "claude":
             return error("Sources currently require a Claude model.")
         doc = parse(text)
         block = doc.find("sources", name)
@@ -71,17 +72,38 @@ def save_source(path: Path, payload: dict) -> tuple[int, dict]:
             value = {v.strip(): previous.get(v.strip(), "") for v in location.splitlines() if v.strip()}
             if not value:
                 return error("Enter at least one channel.")
+            me, teams = payload.get("me", ""), payload.get("teams", [])
+            if not isinstance(me, str) or not isinstance(teams, list) or not all(isinstance(t, str) for t in teams):
+                return error("Your Slack name is text, and your teams are a list of texts.")
         else:
             value = location
         updates = {"kind": kind, "via": via, key: value}
         label = payload.get("label")
         if kind in ("trello", "notion") and isinstance(label, str) and label.strip():
             updates["label"] = label.strip()
+        gone = []
+        if kind == "trello" and "labels" in payload:
+            labels = payload["labels"]
+            if not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
+                return error("The labels are a list of texts.")
+            if found := list(dict.fromkeys(x.strip() for x in labels if x.strip())):
+                updates["labels"] = found
+            else:
+                gone.append("labels")
+        if kind == "slack":   # a key that the page did not send stays as it is; an empty one is removed
+            for k, v in (("me", " ".join(me.split())), ("teams", list(dict.fromkeys(t.strip() for t in teams if t.strip())))):
+                if k in payload and v:
+                    updates[k] = v
+                elif k in payload:
+                    gone.append(k)
         if block is None:
             if text and not text.endswith("\n"):
                 doc.blocks[-1].lines[-1].text += doc.newline
             doc.blocks.append(new_block(("sources", name), list(updates.items()), doc.newline))
         else:
+            for line in [block.get(k) for k in gone]:
+                if line is not None:
+                    block.lines.remove(line)
             for k, v in updates.items():
                 line = block.get(k)
                 replacement = kv_lines([(k, v)], doc.newline, {k: line.comment} if line and line.comment else None)[0]

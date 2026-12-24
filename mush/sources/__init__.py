@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import tomllib
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +39,7 @@ KINDS = {
 }
 CARD_TOOLS = {"trello": ["trelloReadBoard", "trelloReadList", "trelloWriteCard"]}
 POST_TOOLS = {"slack": ["slack_search_channels", "slack_send_message"]}
-OWN_KEYS = {"via", "kind", "tools", "allow_agents", "members", "add_list"}  # mush's keys; the rest goes to the agent
+OWN_KEYS = {"via", "kind", "tools", "allow_agents", "members", "add_list", "me"}  # mush's keys; the rest goes to the agent
 REQUIRED = {"id", "title", "link", "source", "status"}
 OPTIONAL = {"area", "assignee", "due", "text"}
 STATUSES = {"open", "doing", "done", "unknown"}
@@ -96,6 +97,16 @@ def kind_of(name: str, spec: dict) -> str:
 def allowed(spec: dict, agent: str) -> bool:
     agents = spec.get("allow_agents")
     return agents is None or agent in agents
+
+
+def reader(config, spec: dict, cls: str = "light") -> str:
+    """The model that reads this source: the one that `via` names, else (`via = "auto"`, the default) the first model
+    for this job class that has the connectors, may read the source, and has room in its limits."""
+    via = spec.get("via") or "auto"
+    if via != "auto":
+        return via
+    from mush import pick
+    return next(iter(pick.able(config, cls, Access.COLLECT, lambda n: allowed(spec, n))), "auto")
 
 
 def tools(name: str, spec: dict, table: dict[str, list[str]] | None = None) -> list[str]:
@@ -195,8 +206,51 @@ def _ranges(numbers: list[int]) -> str:
     return ", ".join(spans)
 
 
+def by_key(workspace: Workspace, name: str, spec: dict, me: Identity) -> Collected:
+    """The items of a source through the API of the app, with the person's key (mush.apps): no model call."""
+    from mush import apps, inbox
+    from mush.apps.gather import Gather
+    kind, team, out = kind_of(name, spec), Team(workspace.config.data), Collected(name)
+    days = re.match(r"\d+", str(spec.get("since") or ""))
+    since = time.time() - (int(days.group(0)) if days else {"slack": 7}.get(kind, 14)) * 86400
+    try:
+        gather = Gather(kind, inbox.folder(workspace))
+        if kind == "trello":
+            from mush.apps.trello import in_scope
+            board, mine = gather.client.board(spec["board"], "open"), gather.client.me()["id"]
+            login = team.mushers.get(me.name or "", {}).get("github") or me.name
+            names = {**{"doing": "In progress", "review": "In review", "done": "Done"}, **(spec.get("card_lists") or {})}
+            by_list = {names["doing"].lower(): "doing", names["review"].lower(): "doing", names["done"].lower(): "done"}
+            for c in board.cards.values():
+                where = board.lists.get(c["idList"], "")
+                status = by_list.get(where.lower(), "open")
+                if status == "done" or not in_scope(c, spec.get("labels") or [], mine) or spec.get("list") and where != spec["list"]:
+                    continue
+                tags = [where] if spec.get("area_by") == "list" else [x["name"] for x in c["labels"]]
+                people = [login if m == mine else board.members[m]["fullName"] for m in c["idMembers"] if m in board.members]
+                out.items.append(Item(f"{name}:{c['shortLink']}", c["name"].strip()[:100], f"https://trello.com/c/{c['shortLink']}", name, status,
+                                      next((t for t in tags if t in team.areas), None), ", ".join(x for x in people if x) or None, (c.get("due") or "")[:10] or None))
+            return out
+        for place, area in inbox.places_of(kind, name, spec).items():
+            units, _, problems = gather.place(spec, place, "", since, time.time(), {}, False, lambda *a: None)
+            out.errors += [f"{name}: {p}" for p in problems]
+            for u in units:
+                if kind == "slack" and spec.get("mentions") and not any("mentions the person" in f for f in u.facts):
+                    continue
+                text = u.docs[0].text if kind == "notion" and u.docs else u.text[-TEXT_LIMIT:]
+                out.items.append(Item(u.id, u.title[:100], u.link, name, "unknown", area if area in team.areas else None, None, None, text[:TEXT_LIMIT * (4 if kind == "notion" else 1)]))
+    except (apps.AppError, KeyError) as error:
+        out.errors.append(f"{name}: {error}")
+    return out
+
+
 def collect(workspace: Workspace, call: Caller, name: str, spec: dict, me: Identity) -> Collected:
-    via = spec["via"]
+    from mush import apps
+    if spec.get("via", "auto") == "auto" and "tools" not in spec and kind_of(name, spec) in apps.NAMES and apps.ready(kind_of(name, spec)):
+        return by_key(workspace, name, spec, me)
+    via = reader(workspace.config, spec)
+    if via == "auto":
+        return Collected(name, errors=[f"{name}: no Claude model may read this source; add one on the Models tab"])
     if via in VIA_LATER:
         return Collected(name, errors=[f"{name}: via = \"{via}\" is not built yet; use a claude model"])
     if via == "paste":
@@ -209,7 +263,7 @@ def collect(workspace: Workspace, call: Caller, name: str, spec: dict, me: Ident
         return Collected(name, errors=[str(error)])
     account = {v: k for k, v in spec.get("members", {}).items()}.get(me.name or "", None)
     login = Team(workspace.config.data).mushers.get(me.name or "", {}).get("github")
-    prompt = collect_prompt(name, spec, names, account or login or me.name,
+    prompt = collect_prompt(name, spec, names, spec.get("me") or account or login or me.name,
                             sorted(Team(workspace.config.data).areas))
     try:
         reply = call(via, Request(prompt, None, Access.COLLECT, timeout=600, tool_cap=60, allowed_tools=names))
@@ -377,10 +431,23 @@ def write_card(workspace: Workspace, call: Caller, name: str, spec: dict, task: 
     kind = kind_of(name, spec)
     if kind not in CARD_TOOLS:
         raise SourceError(f"{name}: mush writes cards only to trello")
-    if not allowed(spec, spec["via"]):
-        raise SourceError(f"{name}: model '{spec['via']}' is not in allow_agents")
+    from mush import apps
+    if apps.ready("trello") and apps.key("trello_write"):
+        from mush.apps.trello import Writer
+        try:
+            client = Writer()
+            board = client.board(spec["board"], "open")
+            target = board.list_id(spec["add_list"]) if spec.get("add_list") else next(iter(board.lists), "")
+            if not target:
+                raise SourceError(f"{name}: the board has no list '{spec.get('add_list', '')}'")
+            return client.post("cards", idList=target, name=task.title)["shortUrl"]
+        except apps.AppError as error:
+            raise SourceError(f"{name}: {error}") from None
+    via = reader(workspace.config, spec)
+    if via == "auto" or not allowed(spec, via):
+        raise SourceError(f"{name}: no Claude model may use this source (`via`, `allow_agents`)")
     names = tools(name, spec, CARD_TOOLS)
-    reply = call(spec["via"], Request(card_prompt(name, spec, task), None, Access.COLLECT, timeout=300, tool_cap=10,
+    reply = call(via, Request(card_prompt(name, spec, task), None, Access.COLLECT, timeout=300, tool_cap=10,
                                       allowed_tools=names))
     if not reply.ok:
         raise SourceError(f"{name}: the card call failed: {reply.error[:300]}")
@@ -395,10 +462,11 @@ def post_message(workspace: Workspace, call: Caller, name: str, spec: dict, chan
     """Post one Slack message with only the send tool (after the person's yes). Returns its link."""
     if kind_of(name, spec) not in POST_TOOLS:
         raise SourceError(f"{name}: mush posts messages only to slack")
-    if not allowed(spec, spec["via"]):
-        raise SourceError(f"{name}: model '{spec['via']}' is not in allow_agents")
+    via = reader(workspace.config, spec)
+    if via == "auto" or not allowed(spec, via):
+        raise SourceError(f"{name}: no Claude model may use this source (`via`, `allow_agents`)")
     prompt = prompts.build("post", [("Message", f"channel: {json.dumps(channel)}\ntext: {json.dumps(text)}")])
-    reply = call(spec["via"], Request(prompt, None, Access.COLLECT, timeout=300, tool_cap=10,
+    reply = call(via, Request(prompt, None, Access.COLLECT, timeout=300, tool_cap=10,
                                       allowed_tools=tools(name, spec, POST_TOOLS)))
     if not reply.ok:
         raise SourceError(f"{name}: the post call failed: {reply.error[:300]}")

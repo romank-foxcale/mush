@@ -9,6 +9,7 @@ Notes, task and repo commits are hashed. Settings and call assets are kept in th
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import gzip
 import json
@@ -22,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mush import redact
+from mush import names, redact
 from mush.workspace import Workspace
 
 STEPS_DAYS = 30
@@ -105,6 +106,31 @@ def inputs(workspace: Workspace, task: str, heads: dict[str, str]) -> dict[str, 
     return {"notes": digest(note_text), "task": digest(task), "commits": digest(json.dumps(heads, sort_keys=True))}
 
 
+SILENT_HOURS = 2   # a run with no `owner` (before 2026-12-23) that wrote nothing for this long has no process
+
+
+def shown_status(path: Path, data: dict) -> tuple[str, str]:
+    """The status and the reason for the person. A run whose process was killed still says "running" in its file: it
+    is "interrupted" here. Only for display; the file keeps "running", which `--resume` accepts."""
+    status, reason = str(data.get("status", "")), str(data.get("reason", ""))
+    if status != "running":
+        return status, reason
+    if data.get("owner"):
+        from mush.sandbox import clean
+        live = clean.alive(str(data["owner"]))
+    else:
+        try:   # the time in the file, not the file date: a copy of a workspace has new dates
+            wrote = calendar.timegm(time.strptime(str(data.get("updated", "")), "%Y-%m-%dT%H:%M:%SZ"))
+        except ValueError:
+            wrote = 0
+        if (path / "steps.jsonl").is_file():   # a long agent call writes steps, not the state
+            wrote = max(wrote, (path / "steps.jsonl").stat().st_mtime)
+        live = time.time() - wrote < SILENT_HOURS * 3600
+    if live:
+        return status, reason
+    return "interrupted", f"mush ended before this run did. Continue it with `mush {data.get('flow', '')} --resume {data.get('id', path.name)}`"
+
+
 @dataclass
 class Run:
     folder: Path
@@ -121,6 +147,9 @@ class Run:
             self._save(touch)
 
     def _save(self, touch: bool = True) -> None:
+        if touch and self.data.get("status") == "running":   # whose process works on it (shown_status)
+            from mush.sandbox import clean
+            self.data["owner"] = clean.owner()
         if touch or not self.data.get("updated"):
             self.data["updated"] = now()
         tmp = self.folder / "state.json.tmp"
@@ -305,7 +334,7 @@ def status_lines(workspace: Workspace, run_id: str | None = None) -> list[str]:
         for run in runs:
             last = (run.events() or [{"text": ""}])[-1]["text"]
             reason = f" ({run.data['reason']})" if run.data.get("reason") else ""
-            out.append(f"{run.id}  {run.data['status']}{reason}  {run.data['task'][:50]!r}  last: {last[:80]}")
+            out.append(f"{run.id}  {run.data['status']}{reason}  {names.of_run(run.folder, run.data)[:50]!r}  last: {last[:80]}")
         return out
     run = load(workspace, run_id)
     out = [f"{run.id}: {run.data['flow']} {run.data['task']!r}", f"status: {run.data['status']}"
