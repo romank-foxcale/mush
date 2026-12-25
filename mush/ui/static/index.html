@@ -594,7 +594,7 @@
   .md-job { display:flex; flex-direction:column; padding-bottom:10px; border-right:1px solid var(--line); } .md-job:last-child { border-right:0; } .md-job.sel { background:#f8faff; }
   .md-jh { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; text-align:left; padding:11px 12px 8px; } .md-jh b, .md-jh .hint { display:block; } .md-job.sel .md-jh { border-bottom-color:var(--accent); }
   .md-rk { position:relative; display:flex; align-items:center; gap:8px; padding:7px 12px; cursor:grab; } .md-rk:hover { background:#eef2ff; } .md-rk:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  .md-rk > .n { flex:1; min-width:0; } .md-rk .s { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; } .md-rk .s b, .md-rk.first > .n .s b, .md-rk.skip > .n .s b { color:#1d2433; text-decoration:none; } .md-rk .grip { color:#98a2b3; } .md-rk:hover .grip { color:var(--accent); }
+  .md-rk > .n { flex:1; min-width:0; } .md-rk .s { font-variant-numeric:tabular-nums; } .md-rk .grip { color:#98a2b3; } .md-rk:hover .grip { color:var(--accent); }
   .md-rk.first > .n b { color:var(--accent); } .md-rk.skip > .n b { text-decoration:line-through; color:var(--muted); } .md-rk.drag { opacity:.35; }
   .md-rk.before::before, .md-rk.after::before { content:""; position:absolute; left:8px; right:8px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none; } .md-rk.before::before { top:-1px; } .md-rk.after::before { bottom:-2px; }
   .md-idea { margin:auto 10px 0; background:#fffaeb; border:1px solid #fedf89; border-radius:6px; padding:8px 10px; font-size:12.5px; color:#7a2e0e; } .md-idea button { margin-top:6px; }
@@ -7282,10 +7282,8 @@ function mdJob(c, accounts) {
   const rows = c.rows.map((r, i) => {
     const skip = mdSkip(r, accounts);
     return el("div", {class: "md-rk" + (r === first ? " first" : "") + (skip ? " skip" : ""), draggable: "true", tabindex: "0", role: "group", "data-md-key": c.class + "/" + r.name, "data-class": c.class, "data-model": r.name,
-      title: r.label + (skip ? "\nskipped: " + skip[1] : ""), "aria-label": `${r.name}, place ${i + 1} of ${c.rows.length}${skip ? ", skipped: " + skip[0] : ""}. Press the up or down arrow to move it.`},
-      el("span", {class: "hint", text: String(i + 1)}), el("div", {class: "n"}, el("b", {text: r.name}), " ", el("span", {class: "hint", text: r.calls ? r.calls + (r.calls === 1 ? " call" : " calls") : "no calls yet"}),
-        skip ? el("div", {class: "hint", text: skip[0]}) : "",
-        r.calls ? el("div", {class: "s"}, el("b", {text: usPct(r.score)}), " success") : "", r.per_task ? el("div", {class: "s"}, el("b", {text: usTokens(r)}), " tokens per task") : ""), el("span", {class: "grip", "aria-hidden": "true", text: "⠿"}));
+      title: r.label + (r.calls ? `\n${usPct(r.score)} success in ${r.calls} call(s)` + (r.per_task ? `\n${usTokens(r)} new tokens per task` : "") : "\nno calls yet") + (skip ? "\nskipped: " + skip[1] : ""), "aria-label": `${r.name}, place ${i + 1} of ${c.rows.length}${skip ? ", skipped: " + skip[0] : ""}. Press the up or down arrow to move it.`},
+      el("span", {class: "hint", text: String(i + 1)}), el("div", {class: "n"}, el("b", {text: r.name}), r.calls ? el("span", {class: "s", text: ` (${usPct(r.score)}|${r.per_task ? kTok(r.per_task[0]) : "–"})`}) : ""), el("span", {class: "grip", "aria-hidden": "true", text: "⠿"}));
   });
   const top = idea && c.rows[0].name === idea.worse;
   return el("div", {class: "md-job" + (c.class === US.sel ? " sel" : "")},
@@ -7303,7 +7301,7 @@ function drawModels() {
   if (!d) return;
   $("#md-legend").replaceChildren(el("span", {}, el("i", {style: "background:#5cb85c"}), "used"), el("span", {}, el("i", {style: "width:2px;height:12px;background:#1d2433"}), "time gone in this window"),
     el("span", {}, el("i", {class: "md-res", style: "background-color:#eef1f5"}), "your reserve (" + usPct(d.reserve) + "): mush stops here"));
-  $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of this project in the last " + d.days + " days.";
+  $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). (success|new tokens per task) of this project in the last " + d.days + " days.";
   $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
   const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
   const own = c.workspace.length ? "This project has its own order." : c.person.length ? "Your order for every project." : "The default order.";
