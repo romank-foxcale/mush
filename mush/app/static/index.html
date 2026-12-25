@@ -514,7 +514,8 @@ function job(info, redraw) {   // a setup program in the terminal of the dialog;
 function names(list) { for (const name of list) WS[name] ||= {panes: [], focus: null, mode: "term", tab: "home", frame: null, note: ""}; if (!WS[ws]) ws = list[0] || ""; }
 function handle(m) {
   if (m.type === "out") T.get(m.id)?.term.write(m.data);
-  else if (m.type === "hello") { names(m.workspaces); KINDS = m.kinds; BUILD = m.build; LAY = m.layout; lay(false); draw(); if (!m.workspaces.length) project("start"); }
+  else if (m.type === "hello") { names(m.workspaces); KINDS = m.kinds; BUILD = m.build; LAY = m.layout; lay(false); draw();
+    if (!m.workspaces.length) project("start"); else ask("/ui", {workspace: ws}).catch(() => {}); }   // start the pages of the first project now; an error shows when a page opens
   else if (m.type === "all") {
     for (const id of [...T.keys()]) gone(id);
     for (const {text, ...info} of m.terms) { const t = makeTerm(info); t.muted = true; t.term.write(text, () => { t.muted = false; }); const w = WS[info.workspace]; if (!w) { call("/close", {id: info.id}).catch(() => {}); continue; } if (w.panes.length < 4) w.panes.push(info.id); w.focus ||= info.id; }

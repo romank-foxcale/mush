@@ -34,8 +34,18 @@ def _until_closed() -> None:
     os._exit(0)
 
 
+def _warm(config: Path) -> None:
+    """Read what the pages need once, so that Windows has the files in memory: the first read can take seconds."""
+    from mush.ui.state import state
+    try:
+        state(config)
+    except Exception:   # the page shows the problem
+        pass
+
+
 if __name__ == "__main__":
     threading.Thread(target=_until_closed, daemon=True).start()
     from mush.ui.server import run
 
+    threading.Thread(target=_warm, args=(Path(sys.argv[1]),), daemon=True).start()
     raise SystemExit(run(Path(sys.argv[1]), int(sys.argv[2]), ask=False))

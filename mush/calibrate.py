@@ -137,8 +137,9 @@ def logs_after(workspace: Workspace, since: str) -> dict[str, list[dict]]:
     return out
 
 
-def check_effects(workspace: Workspace) -> list[dict]:
-    """Fill in the number after each applied change that has 10 tasks since; mark a worse one. Returns the changes."""
+def check_effects(workspace: Workspace, save: bool = True) -> list[dict]:
+    """Fill in the number after each applied change that has 10 tasks since; mark a worse one. Returns the changes.
+    `save=False` only computes: for a reader that holds no lock."""
     items = changes(workspace)
     touched = False
     for c in items:
@@ -151,7 +152,7 @@ def check_effects(workspace: Workspace) -> list[dict]:
             if c["after"] is not None and c.get("before") is not None and c["after"] > c["before"]:
                 c["worse"] = True
         touched = True
-    if touched:
+    if touched and save:
         write_changes(workspace, items)
     return items
 
@@ -419,9 +420,9 @@ def undo(workspace: Workspace, change_id: str) -> dict:
     return c
 
 
-def state(workspace: Workspace) -> dict:
+def state(workspace: Workspace, save: bool = True) -> dict:
     """For the pages: the proposals that wait and the changes with their effect."""
-    items = check_effects(workspace)
+    items = check_effects(workspace, save)
     try:
         last = json.loads((folder(workspace) / "last.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

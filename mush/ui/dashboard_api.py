@@ -35,12 +35,12 @@ def week_of(stamp: str) -> str:
     return f"{year}-W{week:02d}"
 
 
-def needs(ws) -> list[dict[str, Any]]:
-    """Runs that wait for the person, and what waits for a yes in them."""
+def needs(ws, everything: list | None = None) -> list[dict[str, Any]]:
+    """Runs that wait for the person, and what waits for a yes in them. `everything`: the runs, when the caller has them."""
     from mush import names, proposals, recap
     from mush.flows import runs
     out, asked = [], []
-    everything = runs.all_runs(ws)
+    everything = runs.all_runs(ws) if everything is None else everything
     linked = recap.links(everything)
     for run in everything[:200]:
         data = run.data
@@ -147,7 +147,9 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     logs = detect.all_logs(ws)
     from mush import recap
-    groups, review = recap.overview(ws)["groups"], 0
+    from mush.flows import runs
+    all_runs = runs.all_runs(ws)   # read once: an old run is packed, and to unpack it is most of the work here
+    groups, review = recap.overview(ws, all_runs)["groups"], 0
     open_tasks, everything, found = [], tasks.load_all(ws), items(ws)
     for task in everything:
         where = groups.get(task.id, {}).get("group", task.status)
@@ -160,10 +162,10 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
                            "person": t["person"], "minutes": round(t["seconds"] / 60), "tokens": t["input"] + t["cached"] + t["output"]})
     try:
         from mush import calibrate
-        cal = calibrate.state(ws)
+        cal = calibrate.state(ws, save=False)   # this read holds no lock; the Calibration page saves
     except Exception:   # calibration is optional for the page
         cal = {"pending": [], "changes": []}
-    asked = needs(ws)
+    asked = needs(ws, all_runs)
     from mush import inbox
     try:
         slack = inbox.counts(ws)

@@ -83,11 +83,22 @@ def steps(text: str) -> list[dict[str, str]]:
     return out
 
 
+_CHECKED: dict[Path, tuple[list[tuple[str, int, int]], dict[str, Any]]] = {}   # folder -> (its files, the view)
+
+
 def check_view(folder: Path) -> dict[str, Any]:
     """Part 1 of the skill check (mush/skillcheck.py, no model) for the page: {state: ok, warnings or errors,
-    summary, problems: [{level, file, line, message}]}."""
+    summary, problems: [{level, file, line, message}]}. Kept until a file of the skill changes."""
     from mush import skillcheck
-    problems = skillcheck.check(folder)
+    stamp = sorted((str(p), s.st_mtime_ns, s.st_size) for p in folder.rglob("*") for s in (p.stat(),))
+    kept = _CHECKED.get(folder)
+    if kept is None or kept[0] != stamp:
+        kept = _CHECKED[folder] = (stamp, _check_view(skillcheck.check(folder)))
+    return kept[1]
+
+
+def _check_view(problems: list) -> dict[str, Any]:
+    from mush import skillcheck
     bad = skillcheck.errors(problems)
     return {"state": "errors" if bad else "warnings" if problems else "ok", "summary": skillcheck.summary(problems),
             "problems": [{"level": p.level, "file": p.file, "line": p.line, "message": p.message} for p in problems]}

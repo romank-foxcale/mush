@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -43,20 +44,15 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("Host") in hosts and (origin is None or urlparse(origin).netloc in hosts)
 
-    # Reads that need no lock: they do not read or write mush.toml for an edit, and the provider check is slow
-    # (it runs the CLI status commands), so it must not hold up the rest of the page.
-    FREE = ("/api/providers", "/api/runs", "/api/version", "/api/dev")
+    # Reads that need no lock: they write nothing, and each file they read is replaced as a whole. The state and the
+    # provider check are slow (many files, CLI status commands), so they must not hold up the page or the work pages.
+    FREE = ("/api/providers", "/api/runs", "/api/version", "/api/dev", "/api/base", "/api/dashboard", "/api/tasks",
+            "/api/timeline", "/api/cards", "/api/keys", "/icons/")
 
     def route(self, method: str) -> None:
         self.__dict__.pop('_payload', None)
-        if method == "GET" and urlparse(self.path).path.startswith(self.FREE):
-            try:
-                if not self.allowed():
-                    return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
-                return self.dispatch(method)
-            except (OSError, UnicodeDecodeError) as error:
-                return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
-        with LOCK:
+        where = urlparse(self.path).path
+        with nullcontext() if method == "GET" and (where == "/" or where.startswith(self.FREE)) else LOCK:
             try:
                 if not self.allowed():
                     return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})

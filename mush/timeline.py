@@ -72,15 +72,17 @@ def _span(item: dict[str, Any], begun: str, ended: str, today: str) -> dict[str,
 def items(ws: Workspace, today: str = "") -> list[dict[str, Any]]:
     from mush.flows import runs
     today = today or date.today().isoformat()
-    groups, known = recap.overview(ws)["groups"], cards.load(ws)["dates"].get("cards", {})
+    everything = runs.all_runs(ws)
+    by_id = {r.folder.name: r for r in everything}
+    groups, known = recap.overview(ws, everything)["groups"], cards.load(ws)["dates"].get("cards", {})
     out, used = [], set()
     for task in tasks.load_all(ws):
         used |= set(task.get("cards"))
         if task.status == "dropped" or task.id == inbox.GENERAL:
             continue
-        found = [d for r in task.get("runs") if runs.has_state(p := runs.folder(ws) / r) and (d := runs.shown_status(p, runs.read_state(p) or {}))]
+        found = [runs.shown_status(r.folder, r.data) for i in task.get("runs") if (r := by_id.get(i))]
         days, dates = _run_days(task), dates_of(ws, task)
-        state = _state(task, groups[task.id], [s for s, _ in found], known.get(dates["card"], {}).get("stage", ""))
+        state = _state(task, groups.get(task.id, {"group": "open"}), [s for s, _ in found], known.get(dates["card"], {}).get("stage", ""))
         out.append(_span({"id": task.id, "kind": "task", "title": task.name, "src": _source(task), "area": task.area, "state": state, **dates},
                          days[0] if days else "", task.closed or (days[-1] if days else ""), today))
     for short, card in known.items():

@@ -94,10 +94,10 @@ def group(task, by_id: dict[str, runs.Run], linked: dict[str, dict]) -> tuple[st
     return "closed", "Its newest run is done, and nothing waits."
 
 
-def overview(workspace: Workspace) -> dict:
-    """{links, groups: {task id: {group, why}}} for the pages."""
+def overview(workspace: Workspace, everything: list[runs.Run] | None = None) -> dict:
+    """{links, groups: {task id: {group, why}}} for the pages. `everything`: the runs, when the caller has them."""
     from mush import tasks
-    everything = runs.all_runs(workspace)
+    everything = runs.all_runs(workspace) if everything is None else everything
     by_id, linked = {r.id: r for r in everything}, links(everything)
     return {"links": linked, "groups": {t.id: dict(zip(("group", "why"), group(t, by_id, linked), strict=True))
                                         for t in tasks.load_all(workspace)}}
