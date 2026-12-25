@@ -1709,10 +1709,12 @@ const $ = (s) => document.querySelector(s);
 let S = null;            // the state from the server
 let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 
+let lastJob = 0;   // the last call for a job of a model whose result comes to this page
 async function api(method, url, body) {
   if (method !== "GET" && S) {
     body = {base: S.base, ...(body || {})};
   }
+  if (/^\/api\/(adapt|skill-compare|agent-design|gate-assist|skill\/)/.test(url)) lastJob = Date.now();
   const res = await fetch(url, {
     method,
     headers: body === undefined ? {} : {"Content-Type": "application/json"},
@@ -8358,7 +8360,7 @@ $("#tl-add").addEventListener("submit", async (e) => {
   if (!res.ok) { banner("bad", "Not created", tkErrors(res)); return; }
   $("#tl-new").value = ""; banner("ok", res.id + " is created. Drag it onto a day to plan it."); loadTimeline();
 });
-setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden) loadTimeline(); }, 30000);
+setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden && !unseen()) loadTimeline(); }, 30000);
 
 const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
 const EMBED = new URLSearchParams(location.search).has("embed");
@@ -8367,6 +8369,22 @@ if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of t
   if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); parent.postMessage({mush: "find"}, "*"); return; }
   if (!e.altKey || e.ctrlKey || !(e.shiftKey ? /^Arrow/ : /^[0-4]$/).test(e.key)) return;
   e.preventDefault(); parent.postMessage({mush: "key", key: e.key, shift: e.shiftKey}, "*");
+});
+// The app unloads a page that nobody saw for some minutes. The page says no when something could be lost: what the
+// person typed since the page loaded (also when it was saved: the page cannot be sure), an edit window, a job.
+let typed = false, inView = true;   // inView: the app says when it shows another page or project
+const unseen = () => EMBED && !inView;
+for (const name of ["input", "change"]) document.addEventListener(name, (e) => { if (e.isTrusted && e.target.type !== "search") typed = true; }, true);
+function canSleep() {
+  const editing = [...document.querySelectorAll("dialog[open]")].some((d) => !d.classList.contains("docked") || !d.querySelector(".eonly") || isEditing(d));
+  return unseen() && !typed && !fdirty && !kdirty() && !editing && !(DEV && DEV.on) && Date.now() - lastJob > 300000;
+}
+if (EMBED) window.addEventListener("message", (e) => {
+  if (e.source !== parent || !e.data) return;
+  if (e.data.mush === "seen") inView = e.data.on === true;
+  if (e.data.mush !== "sleep") return;
+  const at = CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
+  parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");
 });
 function showTab() {
   if (location.hash.startsWith("#run/")) {   // a link to one run
@@ -8822,8 +8840,8 @@ $("#act-runs-toggle").addEventListener("click", () => {
 });
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
 $("#tk-q").addEventListener("input", (e) => { TK.q = e.target.value; if (TK.data) drawTkList(); });
-setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
-setInterval(() => { if (CUR_TAB === "inbox" && IB.data && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
+setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !unseen() && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
+setInterval(() => { if (CUR_TAB === "inbox" && IB.data && !unseen() && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
 window.addEventListener("hashchange", showTab);
 showTab();
 
@@ -8865,6 +8883,7 @@ document.addEventListener("click", (ev) => {
 // Live reload: when server.py or index.html changes, the page loads again.
 let shownVersion = null;
 setInterval(async () => {
+  if (unseen()) return;
   try {
     const v = (await (await fetch("/api/version")).json()).version;
     if (shownVersion === null) shownVersion = v;

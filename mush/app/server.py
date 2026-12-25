@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from mush.app import find, pages, setup
+from mush.app import find, memory, pages, setup
 from mush.app.terms import KINDS, Hub
 
 STATIC = Path(__file__).parent / "static"
@@ -172,6 +172,10 @@ class Handler(BaseHTTPRequestHandler):
             return {"port": app.ui(body["workspace"])}
         if path == "/find":
             return find.everything(app.workspaces)
+        if path == "/memory":
+            with app.hub.lock:
+                terms = list(app.hub.terms.values())
+            return memory.report(terms)
         if path == "/layout":
             return setup.remember(layout=setup.layout(body))
         if path == "/project/found":
