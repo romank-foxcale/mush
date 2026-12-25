@@ -109,7 +109,7 @@ def topics(ws: Workspace) -> list[dict[str, Any]]:
         except inbox.InboxError:   # the Inbox page shows the problem
             continue
         out += [{"id": x["id"], "kind": "topic", "title": x["title"], "src": kind, "area": x.get("area", ""), "state": "planned", "latest": float(x["latest"]),
-                 "event": x["suggest"] == "event"}
+                 "event": inbox.plan(x)["as"] == "event"}
                 for x in found if x["status"] == "new" and not x.get("first") and (x["who"] == "me" or x["who"] == "team" and x["suggest"] in ("task", "event"))]
     return sorted(out, key=lambda x: -x["latest"])
 

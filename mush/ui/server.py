@@ -269,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                 from mush.tomledit import LOCK
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*inbox_api.report(path))
-                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"]):
+                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"], ["add"], ["undo"], ["asked"]):
                     payload = self.body(method)
                     if payload is None:
                         return
@@ -282,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         if parts[2] == "fact":
                             return self.reply(*inbox_api.fact(path, payload))
+                        if parts[2] in ("add", "undo", "asked"):
+                            return self.reply(*inbox_api.plan(path, parts[2], payload))
                         return self.reply(*inbox_api.act(path, payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the Cards page, and the keys of the Sources page

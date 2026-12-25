@@ -56,6 +56,7 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
       "suggest": "task",
       "why": "Aki asks you for a decision.",
       "area": null,
+      "due": "2026-12-04",
       "event": null,
       "docs": [{"number": 1, "points": ["The limit is 200 MB for each file.", "Open: the error text."]}]
     }
@@ -69,5 +70,6 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
 - `summary`: English: what is new, what is asked, and the date when there is one. With no document: 1 to 3 short sentences, at most 600 characters. **With documents: tell what they say too**, in at most 1200 characters. Never write only that a document was shared.
 - `who_why`: one short sentence, the reason for `who`; for `other` an empty string. `why`: one short sentence, the reason for `suggest`.
 - `area`: one name of `# Areas`, or `null`.
+- `due`: the last day for work that you or your team must do, as "2026-12-04", when the item gives it; else `null`. Work out "by Friday" from the time of the message. Never guess a day.
 - `event`: `{"day": "2026-12-04", "end": null, "time": "15:00"}` when the item gives the day of a meeting or of another event, whatever `suggest` is; else `null`. `end`: the last day, only when it takes more than one day. `time`: the start as HH:MM, only when the item gives it. Work out "tomorrow" or "next Friday" from the time of the message, not from `# Now`. Never guess a day.
 - `docs`: one entry for each document that has text, by its number; `[]` when there is none. `points`: English, at most 12, each at most 300 characters, only from the text you got.

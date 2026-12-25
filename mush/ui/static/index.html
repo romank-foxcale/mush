@@ -643,6 +643,7 @@
   .tl-b .l { position:sticky; left:var(--name); padding:0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; } .tl-b.out .l { position:absolute; left:100%; overflow:visible; color:#475467; padding:0 7px; }
   .tl-b.planned { background:#eef2ff; border-color:#a4b8f0; color:#1e3a8a; } .tl-b.doing { background:var(--accent); border-color:#1d47b3; color:#fff; } .tl-b.review { background:#ede9fe; border-color:#a78bfa; color:#4c1d95; } .tl-b.needs { background:#fef0c7; border-color:#f79009; color:#7a2e0e; } .tl-b.done { background:#ecfdf3; border-color:#abefc6; color:var(--ok); }
   .tl-b.event { background:#ccfbf1; border-color:#14b8a6; color:#115e59; }
+  .ib-more { position:relative; } .ib-more > summary { list-style:none; cursor:pointer; padding:2px 9px; border:1px solid #d5dbe5; border-radius:6px; background:#fff; } .ib-more > summary::-webkit-details-marker { display:none; } .ib-more > summary.on { background:#2257d6; color:#fff; border-color:#2257d6; } .ib-more > div { position:absolute; right:0; top:calc(100% + 4px); z-index:5; display:grid; gap:4px; padding:6px; background:#fff; border:1px solid #d5dbe5; border-radius:8px; box-shadow:0 6px 18px #0002; } .ib-more button { text-align:left; } .ib-ask { border-color:#14b8a6; } dialog.ev label[hidden] { display:none; } dialog.ev select { font:inherit; }
   dialog.ev { width:min(520px, 96vw); } dialog.ev form { padding:18px 20px; } dialog.ev h3 { margin:0 0 6px; } dialog.ev label { display:grid; gap:3px; margin-top:10px; } dialog.ev :is(input,textarea) { width:100%; font:inherit; } dialog.ev .ev-when { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; } dialog.ev .row { margin-top:14px; }
   .tl-b.late { border-color:var(--bad); border-right-width:3px; } .tl-b.open { border-right-style:dashed; border-right-width:2px; border-radius:6px 0 0 6px; } .tl-b.point { border-style:dashed; } .tl-b.wait { opacity:.65; }
   .tl-h { position:absolute; top:0; bottom:0; width:9px; cursor:ew-resize; touch-action:none; z-index:2; } .tl-h.a { left:-3px; } .tl-h.z { right:-3px; } .tl-b:hover .tl-h::after, .tl-b:focus .tl-h::after { content:""; position:absolute; top:6px; bottom:6px; left:3px; width:3px; border-radius:2px; background:currentColor; opacity:.65; }
@@ -690,7 +691,7 @@
     <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues">Tasks</a>
     <a href="#activity" data-tab="activity" title="Runs: the latest runs, newest first">Runs</a>
     <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide">Cards</a>
-    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it">Inbox</a>
+    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; put it on the timeline, or keep what your agents must know">Inbox</a>
   </nav>
   <nav class="worktabs hidden" id="settabs" aria-label="Settings">
     <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job">Models</a>
@@ -7652,7 +7653,6 @@ const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "s
 if (!Object.hasOwn(IB_APPS, IB.kind)) IB.kind = "slack";
 function ibShow(kind) { IB.kind = kind; localStorage.setItem("ib-kind", kind); if (IB.data) drawInbox(); }
 const IB_WHO = {me: "For you", team: "For your team", other: "Other news"};
-const IB_MAKE = {task: "Make task", event: "Event", lesson: "Lesson", debt: "Debt", issue: "Issue"};
 async function loadInbox() {
   const res = await api("GET", "/api/inbox");
   if (!res.ok) { $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
@@ -7664,27 +7664,73 @@ async function runInbox(kind) {
   IB.data = res; ibShow(kind);
   if (CUR_TAB !== "inbox") location.hash = "#inbox";
 }
-async function ibAct(x, action) {
-  if (action === "event") return evOpen({title: x.title, note: x.summary, link: x.link, day: "", end: "", time: "", ...x.event}, async (e) => {
-    const res = await api("POST", "/api/inbox/act", {id: x.id, action, text: e.title, event: e});
-    if (res.ok) { IB.data = res; drawInbox(); banner("ok", "The event is on the timeline."); }
+const ibPost = async (what, body, bad = "Not done") => {
+  const res = await api("POST", "/api/inbox/" + what, body);
+  if (!res.ok) banner("bad", bad, (res.errors || []).map((e) => e.message)); else { IB.data = res; drawInbox(); }
+  return res;
+};
+const ibDay = (d) => new Date(d + "T00:00").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", ...(d.slice(0, 4) === String(new Date().getFullYear()) ? {} : {year: "numeric"})});
+const ibPlan = (p) => p.as === "task" ? (p.day ? "Work, deadline " + ibDay(p.day) : "Work, no deadline") : (p.day ? "Event, " + ibDay(p.day) + (p.end ? " to " + ibDay(p.end) : "") + (p.time ? ", " + p.time : "") : "Event, the day is not known");
+function ibSay(title, buttons, lines = []) {   // a message with buttons
+  banner("ok", title, lines);
+  $("#banner").lastElementChild.append(el("span", {class: "row", style: "margin:0 0 0 12px"}, ...buttons));
+}
+const ibTimeline = () => dbButton("Show the timeline", "Open the timeline", () => { location.hash = "#timeline"; });
+function ibAdded(x, a) {
+  ibSay(`Added ${a.id}: ${ibPlan(a)}.` + (a.day ? "" : ' It is under "No dates yet" at the right of the timeline.'), [
+    dbButton("Undo", "Take it off the timeline; the topic comes back here", () => ibUndo([x.id])),
+    dbButton("Edit", "Change the text, the day or the kind", () => ibEdit(x, a)), ibTimeline()]);
+}
+async function ibUndo(ids) { if ((await ibPost("undo", {ids})).ok) banner("ok", ids.length > 1 ? `${ids.length} topics are back in the inbox.` : "The topic is back in the inbox."); }
+// The form: when the day of an event is not known, or to change what was added (`a`).
+function ibEdit(x, a) {
+  evOpen({title: a && a.title || x.title, note: x.summary, link: x.link, ...x.plan, ...a, id: "", made: a && a.id}, async (e) => {
+    const res = await api("POST", "/api/inbox/add", {id: x.id, text: e.title, as: e.as, event: e, again: !!a});
+    if (res.ok) { IB.data = res; drawInbox(); ibAdded(x, {...res.added[0], title: e.title}); }
     return res;
   });
-  const body = {id: x.id, action, text: x.title};
-  if (IB_MAKE[action]) {
-    body.text = prompt({task: "Title of the task", lesson: "The lesson, as one rule for later work", debt: "What is left for later?", issue: "What is wrong?"}[action], action === "task" ? x.title : x.summary);
-    if (body.text === null) return;
-  }
-  if (action === "debt" || action === "issue") {
-    const task = prompt("Which task does it belong to? For example T012. Leave it empty for the general task T000.\n\n" + IB.data.tasks.slice(0, 12).map((t) => t.id + "  " + t.name).join("\n"), "");
-    if (task === null) return;
-    body.task = task;
-  }
-  if (action === "debt") { const when = prompt("When must it be fixed? (can be empty)", ""); if (when === null) return; body.fix_when = when; }
-  const res = await api("POST", "/api/inbox/act", body);
-  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
-  IB.data = res; drawInbox();
-  if (IB_MAKE[action]) banner("ok", action === "lesson" ? "The lesson is kept in memory/napkin.md." : res.made + " is created.");
+}
+async function ibAdd(x) {   // one click: no form when mush knows what it needs
+  if (x.plan.as === "event" && !x.plan.day) return ibEdit(x);
+  const res = await ibPost("add", {id: x.id}, "Not added");
+  if (res.ok) ibAdded(x, res.added[0]);
+}
+async function ibAct(x, action) { await ibPost("act", {id: x.id, action}); }
+async function ibOwn(x) {
+  const summary = prompt("What must your agents know later? Write one sentence.", ""); if (summary === null) return;
+  const res = await ibPost("fact", {id: x.id, action: "keep", summary}, "Not saved");
+  if (res.ok) banner("ok", "Saved. Your agents get it when they work.", ["The file is " + res.made]);
+}
+function ibProblem(x) {   // an issue: something is wrong. On Home it can become a debt, when it is fixed later.
+  const text = el("textarea", {id: "ib-wrong", rows: "4", maxlength: "1000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": "Report a problem"}); text.value = x.title;
+  const task = el("select", {id: "ib-task"}, el("option", {value: "", text: "No task"}), ...IB.data.tasks.map((t) => el("option", {value: t.id, text: t.id + "  " + t.name})));
+  box.append(el("form", {onsubmit: async (e) => { e.preventDefault(); if (box.busy) return; box.busy = true;
+    const res = await api("POST", "/api/inbox/act", {id: x.id, action: "issue", text: text.value, task: task.value}).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]})); box.busy = false;
+    if (!res.ok) { err.textContent = tkErrors(res).join("; "); return; }
+    box.close(); IB.data = res; drawInbox(); banner("ok", `The problem is saved as ${res.made}.`, ["Home shows it. There you can close it, or decide to fix it later."]); }},
+    el("h3", {text: "Report a problem"}), el("div", {class: "hint", text: "Something is broken or wrong, and nobody has decided what to do. mush keeps it until you decide."}),
+    el("label", {}, "What is wrong?", text), el("label", {}, "Task (optional)", task), err,
+    el("div", {class: "row"}, el("button", {class: "primary", text: "Save the problem"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}))));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box); box.showModal(); text.focus();
+}
+// "3 topics for you have a date. Add them all?" Asked once for each topic.
+const ibDated = (items) => { const now = new Date(), today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return items.filter((x) => x.status === "new" && x.who === "me" && !x.first && !x.asked && x.plan.day && (x.plan.end || x.plan.day) >= today); };
+function ibAsk(items) {
+  const some = ibDated(items); if (!some.length) return "";
+  const ticks = some.map((x) => { const box = el("input", {type: "checkbox"}); box.checked = true; return [x, box]; }), one = some.length === 1;
+  return el("div", {class: "panel ib-ask", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: one ? "1 topic for you has a date. Add it to the timeline?" : `${some.length} topics for you have a date. Add them all to the timeline?`}),
+    ...ticks.map(([x, box]) => el("label", {style: "display:flex;gap:8px;align-items:baseline;margin:4px 0"}, box, el("span", {}, x.title, el("span", {class: "hint", text: " · " + ibPlan(x.plan)})))),
+    el("div", {class: "row", style: "margin:8px 0 0"},
+      el("button", {type: "button", class: "primary", text: one ? "Add it" : "Add the ticked ones", onclick: async () => {
+        const ids = ticks.filter(([, b]) => b.checked).map(([x]) => x.id), rest = ticks.filter(([, b]) => !b.checked).map(([x]) => x.id);
+        if (rest.length) await ibPost("asked", {ids: rest}); if (!ids.length) return;
+        const res = await ibPost("add", {ids}, "Not added"); if (!res.ok) return;
+        const done = res.added.map((a) => a.topic);
+        ibSay(`${done.length} added to the timeline.`, [dbButton("Undo", "Take them off the timeline again", () => ibUndo(done)), ibTimeline()], res.problems);
+      }}),
+      dbButton("Not now", "Do not ask again for these topics; each one keeps its button", () => ibPost("asked", {ids: some.map((x) => x.id)}))));
 }
 function ibDoc(d) {   // a document of the topic: a link to it and to its message, and its key points or why it was not read
   const link = (href, text) => el("a", {href, target: "_blank", rel: "noopener", text});
@@ -7696,7 +7742,7 @@ function ibDoc(d) {   // a document of the topic: a link to it and to its messag
 async function ibLearn(kind, ids) {   // a model compares the topics with the memory and proposes facts
   const res = await api("POST", "/api/inbox/learn", {kind, ids});
   if (!res.ok) { banner("bad", "Not started", (res.errors || []).map((e) => e.message)); return; }
-  IB.data = res; drawInbox();
+  IB.learning = ids.length === 1 ? ids[0] : ""; IB.data = res; drawInbox();
 }
 async function ibFact(x, number, action) {
   const f = x.facts[number], body = {id: x.id, number, action};
@@ -7721,9 +7767,9 @@ async function ibSaveAll(kind, n) {
   banner(res.problems.length ? "bad" : "ok", `${res.saved} fact(s) saved.`, res.problems);
 }
 function ibFacts(x) {
-  if (!(x.facts || []).length) return x.no_facts ? el("div", {class: "hint", text: "No new knowledge: " + x.no_facts}) : "";
+  if (!(x.facts || []).length) return x.no_facts ? el("div", {class: "hint"}, "mush found nothing to remember: " + x.no_facts + " ", x.status === "new" ? dbButton("Write it yourself", "One sentence that your agents must know later", () => ibOwn(x)) : "") : "";
   const open = x.facts.filter((f) => f.state === "open").length;
-  return el("details", {class: "ib-facts", open: open > 0 || null}, el("summary", {}, el("b", {text: "Knowledge"}), el("span", {class: "hint", text: open ? ` · ${open} to decide` : " · decided"})),
+  return el("details", {class: "ib-facts", open: open > 0 || null}, el("summary", {}, el("b", {text: "To remember"}), el("span", {class: "hint", text: open ? ` · ${open} to decide` : " · decided"})),
     ...x.facts.map((f, i) => el("div", {class: "tk-note" + (f.state === "open" ? "" : " closed")},
       el("div", {style: "flex:1;overflow-wrap:anywhere"},
         el("div", {}, el("span", {class: "tag", style: "margin-right:6px", text: f.state === "saved" ? "saved" : f.state === "skipped" ? "skipped" : f.replaces ? "change" : "new"}), f.summary),
@@ -7731,11 +7777,18 @@ function ibFacts(x) {
         f.body ? el("div", {class: "hint", text: f.body}) : "",
         el("div", {class: "hint", text: [f.area || "whole workspace", f.since, f.doc ? "from " + f.doc : "from the messages", f.path].filter(Boolean).join(" · ")})),
       f.state === "open" ? el("span", {class: "row db-acts"}, dbButton("Save", "Write it to the memory folder, with the links to its source", () => ibFact(x, i, "save")),
-        dbButton("Edit", "Change the text, then save it", () => ibFact(x, i, "edit")), dbButton("Skip", "Do not keep it", () => ibFact(x, i, "skip"))) : "")));
+        dbButton("Edit", "Change the text, then save it", () => ibFact(x, i, "edit")), dbButton("Skip", "Do not keep it", () => ibFact(x, i, "skip"))) : "")),
+    x.status === "new" ? el("div", {class: "row", style: "margin:4px 0"}, dbButton("Write it yourself", "One sentence that your agents must know later", () => ibOwn(x))) : "");
 }
+const IB_HINT = {task: "Work for you or your team", event: "It happens on a day", lesson: "Your agents must know it later", debt: "A problem to fix later", issue: "Something is wrong", info: "Only information"};
 function ibRow(x) {
-  const done = x.status !== "new", made = (x.made || []).map((m) => m.kind === "task" ? dbTask(m.id) : m.id);
-  const button = (action, text, title) => el("button", {type: "button", class: "small" + (!done && action === x.suggest ? " primary" : ""), text, title, onclick: () => ibAct(x, action)});
+  const done = x.status !== "new", made = (x.made || []).map((m) => m.kind === "task" ? dbTask(m.id) : m.id), p = x.plan, learning = IB.data.learn.running && IB.learning === x.id;
+  const best = x.suggest === "lesson" ? "keep" : ["debt", "issue"].includes(x.suggest) ? "more" : ["task", "event"].includes(x.suggest) || p.day && x.who !== "other" ? "add" : "done";
+  const button = (name, text, title, onclick) => el("button", {type: "button", class: "small" + (name === best ? " primary" : ""), text, title, onclick});
+  const more = el("details", {class: "ib-more"}, el("summary", {class: best === "more" ? "on" : "", title: "More", "aria-label": "More", text: "⋯"}),
+    el("div", {}, button("more", "Report a problem", "Something is broken or wrong: mush keeps it until you decide", () => { more.open = false; ibProblem(x); }),
+      button("", "Add with changes…", "Choose the text, the day and the kind first", () => { more.open = false; ibEdit(x); })));
+  more.addEventListener("focusout", (e) => { if (!more.contains(e.relatedTarget)) more.open = false; });
   return el("div", {class: "tk-note" + (done ? " closed" : "")},
     el("div", {style: "flex:1;overflow-wrap:anywhere"},
       el("div", {}, el("b", {text: x.title}), x.updated ? el("span", {class: "tag", style: "margin-left:6px", text: "new reply"}) : ""),
@@ -7743,12 +7796,14 @@ function ibRow(x) {
       el("div", {class: "hint"}, [x.channel, x.people.join(", "), day(new Date(+x.latest * 1000).toISOString()), ""].filter((t, i) => t || i === 3).join(" · "),
         el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open in " + IB_APPS[IB.kind][0]}), ...made.flatMap((m) => [" · made ", m])),
       ...(x.docs || []).map(ibDoc), ibFacts(x),
+      learning ? el("div", {class: "hint", role: "status", text: "mush looks for what to remember. It takes about a minute."}) : "",
       !done && x.who_why && x.who !== "other" ? el("div", {class: "hint", text: `${IB_WHO[x.who]}: ${x.who_why}`}) : "",
       !done && x.back ? el("div", {class: "hint", text: `Open again: ${x.made.filter((m) => m.kind !== "knowledge").map((m) => m.id).join(", ")} was removed.`}) : "",
-      !done && x.event ? el("div", {class: "hint", text: "When: " + evWhen(x.event)}) : "",
-      !done && x.why ? el("div", {class: "hint", text: (x.suggest === "info" ? "Only information: " : `Suggested: ${x.suggest}. `) + x.why}) : ""),
-    el("span", {class: "row db-acts"}, ...(done ? [button("new", "Bring back", "Put it back in the inbox")]
-      : [...Object.entries(IB_MAKE).map(([k, t]) => button(k, t, "Create it from this topic")), dbButton("Knowledge", "Propose facts for the memory from this topic; you decide on each one", () => ibLearn(IB.kind, [x.id])), button("done", "Done", "Nothing to do: remove it from the list")])));
+      !done && p.day ? el("div", {class: "hint ib-when", text: ibPlan(p)}) : "",
+      !done && x.why ? el("div", {class: "hint", text: `${IB_HINT[x.suggest]}: ${x.why}`}) : ""),
+    el("span", {class: "row db-acts"}, ...(done ? [button("", "Bring back", "Put it back in the inbox", () => ibAct(x, "new"))]
+      : [button("add", "Add to timeline", ibPlan(p), () => ibAdd(x)), button("keep", "Remember", "Save something from it that your agents must know later", () => ibLearn(IB.kind, [x.id])),
+        button("done", "Done", "Nothing to do: remove it from the list", () => ibAct(x, "done")), more])));
 }
 const ibTime = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 // A bar for work that runs: full numbers when the total is known, else a moving bar with the step and the time.
@@ -7773,13 +7828,13 @@ function drawInbox() {
   $("#ib-head").replaceChildren(
     el("div", {class: "row", style: "margin:0"},
       el("button", {type: "button", class: "primary", text: d.running ? "Checking…" : `Check ${title} now`, disabled: d.running || !d.places.length || null, onclick: () => runInbox(kind)}),
-      el("button", {type: "button", text: IB.data.learn.running ? "Looking for knowledge…" : "Propose knowledge updates", title: "A model compares the new topics with the memory of mush and proposes new and changed facts. You decide on each one.",
+      el("button", {type: "button", text: IB.data.learn.running ? "Looking for what to remember…" : "Find what to remember", title: "A model compares the new topics with the memory of mush and proposes new and changed facts. You decide on each one.",
         disabled: IB.data.learn.running || !fresh.some((x) => !x.facts) || null, onclick: () => ibLearn(kind, [])}),
       el("span", {class: "hint", text: d.running ? "You can leave this page. The check continues." : last.when ? `Last check ${day(new Date(last.when * 1000).toISOString())}: ${last.new} new, ${last.updated} updated` : kind === "notion" ? "Not checked yet. The first check reads every page, so it can take 10 to 30 minutes." : `Not checked yet. The first check reads the last ${d.first_days} days.`})),
     el("div", {class: "hint", style: "margin-top:6px"}, d.places.length ? `Reads: ${d.places.join(", ")}. ` : `No ${title} source is set. `,
       el("a", {href: "#" + kind, text: title + " settings"}), IB.data.me ? "" : el("span", {}, " · Your name is not set: add it in the ", el("a", {href: "#slack", text: "Slack settings"}), ". All three apps use it.")),
     d.running ? ibBar(d.progress || {}, IB.data.now) : "",
-    learn.kind === kind && learn.running ? ibBar(learn.progress, IB.data.now) : learn.kind === kind && learn.say && !learn.error ? el("div", {class: "hint", text: "Knowledge: " + learn.say}) : "",
+    learn.kind === kind && learn.running ? ibBar(learn.progress, IB.data.now) : learn.kind === kind && learn.say && !learn.error ? el("div", {class: "hint", text: "To remember: " + learn.say}) : "",
     facts > 1 ? el("div", {class: "row", style: "margin:8px 0 0"}, dbButton(`Save all ${facts} proposed facts`, "Write every open proposal of this tab to the memory", () => ibSaveAll(kind, facts))) : "",
     ...[d.error, IB.data.learn.kind === kind ? IB.data.learn.error : "", ...(d.running ? [] : last.errors || [])].filter(Boolean).map((e) => el("div", {class: "err", text: e})));
   const groups = Object.entries(IB_WHO).map(([who, title]) => [title, fresh.filter((x) => x.who === who && !x.first)]).filter(([, some]) => some.length);
@@ -7787,11 +7842,11 @@ function drawInbox() {
   handled.open = IB.done;
   handled.addEventListener("toggle", () => { IB.done = handled.open; });
   // a running check draws the page every 3 seconds: the list only when it changed, so nothing closes while you read
-  const sign = kind + JSON.stringify(d.items) + IB.done;
+  const sign = kind + JSON.stringify(d.items) + IB.done + (learn.running ? IB.learning : "");
   if (IB.sign === sign && $("#ib-list").children.length) return;
   IB.sign = sign;
-  const first = fresh.filter((x) => x.first), box = el("details", {class: "panel", style: "margin-bottom:10px"}, el("summary", {}, el("b", {text: `From the first full read (${first.length})`}), el("span", {class: "hint", text: " older pages: use them for knowledge"})), ...first.map(ibRow));
-  $("#ib-list").replaceChildren(...groups.map(([title, some]) => el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${some.length})`}), ...some.map(ibRow))),
+  const first = fresh.filter((x) => x.first), box = el("details", {class: "panel", style: "margin-bottom:10px"}, el("summary", {}, el("b", {text: `From the first full read (${first.length})`}), el("span", {class: "hint", text: " older pages: use Remember for them"})), ...first.map(ibRow));
+  $("#ib-list").replaceChildren(ibAsk(d.items), ...groups.map(([title, some]) => el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${some.length})`}), ...some.map(ibRow))),
     first.length ? box : "", groups.length || first.length ? "" : el("div", {class: "panel hint", style: "margin-bottom:10px", text: last.when ? `Nothing new in ${title}.` : `Click "Check ${title} now" to see what is new.`}), old.length ? handled : "");
 }
 async function loadHome() {
@@ -8383,7 +8438,9 @@ const evWhen = (e) => [e.day, e.end && "to " + e.end, e.time].filter(Boolean).jo
 function evOpen(x, save) {
   const input = (id, label, props) => { const n = el("input", {id: "ev-" + id, ...props}); n.value = x[id] || ""; return [el("label", {}, label, n), n]; };
   const [t, title] = input("title", "What", {type: "text", maxlength: "200"}), [d, first] = input("day", "Day", {type: "date", min: "2000-01-01"}), [l, last] = input("end", "Last day (if longer)", {type: "date", min: "2000-01-01"}), [c, clock] = input("time", "Time (optional)", {type: "time"});
-  const note = el("textarea", {id: "ev-note", rows: "4", maxlength: "2000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": x.id ? "Event" : "New event"}); note.value = x.note || "";
+  const note = el("textarea", {id: "ev-note", rows: "4", maxlength: "2000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": x.id ? "Event" : "New event"}), n_ = el("label", {}, "Note", note); note.value = x.note || "";
+  const pick = "as" in x ? el("select", {id: "ev-as"}, el("option", {value: "task", text: "Work with a deadline"}), el("option", {value: "event", text: "Meeting or another event"})) : null;
+  const kind = () => { const work = pick && pick.value === "task"; for (const n of [c, l, n_]) n.hidden = work; d.firstChild.textContent = work ? "Deadline (optional)" : "Day"; };
   const send = async (action, body) => {
     if (box.busy) return; box.busy = true;
     const res = await (save && action === "event" ? save(body) : api("POST", "/api/timeline/" + action, body)).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]})); box.busy = false;
@@ -8392,11 +8449,12 @@ function evOpen(x, save) {
   };
   box.append(el("form", {onsubmit: (e) => { e.preventDefault();
     if ([first, last, clock].some((n) => n.validity.badInput)) { err.textContent = "A day or the time is not complete."; return; }
-    send("event", {...(x.id ? {id: x.id} : {}), title: title.value, day: first.value, end: last.value, time: clock.value, note: note.value}); }},
-    el("h3", {text: x.id ? "Event" : "New event"}), t, el("div", {class: "ev-when"}, d, c, l), el("label", {}, "Note", note),
+    send("event", {...(x.id ? {id: x.id} : {}), title: title.value, day: first.value, end: last.value, time: clock.value, note: note.value, ...(pick ? {as: pick.value} : {})}); }},
+    el("h3", {text: x.id ? "Event" : pick ? (x.made ? "Change " + x.made : "Add to the timeline") : "New event"}), pick ? el("label", {}, "Kind", pick) : "", t, el("div", {class: "ev-when"}, d, c, l), n_,
     x.link ? el("div", {class: "hint"}, el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open the source"})) : "", err,
-    el("div", {class: "row"}, el("button", {class: "primary", text: x.id ? "Save" : "Add to the timeline"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}), el("span", {style: "flex:1"}),
+    el("div", {class: "row"}, el("button", {class: "primary", text: x.id || x.made ? "Save" : "Add to the timeline"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}), el("span", {style: "flex:1"}),
       x.id ? el("button", {type: "button", class: "danger", text: "Delete", onclick: () => { if (confirm(`Delete the event "${x.title}"?`)) send("event-delete", {id: x.id}); }}) : "")));
+  if (pick) { pick.value = x.as; pick.addEventListener("change", kind); kind(); }
   box.addEventListener("close", () => box.remove());
   document.body.append(box); box.showModal(); (x.title ? first : title).focus();
 }

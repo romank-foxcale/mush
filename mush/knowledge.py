@@ -112,6 +112,24 @@ def links(item: dict[str, Any], fact: dict[str, Any]) -> list[tuple[str, str]]:
     return [(n, u) for n, u in out if u and not (u in seen or seen.add(u))]
 
 
+def keep(ws: Workspace, item_id: str, text: str) -> str:
+    """The person writes the fact themself. Returns its path."""
+    text = inbox._clean(text, 300)
+    if not text:
+        raise inbox.InboxError("write a text first")
+    kind = item_id.partition(":")[0]
+    item = next((x for x in inbox.load(ws, kind)["items"] if x["id"] == item_id), None) if kind in inbox.APPS else None
+    if item is None:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    from mush.tasks import today
+    fact = {"summary": text, "body": "", "area": item.get("area", ""), "since": today(), "why": "", "doc": "", "replaces": "", "old": "", "state": "open"}
+    with inbox.change(ws, kind) as data:
+        facts = next(x for x in data["items"] if x["id"] == item_id).setdefault("facts", [])
+        facts.append(fact)
+        number = len(facts) - 1
+    return decide(ws, item_id, number, "save")
+
+
 def decide(ws: Workspace, item_id: str, number: int, action: str, summary: str = "", text: str = "") -> str:
     """`save` writes the fact to the memory folder and returns its path; `skip` only marks it."""
     kind = item_id.partition(":")[0]

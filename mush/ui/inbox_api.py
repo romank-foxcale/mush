@@ -5,7 +5,10 @@
 | GET /api/inbox | for each app: the topics, the last check, and the progress of a check that runs now |
 | POST /api/inbox/run {kind} | start one check of `slack`, `trello` or `notion` in the background |
 | POST /api/inbox/learn {kind, ids} | propose facts for the memory from these topics, in the background (no ids: all new ones) |
-| POST /api/inbox/fact {id, number, action, summary, body} | `save` one proposed fact to the memory, or `skip` it; {kind, action: `save-all`} saves every open one |
+| POST /api/inbox/fact {id, number, action, summary, body} | `save` one proposed fact to the memory, `skip` it, or `keep` a sentence of the person; {kind, action: `save-all`} saves every open one |
+| POST /api/inbox/add {ids} or {id, text, as, event, again} | put topics on the timeline: work as a task with its deadline, a meeting as an event |
+| POST /api/inbox/undo {ids} | take back what `add` made |
+| POST /api/inbox/asked {ids} | do not ask again whether to add these |
 | POST /api/inbox/act {id, action, text, task, fix_when} | make a task, lesson, debt or issue of a topic, or mark it done / new |
 """
 
@@ -47,6 +50,8 @@ def _app(ws, kind: str) -> dict[str, Any]:
         data = inbox.load(ws, kind)
     except inbox.InboxError as error:   # one broken file must not hide the other apps
         return {**out, "error": str(error)}
+    for item in data["items"]:
+        item["plan"] = inbox.plan(item)
     return {**out, "items": sorted(data["items"], key=lambda x: (order[x["who"]], -float(x["latest"]))), "last": data["last"]}
 
 
@@ -124,6 +129,10 @@ def fact(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         status, body = report(path)
         return status, {**body, "saved": saved, "problems": problems}
     try:
+        if payload.get("action") == "keep":
+            made = knowledge.keep(_workspace(path), str(payload.get("id") or ""), str(payload.get("summary") or ""))
+            status, body = report(path)
+            return status, {**body, "made": made}
         number = int(payload.get("number", -1))
         made = knowledge.decide(_workspace(path), str(payload.get("id") or ""), number, str(payload.get("action") or ""),
                                 str(payload.get("summary") or ""), str(payload.get("body") or ""))
@@ -145,3 +154,30 @@ def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 404, _err(str(error).strip("'\""))
     status, body = report(path)
     return status, {**body, "made": made}
+
+
+def plan(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """`add`, `undo` and `asked`. With several ids, one that fails does not stop the others."""
+    ws, ids, added, problems = _workspace(path), payload.get("ids"), [], []
+    many = isinstance(ids, list)
+    ids = [str(i) for i in ids] if many else [str(payload.get("id") or "")]
+    if action == "asked":
+        inbox.asked(ws, ids)
+    for item_id in ids if action != "asked" else []:
+        try:
+            if action == "undo":
+                inbox.undo(ws, item_id)
+            elif many:
+                added.append({"topic": item_id, **inbox.add(ws, item_id)})
+            else:
+                event = payload.get("event")
+                added.append({"topic": item_id, **inbox.add(ws, item_id, str(payload.get("text") or ""), str(payload.get("as") or ""),
+                                                            event if isinstance(event, dict) else None, bool(payload.get("again")))})
+        except KeyError as error:
+            problems.append(str(error).strip("'\""))
+        except ValueError as error:   # InboxError, EventError and TaskError
+            problems.append(str(error))
+    if problems and (not many or len(problems) == len(ids)):
+        return 422, {"ok": False, "errors": [{"where": "inbox", "message": m} for m in dict.fromkeys(problems)]}
+    status, body = report(path)
+    return status, {**body, "added": added, "problems": problems}

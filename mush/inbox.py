@@ -153,6 +153,116 @@ def who_you(ws: Workspace, item: dict[str, Any]) -> str:
     return f'\n\nIn this text, "you" is {person(ws)[0] or "the person who runs mush"}, not an agent.' if re.search(r"\byou(r|rs)?\b", text, re.I) else ""
 
 
+_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b(?:[ ,]+(?:at |from )?((?:[01]?\d|2[0-3]):[0-5]\d)\b)?")
+_BY = re.compile(r"\b(by|before|until|deadline|due)\b[^.;]{0,20}$", re.I)
+
+
+def plan(item: dict[str, Any]) -> dict[str, str]:
+    """What "Add to timeline" makes of a topic: `as` a task (work; `day` is its deadline) or an event, with the days that are known.
+    The check gives the days. In a topic from before it did (no `due` key), code takes a date of the text after the day of the message."""
+    from mush import events
+    when, suggest = item.get("event") or {}, item["suggest"]
+    work = suggest in ("task", "issue", "debt")
+    if "due" in item:
+        if work or item["due"] and suggest != "event":
+            return {"as": "task", "day": item["due"], "end": "", "time": ""}
+        return {"as": "event" if when or suggest == "event" else "task", "day": "", "end": "", "time": "", **when}
+    if not when:
+        sent = datetime.fromtimestamp(float(item["latest"])).date().isoformat()
+        for text in (item["title"], item["summary"]):
+            found = [(m[1], m[2] or "", bool(_BY.search(text[:m.start()]))) for m in _DATE.finditer(text) if events.is_day(m[1]) and m[1] > sent]
+            found = [f for f in found if f[2]] or found
+            if len({f[0] for f in found}) == 1:   # two different days: the person must say which one
+                when = {"day": found[0][0], "end": "", "time": next((f[1].zfill(5) for f in found if f[1]), "")}
+                break
+    if work:
+        return {"as": "task", "day": when.get("day", ""), "end": "", "time": ""}
+    return {"as": "event" if when or suggest == "event" else "task", "day": "", "end": "", "time": "", **when}
+
+
+def _unmake(ws: Workspace, item: dict[str, Any]) -> None:
+    """Take back the last task or event of a topic. A task with a run stays: work was done on it."""
+    from mush import events, tasks
+    made = next((m for m in reversed(item.get("made") or []) if m["kind"] in ("task", "event")), None)
+    if made is None:
+        raise InboxError("nothing was added from this topic")
+    if not _gone(ws, made):
+        if made["kind"] == "event":
+            events.remove(ws, made["id"])
+        else:
+            task = tasks.get(ws, made["id"])
+            if task.get("runs"):
+                raise InboxError(f"{task.id} has a run already; change it in Tasks")
+            task.status, task.closed = "dropped", tasks.today()
+            tasks.save(ws, task)
+    item["made"].remove(made)
+    item["status"] = "new"
+    item.pop("back", None)
+
+
+def add(ws: Workspace, item_id: str, text: str = "", kind: str = "", when: dict[str, Any] | None = None, again: bool = False) -> dict[str, str]:
+    """"Add to timeline": one task or one event of a topic, from `plan` or from what the person says. `again` replaces what was
+    added before. Returns {id, as, day, end, time}."""
+    from mush import events, tasks
+    item = next((x for x in load(ws, item_id.partition(":")[0])["items"] if x["id"] == item_id), None) if item_id.partition(":")[0] in APPS else None
+    if item is None:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    if item["status"] != "new" and not again:
+        raise InboxError("this topic is handled already; load the page again")
+    p = plan(item)
+    if when is not None:
+        p.update({k: str(when.get(k) or "") for k in ("day", "end", "time")})
+    p["as"] = kind if kind in ("task", "event") else p["as"]
+    text = " ".join(text.split()) or item["title"]
+    if p["as"] == "task":
+        p.update(end="", time="")
+        if p["day"] and not events.is_day(p["day"]):
+            raise InboxError("a day is YYYY-MM-DD")
+    note = item["summary"] if when is None or when.get("note") is None else str(when["note"])
+    if p["as"] == "event":
+        events._checked({"title": text, "link": item["link"], "note": note, **{k: p[k] for k in ("day", "end", "time")}})   # before the old one goes
+    last = next((m for m in reversed(item.get("made") or []) if m["kind"] in ("task", "event")), None)
+    if again and last and last["kind"] == p["as"] and not _gone(ws, last):   # the same kind: change it in place
+        if p["as"] == "event":
+            events.edit(ws, last["id"], title=text, note=note, **{k: p[k] for k in ("day", "end", "time")})
+        else:
+            task = tasks.get(ws, last["id"])
+            task.title, task.due = tasks.one_line(text), p["day"]
+            if task.start and task.due and task.start > task.due:
+                task.start = ""
+            tasks.save(ws, task)
+        return {"id": last["id"], **p}
+    if again:
+        with change(ws, item_id.partition(":")[0]) as data:
+            _unmake(ws, next(x for x in data["items"] if x["id"] == item_id))
+    made = act(ws, item_id, p["as"], text, when={**p, "note": note})
+    if p["as"] == "task" and p["day"]:
+        task = tasks.get(ws, made)
+        task.due = p["day"]
+        tasks.save(ws, task)
+    return {"id": made, **p}
+
+
+def undo(ws: Workspace, item_id: str) -> None:
+    kind = item_id.partition(":")[0]
+    if kind not in APPS:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    with change(ws, kind) as data:
+        item = next((x for x in data["items"] if x["id"] == item_id), None)
+        if item is None:
+            raise KeyError("this topic is not in the inbox any more; load the page again")
+        _unmake(ws, item)
+
+
+def asked(ws: Workspace, ids: list[str]) -> None:
+    """The person saw the question "Add them all?" for these topics: do not ask again."""
+    for kind in {i.partition(":")[0] for i in ids} & APPS.keys():
+        with change(ws, kind) as data:
+            for item in data["items"]:
+                if item["id"] in ids:
+                    item["asked"] = True
+
+
 def _gone(ws: Workspace, made: dict[str, Any]) -> bool:
     """The task, event, debt or issue that was made from a topic was dropped or deleted."""
     from mush import debts, events, notes, tasks
@@ -304,7 +414,7 @@ def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dic
         area = raw.get("area") if raw.get("area") in areas else spec_areas.get(u.place, "")
         out.append({"id": u.id, "source": source, "channel": u.place, "title": _clean(raw["title"], 100), "summary": _clean(raw["summary"], SUMMARY_MAX),
                     "people": [_clean(p, 60) for p in u.people[:8]], "link": u.link, "latest": f"{u.latest:.6f}", "who": raw["who"],
-                    "suggest": raw["suggest"], "you": True, "why": _clean(raw.get("why"), 200), "who_why": _clean(raw.get("who_why"), 200),
+                    "suggest": raw["suggest"], "you": True, "why": _clean(raw.get("why"), 200), "due": raw["due"] if events.is_day(raw.get("due")) else "", "who_why": _clean(raw.get("who_why"), 200),
                     "area": area if area in areas else "", "docs": [_doc(d, points.get(str(i))) for i, d in enumerate(u.docs[:10], 1)],
                     **({"event": when} if (when := events.when(raw.get("event"))) else {}),
                     **({"first": True} if u.first else {}), **({"force": True} if u.force else {})})
@@ -338,7 +448,10 @@ def merge(data: dict[str, Any], topics: list[dict], since: Callable[[str], float
             names = {d["name"] for d in topic["docs"]}   # a newer reply does not repeat the documents of an earlier check
             docs = [*topic["docs"], *(d for d in old.get("docs") or [] if d["name"] not in names)]
             old.update({**topic, **keep, "docs": docs, "status": "new", "updated": True})
-            old.pop("back", None)
+            for key in ("back", "asked"):
+                old.pop(key, None)
+            if not topic.get("event"):
+                old.pop("event", None)
             updated += 1
         else:
             by_id[topic["id"]] = item = {**topic, "status": "new", "made": []}
