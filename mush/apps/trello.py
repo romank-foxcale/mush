@@ -40,13 +40,20 @@ class Board:
         return next((i for i, n in self.lists.items() if n.strip().lower() == name.strip().lower()), "")
 
 
+def no_write(account: str = "") -> str:
+    from mush.connections import key_names
+    names = key_names("trello_write", account)
+    return f"no write token: run `mush key set {names[0]}`" if names else f"the Trello account '{account}' has no `write_token`, so mush may not change its cards"
+
+
 class Trello:
     token = "trello"
 
-    def __init__(self, send=request):
-        if not (key("trello_key") and key(self.token)):
-            raise AppError(missing("trello") if self.token == "trello" else "no write token: run `mush key set MUSH_TRELLO_WRITE_TOKEN`")
-        self.head = {"Authorization": f'OAuth oauth_consumer_key="{key("trello_key")}", oauth_token="{key(self.token)}"'}
+    def __init__(self, send=request, account: str = ""):
+        app_key, token = key("trello_key", account), key(self.token, account)
+        if not (app_key and token):
+            raise AppError(missing("trello", account) if self.token == "trello" else no_write(account))
+        self.head = {"Authorization": f'OAuth oauth_consumer_key="{app_key}", oauth_token="{token}"'}
         self.send = send
 
     def get(self, path: str, **params) -> Any:

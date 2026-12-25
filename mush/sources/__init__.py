@@ -39,7 +39,7 @@ KINDS = {
 }
 CARD_TOOLS = {"trello": ["trelloReadBoard", "trelloReadList", "trelloWriteCard"]}
 POST_TOOLS = {"slack": ["slack_search_channels", "slack_send_message"]}
-OWN_KEYS = {"via", "kind", "tools", "allow_agents", "members", "add_list", "me"}  # mush's keys; the rest goes to the agent
+OWN_KEYS = {"via", "kind", "tools", "allow_agents", "members", "add_list", "me", "teams", "account"}  # mush's keys; the rest goes to the agent
 REQUIRED = {"id", "title", "link", "source", "status"}
 OPTIONAL = {"area", "assignee", "due", "text"}
 STATUSES = {"open", "doing", "done", "unknown"}
@@ -214,7 +214,7 @@ def by_key(workspace: Workspace, name: str, spec: dict, me: Identity) -> Collect
     days = re.match(r"\d+", str(spec.get("since") or ""))
     since = time.time() - (int(days.group(0)) if days else {"slack": 7}.get(kind, 14)) * 86400
     try:
-        gather = Gather(kind, inbox.folder(workspace))
+        gather = Gather(kind, inbox.folder(workspace), str(spec.get("account") or ""), inbox.notion_account(workspace))
         if kind == "trello":
             from mush.apps.trello import in_scope
             board, mine = gather.client.board(spec["board"], "open"), gather.client.me()["id"]
@@ -244,9 +244,16 @@ def by_key(workspace: Workspace, name: str, spec: dict, me: Identity) -> Collect
     return out
 
 
-def collect(workspace: Workspace, call: Caller, name: str, spec: dict, me: Identity) -> Collected:
+def uses_key(name: str, spec: dict) -> bool:
+    """Code reads this source with a key. A source that names an account is never read in another way: the connector of
+    the model can belong to another account."""
     from mush import apps
-    if spec.get("via", "auto") == "auto" and "tools" not in spec and kind_of(name, spec) in apps.NAMES and apps.ready(kind_of(name, spec)):
+    kind = kind_of(name, spec)
+    return kind in apps.NAMES and (bool(spec.get("account")) or spec.get("via", "auto") == "auto" and "tools" not in spec and apps.ready(kind))
+
+
+def collect(workspace: Workspace, call: Caller, name: str, spec: dict, me: Identity) -> Collected:
+    if uses_key(name, spec):
         return by_key(workspace, name, spec, me)
     via = reader(workspace.config, spec)
     if via == "auto":
@@ -432,10 +439,11 @@ def write_card(workspace: Workspace, call: Caller, name: str, spec: dict, task: 
     if kind not in CARD_TOOLS:
         raise SourceError(f"{name}: mush writes cards only to trello")
     from mush import apps
-    if apps.ready("trello") and apps.key("trello_write"):
+    account = str(spec.get("account") or "")
+    if account or apps.ready("trello") and apps.key("trello_write"):
         from mush.apps.trello import Writer
         try:
-            client = Writer()
+            client = Writer(account=account)
             board = client.board(spec["board"], "open")
             target = board.list_id(spec["add_list"]) if spec.get("add_list") else next(iter(board.lists), "")
             if not target:
@@ -462,6 +470,8 @@ def post_message(workspace: Workspace, call: Caller, name: str, spec: dict, chan
     """Post one Slack message with only the send tool (after the person's yes). Returns its link."""
     if kind_of(name, spec) not in POST_TOOLS:
         raise SourceError(f"{name}: mush posts messages only to slack")
+    if spec.get("account"):   # the connector would post as another account
+        raise SourceError(f"{name}: mush posts to Slack only through the connector of a Claude model, and this source uses the account '{spec['account']}'")
     via = reader(workspace.config, spec)
     if via == "auto" or not allowed(spec, via):
         raise SourceError(f"{name}: no Claude model may use this source (`via`, `allow_agents`)")
@@ -532,7 +542,7 @@ def next_tasks(workspace: Workspace, call: Caller, me: Identity, area: str | Non
     team = Team(config)
     if area is not None and area not in team.areas:
         raise SourceError(f"unknown area '{area}'; areas: {', '.join(sorted(team.areas)) or '(none)'}")
-    sources: dict[str, dict] = config.get("sources", {})
+    sources: dict[str, dict] = workspace.config.sources
     with ThreadPoolExecutor(max_workers=max(1, len(sources))) as pool:
         collected = list(pool.map(lambda kv: collect(workspace, call, kv[0], kv[1], me), sources.items()))
     errors = [e for c in collected for e in c.errors]

@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+from mush.apps import AppError
 from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, digest, parse_text, read_file, require_base, save, verify_write, write_guard
 from mush.ui.adapt import AdaptError, adapt_api
 from mush.ui.agent_design import REVIEW_FORMAT, REVIEW_SCOPE, compile_agent, diagnostics, guide_text, start as agent_design_start
@@ -73,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.dispatch(method)
             except WriteConflict as error:
                 return self.reply(error.status, {"ok": False, "errors": [_err("file", error.message)]})
+            except AppError as error:   # for example a broken ~/.mush/connections.toml
+                return self.reply(422, {"ok": False, "errors": [_err("connections", str(error))]})
             except (OSError, UnicodeDecodeError) as error:
                 return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
 

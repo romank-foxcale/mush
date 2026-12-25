@@ -169,8 +169,7 @@ def counts(ws: Workspace, *kinds: str) -> dict[str, int]:
 
 
 def sources_of(ws: Workspace, kind: str) -> dict[str, dict[str, Any]]:
-    table = ws.config.data.get("sources") or {}
-    return {n: s for n, s in table.items() if isinstance(s, dict) and sources.kind_of(n, s) == kind}
+    return {n: s for n, s in ws.config.sources.items() if isinstance(s, dict) and sources.kind_of(n, s) == kind}
 
 
 def places_of(kind: str, name: str, spec: dict[str, Any]) -> dict[str, str]:
@@ -179,6 +178,11 @@ def places_of(kind: str, name: str, spec: dict[str, Any]) -> dict[str, str]:
         return {str(spec.get("label") or name): ""} if spec.get("board" if kind == "trello" else "meetings") else {}
     value = spec.get("channels") or {}
     return {str(k): str(v or "") for k, v in value.items()} if isinstance(value, dict) else {str(k): "" for k in value}
+
+
+def notion_account(ws: Workspace) -> str:
+    """The account for a Notion page that a message links to: the one of the first Notion source."""
+    return next((str(s.get("account") or "") for s in sources_of(ws, "notion").values()), "")
 
 
 def person(ws: Workspace) -> tuple[str, list[str]]:
@@ -328,22 +332,30 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
         new, updated, errors, titles = 0, 0, [], []
         areas, before = set(Team(ws.config.data).areas), load(ws, kind)
         bar = Progress(ws, kind, before["last"].get("seconds", 0))
-        try:
-            gather = gather or Gather(kind, folder(ws))
-        except apps.AppError as error:
-            raise InboxError(str(error)) from None
+        gathers: dict[str, Any] = {}   # account -> its clients, or the text of its problem
+        for spec in found.values():
+            account = str(spec.get("account") or "")
+            if account not in gathers:
+                try:
+                    gathers[account] = gather or Gather(kind, folder(ws), account, notion_account(ws))
+                except apps.AppError as error:   # one account with no key must not stop the others
+                    gathers[account] = str(error)
+        errors += [g for g in gathers.values() if isinstance(g, str)]
+        if len(errors) == len(gathers):
+            raise InboxError("; ".join(errors))
         known = {x["id"]: x for x in before["items"]}
         work: list[tuple[str, dict[str, Any], list[Unit]]] = []
         open_ids: dict[tuple[str, str], set[str]] = {}   # (source, place) -> the units that have no summary yet
         ids: dict[tuple[str, str], str] = {}
         for name, spec in found.items():
-            for place in places_of(kind, name, spec):
+            reader = gathers[str(spec.get("account") or "")]
+            for place in places_of(kind, name, spec) if not isinstance(reader, str) else ():
                 key, since = f"{name}/{place}", since_of(before, kind, name, place, now)
                 first = kind == "notion" and key not in before["channels"]
                 say(f"{name}: reading {place}")
                 tell = lambda done, total, unit, p=place: bar.write(done=done, total=total, unit=unit, doing=f"reading {p}")  # noqa: E731
                 try:
-                    units, place_id, problems = gather.place(spec, place, before["channels"].get(key, {}).get("id", ""), since, now, known, first, tell)
+                    units, place_id, problems = reader.place(spec, place, before["channels"].get(key, {}).get("id", ""), since, now, known, first, tell)
                 except apps.AppError as error:   # one place that fails must not stop the others
                     errors.append(f"{place}: {error}")
                     continue

@@ -36,8 +36,9 @@ def _err(message: str) -> dict[str, Any]:
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:
-    data = cards.load(_workspace(path))
-    return 200, {"ok": True, "auto": data["auto"], "can_write": bool(apps.key("trello_write")), "can_read": apps.ready("trello"),
+    ws = _workspace(path)
+    data = cards.load(ws)
+    return 200, {"ok": True, "auto": data["auto"], "can_write": cards.can_write(ws), "can_read": apps.ready("trello", cards.account(ws)),
                  "plan": data["plan"], "log": data["log"][::-1][:50], "now": time.time(), "lists": cards.LISTS}
 
 
@@ -49,7 +50,7 @@ def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str
             with inbox._locked(ws.state / "cards.run.lock", 60):
                 cards.look(ws)
         elif action == "auto":
-            if payload.get("on") and not apps.key("trello_write"):
+            if payload.get("on") and not cards.can_write(ws):
                 return 422, _err("mush has no Trello key that may write: add it on the Sources page")
             cards.change(ws, lambda d: d.update(auto=payload.get("on") is True))
             if payload.get("on") is True:
@@ -97,7 +98,7 @@ def watch(path: Path) -> None:
         while True:
             try:
                 ws = _workspace(path)
-                if cards.load(ws)["auto"] and apps.key("trello_write"):
+                if cards.load(ws)["auto"] and cards.can_write(ws):
                     cards.sync(ws)
             except Exception:   # no network now: the next look tries again
                 pass

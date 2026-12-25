@@ -391,6 +391,26 @@ Plan: `plans/core.md` (step 8). The person's routines (Notion, GitHub, Slack) wr
 | Trello | `MUSH_TRELLO_KEY` and `MUSH_TRELLO_TOKEN`, or `NEWS_TRELLO_KEY` and `NEWS_TRELLO_TOKEN` | read |
 | Trello | the same key and `MUSH_TRELLO_WRITE_TOKEN` | change cards (see Cards) |
 
+**Accounts and shared sources** (`~/.mush/connections.toml`, `mush/connections.py`): each person sets their accounts and sources once on their computer, and names the projects that use each source. The file holds the names of the keys, never a key. `mush connections` shows it.
+
+```toml
+[accounts.slack-foxcale]              # a second Slack workspace; the default account is [accounts.slack]
+app   = "slack"
+token = "MUSH_SLACK_FOXCALE"          # the name of the key: `mush key set MUSH_SLACK_FOXCALE`
+me    = "Aki Tanaka"                  # your name and teams, for each Slack source of this account
+teams = ["@ai-team: search"]
+
+[sources.dev-chat]
+kind     = "slack"
+account  = "slack-foxcale"            # none: the default account of the app
+channels = ["#dev"]
+projects = ["C:/code/shop_mush"]
+```
+
+- The keys of the table above belong to the default account of each app, so they work with no file. A Trello account has `key`, `token` and `write_token`.
+- `[sources]` in `mush.toml` still works, for sources that the team shares. It wins over a shared source with the same name, and it can name an `account` too.
+- A source that names an account is read only with the keys of that account, never through a connector of a model, which can belong to another account.
+
 Without a key, `mush next` reads a source **through an agent that has the connection** (`via`). mush gives that agent a fixed prompt and the JSON schema above, allows only the connector's read tools, and checks the reply against the schema.
 
 | `via` | Where the connection lives |

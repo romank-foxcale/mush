@@ -27,8 +27,8 @@ def _err(message: str) -> dict[str, Any]:
 def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     return 200, {"ok": True, "items": timeline.items(ws), "topics": timeline.topics(ws), "at": cards.load(ws)["dates"].get("at", 0),
-                 "can_read": apps.ready("trello") and any(s.get("board") for s in inbox.sources_of(ws, "trello").values()),
-                 "can_write": bool(apps.key("trello_write"))}
+                 "can_read": apps.ready("trello", cards.account(ws)) and any(s.get("board") for s in inbox.sources_of(ws, "trello").values()),
+                 "can_write": cards.can_write(ws)}
 
 
 def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:

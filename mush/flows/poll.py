@@ -9,7 +9,7 @@ from mush.flows import engine, runs
 
 
 def trello(rt, node):
-    table = rt.workspace.config.data.get('sources', {})
+    table = rt.workspace.config.sources
     matches = [(name, spec) for name, spec in table.items() if sources.kind_of(name, spec) == 'trello'
                and (name == node['board'] or spec.get('board') == node['board'])]
     if len(matches) != 1:

@@ -58,6 +58,8 @@ VERBS = {
     "ui": ("edit workspace settings in the local browser", "ui"),
     "cards": ("Trello cards that follow the work: shows what would change; `sync` does it, `auto on|off` (this computer)", "cards"),
     "key": ("API keys in the password store: `set <VAR>` (asks for the key), `remove <VAR>`, `list`", "keys"),
+    "connections": ("your accounts of Slack, Trello and Notion, and the sources that you share between projects "
+                    "(~/.mush/connections.toml); shows key names, never a key", "keys"),
     "poll": ("poll a flow trigger once, or start a routine.timer routine once; no daemon", "graph"),
     "run": ("start a routine: a hook with a flow on routine.manual (its name or its flow's name); the text after the name is its input",
             "triggers"),
@@ -423,7 +425,7 @@ def babysit_command(config: cfg.Config, args: argparse.Namespace) -> int:
 
 
 def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
-    from mush import sources
+    from mush import apps, sources
 
     if config.root is None:
         print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
@@ -434,10 +436,10 @@ def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
         if args.add:
             return add_task(space, args, sources)
         if args.dry_run:
-            for name, spec in config.data.get("sources", {}).items():
-                from mush import apps
-                if spec.get("via", "auto") == "auto" and "tools" not in spec and sources.kind_of(name, spec) in apps.NAMES and apps.ready(sources.kind_of(name, spec)):
-                    print(f"would collect {name} with your {sources.kind_of(name, spec).title()} key; no model call")
+            for name, spec in config.sources.items():
+                if sources.uses_key(name, spec):
+                    account = f" (account {spec['account']})" if spec.get("account") else ""
+                    print(f"would collect {name} with your {sources.kind_of(name, spec).title()} key{account}; no model call")
                     continue
                 via = sources.reader(config, spec)
                 tools = "" if via in sources.VIA_LATER | {"paste"} else ": " + ", ".join(sources.tools(name, spec))
@@ -446,7 +448,7 @@ def next_command(config: cfg.Config, args: argparse.Namespace) -> int:
         pasted = sys.stdin.read() if args.paste else None
         result = sources.next_tasks(space, flows.real_runtime(space, say=lambda s: print(s, file=sys.stderr)).call,
                                     me, args.args[0] if args.args else None, pasted)
-    except sources.SourceError as error:
+    except (sources.SourceError, apps.AppError) as error:
         print(error, file=sys.stderr)
         return 1
     if args.json:
@@ -467,7 +469,7 @@ def add_task(space: workspace.Workspace, args: argparse.Namespace, sources) -> i
     task = sources.add(space, args.add, args.area, args.owner)
     print(f"added {task.id} to {sources.tasks_file(space)}: {task.title} [{task.area or 'workspace'}] "
           f"{', '.join(task.owners) or 'no owner'}")
-    boards = {n: s for n, s in space.config.data.get("sources", {}).items() if sources.kind_of(n, s) == "trello"}
+    boards = {n: s for n, s in space.config.sources.items() if sources.kind_of(n, s) == "trello"}
     if not boards or args.dry_run:
         return 0
     name, spec = next(iter(boards.items()))
@@ -1064,6 +1066,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.verb == "key":  # the password store is per user, not per workspace
         from mush.keys import command as key_command
         return key_command(args.args)
+    if args.verb == "connections":  # per user too
+        from mush import connections
+        try:
+            print("\n".join(connections.show()))
+        except connections.ConnectionsError as error:
+            print(error, file=sys.stderr)
+            return 1
+        return 0
     if args.verb == "migrate":  # an old file does not load: migrate reads the text itself
         from mush import migrate
 
@@ -1340,7 +1350,7 @@ def cards_command(config: cfg.Config, args: argparse.Namespace) -> int:
 
 def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
     """`mush run slack-inbox` (also trello-inbox, notion-inbox), and `mush poll ...` for a timer: one check, reads only."""
-    from mush import inbox
+    from mush import apps, inbox
     from mush.sandbox import SandboxError
     space = workspace.Workspace(config.root, config)
     try:
@@ -1349,7 +1359,7 @@ def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
             print(f"would read {', '.join(names) or 'nothing'}; code reads it, a model writes the summaries; no writes to {inbox.APPS[kind].title}")
             return 0
         result = inbox.run(space, kind, flows.real_runtime(space).call)
-    except (inbox.InboxError, SandboxError) as error:
+    except (inbox.InboxError, SandboxError, apps.AppError) as error:
         print(error, file=sys.stderr)
         return 1
     for error in result["errors"]:

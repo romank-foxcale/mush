@@ -15,21 +15,22 @@ WORKERS = 4
 class Gather:
     """The clients of one check. One source that has no key does not stop the others."""
 
-    def __init__(self, kind: str, folder: Path | None = None):
+    def __init__(self, kind: str, folder: Path | None = None, account: str = "", notion: str = ""):
+        """`account`: whose keys (mush.connections). `notion`: the account for the Notion pages that messages link to."""
         self.kind = kind
         if kind == "slack":
             from mush.apps.slack import Slack
-            self.client: Any = Slack()
+            self.client: Any = Slack(account=account)
         elif kind == "trello":
             from mush.apps.trello import Trello
-            self.client = Trello()
+            self.client = Trello(account=account)
         else:
             from mush.apps.notion import Notion
-            self.client = Notion(cache=folder / "notion.parents.json" if folder else None)
+            self.client = Notion(cache=folder / f"notion.parents{'.' + account if account else ''}.json" if folder else None, account=account)
         self.notion = None
-        if kind == "slack" and ready("notion"):   # for the Notion pages that messages link to
+        if kind == "slack" and ready("notion", notion):
             from mush.apps.notion import Notion
-            self.notion = Notion()
+            self.notion = Notion(account=notion)
 
     def place(self, spec: dict[str, Any], place: str, place_id: str, since: float, now: float, known: dict[str, dict[str, Any]],
               first: bool, tell: Callable[[int, int, str], None]) -> tuple[list[Unit], str, list[str]]:

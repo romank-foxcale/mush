@@ -205,6 +205,13 @@ class Config:
         return self.path.parent if self.path else None
 
     @property
+    def sources(self) -> dict[str, Any]:
+        """The task sources of this project: its own `[sources]`, and the shared ones of the person (mush.connections)."""
+        from mush import connections
+        own = self.data.get("sources")
+        return connections.sources(self.root, own if isinstance(own, dict) else {})
+
+    @property
     def models(self) -> dict[str, dict[str, Any]]:
         """Every model a call can name: the `[models.<name>]` tables, then the models made from their inline
         `fallback` and `escalate` entries (`<name>/fallback1`, `<name>/escalate`)."""
@@ -620,6 +627,8 @@ def _check(data: dict[str, Any]) -> list[Problem]:
             continue
         if "me" in source and not isinstance(source["me"], str):
             bad(f"sources.{name}.me", "your name in this app, as text")
+        if "account" in source and not (isinstance(source["account"], str) and source["account"].strip()):
+            bad(f"sources.{name}.account", "the name of an account of this computer (~/.mush/connections.toml)")
         teams = source.get("teams", [])
         if not isinstance(teams, list) or not all(isinstance(t, str) and t.strip() for t in teams):
             bad(f"sources.{name}.teams", 'a list of your teams, e.g. ["@ai-team: search, ranking"]')

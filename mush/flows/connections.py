@@ -22,7 +22,7 @@ def only_new(flow, node, result):
 
 def slack_source(flow, node):
     """The configured Slack source a node uses: its `target`, else the only Slack source of the workspace."""
-    table = flow.config.data.get('sources', {})
+    table = flow.config.sources
     target = node.get('target')
     if target:
         spec = table.get(target)
@@ -68,7 +68,7 @@ def run(flow, node):
     writes = node.get('write', [])
     service = node['connect']
     if service == 'trello':
-        spec = flow.config.data.get('sources', {}).get(target)
+        spec = flow.config.sources.get(target)
         if not spec or sources.kind_of(target, spec) != 'trello':
             raise Stop('failed', f'Connect target {target!r} must name a configured Trello source')
         if writes and writes != ['card']:
