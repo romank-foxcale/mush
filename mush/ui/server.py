@@ -6,10 +6,12 @@ import json
 import os
 import shutil
 import sys
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
+from mush.apps import AppError
 from mush.tomledit import HERE, LOCK, ONE, SECTIONS, WriteConflict, _err, atomic_write, digest, parse_text, read_file, require_base, save, verify_write, write_guard
 from mush.ui.adapt import AdaptError, adapt_api
 from mush.ui.agent_design import REVIEW_FORMAT, REVIEW_SCOPE, compile_agent, diagnostics, guide_text, start as agent_design_start
@@ -43,20 +45,15 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("Host") in hosts and (origin is None or urlparse(origin).netloc in hosts)
 
-    # Reads that need no lock: they do not read or write mush.toml for an edit, and the provider check is slow
-    # (it runs the CLI status commands), so it must not hold up the rest of the page.
-    FREE = ("/api/providers", "/api/runs", "/api/version", "/api/dev")
+    # Reads that need no lock: they write nothing, and each file they read is replaced as a whole. The state and the
+    # provider check are slow (many files, CLI status commands), so they must not hold up the page or the work pages.
+    FREE = ("/api/providers", "/api/runs", "/api/version", "/api/dev", "/api/base", "/api/dashboard", "/api/tasks",
+            "/api/timeline", "/api/cards", "/api/keys", "/icons/")
 
     def route(self, method: str) -> None:
         self.__dict__.pop('_payload', None)
-        if method == "GET" and urlparse(self.path).path.startswith(self.FREE):
-            try:
-                if not self.allowed():
-                    return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
-                return self.dispatch(method)
-            except (OSError, UnicodeDecodeError) as error:
-                return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
-        with LOCK:
+        where = urlparse(self.path).path
+        with nullcontext() if method == "GET" and (where == "/" or where.startswith(self.FREE)) else LOCK:
             try:
                 if not self.allowed():
                     return self.reply(403, {"ok": False, "errors": [_err("request", "forbidden host or origin")]})
@@ -77,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.dispatch(method)
             except WriteConflict as error:
                 return self.reply(error.status, {"ok": False, "errors": [_err("file", error.message)]})
+            except AppError as error:   # for example a broken ~/.mush/connections.toml
+                return self.reply(422, {"ok": False, "errors": [_err("connections", str(error))]})
             except (OSError, UnicodeDecodeError) as error:
                 return self.reply(500, {"ok": False, "errors": [_err("file", str(error))]})
 
@@ -270,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                 from mush.tomledit import LOCK
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*inbox_api.report(path))
-                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"]):
+                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"], ["add"], ["undo"], ["asked"]):
                     payload = self.body(method)
                     if payload is None:
                         return
@@ -283,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         if parts[2] == "fact":
                             return self.reply(*inbox_api.fact(path, payload))
+                        if parts[2] in ("add", "undo", "asked"):
+                            return self.reply(*inbox_api.plan(path, parts[2], payload))
                         return self.reply(*inbox_api.act(path, payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
             if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the Cards page, and the keys of the Sources page

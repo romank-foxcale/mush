@@ -20,10 +20,10 @@ USER, GROUP = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>"), re.compile(r"<!subt
 
 
 class Slack:
-    def __init__(self, send=request):
-        if not ready("slack"):
-            raise AppError(missing("slack"))
-        self.head, self.send = {"Authorization": f"Bearer {key('slack')}"}, send
+    def __init__(self, send=request, account: str = ""):
+        if not ready("slack", account):
+            raise AppError(missing("slack", account))
+        self.head, self.send = {"Authorization": f"Bearer {key('slack', account)}"}, send
         self.users: dict[str, str] = {}
         self.groups: dict[str, str] | None = None
         me = self.call("auth.test")

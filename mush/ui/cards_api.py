@@ -36,8 +36,9 @@ def _err(message: str) -> dict[str, Any]:
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:
-    data = cards.load(_workspace(path))
-    return 200, {"ok": True, "auto": data["auto"], "can_write": bool(apps.key("trello_write")), "can_read": apps.ready("trello"),
+    ws = _workspace(path)
+    data = cards.load(ws)
+    return 200, {"ok": True, "auto": data["auto"], "can_write": cards.can_write(ws), "can_read": apps.ready("trello", cards.account(ws)),
                  "plan": data["plan"], "log": data["log"][::-1][:50], "now": time.time(), "lists": cards.LISTS}
 
 
@@ -49,7 +50,7 @@ def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str
             with inbox._locked(ws.state / "cards.run.lock", 60):
                 cards.look(ws)
         elif action == "auto":
-            if payload.get("on") and not apps.key("trello_write"):
+            if payload.get("on") and not cards.can_write(ws):
                 return 422, _err("mush has no Trello key that may write: add it on the Sources page")
             cards.change(ws, lambda d: d.update(auto=payload.get("on") is True))
             if payload.get("on") is True:
@@ -97,7 +98,7 @@ def watch(path: Path) -> None:
         while True:
             try:
                 ws = _workspace(path)
-                if cards.load(ws)["auto"] and apps.key("trello_write"):
+                if cards.load(ws)["auto"] and cards.can_write(ws):
                     cards.sync(ws)
             except Exception:   # no network now: the next look tries again
                 pass
@@ -117,6 +118,13 @@ def set_key(name: str) -> tuple[int, dict[str, Any]]:
     """Open a terminal with `mush key set <NAME>`: the key never passes the page."""
     if name not in {names[0] for names in apps.NAMES.values()}:
         return 404, _err("no such key")
+    return open_key(name)
+
+
+def open_key(name: str) -> tuple[int, dict[str, Any]]:
+    from mush.keys import VAR
+    if not VAR.fullmatch(name):   # it goes into a command line
+        return 422, _err("not the name of a key")
     if sys.platform != "win32":
         return 422, _err(f"open a terminal and run: mush key set {name}")
     import shutil
@@ -125,12 +133,12 @@ def set_key(name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True}
 
 
-def allow_trello() -> tuple[int, dict[str, Any]]:
+def allow_trello(account: str = "") -> tuple[int, dict[str, Any]]:
     """Open the page of Trello where the person allows mush to write. Trello shows the token there; mush does not see it."""
     import webbrowser
-    key = apps.key("trello_key")
+    key = apps.key("trello_key", account)
     if not key or not re.fullmatch(r"[0-9a-f]{32}", key):
-        return 422, _err("no Trello API key is set: add MUSH_TRELLO_KEY first")
+        return 422, _err("no Trello API key is set: add it first")
     webbrowser.open("https://trello.com/1/authorize?" + urllib.parse.urlencode(
         {"expiration": "never", "name": "mush cards", "scope": "read,write", "response_type": "token", "key": key}))
     return 200, {"ok": True}

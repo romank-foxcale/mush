@@ -7,6 +7,8 @@
 | Trello | `MUSH_TRELLO_KEY`, `NEWS_TRELLO_KEY` with `MUSH_TRELLO_TOKEN`, `NEWS_TRELLO_TOKEN` | read only |
 | Trello, to write | the same key with `MUSH_TRELLO_WRITE_TOKEN` | only `trello.Writer`, which only `mush.cards` and a confirmed `mush next --add` use |
 
+These are the keys of the default account of each app. A person can have more accounts (mush.connections).
+
 A key comes from the environment or from the password store (`mush key set <NAME>`, mush.keys). It goes only into a
 request header: never into a URL, a log, an error text or a file.
 """
@@ -68,24 +70,29 @@ class Unit:
     first: bool = False   # an old page of the first full read
 
 
-def key(name: str) -> str | None:
-    from mush import keys
-    return next((v for v in (keys.value(n) for n in NAMES[name]) if v), None)
+def key(name: str, account: str = "") -> str | None:
+    """The key of an account (mush.connections); '' is the default account of the app."""
+    from mush import connections, keys
+    return next((v for v in (keys.value(n) for n in connections.key_names(name, account)) if v), None)
 
 
-def key_name(name: str) -> str:
+def key_name(name: str, account: str = "") -> str:
     """The variable that gives the key now, or ''."""
-    from mush import keys
-    return next((n for n in NAMES[name] if keys.value(n)), "")
+    from mush import connections, keys
+    return next((n for n in connections.key_names(name, account) if keys.value(n)), "")
 
 
-def ready(kind: str) -> bool:
-    return bool(key(kind) and (kind != "trello" or key("trello_key")))
+def ready(kind: str, account: str = "") -> bool:
+    try:
+        return bool(key(kind, account) and (kind != "trello" or key("trello_key", account)))
+    except AppError:   # no such account; the client of the app says it
+        return False
 
 
-def missing(kind: str) -> str:
-    names = [NAMES[kind][0], *(["MUSH_TRELLO_KEY"] if kind == "trello" else [])]
-    return f"no {kind.title()} key: run " + " and ".join(f"`mush key set {n}`" for n in names)
+def missing(kind: str, account: str = "") -> str:
+    from mush import connections
+    names = [connections.key_names(k, account)[0] for k in (kind, *(["trello_key"] if kind == "trello" else []))]
+    return f"no {kind.title()} key" + (f" for the account '{account}'" if account else "") + ": run " + " and ".join(f"`mush key set {n}`" for n in names)
 
 
 def request(method: str, url: str, label: str, headers: dict[str, str], params: dict[str, Any] | None = None,

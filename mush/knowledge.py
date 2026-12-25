@@ -26,12 +26,12 @@ def known(ws: Workspace) -> dict[str, notes.Note]:
     return {n.path: n for n in notes.load(ws) if n.get("status") == "active" and n.get("kind") in KINDS}
 
 
-def _topic(item: dict[str, Any]) -> str:
+def _topic(ws: Workspace, item: dict[str, Any]) -> str:
     lines = [f"### {item['id']}", f"Title: {item['title']}", f"Date: {inbox._time(float(item['latest'])).split('(')[1][:10]}",
              f"Summary: {item['summary']}"]
     for d in item.get("docs") or []:
         lines += [f"Document {d['name']} ({ {'all': 'read', 'part': 'read in part', 'no': 'not read'}[d['read']]}):", *(f"- {p}" for p in d["points"])]
-    return "\n".join(lines)
+    return "\n".join(lines) + inbox.who_you(ws, item)
 
 
 def propose(ws: Workspace, kind: str, ids: list[str], call: Callable[[str, Request], Reply], say: Callable[[str], None] = print,
@@ -65,7 +65,7 @@ def _ask(ws: Workspace, kind: str, items: list[dict[str, Any]], call: Callable[[
              + (f"\n  {' '.join(n.body.partition('Sources:')[0].split())[:400]}" if n.get("kind") == "company" else "") for n in facts.values()]
     lines += [f"- proposed ({f['since'] or 'no date'}): {f['summary']}" for app in inbox.APPS for x in inbox.load(ws, app)["items"] if x["id"] not in asked
               for f in x.get("facts") or [] if f["state"] == "open"]
-    prompt = prompts.build(ROLE, [("Topics", prompts.block("TOPICS", "", "\n\n".join(_topic(x) for x in items))),
+    prompt = prompts.build(ROLE, [("Topics", prompts.block("TOPICS", "", "\n\n".join(_topic(ws, x) for x in items))),
                                   ("Known facts", "\n".join(lines) or "none"), ("Areas", ", ".join(areas) or "none")],
                            heading="#", config=ws.config)
     body = inbox.ask(ws, ROLE, "light", call, prompt, say=say)
@@ -110,6 +110,24 @@ def links(item: dict[str, Any], fact: dict[str, Any]) -> list[tuple[str, str]]:
     out.append((f"{inbox.APPS[item['id'].partition(':')[0]].title}, {item['channel']}", item["link"]))
     seen: set[str] = set()
     return [(n, u) for n, u in out if u and not (u in seen or seen.add(u))]
+
+
+def keep(ws: Workspace, item_id: str, text: str) -> str:
+    """The person writes the fact themself. Returns its path."""
+    text = inbox._clean(text, 300)
+    if not text:
+        raise inbox.InboxError("write a text first")
+    kind = item_id.partition(":")[0]
+    item = next((x for x in inbox.load(ws, kind)["items"] if x["id"] == item_id), None) if kind in inbox.APPS else None
+    if item is None:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    from mush.tasks import today
+    fact = {"summary": text, "body": "", "area": item.get("area", ""), "since": today(), "why": "", "doc": "", "replaces": "", "old": "", "state": "open"}
+    with inbox.change(ws, kind) as data:
+        facts = next(x for x in data["items"] if x["id"] == item_id).setdefault("facts", [])
+        facts.append(fact)
+        number = len(facts) - 1
+    return decide(ws, item_id, number, "save")
 
 
 def decide(ws: Workspace, item_id: str, number: int, action: str, summary: str = "", text: str = "") -> str:

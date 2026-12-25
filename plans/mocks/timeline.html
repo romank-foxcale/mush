@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mush: Timeline mock</title>
+<style>
+  :root { --line:#d9dde3; --muted:#667085; --bg:#f6f7f9; --accent:#2457d6; --bad:#b42318; --badbg:#fef3f2; --ok:#067647; --name:310px; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,"Segoe UI",sans-serif; color:#1d2433; background:var(--bg); height:100vh; display:grid; grid-template:auto minmax(0,1fr) / 190px minmax(0,1fr); }
+  header { grid-column:1/-1; background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; gap:12px; align-items:baseline; }
+  header b { font-size:18px; } header h1 { font-size:16px; margin:0 0 0 12px; }
+  .hint { color:var(--muted); font-size:12.5px; }
+  .mocknote { margin-left:auto; background:#fffaeb; color:#93370d; border:1px solid #fedf89; border-radius:6px; padding:2px 10px; font-size:12.5px; }
+  nav { background:#fff; border-right:1px solid var(--line); padding:10px 8px; overflow:auto; }
+  nav div { font-size:12px; color:var(--muted); padding:12px 8px 4px; }
+  nav span { display:block; padding:6px 10px; border-radius:6px; } nav span.on { background:#eef2ff; color:var(--accent); font-weight:600; }
+  main { padding:14px 20px; display:flex; flex-direction:column; min-height:0; min-width:0; }
+  button { font:inherit; padding:5px 12px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; color:inherit; }
+  button:hover { border-color:#98a2b3; } button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  input, select { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:inherit; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; flex:none; }
+  .tabs button { border:0; background:none; border-radius:0; padding:8px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); }
+  .tabs button.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .n { font-size:11.5px; font-weight:600; background:#eef2ff; color:var(--accent); border-radius:9px; padding:0 6px; margin-left:5px; }
+  .bar { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; flex:none; }
+  .seg { display:inline-flex; } .seg button { border-radius:0; margin-left:-1px; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; }
+  .seg button.on { background:#eef2ff; color:var(--accent); font-weight:600; }
+  .page { display:none; min-height:0; flex:1; } .page.on { display:flex; flex-direction:column; }
+  .cols { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:12px; min-height:0; flex:1; }
+
+  /* timeline */
+  .tl { background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; position:relative; }
+  .in { width:calc(var(--name) + var(--days) * var(--w)); position:relative; }
+  .hd { position:sticky; top:0; z-index:5; background:#fafbfc; border-bottom:1px solid var(--line); display:flex; height:46px; }
+  .hd .name { background:#fafbfc; font-size:12px; color:var(--muted); align-items:flex-end; padding-bottom:6px; }
+  .name { position:sticky; left:0; z-index:4; flex:none; width:var(--name); background:#fff; border-right:1px solid var(--line); display:flex; align-items:center; gap:7px; padding:0 10px; }
+  .scale { position:relative; flex:1; } .scale span { position:absolute; white-space:nowrap; font-size:12px; color:var(--muted); }
+  .scale .m { top:4px; font-weight:600; color:#1d2433; } .scale .m b { position:sticky; left:calc(var(--name) + 6px); padding-left:6px; } .scale .d { top:25px; width:var(--w); text-align:center; } .scale .d.wk { text-align:left; padding-left:3px; }
+  .scale .d.now { background:var(--accent); color:#fff; border-radius:9px; font-weight:600; }
+  .grp { display:flex; height:30px; background:var(--bg); border-bottom:1px solid var(--line); }
+  .grp .name { background:var(--bg); border-right:0; font-weight:600; font-size:12.5px; } .grp button { border:0; background:none; padding:0; font-weight:600; }
+  .r { display:flex; height:38px; border-bottom:1px solid #eef1f5; } .r:hover .name { background:#f8f9fb; }
+  .name .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:0; background:none; padding:4px 0; text-align:left; } .name .t:hover { color:var(--accent); text-decoration:underline; }
+  .id { font-size:12px; color:var(--muted); min-width:34px; }
+  .src { flex:none; width:18px; height:18px; border-radius:4px; font-size:11px; font-weight:700; display:grid; place-items:center; color:#fff; }
+  .src.trello { background:#0c66e4; } .src.slack { background:#611f69; } .src.notion { background:#2f3437; } .src.you { background:#98a2b3; }
+  .lane { position:relative; flex:1; background-image:linear-gradient(90deg,transparent calc(5 * var(--w)),#f4f5f8 0); background-size:calc(7 * var(--w)) 100%; }
+  .lane::before { content:""; position:absolute; top:0; bottom:-1px; left:calc((var(--today) + .5) * var(--w)); border-left:2px solid #2457d655; pointer-events:none; }
+  .b { position:absolute; top:6px; height:25px; border-radius:6px; border:1px solid; cursor:grab; touch-action:none; user-select:none; display:flex; align-items:center; font-size:12px; z-index:1; }
+  .b:hover, .b.drag { box-shadow:0 2px 8px #10182833; z-index:3; } .b.drag { cursor:grabbing; }
+  .b .l { padding:0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; } .b.out .l { position:absolute; left:100%; overflow:visible; color:#475467; padding:0 7px; }
+  .b.planned { background:#eef2ff; border-color:#a4b8f0; color:#1e3a8a; } .b.doing { background:var(--accent); border-color:#1d47b3; color:#fff; }
+  .b.review { background:#ede9fe; border-color:#a78bfa; color:#4c1d95; } .b.needs { background:#fef0c7; border-color:#f79009; color:#7a2e0e; }
+  .b.done { background:#ecfdf3; border-color:#abefc6; color:var(--ok); cursor:pointer; } .b.late { border-color:var(--bad); border-right-width:3px; }
+  .b.point { border-style:dashed; }
+  .h { position:absolute; top:0; bottom:0; width:9px; cursor:ew-resize; touch-action:none; z-index:2; } .h.a { left:-3px; } .h.z { right:-3px; }
+  .b:hover .h::after, .b:focus .h::after { content:""; position:absolute; top:6px; bottom:6px; left:3px; width:3px; border-radius:2px; background:currentColor; opacity:.65; }
+  .over { position:absolute; top:11px; height:15px; background:repeating-linear-gradient(135deg,#fda29b 0 4px,#fef3f2 4px 8px); border-radius:0 4px 4px 0; }
+  .ghost { position:absolute; top:6px; height:25px; border-radius:6px; border:2px dashed var(--accent); background:#2457d61a; pointer-events:none; }
+  .tip { position:fixed; z-index:20; background:#1d2433; color:#fff; border-radius:6px; padding:4px 9px; font-size:12.5px; pointer-events:none; white-space:nowrap; }
+
+  /* tray */
+  .tray { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; } .tray.hot { outline:2px dashed var(--accent); outline-offset:-4px; }
+  .tray h3 { font-size:13px; margin:12px 0 2px; } .tray h3:first-child { margin-top:0; }
+  .c { border:1px solid var(--line); border-radius:6px; padding:7px 9px; margin-top:7px; cursor:grab; touch-action:none; user-select:none; background:#fff; display:flex; gap:8px; } .c:hover { border-color:#98a2b3; }
+  .c.topic { border-style:dashed; } .c > div { min-width:0; overflow-wrap:anywhere; }
+  .fly { position:fixed; z-index:19; width:230px; opacity:.92; pointer-events:none; box-shadow:0 6px 18px #10182840; margin:0; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:30; background:#1d2433; color:#fff; border-radius:8px; padding:9px 10px 9px 16px; display:flex; gap:14px; align-items:center; } .toast button { background:#344054; border-color:#475467; color:#fff; }
+
+  /* the other tabs, simplified */
+  .two { display:grid; grid-template-columns:340px minmax(0,1fr); gap:12px; min-height:0; flex:1; } .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; }
+  .li { display:flex; gap:8px; width:100%; text-align:left; border:0; padding:7px 8px; background:none; } .li.on { background:#eef2ff; } .li span:last-child { min-width:0; }
+  .panel h2 { font-size:17px; margin:6px 0 4px; } .dates { display:flex; gap:14px; flex-wrap:wrap; margin:14px 0; } .dates label { font-size:12px; color:var(--muted); display:grid; gap:3px; }
+  @media (max-width:1000px) { body { grid-template-columns:minmax(0,1fr); } nav { display:none; } .cols { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) 200px; } :root { --name:200px; } .mocknote { display:none; } .two { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header><b>Mush</b><h1>Work</h1><span class="hint">Everything you do, when it happens, and what is late</span><span class="mocknote">Mock with example data. Nothing is saved.</span></header>
+<nav aria-label="Menu">
+  <div>Work</div><span class="on">Work</span><span>Home</span><span>Calibration</span><span>Flows</span>
+  <div>Library</div><span>Skills</span><span>Reply style</span>
+  <div>Setup</div><span>Models</span><span>Sources</span><span>Team</span><span>Memory</span><span>Storage</span>
+</nav>
+<main>
+  <div class="tabs" id="tabs"></div>
+  <section class="page" id="p-timeline">
+    <div class="bar">
+      <button id="today">Today</button>
+      <span class="seg" id="zoom" role="group" aria-label="Zoom"></span>
+      <label class="hint">Group by <select id="group"><option value="state">State</option><option value="area">Area</option><option value="src">Where it came from</option></select></label>
+      <label class="hint"><input type="checkbox" id="showdone" checked> Show done</label>
+      <span class="hint" id="sum"></span>
+      <form id="add" style="margin-left:auto;display:flex;gap:6px"><input id="new" placeholder="New task: what do you want done?" aria-label="New task" style="width:270px"><button class="primary">Add</button></form>
+    </div>
+    <div class="cols"><div class="tl" id="tl"></div><aside class="tray" id="tray"></aside></div>
+  </section>
+  <section class="page" id="p-tasks"></section>
+  <section class="page" id="p-cards"></section>
+  <section class="page" id="p-inbox"></section>
+</main>
+<script>
+// Days are whole numbers from today (0). s: start, e: deadline. s null: only a deadline. Both null: no dates.
+const NOW = new Date(2026, 11, 23), FIRST = -37, DAYS = 133;   // FIRST is a Monday
+const T = (id, title, src, area, state, s, e, card) => ({id, title, src, area, state, s, e, card});
+let items = [
+  T("T048", "Answer the interview for the export format", "slack", "api", "needs", -2, 1),
+  T("T051", "Merge the search filters after your review", "trello", "web", "needs", -7, -2, "Search filters"),
+  T("T052", "Upload limit: raise it and show a clear error", "trello", "api", "doing", -3, 2, "Upload limit"),
+  T("T055", "Retry failed webhooks with a backoff", "you", "api", "doing", -1, 5),
+  T("T050", "Cache the ranking results", "trello", "search", "review", -5, 0, "Ranking cache"),
+  T("T056", "Move the settings page to the new form", "notion", "web", "planned", 5, 9),
+  T("T057", "Load test before the January release", "trello", "infra", "planned", 12, 16, "Load test"),
+  T("", "Write the release notes", "trello", "web", "planned", null, 14, "Write the release notes"),
+  T("T045", "Fix the empty state of the report list", "you", "web", "done", -14, -12),
+  T("T046", "Index the archived documents", "trello", "search", "done", -13, -8, "Index archive"),
+  T("T047", "Rotate the deploy keys", "slack", "infra", "done", -9, -8),
+  T("T053", "Remove the old login page", "trello", "web", "done", -4, -1, "Old login page"),
+  T("T058", "Compare two PDF libraries", "you", "api", "planned", null, null),
+  T("T059", "Add a health check to the worker", "notion", "infra", "planned", null, null),
+  {...T("", "Aki asks if search can ignore accents", "slack", "search", "planned", null, null), topic: true},
+  {...T("", "Meeting: draft the plan for access roles", "notion", "api", "planned", null, null), topic: true},
+];
+items.forEach((x, i) => x.k = i);
+let nextId = 60, zoom = "Month", tab = "timeline", sel = null, folded = new Set(), drag = null, toastTimer = 0;
+const W = {"2 weeks": 62, Month: 32, Quarter: 13}, SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
+const STATE = {needs: "Needs you", doing: "In progress", review: "In review", planned: "Planned", done: "Done"};
+const $ = (q) => document.querySelector(q);
+const el = (tag, a = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(a)) k.startsWith("on") ? n.addEventListener(k.slice(2), v) : k in n && k !== "style" ? n[k] = v : v != null && n.setAttribute(k, v); n.append(...kids.filter((x) => x != null)); return n; };
+const date = (d) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + d);
+const f = (d) => date(d).toLocaleDateString("en-GB", {day: "numeric", month: "short"});
+const iso = (d) => { if (d == null) return ""; const x = date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const off = (v) => v ? Math.round((new Date(v + "T00:00") - NOW) / 864e5) : null;
+const dated = (x) => x.e != null, late = (x) => x.state !== "done" && dated(x) && x.e < 0;
+const len = (x) => x.s == null ? 1 : x.e - x.s + 1, w = () => W[zoom];
+const when = (x) => !dated(x) ? "No dates" : x.s == null ? `Deadline ${f(x.e)}, no start` : `${f(x.s)} to ${f(x.e)} · ${len(x)} day${len(x) > 1 ? "s" : ""}`;
+const icon = (x) => el("span", {className: "src " + x.src, title: SRC[x.src][1], textContent: SRC[x.src][0]});
+
+function place(node, x) {
+  const s = x.s ?? x.e; node.style.left = (s - FIRST) * w() + 1 + "px"; node.style.width = len(x) * w() - 2 + "px";
+  node.classList.toggle("out", len(x) * w() < 110); node.classList.toggle("point", x.s == null); node.classList.toggle("late", late(x));
+}
+function drawTimeline() {
+  const tl = $("#tl"), left = tl.scrollLeft, top = tl.scrollTop;
+  for (const [k, v] of [["--w", w() + "px"], ["--days", DAYS], ["--today", -FIRST]]) tl.style.setProperty(k, v);
+  const scale = el("div", {className: "scale"});
+  for (let i = 0; i < DAYS; i++) {
+    const d = date(FIRST + i), x = `left:${i * w()}px`;
+    if (d.getDate() === 1 || !i) scale.append(el("span", {className: "m", style: x + `;width:${Math.min(DAYS - i, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1) * w()}px`}, el("b", {textContent: d.toLocaleDateString("en-GB", {month: "long", year: "numeric"})})));
+    const now = FIRST + i === 0;
+    if (w() > 20 || d.getDay() === 1) scale.append(el("span", {className: "d" + (now ? " now" : "") + (w() > 20 ? "" : " wk"), style: x, textContent: (w() > 50 ? d.toLocaleDateString("en-GB", {weekday: "short"}) + " " : "") + d.getDate()}));
+  }
+  const box = el("div", {className: "in"}, el("div", {className: "hd"}, el("div", {className: "name", textContent: "Click a name or a bar to open it"}), scale));
+  const by = $("#group").value, shown = items.filter((x) => dated(x) && ($("#showdone").checked || x.state !== "done"));
+  const keys = by === "state" ? Object.keys(STATE) : [...new Set(shown.map((x) => x[by]))].sort();
+  for (const g of keys) {
+    const rows = shown.filter((x) => x[by] === g).sort((a, b) => (a.s ?? a.e) - (b.s ?? b.e)); if (!rows.length) continue;
+    const title = by === "state" ? STATE[g] : by === "src" ? SRC[g][1] : g, shut = folded.has(g);
+    box.append(el("div", {className: "grp"}, el("div", {className: "name"}, el("button", {textContent: `${shut ? "▸" : "▾"} ${title} (${rows.length})`, "aria-expanded": String(!shut), onclick: () => { shut ? folded.delete(g) : folded.add(g); drawTimeline(); }}))));
+    if (!shut) rows.forEach((x) => box.append(row(x)));
+  }
+  tl.replaceChildren(box); tl.scrollLeft = left; tl.scrollTop = top;
+  const open = items.filter((x) => x.state !== "done" && !x.topic);
+  $("#sum").textContent = `${open.length} open · ${open.filter(late).length} late · ${open.filter((x) => dated(x) && x.e >= 0 && x.e <= 7).length} due in 7 days`;
+}
+function row(x) {
+  const bar = el("div", {className: "b " + x.state, tabIndex: 0, role: "button", "aria-label": `${x.title}. ${STATE[x.state]}. ${when(x)}`, onpointerdown: (e) => grab(e, x, "move", bar), onkeydown: (e) => key(e, x),
+    onpointerenter: (e) => !drag && tip(e, `${x.title}: ${when(x)}`), onpointerleave: () => !drag && tip()},
+    el("span", {className: "l", textContent: late(x) ? `${STATE[x.state]} · ${-x.e} day${x.e < -1 ? "s" : ""} late` : x.s == null ? "◆ Deadline" : STATE[x.state]}));
+  bar.dataset.k = x.k;
+  if (x.state !== "done") for (const [c, m] of [["a", "start"], ["z", "end"]]) bar.append(el("span", {className: "h " + c, onpointerdown: (e) => { e.stopPropagation(); grab(e, x, m, bar); }}));
+  place(bar, x);
+  const lane = el("div", {className: "lane"}, bar);
+  if (late(x)) { lane.append(el("div", {className: "over", title: "Past the deadline", style: `left:${(x.e + 1 - FIRST) * w()}px;width:${-x.e * w() - w() / 2}px`})); bar.classList.remove("out"); }
+  return el("div", {className: "r"}, el("div", {className: "name"}, icon(x), el("span", {className: "id", textContent: x.id || "card"}), el("button", {className: "t", textContent: x.title, title: x.title, onclick: () => open(x)})), lane);
+}
+function drawTray() {
+  const card = (x) => el("div", {className: "c" + (x.topic ? " topic" : ""), tabIndex: 0, role: "button", onpointerdown: (e) => grab(e, x, "tray"), onkeydown: (e) => { if (e.key === "Enter") open(x); }}, icon(x), el("div", {}, x.title, el("div", {className: "hint", textContent: x.topic ? "Not a task yet" : `${x.id || "card"} · ${x.area}`})));
+  const none = items.filter((x) => !dated(x)), tasks = none.filter((x) => !x.topic), topics = none.filter((x) => x.topic);
+  $("#tray").replaceChildren(el("h3", {textContent: `No dates yet (${tasks.length})`}), el("div", {className: "hint", textContent: "Drag one onto the timeline. Drop a bar here to remove its dates."}), ...tasks.map(card),
+    el("h3", {textContent: `New in your inbox (${topics.length})`}), el("div", {className: "hint", textContent: "Drag one onto the timeline to make a task of it."}), ...topics.map(card));
+}
+function tip(e, text) { let t = $(".tip"); if (!text) return t && t.remove(); if (!t) document.body.append(t = el("div", {className: "tip"})); t.textContent = text; t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + "px"; t.style.top = e.clientY + 20 + "px"; }
+
+// ---- drag: a move under 4 px is a click
+function grab(e, x, mode, bar) { if (e.button) return; e.preventDefault(); (bar || e.currentTarget).focus({preventScroll: true}); drag = {x, mode, bar, x0: e.clientX, y0: e.clientY, scroll: $("#tl").scrollLeft, was: {...x}, moved: false}; }
+const inside = (e, q) => { const r = $(q).getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; };
+const dayAt = (e) => Math.floor((e.clientX - $(".scale").getBoundingClientRect().left) / w()) + FIRST;
+addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 4) return;
+  const {x, was, mode, bar} = drag, tl = $("#tl"); if (x.state === "done") return;
+  drag.moved = true;
+  const r = tl.getBoundingClientRect(); if (inside(e, "#tl")) { if (e.clientX > r.right - 40) tl.scrollLeft += 12; else if (e.clientX < r.left + $(".hd .name").offsetWidth + 30 && mode !== "tray") tl.scrollLeft -= 12; }
+  if (mode === "tray") {
+    let fly = $(".fly"); if (!fly) document.body.append(fly = el("div", {className: "c fly", textContent: x.title}));
+    fly.style.left = e.clientX + 10 + "px"; fly.style.top = e.clientY - 44 + "px"; $(".ghost")?.remove();
+    drag.day = inside(e, "#tl") && e.clientX > r.left + $(".hd .name").offsetWidth ? dayAt(e) : null;
+    if (drag.day != null) { const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest(".lane") || $(".lane"); lane?.append(el("div", {className: "ghost", style: `left:${(drag.day - FIRST) * w()}px;width:${2 * w()}px`})); tip(e, `${f(drag.day)} to ${f(drag.day + 1)}`); } else tip();
+    return;
+  }
+  const d = Math.round((e.clientX - drag.x0 + tl.scrollLeft - drag.scroll) / w());
+  drag.out = mode === "move" && inside(e, "#tray"); $("#tray").classList.toggle("hot", drag.out);
+  shift(x, was, mode, d); bar.classList.add("drag"); place(bar, x); tip(e, drag.out ? "Remove the dates" : when(x));
+});
+function shift(x, was, mode, d) {
+  if (mode === "move") { x.e = was.e + d; x.s = was.s == null ? null : was.s + d; }
+  if (mode === "start") { x.s = Math.min((was.s ?? was.e) + d, was.e); if (was.s == null && !d) x.s = null; }
+  if (mode === "end") { x.s = was.s ?? (d > 0 ? was.e : null); x.e = Math.max(was.e + d, was.s ?? was.e); }
+}
+addEventListener("pointerup", () => {
+  if (!drag) return; const {x, was, mode, moved, day, out} = drag; stop();
+  if (!moved) return open(x);
+  if (mode === "tray") { if (day == null) return; x.s = day; x.e = day + 1; }
+  if (out) x.s = x.e = null;
+  if (x.topic && dated(x)) { x.topic = false; x.id = "T0" + nextId++; }
+  changed(x, was);
+});
+function stop() { drag = null; tip(); $(".fly")?.remove(); $(".ghost")?.remove(); $("#tray").classList.remove("hot"); }
+addEventListener("keydown", (e) => { if (e.key === "Escape" && drag) { Object.assign(drag.x, drag.was); stop(); draw(); } });
+addEventListener("pointercancel", () => { if (drag) { Object.assign(drag.x, drag.was); stop(); draw(); } });
+function key(e, x) {   // arrows move, Shift + arrows change the deadline
+  if (e.key === "Enter") return open(x);
+  const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!d || x.state === "done") return;
+  e.preventDefault(); const was = {...x}; shift(x, was, e.shiftKey ? "end" : "move", d); changed(x, was); $(`.b[data-k="${x.k}"]`)?.focus();
+}
+function changed(x, was) {
+  if (x.s === was.s && x.e === was.e) return draw();
+  draw(); clearTimeout(toastTimer); $(".toast")?.remove();
+  const made = was.topic && !x.topic, text = `${made ? "Made task " : ""}${x.id || x.title}: ${when(x)}.` + (x.card ? " Trello gets the new dates in 6 seconds." : "");
+  const t = el("div", {className: "toast", role: "status"}, el("span", {textContent: text}), el("button", {textContent: "Undo", onclick: () => { clearTimeout(toastTimer); Object.assign(x, was); t.remove(); draw(); }}));
+  document.body.append(t); toastTimer = setTimeout(() => t.remove(), 6000);
+}
+
+// ---- the tabs
+function open(x) { tip(); sel = x; tab = x.topic ? "inbox" : x.id ? "tasks" : "cards"; draw(); }
+const PAGES = {tasks: [(x) => x.id, "The Tasks page as it is today, with two new fields: start and deadline."], cards: [(x) => x.card, "The Cards page as it is today: what mush would change in Trello, and what you decide."], inbox: [(x) => x.topic, "The Inbox page as it is today: Slack, Trello and Notion."]};
+function drawPage(name) {
+  const [is, note] = PAGES[name], list = items.filter(is), x = list.includes(sel) ? sel : list[0];
+  const input = (label, k) => el("label", {}, label, el("input", {type: "date", value: iso(x[k]), disabled: x.state === "done", onchange: (e) => { const was = {...x}; x[k] = off(e.target.value); if (x.e == null) x.s = null; if (x.s != null && x.s > x.e) k === "s" ? x.e = x.s : x.s = x.e; changed(x, was); }}));
+  $("#p-" + name).replaceChildren(el("div", {className: "bar"}, el("button", {textContent: "← Timeline", onclick: () => { tab = "timeline"; draw(); }}), el("span", {className: "hint", textContent: note})), el("div", {className: "two"},
+    el("div", {className: "panel"}, ...list.map((i) => el("button", {className: "li" + (i === x ? " on" : ""), onclick: () => { sel = i; draw(); }}, icon(i), el("span", {textContent: name === "tasks" ? `${i.id} ${i.title}` : i.title})))),
+    x ? el("div", {className: "panel"}, el("div", {className: "hint", textContent: [x.id, x.topic ? "New topic" : STATE[x.state], x.area, "from " + SRC[x.src][1]].filter(Boolean).join(" · ")}), el("h2", {textContent: x.title}), x.card ? el("div", {textContent: "Trello card: " + x.card}) : null,
+      x.topic ? el("button", {className: "primary", style: "margin-top:12px", textContent: "Make task", onclick: () => { x.topic = false; x.id = "T0" + nextId++; tab = "tasks"; draw(); }}) : el("div", {className: "dates"}, input("Start", "s"), input("Deadline", "e")),
+      el("div", {className: "hint", textContent: name === "tasks" ? "The runs, pull requests, debts and issues of the task are here." : name === "cards" ? "The proposed changes of this card are here." : "The summary and the link to the message are here."})) : el("div", {className: "panel hint", textContent: "Nothing here."})));
+}
+function draw() {
+  const n = {tasks: items.filter((x) => x.id && x.state !== "done").length, inbox: items.filter((x) => x.topic).length};
+  $("#tabs").replaceChildren(...["timeline", "tasks", "cards", "inbox"].map((t) => el("button", {className: t === tab ? "on" : "", "aria-current": t === tab ? "page" : null, onclick: () => { tab = t; draw(); }}, t[0].toUpperCase() + t.slice(1), n[t] ? el("span", {className: "n", textContent: n[t]}) : null)));
+  document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.id === "p-" + tab));
+  if (tab === "timeline") { drawTimeline(); drawTray(); } else drawPage(tab);
+}
+function toToday() { const tl = $("#tl"); tl.scrollLeft = (-FIRST - (zoom === "2 weeks" ? 3 : zoom === "Month" ? 5 : 21)) * w(); }
+function drawZoom() { $("#zoom").replaceChildren(...Object.keys(W).map((z) => el("button", {textContent: z, className: z === zoom ? "on" : "", "aria-pressed": String(z === zoom), onclick: () => { zoom = z; drawZoom(); drawTimeline(); toToday(); }}))); }
+$("#today").onclick = toToday; $("#group").onchange = $("#showdone").onchange = drawTimeline;
+$("#add").onsubmit = (e) => { e.preventDefault(); const v = $("#new").value.trim(); if (!v) return; items.push({...T("T0" + nextId++, v, "you", "api", "planned", null, null), k: items.length}); $("#new").value = ""; draw(); };
+drawZoom(); draw(); toToday();
+</script>
+</body>
+</html>

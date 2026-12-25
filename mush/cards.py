@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from mush import apps, inbox, sources, tasks
-from mush.apps.trello import CARD, Board, Trello, Writer, in_scope
+from mush.apps.trello import CARD, Board, Trello, Writer, in_scope, no_write
 from mush.workspace import Workspace
 
 LISTS = {"todo": "To Do", "doing": "In progress", "review": "In review", "done": "Done"}   # `card_lists` of the source changes a name
@@ -119,6 +119,18 @@ def source(ws: Workspace) -> tuple[str, dict[str, Any]]:
     if not found:
         raise CardError("no Trello board is set: add one in `mush ui`, Sources, Trello")
     return found[0]
+
+
+def account(ws: Workspace) -> str:
+    """The Trello account of the board (mush.connections); '' is the default one."""
+    return next((str(s.get("account") or "") for s in inbox.sources_of(ws, "trello").values() if s.get("board")), "")
+
+
+def can_write(ws: Workspace) -> bool:
+    try:
+        return bool(apps.key("trello_write", account(ws)))
+    except apps.AppError:
+        return False
 
 
 # ---------------------------------------------------------------- what is true now
@@ -325,7 +337,7 @@ def plan(board: Board, prs: list[Pr], work: list[Job], me: str, login: str, spec
 def _read(ws: Workspace, client: Trello | None = None, gh=None) -> dict[str, Any]:
     from mush import team
     name, spec = source(ws)
-    client = client or Trello()
+    client = client or Trello(account=account(ws))
     with ThreadPoolExecutor(3) as pool:
         board, prs, me = pool.submit(client.board, spec["board"], "visible", True), pool.submit(pull_requests, ws, gh), pool.submit(client.me)
         found, problems = prs.result()
@@ -366,7 +378,7 @@ def _dates(ws: Workspace, board: Board, me: str, spec: dict[str, Any]) -> dict[s
 def look_dates(ws: Workspace, client: Trello | None = None) -> dict[str, Any]:
     """Read only the dates: two requests to Trello, nothing from GitHub."""
     _, spec = source(ws)
-    client = client or Trello()
+    client = client or Trello(account=account(ws))
     found = _dates(ws, client.board(spec["board"], "visible"), client.me()["id"], spec)
     change(ws, lambda d: d.update(dates=found))
     return found
@@ -378,7 +390,7 @@ def set_dates(ws: Workspace, short: str, new: dict[str, str], client: Writer | N
     known = load(ws)["dates"].get("cards", {}).get(short)
     if known is None:
         raise CardError("mush does not know this card yet: refresh the timeline")
-    client = client or Writer()
+    client = client or Writer(account=account(ws))
     now = client.get(f"cards/{short}", fields="start,due,closed")
     if now.get("closed"):
         raise CardError(f"{known['name']}: the card is archived in Trello")
@@ -424,7 +436,7 @@ def _send(client: Writer, calls: list) -> None:
 
 def apply(ws: Workspace, changes: list[Change], client: Writer | None = None) -> tuple[list[str], list[str]]:
     """Do these changes. Each card is looked at again first: when a person moved it since the plan, it is left alone."""
-    client = client or Writer()
+    client = client or Writer(account=account(ws))
     done, problems = [], []
     for c in changes:
         try:
@@ -452,7 +464,7 @@ def sync(ws: Workspace, say: Callable[[str], None] = lambda text: None, client: 
     with inbox._locked(ws.state / "cards.run.lock", 60):
         _, changes, asks = look(ws, client, gh)
         done, problems = [], []
-        if changes and load(ws)["auto"] and (client or apps.key("trello_write")):
+        if changes and load(ws)["auto"] and (client or can_write(ws)):
             done, problems = apply(ws, changes, client)
             change(ws, lambda d: d["plan"].update(changes=[c for c in d["plan"]["changes"] if c["key"] not in d["applied"]]))
         for text in [*done, *problems]:
@@ -462,7 +474,7 @@ def sync(ws: Workspace, say: Callable[[str], None] = lambda text: None, client: 
 
 def nudge(ws: Workspace, say: Callable[[str], None] = lambda text: None, wait: bool = False) -> None:
     """After a run started or a PR opened. It does nothing while automatic moves are off, and it never stops the work."""
-    if not load(ws)["auto"] or not apps.key("trello_write"):
+    if not load(ws)["auto"] or not can_write(ws):
         return
 
     def work() -> None:
@@ -551,14 +563,14 @@ def draft(ws: Workspace, key: str, call, note: str = "", client: Trello | None =
 
 def link(ws: Workspace, key: str, short: str, client: Writer | None = None) -> str:
     """The work has a card already: keep the link in the task, and attach the PR to the card."""
-    item, seen = _stored(ws, key), _read(ws, client or Trello())
+    item, seen = _stored(ws, key), _read(ws, client or Trello(account=account(ws)))
     if short not in seen["board"].cards:
         raise CardError("no such card on this board")
     card, pr = seen["board"].cards[short], next((p for p in seen["prs"] if p.ref == item["ref"]), None)
     if pr:
-        (client or Writer()).post(f"cards/{card['id']}/attachments", url=pr.url, name=f"PR#{pr.ref.partition('#')[2]}")
+        (client or Writer(account=account(ws))).post(f"cards/{card['id']}/attachments", url=pr.url, name=f"PR#{pr.ref.partition('#')[2]}")
         if not card["idMembers"] and pr.author.lower() == seen["login"].lower() != "":
-            (client or Writer()).post(f"cards/{card['id']}/idMembers", value=seen["me"])
+            (client or Writer(account=account(ws))).post(f"cards/{card['id']}/idMembers", value=seen["me"])
     _keep(ws, seen, item["ref"], short)
     _drop(ws, key, "ignored", {"card": short, "title": card["name"], "text": f"linked to {item['ref']}", "why": "you chose it"})
     return card["name"]
@@ -582,7 +594,7 @@ def create(ws: Workspace, key: str, title: str, text: str, stage: str, due: str 
         raise CardError("a card needs a title and a list")
     if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
         raise CardError("the due date is YYYY-MM-DD")
-    client = client or Writer()
+    client = client or Writer(account=account(ws))
     seen = _read(ws, client)
     board, spec = seen["board"], seen["spec"]
     want = {x.strip().lower() for x in spec.get("labels") or []}
@@ -618,7 +630,7 @@ def comment(ws: Workspace, key: str, text: str, client: Writer | None = None) ->
     item = _stored(ws, key)
     if item["kind"] != "comment" or not text.strip():
         raise CardError("write the comment first")
-    (client or Writer()).post(f"cards/{item['card']}/actions/comments", text=text.strip())
+    (client or Writer(account=account(ws))).post(f"cards/{item['card']}/actions/comments", text=text.strip())
     _drop(ws, key, "applied", {"card": item["card"], "title": item["title"], "text": "commented", "why": item["why"]})
     return item["title"]
 
@@ -626,8 +638,8 @@ def comment(ws: Workspace, key: str, text: str, client: Writer | None = None) ->
 def command(ws: Workspace, args: list[str]) -> int:
     """`mush cards` shows the changes; `sync` does them when automatic moves are on; `auto on|off`."""
     if args[:1] == ["auto"] and args[1:] in (["on"], ["off"]):
-        if args[1] == "on" and not apps.key("trello_write"):
-            raise CardError("no write token: run `mush key set MUSH_TRELLO_WRITE_TOKEN`")
+        if args[1] == "on" and not can_write(ws):
+            raise CardError(no_write(account(ws)))
         change(ws, lambda d: d.update(auto=args[1] == "on"))
         print(f"automatic moves are {args[1]} on this computer")
         return 0

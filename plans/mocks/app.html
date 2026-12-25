@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mush: app mock</title>
+<style>
+  :root { --line:#d9dde3; --muted:#667085; --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --accent:#2457d6; --soft:#eef2ff; --ok:#067647; --warn:#b54708; --warnbg:#fffaeb;
+    --term:#161a22; --termhead:#1f2530; --termline:#323a48; --termink:#d5dae3; --termdim:#8b95a7; --side:232px; --split:52%; }
+  :root.dark { --line:#2c3340; --muted:#97a1b3; --bg:#12151b; --card:#1a1f28; --ink:#e2e6ee; --accent:#8aabff; --soft:#253152; --ok:#6cce9b; --warn:#f3b45f; --warnbg:#33291a; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; overflow:hidden; font:14px/1.45 system-ui,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg);
+    display:grid; grid-template:38px minmax(0,1fr) 26px / var(--side) minmax(0,1fr); }
+  button { font:inherit; color:inherit; background:none; border:0; border-radius:6px; cursor:pointer; padding:4px 8px; }
+  button:hover { background:var(--soft); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .hint { color:var(--muted); font-size:12.5px; }
+  .grow { flex:1; }
+
+  /* title bar: the workspaces are the tabs of the window */
+  #title { grid-column:1/-1; display:flex; align-items:stretch; background:var(--card); border-bottom:1px solid var(--line); }
+  #title > b { width:var(--side); padding:0 16px; align-self:center; font-size:15px; }
+  #title button { border-radius:0; }
+  .ws { padding:0 16px; border-bottom:2px solid transparent; color:var(--muted); display:flex; align-items:center; gap:7px; }
+  .ws.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .badge { font-size:11px; font-weight:600; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; border-radius:9px; padding:0 6px; line-height:16px; }
+  .mock { align-self:center; font-size:12px; color:var(--warn); background:var(--warnbg); border-radius:6px; padding:2px 10px; margin-right:8px; white-space:nowrap; }
+  .win { width:44px; color:var(--muted); }
+
+  /* sidebar */
+  #side { background:var(--card); border-right:1px solid var(--line); overflow:auto; padding:8px; }
+  .grp { display:flex; align-items:center; font-size:12px; color:var(--muted); padding:10px 4px 4px 8px; }
+  .item { display:flex; align-items:center; gap:9px; width:100%; text-align:left; padding:6px 8px; }
+  .item.on { background:var(--soft); color:var(--accent); font-weight:600; }
+  .item .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .sub { display:block; font-size:12px; font-weight:400; color:var(--muted); overflow:hidden; text-overflow:ellipsis; }
+  .item .ic { width:16px; text-align:center; flex:none; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; border:2px solid var(--muted); }
+  .dot.work { background:#3b82f6; border-color:#3b82f6; } .dot.ask { background:#f59e0b; border-color:#f59e0b; } .dot.done { background:#17a267; border-color:#17a267; }
+  .menu { position:fixed; z-index:9; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0003; padding:4px; width:240px; }
+  .menu button { display:block; width:100%; text-align:left; padding:7px 10px; }
+
+  /* main area */
+  #main { display:flex; flex-direction:column; min-width:0; min-height:0; }
+  #tools { display:flex; align-items:center; gap:8px; padding:7px 12px; border-bottom:1px solid var(--line); background:var(--card); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button { border-radius:0; padding:3px 12px; } .seg button.on { background:var(--soft); color:var(--accent); font-weight:600; }
+  #body { flex:1; display:flex; min-height:0; }
+  #terms { flex:1; min-width:0; display:grid; gap:1px; background:var(--termline); }
+  #terms.n1 { grid-template:1fr / 1fr; } #terms.n2 { grid-template:1fr / 1fr 1fr; }
+  #terms.n3, #terms.n4 { grid-template:1fr 1fr / 1fr 1fr; } #terms.n3 .pane:first-child { grid-row:1/3; }
+  #body.both #terms.n2 { grid-template:1fr 1fr / 1fr; }
+  #body.both #terms { flex:none; width:var(--split); }
+  #body.term #page, #body.term #drag, #body.page #terms, #body.page #drag { display:none; }
+  #drag { width:6px; cursor:col-resize; background:var(--line); } #drag:hover { background:var(--accent); }
+  #page { flex:1; min-width:0; overflow:auto; padding:18px 22px; }
+
+  /* a terminal */
+  .pane { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--term); color:var(--termink); }
+  .phead { display:flex; align-items:center; gap:8px; background:var(--termhead); padding:3px 6px 3px 12px; font-size:12.5px; color:var(--termdim); min-height:32px; }
+  .pane.focus .phead { color:#fff; box-shadow:inset 0 2px #6d94ff; }
+  .phead .nm { white-space:nowrap; } .phead .dir { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; opacity:.75; }
+  .phead button { padding:1px 7px; white-space:nowrap; } .phead button:hover { background:#3a4456; }
+  .phead .run { border:1px solid #4c5a75; color:#b9c9f5; }
+  .out { flex:1; overflow:auto; padding:10px 14px; font:13px/1.5 "Cascadia Mono",Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .out .d { color:var(--termdim); } .out .g { color:#7fd6a4; } .out .y { color:#f5c26b; } .out .b { color:#9db8ff; } .out .w { color:#fff; }
+  .line { display:flex; } .line input { flex:1; min-width:0; font:inherit; color:#fff; background:none; border:0; outline:0; padding:0 0 0 8px; }
+
+  /* pages */
+  #page h1 { font-size:18px; margin:0 0 2px; } #page h2 { font-size:14px; margin:22px 0 6px; }
+  .row { display:flex; align-items:center; gap:10px; padding:9px 12px; background:var(--card); border:1px solid var(--line); margin-top:-1px; }
+  .row button { border:1px solid var(--line); white-space:nowrap; } .row .t { flex:1; min-width:0; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px 0; align-items:center; margin:14px 0; }
+  .node { border:1.5px solid var(--line); background:var(--card); border-radius:9px; padding:6px 12px; } .node small { display:block; color:var(--muted); }
+  .node.done { border-color:#17a267; } .node.now { border-color:#3b82f6; box-shadow:0 0 0 3px #3b82f633; } .node.ext { border-style:dashed; }
+  .arr { width:20px; height:1.5px; background:var(--muted); }
+  .day { display:grid; grid-template-columns:minmax(130px,220px) repeat(10,1fr); border:1px solid var(--line); border-top:0; background:var(--card); align-items:center; min-height:36px; font-size:13px; }
+  .day:first-of-type { border-top:1px solid var(--line); } .day > span { padding:0 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .day i { font-style:normal; font-size:12px; color:var(--muted); text-align:center; } .barx { height:22px; border-radius:5px; background:var(--soft); border:1px solid var(--accent); }
+
+  #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
+</style>
+</head>
+<body>
+<div id="title"></div>
+<nav id="side"></nav>
+<div id="main">
+  <div id="tools"></div>
+  <div id="body"><div id="terms"></div><div id="drag" title="Drag to change the width"></div><div id="page"></div></div>
+</div>
+<div id="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? e[k] = v : k === "class" ? e.className = v : e.setAttribute(k, v);
+  e.append(...kids.filter((k) => k != null));
+  return e;
+}
+const STATES = {work: "working", ask: "needs you", done: "finished", idle: "idle"};
+const PAGES = [["Home", "⌂"], ["Work", "☰"], ["Runs", "▷"], ["Flows", "⇢"], ["Skills", "★"], ["Models", "◔"], ["Sources", "⇩"], ["Memory", "✎"], ["Settings", "⚙"]];
+const claudeTop = [["b", "Claude Code"], ["d", "~/shop_mush"], ["", ""]];
+const WS = {
+  shop: {panes: ["a", "b"], focus: "a", sessions: [
+    {id: "a", name: "Checkout fix", kind: "Claude Code", dir: "shop_mush", state: "work", run: "review", lines: [...claudeTop,
+      ["w", "> review the checkout PR and fix what is real"], ["", ""], ["", "● I start a review of the PR."], ["g", "● Bash(mush review 27)"],
+      ["d", "  └ run review started: 3 reviewers, 1 judge"], ["d", "    codex   reply received"], ["d", "    claude  reply received"], ["y", "    judge   reads 3 reviews…"]]},
+    {id: "b", name: "Coupon rules", kind: "Codex", dir: "shop_mush/api", state: "ask", lines: [["b", "Codex"], ["d", "~/shop_mush/api"], ["", ""],
+      ["w", "> can two coupons be used in one order?"], ["", ""], ["", "The code allows it, but the task says one coupon."], ["", ""], ["y", "Which rule is correct?"], ["", "  1. One coupon for each order"], ["", "  2. Many coupons, as now"]]},
+    {id: "c", name: "Dev server", kind: "PowerShell", dir: "shop_mush/web", state: "idle", lines: [["d", "PS shop_mush\\web> npm run dev"], ["", ""], ["g", "ready"], ["", "Local: http://localhost:5173/"]]},
+  ]},
+  billing: {panes: ["d"], focus: "d", sessions: [
+    {id: "d", name: "Invoice export", kind: "Claude Code", dir: "billing_mush", state: "done", lines: [["b", "Claude Code"], ["d", "~/billing_mush"], ["", ""], ["w", "> add a CSV export to the invoice page"], ["", ""], ["g", "● Done. The gate passed."]]},
+  ]},
+  site: {panes: ["e"], focus: "e", sessions: [
+    {id: "e", name: "PowerShell", kind: "PowerShell", dir: "site_mush", state: "idle", lines: [["d", "PowerShell"]]},
+  ]},
+};
+let ws = "shop", mode = "term", page = "Home", next = 1;
+const cur = () => WS[ws], session = (id) => cur().sessions.find((s) => s.id === id);
+
+function setMode(m) { mode = m; draw(); }
+function openPage(p) { page = p; if (mode === "term") mode = "page"; draw(); }
+function openTerm(id, beside) {
+  const w = cur();
+  if (!w.panes.includes(id)) {
+    if ((beside && w.panes.length < 4) || !w.panes.length) w.panes.push(id);
+    else w.panes[Math.max(0, w.panes.indexOf(w.focus))] = id;
+  }
+  w.focus = id; if (mode === "page") mode = "term"; draw();
+}
+function newTerm(kind) {
+  const id = "n" + next++;
+  cur().sessions.push({id, name: "New " + kind, kind, dir: ws + "_mush", state: "idle", lines: [["b", kind], ["d", "~/" + ws + "_mush"], ["", ""]]});
+  openTerm(id, true);
+}
+function hide(id) { const w = cur(); w.panes = w.panes.filter((p) => p !== id); if (w.focus === id) w.focus = w.panes[0]; draw(); }
+function menu(event) {
+  event.stopPropagation(); closeMenu();
+  const box = event.currentTarget.getBoundingClientRect();
+  document.body.append(el("div", {class: "menu", style: `left:${Math.min(box.left, innerWidth - 250)}px;top:${box.bottom + 4}px`},
+    ...["Claude Code", "Codex", "PowerShell", "Git Bash"].map((k) => el("button", {onclick: () => { closeMenu(); newTerm(k); }}, k))));
+}
+function closeMenu() { document.querySelector(".menu")?.remove(); }
+document.addEventListener("click", closeMenu);
+
+function drawPane(s) {
+  const out = el("div", {class: "out"});
+  for (const [c, t] of s.lines) out.append(el("div", {class: c}, t || "\u00a0"));
+  const input = el("input", {"aria-label": "Type in " + s.name, spellcheck: "false", onkeydown: (e) => {
+    if (e.key !== "Enter" || !input.value) return;
+    s.lines.push(["w", "> " + input.value], ["d", "(mock: nothing runs here)"]);
+    if (s.state === "ask") s.state = "work";
+    draw();
+  }});
+  out.append(el("div", {class: "line"}, ">", input));
+  const pane = el("div", {class: "pane" + (s.id === cur().focus ? " focus" : ""), "data-id": s.id, onclick: () => {
+    if (String(getSelection())) return;
+    if (cur().focus !== s.id) { cur().focus = s.id; draw(); } else input.focus();
+  }},
+    el("div", {class: "phead"}, el("span", {class: "dot " + s.state, title: STATES[s.state]}), el("span", {class: "nm"}, s.name), el("span", {class: "dir"}, s.kind + " · " + s.dir), el("span", {class: "grow"}),
+      s.run ? el("button", {class: "run", title: "Show the run next to this terminal", onclick: (e) => { e.stopPropagation(); page = "Runs"; mode = "both"; draw(); }}, "Run: " + s.run) : null,
+      el("button", {title: "Hide (the terminal keeps running)", "aria-label": "Hide " + s.name, onclick: (e) => { e.stopPropagation(); hide(s.id); }}, "✕")), out);
+  return pane;
+}
+
+function drawPage() {
+  const head = (t, h) => [el("h1", {}, t), el("div", {class: "hint"}, h)];
+  const asks = cur().sessions.filter((s) => s.state === "ask");
+  if (page === "Home") return [...head("Home", "What needs you in " + ws + "."), el("h2", {}, "Needs you"),
+    ...(asks.length ? asks.map((s) => el("div", {class: "row"}, el("span", {class: "dot ask"}), el("div", {class: "t"}, s.name, el("div", {class: "hint"}, s.kind + " waits for an answer")), el("button", {onclick: () => openTerm(s.id)}, "Open terminal"))) : [el("div", {class: "hint"}, "Nothing waits for you.")]),
+    el("h2", {}, "Terminals"), ...cur().sessions.map((s) => el("div", {class: "row"}, el("span", {class: "dot " + s.state}), el("div", {class: "t"}, s.name), el("span", {class: "hint"}, STATES[s.state])))];
+  if (page === "Runs") {
+    const nodes = [["Before", "this terminal", "done ext"], ["Start", "PR 27", "done"], ["Review", "3 agents", "done"], ["Judge", "working", "now"], ["End", "waiting", ""]];
+    return [...head("Review of PR 27", "Started from the terminal Checkout fix."),
+      el("div", {class: "flow"}, ...nodes.flatMap(([a, b, c], i) => [i ? el("span", {class: "arr"}) : null, el("div", {class: "node " + c}, a, el("small", {}, b))])),
+      el("h2", {}, "Steps"), ...["Codex reviewed the change: 2 findings", "Claude reviewed the change: 1 finding", "The judge reads every review"].map((t, i) => el("div", {class: "row"}, el("span", {class: "dot " + (i < 2 ? "done" : "work")}), el("div", {class: "t"}, t)))];
+  }
+  if (page === "Work") {
+    const bars = [["Checkout fix", 2, 6], ["Coupon rules", 4, 8], ["Faster search", 7, 11]];
+    return [...head("Work", "The timeline, tasks, cards and inbox stay as they are now."), el("div", {style: "height:14px"}),
+      el("div", {class: "day"}, el("span", {class: "hint"}, "Task"), ...Array.from({length: 10}, (_, i) => el("i", {}, String(i + 1)))),
+      ...bars.map(([t, a, b]) => el("div", {class: "day"}, el("span", {}, t), el("div", {class: "barx", style: `grid-column:${a}/${b}`})))];
+  }
+  return [...head(page, "This page stays as it is in mush ui now.")];
+}
+
+function draw() {
+  const w = cur();
+  $("#title").replaceChildren(el("b", {}, "Mush"),
+    ...Object.entries(WS).map(([k, v]) => { const n = v.sessions.filter((s) => s.state === "ask").length;
+      return el("button", {class: "ws" + (k === ws ? " on" : ""), onclick: () => { ws = k; draw(); }}, k, n ? el("span", {class: "badge", title: "Terminals that need you"}, String(n)) : null); }),
+    el("button", {title: "Open a workspace", "aria-label": "Open a workspace"}, "+"), el("span", {class: "grow"}), el("span", {class: "mock"}, "Mock: nothing here is real"),
+    ...["─", "☐", "✕"].map((t) => el("button", {class: "win", tabindex: "-1", "aria-hidden": "true"}, t)));
+  $("#side").replaceChildren(
+    el("div", {class: "grp"}, "Terminals", el("span", {class: "grow"}), el("button", {title: "New terminal", "aria-label": "New terminal", onclick: menu}, "+")),
+    ...w.sessions.map((s) => el("button", {class: "item" + (mode !== "page" && w.panes.includes(s.id) ? " on" : ""), title: "Click: show here. Ctrl+click: show beside.", onclick: (e) => openTerm(s.id, e.ctrlKey)},
+      el("span", {class: "dot " + s.state}), el("span", {class: "nm"}, s.name, el("span", {class: "sub"}, s.kind + " · " + STATES[s.state])))),
+    el("div", {class: "grp"}, "Pages"),
+    ...PAGES.map(([p, i]) => el("button", {class: "item" + (mode !== "term" && page === p ? " on" : ""), onclick: () => openPage(p)}, el("span", {class: "ic"}, i), el("span", {class: "nm"}, p))));
+  $("#tools").replaceChildren(
+    el("div", {class: "seg"}, ...[["term", "Terminals"], ["both", "Side by side"], ["page", "Page"]].map(([m, t], i) => el("button", {class: mode === m ? "on" : "", "aria-pressed": String(mode === m), title: "Alt+" + (i + 1), onclick: () => setMode(m)}, t))),
+    el("span", {class: "grow"}),
+    el("button", {onclick: menu}, "+ New terminal"),
+    el("button", {onclick: () => { document.documentElement.classList.toggle("dark"); }}, "Light / dark"));
+  $("#body").className = mode;
+  $("#terms").className = "n" + w.panes.length;
+  $("#terms").replaceChildren(...(w.panes.length ? w.panes.map((id) => drawPane(session(id))) : [el("div", {class: "pane"}, el("div", {class: "out"}, "No terminal is shown. Select one on the left."))]));
+  $("#page").replaceChildren(...drawPage());
+  const n = (st) => w.sessions.filter((s) => s.state === st).length;
+  $("#status").replaceChildren(el("span", {}, n("work") + " working"), el("span", {}, n("ask") + " need you"), el("span", {class: "grow"}), el("span", {}, "Memory: app – MB, terminals – MB (the prototype will measure it)"));
+  document.querySelectorAll(".out").forEach((o) => { o.scrollTop = o.scrollHeight; });
+  if (mode !== "page") document.querySelector(".pane.focus input")?.focus({preventScroll: true});
+}
+$("#drag").onpointerdown = (e) => {
+  e.target.setPointerCapture(e.pointerId);
+  e.target.onpointermove = (m) => { const r = $("#body").getBoundingClientRect(); document.documentElement.style.setProperty("--split", Math.min(75, Math.max(25, (m.clientX - r.left) / r.width * 100)) + "%"); };
+  e.target.onpointerup = () => { e.target.onpointermove = null; };
+};
+document.addEventListener("keydown", (e) => { const m = {1: "term", 2: "both", 3: "page"}[e.key]; if (e.altKey && m) { e.preventDefault(); setMode(m); } if (e.key === "Escape") closeMenu(); });
+const start = new URLSearchParams(location.search);   // for screenshots: ?mode=both&page=Runs&dark=1
+mode = ["term", "both", "page"].includes(start.get("mode")) ? start.get("mode") : mode;
+page = PAGES.some(([p]) => p === start.get("page")) ? start.get("page") : page;
+if (start.get("dark")) document.documentElement.classList.add("dark");
+draw();
+</script>
+</body>
+</html>

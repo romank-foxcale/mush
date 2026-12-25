@@ -200,7 +200,8 @@ def compile_agent(path: Path, name: str, spec_override: Any = None, prompt_overr
     """The effective design inputs for one agent. Overrides are unsaved editor values and are never written."""
     from mush.tomledit import parse_text, read_file
     parsed = parse_text(read_file(path)[2])
-    data = parsed.data
+    from mush.config import with_shared
+    data = with_shared(parsed.data, path.parent, strict=False)
     effective = agent_defaults(data.get("agents", {}) if isinstance(data.get("agents"), dict) else {})
     if name not in effective and not isinstance(spec_override, dict):
         raise AdaptError(f"no agent '{name}'")

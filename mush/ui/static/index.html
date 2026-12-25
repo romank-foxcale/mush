@@ -113,6 +113,9 @@
   body { display:grid; grid-template-columns:var(--navw, 210px) minmax(0, 1fr); grid-template-rows:auto 1fr; min-height:100vh; }
   body.navc { --navw:52px; }
   header { grid-column:1 / -1; }
+  /* Inside the desktop app (?embed): the app has the menu and the workspace name. */
+  body.embed { grid-template-columns:minmax(0, 1fr); } body.embed nav.side, body.embed header h1, body.embed #project { display:none; }
+  body.embed header { padding:8px 24px; } body.embed #pagehead { border-left:0; padding-left:0; margin-left:0; }
   nav.side { position:sticky; top:0; align-self:start; height:100vh; overflow:auto; background:#fff; border-right:1px solid var(--line); padding:10px 8px; }
   nav.side .navhead { display:flex; align-items:center; justify-content:space-between; padding:0 4px 8px; border-bottom:1px solid var(--line); margin-bottom:4px; }
   nav.side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:12px 8px 4px; }
@@ -624,7 +627,7 @@
   .tk-note > span.db-acts { flex:none; } .db-acts button { white-space:nowrap; } .db-acts { margin:0; gap:4px; flex-wrap:nowrap; align-self:flex-start; } .db-h { margin:14px 0 2px; }
   .tk-note { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .tk-note > :nth-child(2) { flex:1; overflow-wrap:anywhere; } .tk-note.closed { opacity:.6; }
   /* Work: the tabs Timeline, Tasks, Cards and Inbox, and the timeline itself. */
-  .worktabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .worktabs.hidden { display:none !important; } .worktabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
   .tl-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; } .tl-bar label { margin:0; display:inline-flex; gap:6px; align-items:center; } .tl-bar select { width:auto; } .tl-bar form { margin-left:auto; display:flex; gap:6px; } .tl-bar form input { width:230px; }
   .tl-cols { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:12px; height:calc(100vh - 232px); min-height:340px; }
   .tl { --name:310px; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; position:relative; } .tl-in { width:calc(var(--name) + var(--days) * var(--w)); }
@@ -639,6 +642,9 @@
   .tl-b { position:absolute; top:6px; height:25px; border-radius:6px; border:1px solid; cursor:grab; touch-action:none; user-select:none; display:flex; align-items:center; font-size:12px; z-index:1; } .tl-b:hover, .tl-b.drag { box-shadow:0 2px 8px #10182833; z-index:3; } .tl-b.drag { cursor:grabbing; } .tl-b.fixed { cursor:pointer; }
   .tl-b .l { position:sticky; left:var(--name); padding:0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; } .tl-b.out .l { position:absolute; left:100%; overflow:visible; color:#475467; padding:0 7px; }
   .tl-b.planned { background:#eef2ff; border-color:#a4b8f0; color:#1e3a8a; } .tl-b.doing { background:var(--accent); border-color:#1d47b3; color:#fff; } .tl-b.review { background:#ede9fe; border-color:#a78bfa; color:#4c1d95; } .tl-b.needs { background:#fef0c7; border-color:#f79009; color:#7a2e0e; } .tl-b.done { background:#ecfdf3; border-color:#abefc6; color:var(--ok); }
+  .tl-b.event { background:#ccfbf1; border-color:#14b8a6; color:#115e59; }
+  .ib-more { position:relative; } .ib-more > summary { list-style:none; cursor:pointer; padding:2px 9px; border:1px solid #d5dbe5; border-radius:6px; background:#fff; } .ib-more > summary::-webkit-details-marker { display:none; } .ib-more > summary.on { background:#2257d6; color:#fff; border-color:#2257d6; } .ib-more > div { position:absolute; right:0; top:calc(100% + 4px); z-index:5; display:grid; gap:4px; padding:6px; background:#fff; border:1px solid #d5dbe5; border-radius:8px; box-shadow:0 6px 18px #0002; } .ib-more button { text-align:left; } .ib-ask { border-color:#14b8a6; } dialog.ev label[hidden] { display:none; } dialog.ev select { font:inherit; }
+  dialog.ev { width:min(520px, 96vw); } dialog.ev form { padding:18px 20px; } dialog.ev h3 { margin:0 0 6px; } dialog.ev label { display:grid; gap:3px; margin-top:10px; } dialog.ev :is(input,textarea) { width:100%; font:inherit; } dialog.ev .ev-when { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; } dialog.ev .row { margin-top:14px; }
   .tl-b.late { border-color:var(--bad); border-right-width:3px; } .tl-b.open { border-right-style:dashed; border-right-width:2px; border-radius:6px 0 0 6px; } .tl-b.point { border-style:dashed; } .tl-b.wait { opacity:.65; }
   .tl-h { position:absolute; top:0; bottom:0; width:9px; cursor:ew-resize; touch-action:none; z-index:2; } .tl-h.a { left:-3px; } .tl-h.z { right:-3px; } .tl-b:hover .tl-h::after, .tl-b:focus .tl-h::after { content:""; position:absolute; top:6px; bottom:6px; left:3px; width:3px; border-radius:2px; background:currentColor; opacity:.65; }
   .tl-over { position:absolute; top:11px; height:15px; background:repeating-linear-gradient(135deg,#fda29b 0 4px,#fef3f2 4px 8px); border-radius:0 4px 4px 0; } .tl-ghost { position:absolute; top:6px; height:25px; border-radius:6px; border:2px dashed var(--accent); background:#2457d61a; pointer-events:none; }
@@ -683,8 +689,19 @@
   <nav class="worktabs hidden" id="worktabs" aria-label="Work">
     <a href="#timeline" data-tab="timeline" title="Timeline: your tasks and cards by day; drag to plan">Timeline</a>
     <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues">Tasks</a>
+    <a href="#activity" data-tab="activity" title="Runs: the latest runs, newest first">Runs</a>
     <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide">Cards</a>
-    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it">Inbox</a>
+    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; put it on the timeline, or keep what your agents must know">Inbox</a>
+  </nav>
+  <nav class="worktabs hidden" id="settabs" aria-label="Settings">
+    <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job">Models</a>
+    <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from">Sources</a>
+    <a href="#team" data-tab="team" title="Team: who works on what, and what is risky">Team</a>
+    <a href="#skills" data-tab="skills" title="Skills: how the agents do each job">Skills</a>
+    <a href="#style" data-tab="style" title="Reply style: how the agents write">Reply style</a>
+    <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint">Memory</a>
+    <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no">Calibration</a>
+    <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long">Storage</a>
   </nav>
   <div id="banner"></div>
 
@@ -773,7 +790,7 @@
     <div class="md-legend hint" id="md-legend"></div>
     <div class="panel md-keys"><b>API keys</b><span id="md-keys"></span><span class="md-sp"></span><button type="button" class="small" id="pv-add">+ Add API key</button></div>
     <div class="md-h"><h3>Who does which job</h3><span class="hint" id="md-jobs-hint"></span><span class="md-sp"></span>
-      <span class="hint">Save the order for</span><button type="button" class="small on" data-us-scope="workspace">this hub</button><button type="button" class="small" data-us-scope="person">every hub</button></div>
+      <span class="hint">Save the order for</span><button type="button" class="small" data-us-scope="workspace">this project</button><button type="button" class="small" data-us-scope="person">every project</button></div>
     <div class="panel md-board"><div class="md-scroll"><div class="md-jobs" id="md-jobs"></div></div><div class="md-det" id="md-det"></div></div>
     <div class="md-h"><h3>Model switches</h3><span class="hint">When mush gave a step to another model, and why</span></div>
     <div class="panel" id="md-switch"></div>
@@ -943,11 +960,11 @@
   </section>
 
   <section class="tab hidden" id="tab-timeline">
-    <div class="phead"><h2>Work</h2><span class="hint">Your tasks and your Trello cards by day. Drag a bar to move it, drag an edge to change its start or its deadline.</span></div>
+    <div class="phead"><h2>Work</h2><span class="hint">Your tasks, your Trello cards and your events by day. Drag a bar to move it, drag an edge to change its start or its deadline.</span></div>
     <div class="tl-bar">
       <button type="button" id="tl-today">Today</button><span class="seg" id="tl-zoom" role="group" aria-label="Zoom"></span>
       <label>Group by <select id="tl-by"><option value="state">State</option><option value="area">Area</option><option value="src">Where it came from</option></select></label>
-      <label><input type="checkbox" id="tl-done"> Show done</label><span class="hint" id="tl-sum"></span>
+      <label><input type="checkbox" id="tl-done"> Show done</label><button type="button" id="tl-event" title="A meeting, a release or another thing that happens on a day">+ Event</button><span class="hint" id="tl-sum"></span>
       <form id="tl-add"><input type="text" id="tl-new" placeholder="New task: what do you want done?" aria-label="New task"><button class="primary">Add</button></form>
     </div>
     <div class="tl-cols"><div class="tl" id="tl"><div class="hint" style="padding:12px">Loading…</div></div><aside class="tl-tray" id="tl-tray" aria-label="Without dates"></aside></div>
@@ -1706,10 +1723,13 @@ const $ = (s) => document.querySelector(s);
 let S = null;            // the state from the server
 let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 
+let lastJob = 0;   // the last call for a job of a model whose result comes to this page
 async function api(method, url, body) {
+  if (method !== "GET" && !S) await firstState;   // the server refuses a change that does not name the version of mush.toml
   if (method !== "GET" && S) {
     body = {base: S.base, ...(body || {})};
   }
+  if (/^\/api\/(adapt|skill-compare|agent-design|gate-assist|skill\/)/.test(url)) lastJob = Date.now();
   const res = await fetch(url, {
     method,
     headers: body === undefined ? {} : {"Content-Type": "application/json"},
@@ -7004,14 +7024,18 @@ function renderSources() {
   for (const kind of ["trello", "slack", "notion"]) {
     const box = $("#sources-" + kind);
     const items = (S.sources || []).filter((s) => s.kind === kind);
-    box.replaceChildren(...items.map((s) => sourceCard(kind, s)));
+    box.replaceChildren(...items.filter((s) => s.shared).map((s) => el("div", {class: "panel", style: "margin:8px 0"}, el("b", {text: s.label}), " ", el("span", {class: "tag", text: "shared"}),
+      el("div", {text: s.location.split("\n").join(", ")}), el("div", {class: "hint", text: (s.account ? "Account: " + s.account + ". " : "") + "You share it between projects. Change it in the Mush app, Connections, or in ~/.mush/connections.toml."}))),
+      ...items.filter((s) => !s.shared).map((s) => sourceCard(kind, s)));
+    if (kind === "trello" && S.connections_problem) box.prepend(el("div", {class: "err", text: S.connections_problem}));
     if (kind === "slack" && !items.length) box.append(sourceCard(kind, null));
   }
 }
 for (const kind of ["trello", "notion"])
   $("#source-add-" + kind).addEventListener("click", () => $("#sources-" + kind).append(sourceCard(kind, null)));
 
-load().then(loadProviders);
+const firstState = load();   // the work pages do not wait for it; a run does: its map and its task need the flows
+firstState.then(loadProviders);
 for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
   const saved = localStorage.getItem("sec-" + d.dataset.key);
   if (saved !== null) d.open = saved === "1";
@@ -7155,7 +7179,7 @@ $("#st-clean").addEventListener("click", async () => {
 // =====================================================================================================
 // Models tab: the accounts (login from /api/providers, limits from /api/usage, models from the state), then the order
 // of the models per job. A drag, or the up and down keys on a row, changes the order and saves it at once.
-const US = {data: null, scope: "workspace", sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
+const US = {data: null, scope: null, sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
 const US_CLASS = {plan: ["Plan", "picked by the judge"], write: ["Write code", "passed the first gate"], review: ["Review", "did the job"],
   judge: ["Judge", "did the job"], light: ["Light jobs", "triage, notes, digests"]};
 const ACCOUNT_NAME = {claude: "Claude", codex: "Codex", cursor: "Cursor", anthropic: "Anthropic", openai: "OpenAI"};
@@ -7164,7 +7188,9 @@ async function loadUsage() {
   const res = await api("GET", "/api/usage");
   if (!res.ok) { $("#md-jobs-hint").textContent = "Could not read the usage."; return; }
   if (US.waiting) return;   // a newer order is on its way to the file; its own reload follows
-  US.data = res; drawModels();
+  US.data = res;
+  US.scope ||= res.classes.some((c) => c.workspace.length) ? "workspace" : "person";   // one order for every project, unless this one has its own
+  drawModels();
 }
 // The account of a model: a subscription CLI (with its named login), or an API with its key variable.
 const apiRow = (spec) => P && P.apis.find((r) => r.api === spec.api && (spec.key_env ? r.env === spec.key_env : !r.added && r.name === "default"));
@@ -7229,15 +7255,15 @@ function mdAccount(a) {
 }
 const keyName = (r) => (r.name === "default" ? "" : r.name + " · ") + r.env;
 function mdModel(m) {
-  const off = !!m.spec.off, rows = US.data ? US.data.classes.flatMap((c) => c.rows.filter((r) => r.name === m.name)) : [];
+  const off = !!m.spec.off, where = "This model is shared by your projects. Change it in Connections, at the top of the app.", rows = US.data ? US.data.classes.flatMap((c) => c.rows.filter((r) => r.name === m.name)) : [];
   const calls = rows.reduce((n, r) => n + r.calls, 0), failed = rows.reduce((n, r) => n + r.failed, 0);
-  const sw = el("input", {type: "checkbox", class: "switch", "aria-label": "Use " + m.name, title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off.", disabled: !!S.problem});
+  const sw = el("input", {type: "checkbox", class: "switch", "aria-label": "Use " + m.name, title: m.shared ? where : off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off.", disabled: !!S.problem || !!m.shared});
   sw.checked = !off;
   sw.addEventListener("change", () => toggleModel(m, !sw.checked));
   return el("div", {class: "md-mod" + (off ? " off" : ""), "data-name": m.name}, sw,
-    el("div", {class: "n"}, el("b", {text: m.name}), " ", el("span", {class: "hint mono", text: m.spec.model || ""})),
+    el("div", {class: "n"}, el("b", {text: m.name}), " ", m.shared ? el("span", {class: "tag", title: where, text: "shared"}) : "", " ", el("span", {class: "hint mono", text: m.spec.model || ""})),
     el("span", {class: "hint", style: "white-space:nowrap", text: off ? "off" : !US.data ? "…" : calls ? calls + " calls, " + failed + " failed" : "no calls yet"}),
-    mdMenu("More for " + m.name, el("button", {type: "button", class: "danger", text: "Delete model", disabled: !!S.problem, onclick: () => remove("models", m.name, "model")})));
+    m.shared ? "" : mdMenu("More for " + m.name, el("button", {type: "button", class: "danger", text: "Delete model", disabled: !!S.problem, onclick: () => remove("models", m.name, "model")})));
 }
 // Why mush passes over a model for a job now: [short text, full text], or null.
 function mdSkip(r, accounts) {
@@ -7251,7 +7277,7 @@ function mdSkip(r, accounts) {
 }
 function mdJob(c, accounts) {
   const [title, sub] = US_CLASS[c.class] || [c.class, ""], first = c.rows.find((r) => !mdSkip(r, accounts));
-  const own = c.workspace.length ? "own order of this hub" : c.person.length ? "your order for every hub" : "default order";
+  const own = c.workspace.length ? "own order of this project" : c.person.length ? "your order for every project" : "default order";
   const idea = (US.data.ideas || []).filter((x) => x.class === c.class && c.rows.findIndex((r) => r.name === x.better) > c.rows.findIndex((r) => r.name === x.worse)).sort((x, y) => y.score - x.score)[0];
   const rows = c.rows.map((r, i) => {
     const skip = mdSkip(r, accounts);
@@ -7279,8 +7305,9 @@ function drawModels() {
   $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of the last " + d.days + " days.";
   $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
   const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
-  const own = c.workspace.length ? "This hub has its own order." : c.person.length ? "Your order for every hub." : "The default order.";
+  const own = c.workspace.length ? "This project has its own order." : c.person.length ? "Your order for every project." : "The default order.";
   $("#md-det").replaceChildren(el("b", {text: title + ": all numbers"}), el("span", {class: "hint", text: "  " + own + " Click another job above to see its numbers."}),
+    c.workspace.length ? el("button", {type: "button", class: "small", style: "margin-left:8px", text: "Use the shared order", title: "Remove the own order of this project for this job", onclick: () => { const was = c.workspace; usSave(c.class, [], "workspace", () => usToast(title + ": this project uses the shared order now.", () => usSave(c.class, was, "workspace", () => usToast(title + ": the old order is back.")))); }}) : "",
     el("table", {}, el("tr", {}, ...["Model", "Now", "Calls", "Failed", "Switched away", "Escalated", "Average time", "Average tokens", c.class === "light" ? "Did the job" : sub[0].toUpperCase() + sub.slice(1)].map((h) => el("th", {text: h}))),
       ...c.rows.map((r) => { const skip = mdSkip(r, accounts); return el("tr", {}, el("td", {title: r.label}, el("b", {text: r.name})), el("td", {class: skip ? "st-bad" : "", text: skip ? "skipped: " + skip[1] : "ready"}),
         ...[r.calls, r.failed, r.switched, r.escalated, r.seconds == null ? "–" : r.seconds + " s", r.tokens == null ? "–" : r.tokens.toLocaleString(), usPct(r.score)].map((v) => el("td", {text: String(v)}))); })));
@@ -7308,7 +7335,7 @@ function usMove(c, name, target, after) {
   const title = (US_CLASS[c.class] || [c.class])[0];
   usSave(c.class, full, scope, () => {
     const hidden = scope === "person" && c.workspace.length;
-    usToast(`${title}: ${names.join(", ")}. Saved for ${scope === "person" ? "every hub" : "this hub"}.` + (hidden ? " This hub has its own order, and that order goes first here." : ""),
+    usToast(`${title}: ${names.join(", ")}. Saved for ${scope === "person" ? "every project" : "this project"}.` + (hidden ? " This project has its own order, and that order goes first here." : ""),
       () => usSave(c.class, before, scope, () => usToast(title + ": the old order is back.")));
   });
 }
@@ -7629,7 +7656,6 @@ const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "s
 if (!Object.hasOwn(IB_APPS, IB.kind)) IB.kind = "slack";
 function ibShow(kind) { IB.kind = kind; localStorage.setItem("ib-kind", kind); if (IB.data) drawInbox(); }
 const IB_WHO = {me: "For you", team: "For your team", other: "Other news"};
-const IB_MAKE = {task: "Make task", lesson: "Lesson", debt: "Debt", issue: "Issue"};
 async function loadInbox() {
   const res = await api("GET", "/api/inbox");
   if (!res.ok) { $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
@@ -7641,22 +7667,73 @@ async function runInbox(kind) {
   IB.data = res; ibShow(kind);
   if (CUR_TAB !== "inbox") location.hash = "#inbox";
 }
-async function ibAct(x, action) {
-  const body = {id: x.id, action, text: x.title};
-  if (IB_MAKE[action]) {
-    body.text = prompt({task: "Title of the task", lesson: "The lesson, as one rule for later work", debt: "What is left for later?", issue: "What is wrong?"}[action], action === "task" ? x.title : x.summary);
-    if (body.text === null) return;
-  }
-  if (action === "debt" || action === "issue") {
-    const task = prompt("Which task does it belong to? For example T012. Leave it empty for the general task T000.\n\n" + IB.data.tasks.slice(0, 12).map((t) => t.id + "  " + t.name).join("\n"), "");
-    if (task === null) return;
-    body.task = task;
-  }
-  if (action === "debt") { const when = prompt("When must it be fixed? (can be empty)", ""); if (when === null) return; body.fix_when = when; }
-  const res = await api("POST", "/api/inbox/act", body);
-  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
-  IB.data = res; drawInbox();
-  if (IB_MAKE[action]) banner("ok", action === "lesson" ? "The lesson is kept in memory/napkin.md." : res.made + " is created.");
+const ibPost = async (what, body, bad = "Not done") => {
+  const res = await api("POST", "/api/inbox/" + what, body);
+  if (!res.ok) banner("bad", bad, (res.errors || []).map((e) => e.message)); else { IB.data = res; drawInbox(); }
+  return res;
+};
+const ibDay = (d) => new Date(d + "T00:00").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", ...(d.slice(0, 4) === String(new Date().getFullYear()) ? {} : {year: "numeric"})});
+const ibPlan = (p) => p.as === "task" ? (p.day ? "Work, deadline " + ibDay(p.day) : "Work, no deadline") : (p.day ? "Event, " + ibDay(p.day) + (p.end ? " to " + ibDay(p.end) : "") + (p.time ? ", " + p.time : "") : "Event, the day is not known");
+function ibSay(title, buttons, lines = []) {   // a message with buttons
+  banner("ok", title, lines);
+  $("#banner").lastElementChild.append(el("span", {class: "row", style: "margin:0 0 0 12px"}, ...buttons));
+}
+const ibTimeline = () => dbButton("Show the timeline", "Open the timeline", () => { location.hash = "#timeline"; });
+function ibAdded(x, a) {
+  ibSay(`Added ${a.id}: ${ibPlan(a)}.` + (a.day ? "" : ' It is under "No dates yet" at the right of the timeline.'), [
+    dbButton("Undo", "Take it off the timeline; the topic comes back here", () => ibUndo([x.id])),
+    dbButton("Edit", "Change the text, the day or the kind", () => ibEdit(x, a)), ibTimeline()]);
+}
+async function ibUndo(ids) { if ((await ibPost("undo", {ids})).ok) banner("ok", ids.length > 1 ? `${ids.length} topics are back in the inbox.` : "The topic is back in the inbox."); }
+// The form: when the day of an event is not known, or to change what was added (`a`).
+function ibEdit(x, a) {
+  evOpen({title: a && a.title || x.title, note: x.summary, link: x.link, ...x.plan, ...a, id: "", made: a && a.id}, async (e) => {
+    const res = await api("POST", "/api/inbox/add", {id: x.id, text: e.title, as: e.as, event: e, again: !!a});
+    if (res.ok) { IB.data = res; drawInbox(); ibAdded(x, {...res.added[0], title: e.title}); }
+    return res;
+  });
+}
+async function ibAdd(x) {   // one click: no form when mush knows what it needs
+  if (x.plan.as === "event" && !x.plan.day) return ibEdit(x);
+  const res = await ibPost("add", {id: x.id}, "Not added");
+  if (res.ok) ibAdded(x, res.added[0]);
+}
+async function ibAct(x, action) { await ibPost("act", {id: x.id, action}); }
+async function ibOwn(x) {
+  const summary = prompt("What must your agents know later? Write one sentence.", ""); if (summary === null) return;
+  const res = await ibPost("fact", {id: x.id, action: "keep", summary}, "Not saved");
+  if (res.ok) banner("ok", "Saved. Your agents get it when they work.", ["The file is " + res.made]);
+}
+function ibProblem(x) {   // an issue: something is wrong. On Home it can become a debt, when it is fixed later.
+  const text = el("textarea", {id: "ib-wrong", rows: "4", maxlength: "1000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": "Report a problem"}); text.value = x.title;
+  const task = el("select", {id: "ib-task"}, el("option", {value: "", text: "No task"}), ...IB.data.tasks.map((t) => el("option", {value: t.id, text: t.id + "  " + t.name})));
+  box.append(el("form", {onsubmit: async (e) => { e.preventDefault(); if (box.busy) return; box.busy = true;
+    const res = await api("POST", "/api/inbox/act", {id: x.id, action: "issue", text: text.value, task: task.value}).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]})); box.busy = false;
+    if (!res.ok) { err.textContent = tkErrors(res).join("; "); return; }
+    box.close(); IB.data = res; drawInbox(); banner("ok", `The problem is saved as ${res.made}.`, ["Home shows it. There you can close it, or decide to fix it later."]); }},
+    el("h3", {text: "Report a problem"}), el("div", {class: "hint", text: "Something is broken or wrong, and nobody has decided what to do. mush keeps it until you decide."}),
+    el("label", {}, "What is wrong?", text), el("label", {}, "Task (optional)", task), err,
+    el("div", {class: "row"}, el("button", {class: "primary", text: "Save the problem"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}))));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box); box.showModal(); text.focus();
+}
+// "3 topics for you have a date. Add them all?" Asked once for each topic.
+const ibDated = (items) => { const now = new Date(), today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return items.filter((x) => x.status === "new" && x.who === "me" && !x.first && !x.asked && x.plan.day && (x.plan.end || x.plan.day) >= today); };
+function ibAsk(items) {
+  const some = ibDated(items); if (!some.length) return "";
+  const ticks = some.map((x) => { const box = el("input", {type: "checkbox"}); box.checked = true; return [x, box]; }), one = some.length === 1;
+  return el("div", {class: "panel ib-ask", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: one ? "1 topic for you has a date. Add it to the timeline?" : `${some.length} topics for you have a date. Add them all to the timeline?`}),
+    ...ticks.map(([x, box]) => el("label", {style: "display:flex;gap:8px;align-items:baseline;margin:4px 0"}, box, el("span", {}, x.title, el("span", {class: "hint", text: " · " + ibPlan(x.plan)})))),
+    el("div", {class: "row", style: "margin:8px 0 0"},
+      el("button", {type: "button", class: "primary", text: one ? "Add it" : "Add the ticked ones", onclick: async () => {
+        const ids = ticks.filter(([, b]) => b.checked).map(([x]) => x.id), rest = ticks.filter(([, b]) => !b.checked).map(([x]) => x.id);
+        if (rest.length) await ibPost("asked", {ids: rest}); if (!ids.length) return;
+        const res = await ibPost("add", {ids}, "Not added"); if (!res.ok) return;
+        const done = res.added.map((a) => a.topic);
+        ibSay(`${done.length} added to the timeline.`, [dbButton("Undo", "Take them off the timeline again", () => ibUndo(done)), ibTimeline()], res.problems);
+      }}),
+      dbButton("Not now", "Do not ask again for these topics; each one keeps its button", () => ibPost("asked", {ids: some.map((x) => x.id)}))));
 }
 function ibDoc(d) {   // a document of the topic: a link to it and to its message, and its key points or why it was not read
   const link = (href, text) => el("a", {href, target: "_blank", rel: "noopener", text});
@@ -7668,7 +7745,7 @@ function ibDoc(d) {   // a document of the topic: a link to it and to its messag
 async function ibLearn(kind, ids) {   // a model compares the topics with the memory and proposes facts
   const res = await api("POST", "/api/inbox/learn", {kind, ids});
   if (!res.ok) { banner("bad", "Not started", (res.errors || []).map((e) => e.message)); return; }
-  IB.data = res; drawInbox();
+  IB.learning = ids.length === 1 ? ids[0] : ""; IB.data = res; drawInbox();
 }
 async function ibFact(x, number, action) {
   const f = x.facts[number], body = {id: x.id, number, action};
@@ -7693,9 +7770,9 @@ async function ibSaveAll(kind, n) {
   banner(res.problems.length ? "bad" : "ok", `${res.saved} fact(s) saved.`, res.problems);
 }
 function ibFacts(x) {
-  if (!(x.facts || []).length) return x.no_facts ? el("div", {class: "hint", text: "No new knowledge: " + x.no_facts}) : "";
+  if (!(x.facts || []).length) return x.no_facts ? el("div", {class: "hint"}, "mush found nothing to remember: " + x.no_facts + " ", x.status === "new" ? dbButton("Write it yourself", "One sentence that your agents must know later", () => ibOwn(x)) : "") : "";
   const open = x.facts.filter((f) => f.state === "open").length;
-  return el("details", {class: "ib-facts", open: open > 0 || null}, el("summary", {}, el("b", {text: "Knowledge"}), el("span", {class: "hint", text: open ? ` · ${open} to decide` : " · decided"})),
+  return el("details", {class: "ib-facts", open: open > 0 || null}, el("summary", {}, el("b", {text: "To remember"}), el("span", {class: "hint", text: open ? ` · ${open} to decide` : " · decided"})),
     ...x.facts.map((f, i) => el("div", {class: "tk-note" + (f.state === "open" ? "" : " closed")},
       el("div", {style: "flex:1;overflow-wrap:anywhere"},
         el("div", {}, el("span", {class: "tag", style: "margin-right:6px", text: f.state === "saved" ? "saved" : f.state === "skipped" ? "skipped" : f.replaces ? "change" : "new"}), f.summary),
@@ -7703,11 +7780,18 @@ function ibFacts(x) {
         f.body ? el("div", {class: "hint", text: f.body}) : "",
         el("div", {class: "hint", text: [f.area || "whole workspace", f.since, f.doc ? "from " + f.doc : "from the messages", f.path].filter(Boolean).join(" · ")})),
       f.state === "open" ? el("span", {class: "row db-acts"}, dbButton("Save", "Write it to the memory folder, with the links to its source", () => ibFact(x, i, "save")),
-        dbButton("Edit", "Change the text, then save it", () => ibFact(x, i, "edit")), dbButton("Skip", "Do not keep it", () => ibFact(x, i, "skip"))) : "")));
+        dbButton("Edit", "Change the text, then save it", () => ibFact(x, i, "edit")), dbButton("Skip", "Do not keep it", () => ibFact(x, i, "skip"))) : "")),
+    x.status === "new" ? el("div", {class: "row", style: "margin:4px 0"}, dbButton("Write it yourself", "One sentence that your agents must know later", () => ibOwn(x))) : "");
 }
+const IB_HINT = {task: "Work for you or your team", event: "It happens on a day", lesson: "Your agents must know it later", debt: "A problem to fix later", issue: "Something is wrong", info: "Only information"};
 function ibRow(x) {
-  const done = x.status !== "new", made = (x.made || []).map((m) => m.kind === "task" ? dbTask(m.id) : m.id);
-  const button = (action, text, title) => el("button", {type: "button", class: "small" + (!done && action === x.suggest ? " primary" : ""), text, title, onclick: () => ibAct(x, action)});
+  const done = x.status !== "new", made = (x.made || []).map((m) => m.kind === "task" ? dbTask(m.id) : m.id), p = x.plan, learning = IB.data.learn.running && IB.learning === x.id;
+  const best = x.suggest === "lesson" ? "keep" : ["debt", "issue"].includes(x.suggest) ? "more" : ["task", "event"].includes(x.suggest) || p.day && x.who !== "other" ? "add" : "done";
+  const button = (name, text, title, onclick) => el("button", {type: "button", class: "small" + (name === best ? " primary" : ""), text, title, onclick});
+  const more = el("details", {class: "ib-more"}, el("summary", {class: best === "more" ? "on" : "", title: "More", "aria-label": "More", text: "⋯"}),
+    el("div", {}, button("more", "Report a problem", "Something is broken or wrong: mush keeps it until you decide", () => { more.open = false; ibProblem(x); }),
+      button("", "Add with changes…", "Choose the text, the day and the kind first", () => { more.open = false; ibEdit(x); })));
+  more.addEventListener("focusout", (e) => { if (!more.contains(e.relatedTarget)) more.open = false; });
   return el("div", {class: "tk-note" + (done ? " closed" : "")},
     el("div", {style: "flex:1;overflow-wrap:anywhere"},
       el("div", {}, el("b", {text: x.title}), x.updated ? el("span", {class: "tag", style: "margin-left:6px", text: "new reply"}) : ""),
@@ -7715,10 +7799,14 @@ function ibRow(x) {
       el("div", {class: "hint"}, [x.channel, x.people.join(", "), day(new Date(+x.latest * 1000).toISOString()), ""].filter((t, i) => t || i === 3).join(" · "),
         el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open in " + IB_APPS[IB.kind][0]}), ...made.flatMap((m) => [" · made ", m])),
       ...(x.docs || []).map(ibDoc), ibFacts(x),
+      learning ? el("div", {class: "hint", role: "status", text: "mush looks for what to remember. It takes about a minute."}) : "",
       !done && x.who_why && x.who !== "other" ? el("div", {class: "hint", text: `${IB_WHO[x.who]}: ${x.who_why}`}) : "",
-      !done && x.why ? el("div", {class: "hint", text: (x.suggest === "info" ? "Only information: " : `Suggested: ${x.suggest}. `) + x.why}) : ""),
-    el("span", {class: "row db-acts"}, ...(done ? [button("new", "Bring back", "Put it back in the inbox")]
-      : [...Object.entries(IB_MAKE).map(([k, t]) => button(k, t, "Create it from this topic")), dbButton("Knowledge", "Propose facts for the memory from this topic; you decide on each one", () => ibLearn(IB.kind, [x.id])), button("done", "Done", "Nothing to do: remove it from the list")])));
+      !done && x.back ? el("div", {class: "hint", text: `Open again: ${x.made.filter((m) => m.kind !== "knowledge").map((m) => m.id).join(", ")} was removed.`}) : "",
+      !done && p.day ? el("div", {class: "hint ib-when", text: ibPlan(p)}) : "",
+      !done && x.why ? el("div", {class: "hint", text: `${IB_HINT[x.suggest]}: ${x.why}`}) : ""),
+    el("span", {class: "row db-acts"}, ...(done ? [button("", "Bring back", "Put it back in the inbox", () => ibAct(x, "new"))]
+      : [button("add", "Add to timeline", ibPlan(p), () => ibAdd(x)), button("keep", "Remember", "Save something from it that your agents must know later", () => ibLearn(IB.kind, [x.id])),
+        button("done", "Done", "Nothing to do: remove it from the list", () => ibAct(x, "done")), more])));
 }
 const ibTime = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
 // A bar for work that runs: full numbers when the total is known, else a moving bar with the step and the time.
@@ -7743,13 +7831,15 @@ function drawInbox() {
   $("#ib-head").replaceChildren(
     el("div", {class: "row", style: "margin:0"},
       el("button", {type: "button", class: "primary", text: d.running ? "Checking…" : `Check ${title} now`, disabled: d.running || !d.places.length || null, onclick: () => runInbox(kind)}),
-      el("button", {type: "button", text: IB.data.learn.running ? "Looking for knowledge…" : "Propose knowledge updates", title: "A model compares the new topics with the memory of mush and proposes new and changed facts. You decide on each one.",
+      el("button", {type: "button", text: IB.data.learn.running ? "Looking for what to remember…" : "Find what to remember", title: "A model compares the new topics with the memory of mush and proposes new and changed facts. You decide on each one.",
         disabled: IB.data.learn.running || !fresh.some((x) => !x.facts) || null, onclick: () => ibLearn(kind, [])}),
       el("span", {class: "hint", text: d.running ? "You can leave this page. The check continues." : last.when ? `Last check ${day(new Date(last.when * 1000).toISOString())}: ${last.new} new, ${last.updated} updated` : kind === "notion" ? "Not checked yet. The first check reads every page, so it can take 10 to 30 minutes." : `Not checked yet. The first check reads the last ${d.first_days} days.`})),
     el("div", {class: "hint", style: "margin-top:6px"}, d.places.length ? `Reads: ${d.places.join(", ")}. ` : `No ${title} source is set. `,
       el("a", {href: "#" + kind, text: title + " settings"}), IB.data.me ? "" : el("span", {}, " · Your name is not set: add it in the ", el("a", {href: "#slack", text: "Slack settings"}), ". All three apps use it.")),
+    d.running && ((d.progress || {}).first || []).length ? el("div", {class: "hint ib-first", style: "margin-top:8px", text: `First check of ${d.progress.first.join(", ")}: ${kind === "notion" ? "reading every page" : `reading the last ${d.first_days} days`}. The next checks read only what is new.`}) : "",
     d.running ? ibBar(d.progress || {}, IB.data.now) : "",
-    learn.kind === kind && learn.running ? ibBar(learn.progress, IB.data.now) : learn.kind === kind && learn.say && !learn.error ? el("div", {class: "hint", text: "Knowledge: " + learn.say}) : "",
+    !d.running && Object.keys(last.places || {}).length ? el("div", {class: "hint ib-places", style: "margin-top:4px", text: "From: " + Object.entries(last.places).sort((a, b) => b[1] - a[1]).map(([p, n]) => `${p} ${n}` + ((last.first || []).includes(p) ? " (first check)" : "")).join(", ")}) : "",
+    learn.kind === kind && learn.running ? ibBar(learn.progress, IB.data.now) : learn.kind === kind && learn.say && !learn.error ? el("div", {class: "hint", text: "To remember: " + learn.say}) : "",
     facts > 1 ? el("div", {class: "row", style: "margin:8px 0 0"}, dbButton(`Save all ${facts} proposed facts`, "Write every open proposal of this tab to the memory", () => ibSaveAll(kind, facts))) : "",
     ...[d.error, IB.data.learn.kind === kind ? IB.data.learn.error : "", ...(d.running ? [] : last.errors || [])].filter(Boolean).map((e) => el("div", {class: "err", text: e})));
   const groups = Object.entries(IB_WHO).map(([who, title]) => [title, fresh.filter((x) => x.who === who && !x.first)]).filter(([, some]) => some.length);
@@ -7757,11 +7847,11 @@ function drawInbox() {
   handled.open = IB.done;
   handled.addEventListener("toggle", () => { IB.done = handled.open; });
   // a running check draws the page every 3 seconds: the list only when it changed, so nothing closes while you read
-  const sign = kind + JSON.stringify(d.items) + IB.done;
+  const sign = kind + JSON.stringify(d.items) + IB.done + (learn.running ? IB.learning : "");
   if (IB.sign === sign && $("#ib-list").children.length) return;
   IB.sign = sign;
-  const first = fresh.filter((x) => x.first), box = el("details", {class: "panel", style: "margin-bottom:10px"}, el("summary", {}, el("b", {text: `From the first full read (${first.length})`}), el("span", {class: "hint", text: " older pages: use them for knowledge"})), ...first.map(ibRow));
-  $("#ib-list").replaceChildren(...groups.map(([title, some]) => el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${some.length})`}), ...some.map(ibRow))),
+  const first = fresh.filter((x) => x.first), box = el("details", {class: "panel", style: "margin-bottom:10px"}, el("summary", {}, el("b", {text: `From the first full read (${first.length})`}), el("span", {class: "hint", text: " older pages: use Remember for them"})), ...first.map(ibRow));
+  $("#ib-list").replaceChildren(ibAsk(d.items), ...groups.map(([title, some]) => el("div", {class: "panel", style: "margin-bottom:10px"}, el("h3", {style: "margin-top:0", text: `${title} (${some.length})`}), ...some.map(ibRow))),
     first.length ? box : "", groups.length || first.length ? "" : el("div", {class: "panel hint", style: "margin-bottom:10px", text: last.when ? `Nothing new in ${title}.` : `Click "Check ${title} now" to see what is new.`}), old.length ? handled : "");
 }
 async function loadHome() {
@@ -7959,7 +8049,7 @@ async function tkPost(action, body, done) {
   return res;
 }
 function drawTasks() {
-  const d = TK.data, view = (v, label) => el("button", {type: "button", class: "small" + (TK.view === v ? " on" : ""), "aria-pressed": String(TK.view === v), text: label, onclick: () => { TK.view = v; drawTasks(); }});
+  const d = TK.data;
   const share = () => {
     const on = !d.settings.share;
     if (confirm(on ? "Share the tasks with the team? The files move to memory/tasks/; commit them after it." : "Keep the tasks local? The files move to .mush/tasks/ (not committed)."))
@@ -7972,7 +8062,8 @@ function drawTasks() {
     if (res) { TK.view = "task"; TK.run = null; TK.sel = res.id; drawTasks(); tkOpen(res.id); }
   };
   const migrate = async () => { const res = await tkPost("migrate", {}); if (res) banner("ok", `Made ${res.made.length} task(s) from old runs.`); };
-  $("#tk-head").replaceChildren(view("task", "By task"), view("run", "Latest runs"), el("span", {class: "md-sp"}),
+  markTabs();
+  $("#tk-head").replaceChildren(el("span", {class: "md-sp"}),
     mdMenu("More for the tasks", el("button", {type: "button", text: d.settings.share ? "Keep the tasks local" : "Share the tasks with the team", onclick: share}),
       el("button", {type: "button", text: "Make tasks from old runs", title: "One task for each trail (or run) that has no task. A second click makes nothing new.", onclick: migrate}),
       el("div", {class: "hint", text: "Files: " + d.folder + "/"})),
@@ -8130,8 +8221,8 @@ async function memMigrate() {
 // edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
-const WORK = ["timeline", "tasks", "cards", "inbox"], TL_WAIT = 6000;
-const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
+const WORK = ["timeline", "tasks", "cards", "inbox"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
+const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", event: "Events", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
 if (!Object.hasOwn(TL_W, TL.zoom)) TL.zoom = "Month";
@@ -8146,6 +8237,7 @@ const tlFixed = (x) => x.state === "done" || !!x.card && !TL.data.can_write;   /
 const tlSpan = (x) => x.e - x.s + 1;
 function tlWhen(x) {
   if (x.s == null) return "no dates";
+  if (x.kind === "event") return (x.s === x.e ? tlText(x.s) : `${tlText(x.s)} to ${tlText(x.e)}`) + (x.time ? ", " + x.time : "");
   if (x.state === "done") return `${tlText(x.s)} to ${tlText(x.e)}`;
   if (x.open) return `since ${tlText(x.s)}, no deadline`;
   if (x.point) return `deadline ${tlText(x.due)}, no start`;
@@ -8175,8 +8267,8 @@ async function tlLook(asked) {   // read the dates of the cards again; without a
   if (res.ok && tlIdle()) { tlTake(res); drawTimeline(); } else if (TL.data) tlHead();
 }
 function tlHead() {
-  const live = TL.data.items.filter((x) => x.state !== "done"), at = TL.data.at;
-  $("#tl-sum").replaceChildren(`${live.length} open · ${live.filter(tlLate).length} late · ${live.filter((x) => x.due != null && x.due >= 0 && x.due <= 7).length} due in 7 days`,
+  const live = TL.data.items.filter((x) => x.state !== "done" && x.kind !== "event"), soon = TL.data.items.filter((x) => x.state === "event" && x.s <= 7).length, at = TL.data.at;
+  $("#tl-sum").replaceChildren(`${live.length} open · ${live.filter(tlLate).length} late · ${live.filter((x) => x.due != null && x.due >= 0 && x.due <= 7).length} due in 7 days${soon ? ` · ${soon} event${soon > 1 ? "s" : ""} in 7 days` : ""}`,
     ...(!TL.data.can_read ? [] : [TL.looking ? " · reading Trello…" : TL.problem ? el("span", {class: "err", text: " · Trello: " + TL.problem + " "}) : at ? ` · Trello of ${day(new Date(at * 1000).toISOString())} ` : " · Trello not read yet ",
       TL.looking ? "" : el("button", {type: "button", class: "tk-link", text: "Refresh", title: "Read the dates of the cards from Trello again", onclick: () => tlLook(true)})]),
     ...(TL.data.can_write || !TL.data.items.some((x) => x.card) ? [] : [" · Cards are fixed: ", el("a", {href: "#trello", text: "add the token to write"})]));
@@ -8216,7 +8308,7 @@ function tlPlace(node, x) {
   node.classList.toggle("out", tlSpan(x) * tlW() < 110 && !tlLate(x)); node.classList.toggle("point", x.point); node.classList.toggle("open", x.open); node.classList.toggle("late", tlLate(x));
 }
 function tlRow(x) {
-  const fixed = tlFixed(x), label = tlLate(x) ? `${-x.due} day${x.due < -1 ? "s" : ""} late` : x.point ? "◆ Deadline" : x.open ? TL_STATE[x.state] + ", no deadline" : TL_STATE[x.state];
+  const fixed = tlFixed(x), label = x.kind === "event" ? x.time || "Event" : tlLate(x) ? `${-x.due} day${x.due < -1 ? "s" : ""} late` : x.point ? "◆ Deadline" : x.open ? TL_STATE[x.state] + ", no deadline" : TL_STATE[x.state];
   const about = `${x.title}: ${tlWhen(x)}. ${TL_STATE[x.state]}${x.list ? ", in " + x.list : ""}.` + (x.card && fixed && x.state !== "done" ? " mush has no token to change Trello." : "");
   const bar = el("div", {class: `tl-b ${x.state}${fixed ? " fixed" : ""}${TL.wait && TL.wait.x === x ? " wait" : ""}`, tabindex: "0", role: "button", "aria-label": about, "data-tl-id": x.id, onkeydown: (e) => tlKey(e, x), onpointerdown: (e) => tlGrab(e, x, "move", bar),
     onpointerenter: (e) => { if (!TL.drag) tlTip(e, about); }, onpointerleave: () => { if (!TL.drag) tlTip(); }}, el("span", {class: "l", text: label}));
@@ -8224,14 +8316,14 @@ function tlRow(x) {
   tlPlace(bar, x);
   const lane = el("div", {class: "tl-lane"}, bar);
   if (tlLate(x)) lane.append(el("div", {class: "tl-over", title: "Past the deadline", style: `left:${(x.e + 1 - TL.first) * tlW()}px;width:${(-x.e - .5) * tlW()}px`}));
-  return el("div", {class: "tl-r"}, el("div", {class: "tl-name"}, tlIcon(x), el("span", {class: "tl-id", text: x.kind === "task" ? x.id : "card"}), el("button", {type: "button", class: "tl-t", title: x.title, text: x.title, onclick: () => tlOpen(x)})), lane);
+  return el("div", {class: "tl-r"}, el("div", {class: "tl-name"}, tlIcon(x), el("span", {class: "tl-id", text: x.kind === "task" ? x.id : x.kind}), el("button", {type: "button", class: "tl-t", title: x.title, text: x.title, onclick: () => tlOpen(x)})), lane);
 }
 function tlTray() {
   const card = (x) => el("div", {class: "tl-c" + (x.kind === "topic" ? " topic" : ""), tabindex: "0", role: "button", title: "Open it, or drag it onto a day", "data-tl-id": x.id, onpointerdown: (e) => tlGrab(e, x, "tray", e.currentTarget), onkeydown: (e) => { if (e.key === "Enter") tlOpen(x); }},
-    tlIcon(x), el("div", {}, x.title, el("div", {class: "hint", text: x.kind === "topic" ? "Not a task yet" : [x.kind === "task" ? x.id : x.list || "card", x.area].filter(Boolean).join(" · ")})));
+    tlIcon(x), el("div", {}, x.title, el("div", {class: "hint", text: x.kind === "topic" ? (x.event ? "An event" : "Not a task yet") : [x.kind === "task" ? x.id : x.list || "card", x.area].filter(Boolean).join(" · ")})));
   const none = TL.data.items.filter((x) => x.s == null && x.state !== "done"), topics = TL.data.topics.filter((x) => x.s == null);
   $("#tl-tray").replaceChildren(el("h3", {text: `No dates yet (${none.length})`}), el("div", {class: "hint", text: "Drag one onto a day. Drop a bar here to remove its dates."}), ...none.map(card),
-    el("h3", {text: `New in your inbox (${topics.length})`}), el("div", {class: "hint"}, "Slack and Notion. Drag one onto a day to make a task of it. ", el("a", {href: "#inbox", text: "Open the inbox"})), ...topics.slice(0, 15).map(card));
+    el("h3", {text: `New in your inbox (${topics.length})`}), el("div", {class: "hint"}, "Slack and Notion. Drag one onto a day to make a task or an event of it. ", el("a", {href: "#inbox", text: "Open the inbox"})), ...topics.slice(0, 15).map(card));
 }
 function tlTip(e, text) {
   let tip = $(".tl-tip"); if (!text) { if (tip) tip.remove(); return; }
@@ -8240,7 +8332,8 @@ function tlTip(e, text) {
 }
 function tlOpen(x) {
   tlTip();
-  if (x.kind === "topic") { ibShow(x.src); location.hash = "#inbox"; }
+  if (x.kind === "event") evOpen({...x, day: tlIso(x.s), end: x.e === x.s ? "" : tlIso(x.e)});
+  else if (x.kind === "topic") { ibShow(x.src); location.hash = "#inbox"; }
   else if (x.kind === "card") { CD.sel = x.id; location.hash = "#cards"; }
   else { TK.sel = x.id; TK.run = null; TK.view = "task"; TK.open.add(x.id); location.hash = "#tasks"; }
 }
@@ -8265,8 +8358,8 @@ addEventListener("pointermove", (e) => {
     g.day = within(r) && e.clientX > names ? Math.floor((e.clientX - $(".tl-scale").getBoundingClientRect().left) / tlW()) + TL.first : null;
     if (g.day == null) { tlTip(); return; }
     const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest(".tl-lane") || $(".tl-lane");
-    if (lane) lane.append(el("div", {class: "tl-ghost", style: `left:${(g.day - TL.first) * tlW()}px;width:${2 * tlW()}px`}));
-    tlTip(e, `${tlText(g.day)} to ${tlText(g.day + 1)}`); return;
+    if (lane) lane.append(el("div", {class: "tl-ghost", style: `left:${(g.day - TL.first) * tlW()}px;width:${(g.x.event ? 1 : 2) * tlW()}px`}));
+    tlTip(e, g.x.event ? tlText(g.day) : `${tlText(g.day)} to ${tlText(g.day + 1)}`); return;
   }
   g.out = g.mode === "move" && within(t); $("#tl-tray").classList.toggle("hot", g.out);
   const d = Math.round((e.clientX - g.x0 + box.scrollLeft - g.scroll) / tlW());
@@ -8277,7 +8370,7 @@ addEventListener("pointerup", () => {
   const g = TL.drag; if (!g) return;
   tlStop();
   if (!g.moved) return tlOpen(g.x);
-  if (g.mode === "tray") { if (g.day == null) return; Object.assign(g.x, {start: g.day, due: g.day + 1, s: g.day, e: g.day + 1, open: false, point: false}); }
+  if (g.mode === "tray") { if (g.day == null) return; const last = g.day + (g.x.event ? 0 : 1); Object.assign(g.x, {start: g.day, due: last, s: g.day, e: last, open: false, point: false}); }
   if (g.out) Object.assign(g.x, {start: null, due: null, s: null, e: null, open: false, point: false});
   tlChanged(g.x, g.was);
 });
@@ -8302,7 +8395,7 @@ async function tlChanged(x, was) {
   const what = `${x.kind === "task" ? x.id : x.title}: ${tlWhen(x)}.`;
   if (x.card || x.kind === "topic") {
     TL.wait = {x, was, timer: setTimeout(tlSend, TL_WAIT)}; tlDraw();
-    tlToast(what + (x.card ? " Trello gets the new dates in 6 seconds." : " It becomes a task in 6 seconds."), () => { if (!TL.wait || TL.wait.x !== x) return; clearTimeout(TL.wait.timer); TL.wait = null; Object.assign(x, was); tlDraw(); tlSaved(); });
+    tlToast(what + (x.card ? " Trello gets the new dates in 6 seconds." : ` It becomes ${x.event ? "an event" : "a task"} in 6 seconds.`), () => { if (!TL.wait || TL.wait.x !== x) return; clearTimeout(TL.wait.timer); TL.wait = null; Object.assign(x, was); tlDraw(); tlSaved(); });
     return;
   }
   tlDraw();
@@ -8345,6 +8438,32 @@ function tlDates(id, kind, d) {
   return el("div", {class: "tl-dates"}, field("start", "Start"), field("due", "Deadline"),
     el("span", {class: "hint"}, ...(d.card ? [locked ? "These are the dates of " : "Also changes ", d.card_name ? cdLink(d.card, d.card_name) : "the card", " in Trello."] : []), ...(locked ? [" ", el("a", {href: "#trello", text: "Add the token to write"}), "."] : [])));
 }
+// ---- events: a meeting or another thing that happens on a day. `save` is given when the event comes from the inbox.
+const evWhen = (e) => [e.day, e.end && "to " + e.end, e.time].filter(Boolean).join(" ");
+function evOpen(x, save) {
+  const input = (id, label, props) => { const n = el("input", {id: "ev-" + id, ...props}); n.value = x[id] || ""; return [el("label", {}, label, n), n]; };
+  const [t, title] = input("title", "What", {type: "text", maxlength: "200"}), [d, first] = input("day", "Day", {type: "date", min: "2000-01-01"}), [l, last] = input("end", "Last day (if longer)", {type: "date", min: "2000-01-01"}), [c, clock] = input("time", "Time (optional)", {type: "time"});
+  const note = el("textarea", {id: "ev-note", rows: "4", maxlength: "2000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": x.id ? "Event" : "New event"}), n_ = el("label", {}, "Note", note); note.value = x.note || "";
+  const pick = "as" in x ? el("select", {id: "ev-as"}, el("option", {value: "task", text: "Work with a deadline"}), el("option", {value: "event", text: "Meeting or another event"})) : null;
+  const kind = () => { const work = pick && pick.value === "task"; for (const n of [c, l, n_]) n.hidden = work; d.firstChild.textContent = work ? "Deadline (optional)" : "Day"; };
+  const send = async (action, body) => {
+    if (box.busy) return; box.busy = true;
+    const res = await (save && action === "event" ? save(body) : api("POST", "/api/timeline/" + action, body)).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]})); box.busy = false;
+    if (!res.ok) { err.textContent = tkErrors(res).join("; "); return; }
+    box.close(); if (!save && tlIdle()) { tlTake(res); tlDraw(); } else loadTimeline();
+  };
+  box.append(el("form", {onsubmit: (e) => { e.preventDefault();
+    if ([first, last, clock].some((n) => n.validity.badInput)) { err.textContent = "A day or the time is not complete."; return; }
+    send("event", {...(x.id ? {id: x.id} : {}), title: title.value, day: first.value, end: last.value, time: clock.value, note: note.value, ...(pick ? {as: pick.value} : {})}); }},
+    el("h3", {text: x.id ? "Event" : pick ? (x.made ? "Change " + x.made : "Add to the timeline") : "New event"}), pick ? el("label", {}, "Kind", pick) : "", t, el("div", {class: "ev-when"}, d, c, l), n_,
+    x.link ? el("div", {class: "hint"}, el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open the source"})) : "", err,
+    el("div", {class: "row"}, el("button", {class: "primary", text: x.id || x.made ? "Save" : "Add to the timeline"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}), el("span", {style: "flex:1"}),
+      x.id ? el("button", {type: "button", class: "danger", text: "Delete", onclick: () => { if (confirm(`Delete the event "${x.title}"?`)) send("event-delete", {id: x.id}); }}) : "")));
+  if (pick) { pick.value = x.as; pick.addEventListener("change", kind); kind(); }
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box); box.showModal(); (x.title ? first : title).focus();
+}
+$("#tl-event").addEventListener("click", () => evOpen({}));
 $("#tl-today").addEventListener("click", tlToday);
 $("#tl-by").value = TL.by; $("#tl-by").addEventListener("change", (e) => { TL.by = e.target.value; localStorage.setItem("tl-by", TL.by); drawTimeline(); });
 $("#tl-done").checked = TL.done; $("#tl-done").addEventListener("change", (e) => { TL.done = e.target.checked; localStorage.setItem("tl-done", TL.done ? "1" : "0"); drawTimeline(); });
@@ -8354,19 +8473,61 @@ $("#tl-add").addEventListener("submit", async (e) => {
   if (!res.ok) { banner("bad", "Not created", tkErrors(res)); return; }
   $("#tl-new").value = ""; banner("ok", res.id + " is created. Drag it onto a day to plan it."); loadTimeline();
 });
-setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden) loadTimeline(); }, 30000);
+setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden && !unseen()) loadTimeline(); }, 30000);
 
 const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
+const EMBED = new URLSearchParams(location.search).has("embed");
+document.body.classList.toggle("embed", EMBED);
+if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); parent.postMessage({mush: "find"}, "*"); return; }
+  if (!e.altKey || e.ctrlKey || !(e.shiftKey ? /^Arrow/ : /^[0-4]$/).test(e.key)) return;
+  e.preventDefault(); parent.postMessage({mush: "key", key: e.key, shift: e.shiftKey}, "*");
+});
+// The app unloads a page that nobody saw for some minutes. The page says no when something could be lost: what the
+// person typed since the page loaded (also when it was saved: the page cannot be sure), an edit window, a job.
+let typed = false, inView = true;   // inView: the app says when it shows another page or project
+const unseen = () => EMBED && !inView;
+for (const name of ["input", "change"]) document.addEventListener(name, (e) => { if (e.isTrusted && e.target.type !== "search") typed = true; }, true);
+function canSleep() {
+  const editing = [...document.querySelectorAll("dialog[open]")].some((d) => !d.classList.contains("docked") || !d.querySelector(".eonly") || isEditing(d));
+  return unseen() && !typed && !fdirty && !kdirty() && !editing && !(DEV && DEV.on) && Date.now() - lastJob > 300000;
+}
+if (EMBED) window.addEventListener("message", (e) => {
+  if (e.source !== parent || !e.data) return;
+  if (e.data.mush === "seen") inView = e.data.on === true;
+  if (e.data.mush === "fresh" && canSleep()) load();   // the shared sources changed in the app
+  if (e.data.mush !== "sleep") return;
+  const at = CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
+  parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");
+});
+// The menu entry and the tab that are open. Work and, in the app, Settings are one entry with tabs. Tasks and Runs are
+// two lists of the same page (TK.view).
+function markTabs() {
+  const at = CUR_TAB === "tasks" && TK.view === "run" ? "activity" : CUR_TAB;
+  for (const a of document.querySelectorAll("#tabs a, #worktabs a, #settabs a"))
+    a.classList.toggle("active", a.dataset.tab === at || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(CUR_TAB));
+  $("#worktabs").classList.toggle("hidden", !WORK.includes(CUR_TAB));
+  $("#settabs").classList.toggle("hidden", !EMBED || !SETTINGS.includes(CUR_TAB));
+}
+for (const [tab, view] of [["tasks", "task"], ["activity", "run"]])
+  $(`#worktabs a[data-tab=${tab}]`).addEventListener("click", () => { TK.view = view; if (CUR_TAB === "tasks" && TK.data) drawTasks(); });
 function showTab() {
+  if (location.hash.startsWith("#run/")) {   // a link to one run
+    TK.run = decodeURIComponent(location.hash.slice(5)); TK.view = "run";
+    history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
+  if (location.hash.startsWith("#task/")) {   // a link to one task
+    TK.sel = decodeURIComponent(location.hash.slice(6)); TK.run = null; TK.view = "task"; TK.open.add(TK.sel);
+    history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : "timeline";
   if (tab !== CUR_TAB) { tlTip(); tlCancel(); }
   CUR_TAB = tab;
+  if (EMBED) parent.postMessage({mush: "tab", tab}, "*");   // the app marks the page in its menu
   if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
-  links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(tab)));   // Work is one menu entry with 4 tabs
-  $("#worktabs").classList.toggle("hidden", !WORK.includes(tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
@@ -8374,7 +8535,8 @@ function showTab() {
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
-  if (hash === "activity") TK.view = "run";   // the old Activity tab: its flat list of runs
+  if (hash === "activity") TK.view = "run";
+  markTabs();
   if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
   if (tab === "home" && typeof loadHome === "function") loadHome();
@@ -8438,6 +8600,7 @@ async function pollCaller(id) {
 async function pollRun() {
   const id = ACT.open;
   const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "?since=" + ACT.last);
+  if (!S) await firstState;
   if (id !== ACT.open) return;   // another run was opened meanwhile
   if (!res.ok) { $("#act-feed").replaceChildren(el("div", {class: "err", text: (res.errors || []).map(message).join(" ")})); return; }
   const wasStatus = ACT.run && ACT.run.status;
@@ -8801,8 +8964,8 @@ $("#act-runs-toggle").addEventListener("click", () => {
 });
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
 $("#tk-q").addEventListener("input", (e) => { TK.q = e.target.value; if (TK.data) drawTkList(); });
-setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
-setInterval(() => { if (CUR_TAB === "inbox" && IB.data && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
+setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !unseen() && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
+setInterval(() => { if (CUR_TAB === "inbox" && IB.data && !unseen() && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
 window.addEventListener("hashchange", showTab);
 showTab();
 
@@ -8844,6 +9007,7 @@ document.addEventListener("click", (ev) => {
 // Live reload: when server.py or index.html changes, the page loads again.
 let shownVersion = null;
 setInterval(async () => {
+  if (unseen()) return;
   try {
     const v = (await (await fetch("/api/version")).json()).version;
     if (shownVersion === null) shownVersion = v;

@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mush</title>
+<link rel="stylesheet" href="/vendor/xterm.css">
+<style>
+  :root { --line:#d9dde3; --muted:#667085; --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --accent:#2457d6; --soft:#eef2ff; --bad:#b42318; --warn:#b54708; --warnbg:#fffaeb;
+    --term:#161a22; --termhead:#1f2530; --termline:#323a48; --termink:#d5dae3; --termdim:#8b95a7; --width:50%; --height:50%; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; overflow:hidden; font:14px/1.45 system-ui,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); user-select:none;
+    display:grid; grid-template:40px minmax(0,1fr) 26px / max-content minmax(0,1fr); }
+  button { font:inherit; color:inherit; background:none; border:0; border-radius:6px; cursor:pointer; padding:4px 8px; }
+  button:hover { background:var(--soft); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .grow { flex:1; } .hint { color:var(--muted); }
+
+  #top { grid-column:1/-1; display:flex; align-items:stretch; background:var(--card); border-bottom:1px solid var(--line); padding-right:10px; }
+  #top b { padding:0 14px 0 4px; align-self:center; font-size:15px; } #fold { align-self:center; margin:0 4px 0 8px; width:32px; color:var(--muted); }
+  #tabs { display:flex; } #tabs button { border-radius:0; }
+  .ws { padding:0 16px; border-bottom:2px solid transparent; color:var(--muted); display:flex; align-items:center; gap:7px; }
+  .ws.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .badge { font-size:11px; font-weight:600; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; border-radius:9px; padding:0 6px; line-height:16px; }
+  #new { align-self:center; }
+
+  #side { background:var(--card); border-right:1px solid var(--line); overflow:hidden auto; padding:6px 8px 12px; scrollbar-width:thin; }
+  .grp { display:flex; align-items:center; font-size:12px; color:var(--muted); padding:10px 4px 4px 8px; }
+  .item { position:relative; display:flex; align-items:center; gap:9px; width:100%; text-align:left; padding:5px 8px; border-radius:6px; cursor:pointer; }
+  .item:hover { background:var(--bg); } .item.on { background:var(--soft); color:var(--accent); font-weight:600; }
+  [hidden] { display:none !important; }
+  .item .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item .sub { display:block; font-size:12px; font-weight:400; color:var(--muted); }
+  .item .ic { width:16px; text-align:center; flex:none; }
+  .item.term { contain:inline-size; }   /* a long terminal name is cut; only the page names set the width */
+  .item .end { position:absolute; right:2px; top:4px; opacity:0; padding:0 6px; background:var(--card); } .item:hover .end, .item .end:focus-visible { opacity:1; }
+  .item .letter { display:none; }
+  .folded #side .nm, .folded #side .grp span, .folded #side .end { display:none; } .folded #side .item { justify-content:center; gap:4px; } .folded #side .grp { border-top:1px solid var(--line); margin:7px 4px; padding:0; }
+  .folded #side .letter { display:inline; font-weight:600; } .folded #side .item.term { contain:none; }
+  .item input { font:inherit; width:100%; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; border:2px solid #8b95a7; }
+  .dot.work { background:#3b82f6; border-color:#3b82f6; } .dot.ask { background:#f59e0b; border-color:#f59e0b; } .dot.done { background:#17a267; border-color:#17a267; }
+  .menu { position:fixed; z-index:9; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0003; padding:4px; width:200px; }
+  .menu button { display:block; width:100%; text-align:left; padding:7px 10px; }
+
+  #body { display:flex; min-height:0; min-width:0; position:relative; }
+  #body.both.left { flex-direction:row-reverse; } #body.both.bottom { flex-direction:column; } #body.both.top { flex-direction:column-reverse; }
+  #terms { flex:1; min-width:0; display:grid; gap:1px; background:var(--termline); }
+  #terms.n0, #terms.n1 { grid-template:minmax(0,1fr) / minmax(0,1fr); } #terms.n2 { grid-template:minmax(0,1fr) / repeat(2,minmax(0,1fr)); }
+  #terms.n3, #terms.n4 { grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr)); } #terms.n3 .pane:first-child { grid-row:1/3; }
+  #body.both:is(.left,.right) #terms.n2 { grid-template:repeat(2,minmax(0,1fr)) / minmax(0,1fr); }
+  #body.both #terms { flex:none; } #body.both:is(.left,.right) #terms { width:var(--width); } #body.both:is(.top,.bottom) #terms { height:var(--height); }
+  #body.both:is(.top,.bottom) #drag { width:auto; height:6px; cursor:row-resize; } #body.both:is(.top,.bottom) #page { min-height:0; }
+  #drop { position:absolute; z-index:5; pointer-events:none; background:#2457d633; border:2px solid #6d94ff; border-radius:6px; transition:all .12s; display:none; }
+  .phead { cursor:grab; } body.moving, body.moving * { cursor:grabbing !important; }
+  #body.term #page, #body.term #drag, #body.page #terms, #body.page #drag { display:none; }
+  #drag { width:6px; cursor:col-resize; background:var(--line); flex:none; } #drag:hover { background:var(--accent); }
+  #page { flex:1; min-width:0; position:relative; } #page iframe { position:absolute; inset:32px 0 0; width:100%; height:calc(100% - 32px); border:0; background:var(--bg); }
+  #pbar { display:flex; align-items:center; gap:4px; height:32px; padding:0 6px 0 14px; font-size:12.5px; color:var(--muted); background:var(--card); border-bottom:1px solid var(--line); } #pbar button { padding:1px 8px; }
+  #page .wait { padding:24px; color:var(--muted); }
+  :is(body.dragging, body.moving) iframe { pointer-events:none; }
+
+  .pane { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--term); color:var(--termink); }
+  .phead { display:flex; align-items:center; gap:8px; background:var(--termhead); padding:3px 6px 3px 12px; font-size:12.5px; color:var(--termdim); height:32px; flex:none; }
+  .pane.focus .phead { color:#fff; box-shadow:inset 0 2px #6d94ff; }
+  .phead .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .phead .kind { opacity:.7; white-space:nowrap; }
+  .phead button { padding:1px 7px; white-space:nowrap; } .phead button:hover { background:#3a4456; }
+  .phead .run { border:1px solid #4c5a75; color:#b9c9f5; }
+  .screen { flex:1; min-height:0; margin:6px 0 4px 10px; overflow:hidden; }
+  .empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:var(--term); color:var(--termdim); }
+  .empty button { border:1px solid #4c5a75; color:var(--termink); min-width:160px; } .empty button:hover { background:#3a4456; }
+
+  /* the dialog: open or create a project */
+  dialog { width:min(720px,94vw); max-height:90vh; border:1px solid var(--line); border-radius:12px; padding:0; color:var(--ink); box-shadow:0 16px 48px #0004; }
+  dialog[open] { display:flex; flex-direction:column; } dialog::backdrop { background:#10182859; }
+  .dh { display:flex; align-items:center; padding:14px 14px 10px 22px; } .dh h2 { font-size:17px; margin:0; flex:1; }
+  .db { padding:4px 22px 18px; overflow:auto; } .df { display:flex; gap:8px; align-items:center; padding:12px 22px; border-top:1px solid var(--line); }
+  dialog .btn { border:1px solid var(--line); padding:6px 14px; white-space:nowrap; } dialog .btn:disabled { opacity:.45; cursor:default; }
+  dialog .main { background:var(--accent); border-color:var(--accent); color:#fff; } dialog .main:hover { filter:brightness(1.1); background:var(--accent); }
+  .big { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .big button, .pick { border:1px solid var(--line); border-radius:10px; text-align:left; padding:16px; }
+  .big button:hover, .pick:hover { border-color:var(--accent); } .big strong { display:block; font-size:15px; margin-bottom:4px; }
+  .pick { display:flex; gap:10px; align-items:center; width:100%; padding:9px 14px; margin-top:6px; } .pick:disabled { opacity:.55; cursor:default; }
+  .pick .t, .need .t { flex:1; min-width:0; } .t .hint { display:block; font-size:12.5px; overflow-wrap:anywhere; }
+  .kinds { display:grid; gap:6px; } .kinds label { display:flex; gap:10px; border:1px solid var(--line); border-radius:8px; padding:9px 12px; cursor:pointer; } .kinds label:has(:checked) { border-color:var(--accent); background:var(--soft); }
+  .field { display:block; margin-top:14px; } .field > span { display:block; font-size:12.5px; color:var(--muted); margin-bottom:3px; }
+  dialog input[type=text], dialog input[type=email] { font:inherit; width:100%; padding:6px 9px; border:1px solid var(--line); border-radius:6px; min-width:0; } .with { display:flex; gap:8px; }
+  .chip { display:inline-flex; align-items:center; background:var(--soft); border-radius:6px; padding:1px 2px 1px 9px; margin:6px 6px 0 0; }
+  .need { display:flex; gap:12px; align-items:center; padding:8px 2px; border-bottom:1px solid var(--line); } .mark { width:18px; text-align:center; font-weight:700; color:var(--warn); } .mark.ok { color:#067647; }
+  .say { border-radius:8px; padding:10px 14px; margin:12px 0; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; } .say .btn { color:var(--ink); background:#fff; margin:8px 8px 0 0; }
+  .db ul { margin:8px 0; padding-left:20px; } .setup { background:var(--term); border-radius:8px; margin-top:12px; height:250px; padding:8px 0 4px 10px; } .setup .screen { margin:0; height:100%; }
+
+  dialog textarea, dialog select { font:inherit; width:100%; padding:6px 9px; border:1px solid var(--line); border-radius:6px; color:inherit; background:#fff; resize:vertical; }
+  .db h3 { font-size:14px; margin:0; flex:1; } .sect { display:flex; align-items:center; gap:8px; margin-top:18px; } .sect:first-child { margin-top:0; }
+  .checks { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:2px 12px; } .checks label { display:flex; gap:8px; align-items:center; padding:3px 0; cursor:pointer; }
+
+  /* Ctrl+K: find anything; the same window shows what needs you */
+  #find { margin-top:9vh; width:min(640px,94vw); } #find input { border:0; border-bottom:1px solid var(--line); border-radius:0; padding:14px 18px; font-size:16px; outline:none; }
+  #hits { overflow:auto; max-height:60vh; padding:6px; } #hits .grp { padding:8px 10px 3px; }
+  .hit { display:flex; align-items:center; gap:10px; padding:6px 10px; border-radius:6px; cursor:pointer; } .hit[aria-selected=true] { background:var(--soft); }
+  .hit .t { flex:1; min-width:0; } .hit .t > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hit .in { font-size:12px; color:var(--muted); white-space:nowrap; }
+  #hits .none { padding:14px 12px; color:var(--muted); }
+  #ask, #search, #conn { align-self:center; margin-right:8px; border:1px solid var(--line); padding:3px 10px; } #search { color:var(--muted); }
+  #ask.some { background:var(--warnbg); color:var(--warn); border-color:currentColor; font-weight:600; }
+
+  #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
+  #status .low { color:var(--warn); font-weight:600; padding:0 6px; }
+  #status .bad { color:var(--bad); font-weight:600; }
+</style>
+</head>
+<body>
+<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="conn" title="Your accounts of Slack, Trello and Notion, and the projects that use them">Connections</button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><button id="new" title="New terminal">+ terminal</button></div>
+<nav id="side"></nav>
+<div id="body" class="term"><div id="page"><div id="pbar"></div></div><div id="drag" title="Drag to change the size"></div><div id="terms" class="n0"></div><div id="drop"></div></div>
+<div id="status"></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<dialog id="find"><input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="hits" role="listbox" aria-label="Results"></div></dialog>
+
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<script src="/vendor/addon-webgl.js"></script>
+<script src="/vendor/addon-unicode11.js"></script>
+<script src="/vendor/addon-web-links.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const TOKEN = new URLSearchParams(location.search).get("t");
+const STATES = {work: "working", ask: "needs you", done: "finished", idle: "idle"};
+const MENU = [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["flow", "Flows", "⇢"], ["models", "Settings", "⚙"]];
+const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Tasks"], ["activity", "Runs"], ["cards", "Cards"], ["inbox", "Inbox"]],   // the pages show them as tabs
+  models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["memory", "Memory"], ["calibration", "Calibration"], ["storage", "Storage"]]};
+const MENU_OF = {prompts: "models", ...Object.fromEntries(Object.entries(TABS).flatMap(([menu, tabs]) => tabs.map(([hash]) => [hash, menu])))};
+const THEME = {background: "#161a22", foreground: "#d5dae3", cursor: "#ffffff", selectionBackground: "#3d5488"};
+let WS = {}, KINDS = {}, BUILD = 0, ws = "", error = "";
+let LAY = {dock: "right", width: 50, height: 50, folded: false};   // the layout of the window; the app keeps it
+const T = new Map();   // id -> {info, term, fit, pane, ...}
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? e[k] = v : k === "class" ? e.className = v : e.setAttribute(k, v);
+  e.append(...kids.filter((k) => k != null));
+  return e;
+}
+const cur = () => WS[ws];
+const termsOf = (name) => [...T.values()].filter((t) => t.info.workspace === name);
+
+async function call(path, body) {
+  const res = await fetch(path, {method: "POST", headers: {"X-Token": TOKEN}, body: JSON.stringify(body)});
+  const out = await res.json();
+  if (!res.ok) { error = out.error || "the call failed"; status(); setTimeout(() => { error = ""; status(); }, 8000); throw new Error(error); }
+  return out;
+}
+
+// ---- terminals
+function makeTerm(info) {
+  const term = new Terminal({fontFamily: '"Cascadia Mono", Consolas, "MS Gothic", monospace', fontSize: 13, theme: THEME, scrollback: 5000, reflowCursorLine: true,
+    allowProposedApi: true, windowsPty: {backend: "conpty", buildNumber: BUILD}});
+  const t = {info, term, fit: new FitAddon.FitAddon(), typed: "", sending: false, opened: false, size: ""};
+  term.loadAddon(t.fit);
+  term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = "11";
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.ctrlKey) window.open(uri, "_blank"); }));
+  term.onData((data) => { if (t.muted) return; t.typed += data; send(t); });
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.altKey && !e.ctrlKey && (e.shiftKey ? /^Arrow/ : /^[0-4]$/).test(e.key)) return false;                      // the view keys of the app
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") return false; // find
+    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "v") return false;                // the browser pastes
+    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "c" && term.hasSelection()) {     // copy; without a selection it is Ctrl+C
+      if (e.type === "keydown") { document.execCommand("copy"); term.clearSelection(); e.preventDefault(); }
+      return false;
+    }
+    if (e.key === "Enter" && e.shiftKey && ["claude", "codex"].includes(t.info.kind)) {     // a new line in the prompt of an agent
+      if (e.type === "keydown") { t.typed += "\x1b\r"; send(t); }
+      e.preventDefault(); return false;
+    }
+    return true;
+  });
+  t.screen = el("div", {class: "screen"});
+  t.head = el("div", {class: "phead", title: "Drag onto another terminal to change places, or onto a side of the page"});
+  t.head.addEventListener("pointerdown", (e) => grab(t, e));
+  t.pane = el("div", {class: "pane"}, t.head, t.screen);
+  t.pane.addEventListener("focusin", () => { const w = WS[t.info.workspace]; if (w && w.focus !== info.id) { w.focus = info.id; marks(); } });
+  t.pane.addEventListener("mousedown", () => setTimeout(() => term.focus()));
+  new ResizeObserver(() => fit(t)).observe(t.screen);
+  T.set(info.id, t);
+  return t;
+}
+async function send(t) {   // one call at a time, so that the keys stay in order
+  if (t.sending) return;
+  t.sending = true;
+  try { while (t.typed) { const data = t.typed; t.typed = ""; await call("/input", {id: t.info.id, data}); } }
+  catch { /* shown in the status line */ } finally { t.sending = false; }
+}
+let FREE_AFTER = 30000, SLEEP_AFTER = 600000;   // ms out of view: a terminal gives its graphics memory back; a page is unloaded
+function paint(t, seen) {   // the fast drawing (WebGL) needs graphics memory, so only a terminal in view has it
+  if (seen) {
+    clearTimeout(t.freeing); t.freeing = 0;
+    if (t.gl || !t.opened) return;
+    try { const gl = new WebglAddon.WebglAddon(); gl.onContextLoss(() => { gl.dispose(); if (t.gl === gl) t.gl = null; }); t.term.loadAddon(gl); t.gl = gl; } catch { /* the slower drawing works too */ }
+  } else if (t.gl && !t.freeing) t.freeing = setTimeout(() => {
+    const drawn = [...t.screen.querySelectorAll("canvas")]; t.freeing = 0;
+    t.gl?.dispose(); t.gl = null;
+    for (const c of drawn) c.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();   // now, not at the next garbage collection
+  }, FREE_AFTER);
+}
+function fit(t) {
+  if (!t.screen.isConnected || !t.screen.clientWidth || !t.screen.clientHeight) return;
+  if (!t.opened) {
+    t.opened = true; t.term.open(t.screen);
+    paint(t, true);
+  }
+  t.fit.fit();
+  const size = t.term.cols + "x" + t.term.rows;
+  if (size === t.size || t.info.state === "done") return;
+  const first = !t.size; t.size = size; clearTimeout(t.sizing);   // the first size starts the program
+  t.sizing = setTimeout(() => call("/size", {id: t.info.id, cols: t.term.cols, rows: t.term.rows}).catch(() => {}), first ? 0 : 80);
+}
+async function newTerm(kind) {
+  const info = await call("/open", {workspace: ws, kind});
+  if (!T.has(info.id)) makeTerm(info);
+  show(info.id, true);
+}
+function show(id, beside) {
+  const w = cur();
+  if (!w.panes.includes(id)) {
+    if ((beside && w.panes.length < 4) || !w.panes.length) w.panes.push(id);
+    else w.panes[Math.max(0, w.panes.indexOf(w.focus))] = id;
+  }
+  w.focus = id; if (w.mode === "page") w.mode = "both";
+  draw(); T.get(id).term.focus();
+}
+function take(w, name, id, fill = true) {   // a terminal leaves the view; when none is left there, another one of the project takes the place
+  w.panes = w.panes.filter((p) => p !== id);
+  const next = w.panes.length || !fill ? null : termsOf(name).find((t) => t.info.id !== id);
+  if (next) w.panes = [next.info.id];
+  if (!w.panes.includes(w.focus)) w.focus = w.panes[0] || null;
+}
+function hide(id) { const w = cur(); w.hid = id; take(w, ws, id, w.mode === "term"); draw();   // next to a page: the page gets the place
+  T.get(w.focus)?.term.focus(); }
+function endTerm(t) { if (t.info.state === "done" || confirm(`Close "${t.info.name}"? This ends every program in it.`)) call("/close", {id: t.info.id}).catch(() => {}); }
+function gone(id) {
+  const t = T.get(id); if (!t) return;
+  T.delete(id); clearTimeout(t.freeing); t.term.dispose(); t.pane.remove(); t.screen.remove();
+  const w = WS[t.info.workspace]; if (!w) return;
+  take(w, t.info.workspace, id); draw();
+}
+
+// ---- the pages of mush, one frame for each workspace
+async function openPage(hash, mode) {
+  const name = ws, w = cur();
+  w.mode = mode || (w.mode === "term" ? "both" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash.startsWith("task/") ? "tasks" : hash; w.back = "";
+  if (!w.frame) { w.frame = el("iframe", {title: "The pages of " + name}); w.note = "Starting the pages of " + name + "…"; }
+  draw();
+  try { w.port = (await call("/ui", {workspace: name})).port; w.note = ""; }
+  catch (e) { w.note = String(e.message); frames(); return; }
+  w.frame.src = `http://127.0.0.1:${w.port}/?embed=1#${hash}`;
+  frames();
+}
+function frames() {   // a frame that leaves the page loads again, so all frames stay and only one is shown
+  for (const [name, w] of Object.entries(WS)) {
+    if (!w.frame) continue;
+    if (!w.frame.isConnected) $("#page").append(w.frame);
+    w.frame.style.display = name === ws && !w.note ? "" : "none";
+    tell(w, {mush: "seen", on: inView(w)});
+  }
+  $("#page .wait")?.remove();
+  if (cur()?.note) $("#page").append(el("div", {class: "wait"}, cur().note));
+}
+window.addEventListener("message", (e) => {
+  const w = Object.values(WS).find((x) => x.frame && x.frame.contentWindow === e.source);
+  if (!w || !e.data) return;
+  if (e.data.mush === "find") openFind();
+  if (e.data.mush === "sleep" && e.data.ok === true && !inView(w)) { w.frame.remove(); w.frame = null; w.back = String(e.data.at); }
+  if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
+  if (e.data.mush !== "tab") return;
+  if (!(w.tab === "activity" && e.data.tab === "tasks")) w.tab = String(e.data.tab);
+  if (MENU_OF[w.tab] === "models") (w.last ||= {}).models = w.tab;   // Settings opens where the person was
+  side();
+});
+const inView = (w) => w === cur() && w.mode !== "term";
+function tell(w, data) { if (w.frame?.contentWindow && w.frame.src) w.frame.contentWindow.postMessage(data, "http://127.0.0.1:" + w.port); }
+function sleepers() {   // ask the pages that nobody saw for some time; a page with unsaved work says no
+  for (const w of Object.values(WS)) {
+    tell(w, {mush: "seen", on: inView(w)});   // again: a page that was loading did not hear the first one
+    if (inView(w) || !w.frame || !w.port) w.left = 0;
+    else if (!(w.left ||= Date.now()) || Date.now() - w.left < SLEEP_AFTER) continue;
+    else tell(w, {mush: "sleep"});
+  }
+}
+setInterval(sleepers, 30000);
+function setMode(mode) {
+  const w = cur(); w.mode = mode;
+  if (mode !== "page" && !w.panes.length) {   // the terminal that was hidden last comes back
+    const t = T.get(w.hid) || termsOf(ws)[0];
+    if (t) { w.panes = [t.info.id]; w.focus = t.info.id; }
+  }
+  if (mode !== "term" && !w.frame) return openPage(w.back || w.tab || "home", mode);
+  draw(); if (mode !== "page") T.get(w.focus)?.term.focus();
+}
+
+// ---- drawing: a pane keeps its element, so a terminal is never drawn again from the start
+function head(t) {
+  const {info} = t;
+  t.head.replaceChildren(...[el("span", {class: "dot " + info.state, title: STATES[info.state]}), el("span", {class: "nm"}, info.name),
+    el("span", {class: "kind"}, info.name === info.label ? "" : info.label), el("span", {class: "grow"}),
+    info.run ? el("button", {class: "run", title: "Show the run next to this terminal: " + info.run, onclick: () => openPage("run/" + encodeURIComponent(info.run), "both")}, "Run: " + info.run.split("-").slice(2, -1).join("-")) : null,
+    el("button", {title: "Hide: the terminal keeps running, and you find it on the left", "aria-label": "Hide " + info.name, onclick: (e) => { e.stopPropagation(); hide(info.id); }}, "–"),
+    el("button", {title: "Close: ends the terminal and every program in it", "aria-label": "Close " + info.name, onclick: (e) => { e.stopPropagation(); endTerm(t); }}, "✕")].filter(Boolean));
+}
+function marks() { for (const t of T.values()) t.pane.classList.toggle("focus", t.info.id === cur()?.focus); side(); }
+function rename(t, box) {
+  const input = el("input", {value: t.info.name, "aria-label": "New name", maxlength: "60"});
+  let over = false;
+  const done = (save) => { if (over) return; over = true; t.renaming = false; if (save && input.value.trim() && input.value !== t.info.name) call("/name", {id: t.info.id, name: input.value}).catch(() => {}); side(); };
+  input.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+  input.onblur = () => done(true); input.onclick = (e) => e.stopPropagation();
+  t.renaming = true; box.replaceChildren(input); input.focus(); input.select();
+}
+function pageBar() {
+  const w = cur(), full = w.mode === "page", menu = MENU.find(([hash]) => hash === (MENU_OF[w.tab] || w.tab));
+  $("#pbar").replaceChildren(el("span", {}, menu ? menu[1] : ""), el("span", {class: "grow"}),
+    ...(w.panes.length ? [el("button", {title: full ? "Show the terminals next to the page (Alt+2)" : "Give the page the full width (Alt+3)", onclick: () => setMode(full ? "both" : "page")}, full ? "Show terminals" : "Full width")] : []),
+    el("button", {title: "Close the page (Alt+1)", "aria-label": "Close the page", onclick: () => setMode("term")}, "✕"));
+}
+function side() {
+  tabs(); status(); if (cur()) pageBar();
+  const w = cur(); if (!w || [...T.values()].some((t) => t.renaming)) return;
+  const item = (on, go, ...kids) => el("div", {class: "item" + (on ? " on" : ""), role: "button", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter" && e.target === e.currentTarget) go(e); }}, ...kids);
+  $("#side").replaceChildren(
+    ...termsOf(ws).map((t) => {
+      const e = item(w.mode !== "page" && w.panes.includes(t.info.id), (ev) => show(t.info.id, ev.ctrlKey), el("span", {class: "dot " + t.info.state}), el("span", {class: "letter"}, [...t.info.name][0]),
+        el("span", {class: "nm"}, t.info.name, el("span", {class: "sub"}, STATES[t.info.state] + (MEM.terms[t.info.id] ? " · " + size(MEM.terms[t.info.id].bytes) : ""))),
+        el("button", {class: "end", title: "Close: ends the terminal and every program in it", "aria-label": "Close " + t.info.name, onclick: (ev) => { ev.stopPropagation(); endTerm(t); }}, "✕"));
+      e.classList.add("term"); e.setAttribute("aria-label", t.info.name + ", " + STATES[t.info.state]);
+      e.title = t.info.name + " (" + STATES[t.info.state] + ")\nClick: show here. Ctrl+click: show beside. F2 or right click: rename.";
+      e.oncontextmenu = (ev) => { ev.preventDefault(); rename(t, e.querySelector(".nm")); };
+      e.addEventListener("keydown", (ev) => { if (ev.key === "F2") rename(t, e.querySelector(".nm")); });
+      return e;
+    }),
+    el("div", {class: "grp"}, el("span", {}, "Pages")),
+    ...MENU.map(([hash, name, icon]) => item(w.mode !== "term" && (MENU_OF[w.tab] || w.tab) === hash, () => openPage(w.last?.[hash] || hash), el("span", {class: "ic", title: name}, icon), el("span", {class: "nm"}, name))));
+}
+function tabs() {
+  $("#tabs").replaceChildren(...Object.keys(WS).map((name) => { const n = termsOf(name).filter((t) => t.info.state === "ask").length + (FOUND[name]?.waiting.length || 0);
+    return el("button", {class: "ws" + (name === ws ? " on" : ""), onclick: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}, name, n ? el("span", {class: "badge", title: "Terminals and runs that need you"}, String(n)) : null); }),
+    el("button", {title: "Open or create a project", "aria-label": "Open or create a project", onclick: () => project("start")}, "+"));
+}
+function status() {
+  const n = [...T.values()].filter((t) => t.info.workspace && t.info.state === "work").length, need = needing().length, b = $("#ask");
+  b.textContent = need ? "Needs you: " + need : "Nothing needs you"; b.className = need ? "some" : ""; b.title = "What waits for you in every project. Alt+4 goes to the next terminal that waits.";
+  const idle = idlers(), uses = (list) => list.reduce((sum, t) => sum + (MEM.terms[t.info.id]?.bytes || 0), 0);
+  $("#status").replaceChildren(el("span", {}, n + " working"),
+    MEM.total ? el("span", {title: "Memory that the programs reserved. The app: its window and the pages. Terminals: the agents and every program in them."}, `Memory: app ${size(MEM.app)} · terminals ${size(uses([...T.values()]))} · this PC ${size(MEM.free)} free`) : "",
+    MEM.total && MEM.free < Math.max(MEM.total / 10, 1.5 * 2 ** 30) && idle.length ? el("button", {class: "low", onclick: () => openFind("idle")}, `Low memory: ${idle.length} idle agent${idle.length > 1 ? "s use" : " uses"} ${size(uses(idle))}`) : "", error ? el("span", {class: "bad"}, error) : "", el("span", {class: "grow"}),
+    el("span", {}, "Alt+1 only terminals · Alt+2 both · Alt+3 only the page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
+}
+function draw() {
+  const w = cur(); tabs(); $("#new").hidden = !w; if (!w) return;
+  if (w.mode === "both" && !w.panes.length) w.mode = "page";   // nothing to show next to it
+  if (w.mode !== "term" && !w.frame) return openPage(w.back || w.tab || "home", w.mode);   // its page was unloaded
+  $("#body").className = w.mode + " " + LAY.dock;
+  const box = $("#terms"), want = w.panes.map((id) => T.get(id).pane);
+  box.className = "n" + want.length;
+  if (!want.length) box.replaceChildren(el("div", {class: "empty"}, termsOf(ws).length ? "Your terminal still runs. Select it on the left, or start another one:" : "No terminals in " + ws + " yet. Start one:",
+    ...Object.entries(KINDS).map(([k, name]) => el("button", {onclick: () => newTerm(k).catch(() => {})}, name))));
+  else if (want.length !== box.children.length || want.some((p, i) => box.children[i] !== p)) box.replaceChildren(...want);
+  for (const id of w.panes) { head(T.get(id)); fit(T.get(id)); }
+  for (const t of T.values()) if (t.info.workspace) paint(t, t.info.workspace === ws && w.mode !== "page" && w.panes.includes(t.info.id));
+  frames(); marks();
+}
+function closeMenu() { $(".menu")?.remove(); }
+function menu(event) {
+  event.stopPropagation(); closeMenu();
+  const at = event.currentTarget.getBoundingClientRect();
+  document.body.append(el("div", {class: "menu", style: `left:${Math.min(at.left, innerWidth - 210)}px;top:${at.bottom + 4}px`},
+    ...Object.entries(KINDS).map(([k, name]) => el("button", {onclick: () => { closeMenu(); newTerm(k).catch(() => {}); }}, name))));
+}
+$("#new").onclick = menu;
+document.addEventListener("click", closeMenu);
+window.addEventListener("blur", closeMenu);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeMenu(); drop_ = null; }
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); openFind(); return; }
+  if (e.altKey && !e.ctrlKey && !dlg.open && !finder.open && viewKey(e.key, e.shiftKey)) e.preventDefault();
+});
+function viewKey(key, shift) {   // true when the key is one of the app
+  const w = cur(), mode = {1: "term", 2: "both", 3: "page"}[key];
+  if (!w) return false;
+  if (!shift && key === "4") { nextAsk(); return true; }
+  if (!shift && key === "0") { fold(!LAY.folded); return true; }
+  if (!shift && mode) { setMode(mode); return true; }
+  const side_ = shift && {ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom"}[key];
+  if (!side_) return false;
+  if (w.mode === "both") dock(side_);
+  else if (w.mode === "term") {   // the terminal with the focus changes places with the one before or after it
+    const at = w.panes.indexOf(w.focus), to = at + (side_ === "left" || side_ === "top" ? -1 : 1);
+    if (at >= 0 && to >= 0 && to < w.panes.length) swap(w.panes[at], w.panes[to]);
+  }
+  return true;
+}
+
+// ---- memory: what the terminals use. The app never closes an agent itself.
+let MEM = {free: 0, total: 0, app: 0, terms: {}}, IDLE = 1800;   // seconds without output or a key
+const size = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.round(b / 2 ** 20) + " MB";
+const idlers = () => [...T.values()].filter((t) => ["claude", "codex"].includes(t.info.kind) && ["idle", "ask"].includes(t.info.state) && MEM.terms[t.info.id]?.quiet >= IDLE)
+  .sort((a, b) => MEM.terms[b.info.id].bytes - MEM.terms[a.info.id].bytes);
+async function weigh() { try { MEM = await ask("/memory"); $("#side").contains(document.activeElement) ? status() : side(); if (finder.open && F.mode === "idle") hits(true); } catch { /* the next one tries again */ } }
+setInterval(() => { if (!document.hidden && T.size + Object.keys(WS).length) weigh(); }, 15000);
+const closable = () => idlers().map((t) => ({group: "Idle agents: choose one to close it", key: "close/" + t.info.id, name: t.info.name, at: t.info.workspace, dot: t.info.state, go: () => endTerm(t),
+  sub: `${size(MEM.terms[t.info.id].bytes)} · quiet for ${Math.round(MEM.terms[t.info.id].quiet / 60)} min · ${STATES[t.info.state]}`}));
+
+// ---- find: everything of every project in one list, and what needs the person
+let FOUND = {};   // project -> {tasks, runs, waiting, answers}, from the app
+const finder = $("#find"), box_ = finder.querySelector("input");
+const F = {mode: "all", hits: [], at: 0};
+async function look() {
+  if (look.busy) return;
+  look.busy = true;
+  try {
+    const found = (await ask("/find")).projects, sign = JSON.stringify(found);
+    if (sign !== look.sign) { look.sign = sign; FOUND = found; tabs(); status(); if (finder.open) hits(true); }
+  } catch { /* the next look tries again */ } finally { look.busy = false; }
+}
+setInterval(() => { if (!document.hidden && Object.keys(WS).length) look(); }, 30000);
+function goTerm(t) { ws = t.info.workspace; show(t.info.id); }
+function goPage(name, hash) { ws = name; openPage(hash); }
+function needing() {   // the terminals first: an agent stands still there
+  const out = [...T.values()].filter((t) => t.info.workspace && t.info.state === "ask").map((t) => ({group: "Needs you", key: "term/" + t.info.id, name: t.info.name, sub: "The agent waits in its terminal", at: t.info.workspace, dot: "ask", go: () => goTerm(t)}));
+  for (const [name, f] of Object.entries(FOUND)) if (WS[name]) out.push(...f.waiting.map((r) => ({group: "Needs you", key: name + "/run/" + r.run, name: r.name, sub: r.text, at: name, dot: "ask", go: () => goPage(name, "run/" + encodeURIComponent(r.run))})));
+  return out;
+}
+function later() {   // it can wait, so it is not in the count
+  return Object.entries(FOUND).filter(([name, f]) => WS[name] && f.answers).map(([name, f]) => ({group: "When you have time", key: name + "/answers", name: f.answers + (f.answers === 1 ? " proposed lesson or debt" : " proposed lessons and debts"), sub: "Keep or refuse them on Home", at: name, icon: "⌂", go: () => goPage(name, "home")}));
+}
+function nextAsk() {
+  const all = [...T.values()].filter((t) => t.info.workspace), at = all.findIndex((t) => t.info.id === cur()?.focus);
+  const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find((t) => t.info.state === "ask");
+  next ? goTerm(next) : openFind("needs");
+}
+function things() {
+  const terms = [...T.values()].filter((t) => t.info.workspace).map((t) => ({group: "Terminals", key: "term/" + t.info.id, name: t.info.name, sub: STATES[t.info.state], also: t.info.label, at: t.info.workspace, dot: t.info.state, go: () => goTerm(t)}));
+  const projects = Object.keys(WS).map((name) => ({group: "Projects", key: "ws/" + name, name, icon: "▣", go: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}));
+  const page = (hash, name, icon, also = "") => ({group: "Pages", key: "page/" + name, name, also, at: ws, icon, go: () => goPage(ws, hash)});
+  const pages = ws ? MENU.map((m) => page(...m)) : [], tabbed = ws ? MENU.flatMap(([menu, name, icon]) => (TABS[menu] || []).map(([hash, tab]) => page(hash, tab, icon, name))) : [];
+  const fresh = ws ? Object.entries(KINDS).map(([kind, name]) => ({group: "New terminal", key: "new/" + kind, name: "New terminal: " + name, at: ws, icon: "+", go: () => newTerm(kind).catch(() => {})})) : [];
+  const of = (key, make) => Object.entries(FOUND).filter(([name]) => WS[name]).sort(([a], [b]) => (b === ws) - (a === ws)).flatMap(([name, f]) => f[key].map((x) => make(name, x)));
+  const tasks = of("tasks", (name, t) => ({group: "Tasks", key: name + "/task/" + t.id, name: t.id + ": " + t.name, sub: t.status, at: name, icon: "☰", go: () => goPage(name, "task/" + encodeURIComponent(t.id))}));
+  const runs = of("runs", (name, r) => ({group: "Runs", key: name + "/run/" + r.id, name: r.name, sub: r.flow + ", " + r.status, also: r.id, at: name, icon: "▷", go: () => goPage(name, "run/" + encodeURIComponent(r.id))}));
+  fresh.push({group: "App", key: "conn", name: "Connections", sub: "Accounts, keys, channels, boards, pages and models for every project", also: "models claude codex slack trello notion key account", icon: "⇄", go: () => openConn()});
+  if (idlers().length) fresh.push({group: "Memory", key: "idle", name: "Close idle agents", sub: "Shows what each one uses", icon: "◔", go: () => openFind("idle")});
+  return {terms, projects, pages, tabbed, fresh, tasks, runs};
+}
+function matching(list, words) {   // each word must be there; a hit at the start of the name, then of a word, comes first
+  const rank = (x) => { const name = x.name.toLowerCase(); return words.reduce((sum, w) => sum + (name.startsWith(w) ? 0 : name.includes(" " + w) ? 1 : name.includes(w) ? 2 : 3), 0); };
+  return list.filter((x) => { const all = [x.name, x.sub, x.also, x.at, x.group].join(" ").toLowerCase(); return words.every((w) => all.includes(w)); })
+    .map((x) => [rank(x), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+}
+function hits(keep = false) {
+  const words = box_.value.toLowerCase().split(/\s+/).filter(Boolean), was = F.hits[F.at]?.key;
+  if (F.mode === "needs") F.hits = matching([...needing(), ...later()], words);
+  else if (F.mode === "idle") F.hits = matching(closable(), words);
+  else {
+    const x = things(), urgent = needing(), known = new Set(urgent.map((u) => u.key));
+    const parts = words.length ? [urgent, x.terms, x.projects, [...x.pages, ...x.tabbed], x.tasks, x.runs, x.fresh] : [urgent, x.terms, x.projects, x.pages, x.fresh];
+    F.hits = parts.flatMap((part) => matching(part === urgent ? part : part.filter((h) => !known.has(h.key)), words).slice(0, words.length ? 8 : 20));
+  }
+  F.at = Math.max(0, keep ? F.hits.findIndex((h) => h.key === was) : 0);
+  let group = "";
+  $("#hits").replaceChildren(...F.hits.flatMap((h, i) => {
+    const row = el("div", {class: "hit", role: "option", id: "hit-" + i, onclick: () => pick(i), onpointermove: () => { if (F.at !== i) { F.at = i; mark(); } }},
+      h.dot ? el("span", {class: "dot " + h.dot}) : el("span", {class: "ic", "aria-hidden": "true"}, h.icon), el("span", {class: "t"}, el("span", {}, h.name), h.sub ? el("span", {class: "hint"}, h.sub) : null), h.at ? el("span", {class: "in"}, h.at) : null);
+    const out = h.group === group ? [row] : [el("div", {class: "grp", role: "presentation"}, h.group), row];
+    group = h.group; return out;
+  }));
+  if (!F.hits.length) $("#hits").append(el("div", {class: "none"}, words.length ? "Nothing found." : F.mode === "idle" ? "No agent was idle for 30 minutes." : "Nothing needs you now."));
+  mark();
+}
+function mark() {
+  document.querySelectorAll(".hit").forEach((e, i) => e.setAttribute("aria-selected", String(i === F.at)));
+  if (F.hits.length) box_.setAttribute("aria-activedescendant", "hit-" + F.at); else box_.removeAttribute("aria-activedescendant");
+}
+function pick(i) { const h = F.hits[i]; if (!h) return; F.went = true; finder.close(); h.go(); }
+function openFind(mode = "all") {
+  if (dlg.open) return;
+  if (finder.open && F.mode === mode) { finder.close(); return; }
+  F.mode = mode; F.went = false; box_.value = ""; box_.placeholder = {all: "Find a project, terminal, page, task or run", needs: "What needs you, in every project", idle: "Agents that you can close to free memory"}[mode]; box_.setAttribute("aria-label", box_.placeholder);
+  closeMenu(); hits(); if (!finder.open) finder.showModal(); window.focus(); box_.focus(); look();
+}
+box_.oninput = () => hits();
+box_.onkeydown = (e) => {
+  if (e.isComposing) return;   // Enter and the arrows belong to the Japanese input now
+  const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (step && F.hits.length) { e.preventDefault(); F.at = (F.at + step + F.hits.length) % F.hits.length; mark(); $("#hit-" + F.at).scrollIntoView({block: "nearest"}); }
+  if (e.key === "Enter") { e.preventDefault(); pick(F.at); }
+};
+finder.addEventListener("click", (e) => { if (e.target === finder) finder.close(); });
+finder.addEventListener("close", () => { if (!finder.open && !F.went && cur() && cur().mode !== "page") T.get(cur().focus)?.term.focus(); });
+$("#ask").onclick = () => openFind("needs");
+$("#search").onclick = () => openFind();
+
+// ---- the layout of the window
+function lay(save = true) {
+  document.documentElement.style.setProperty("--width", LAY.width + "%"); document.documentElement.style.setProperty("--height", LAY.height + "%");
+  document.body.classList.toggle("folded", LAY.folded);
+  const b = $("#fold"); b.textContent = LAY.folded ? "»" : "«"; b.title = (LAY.folded ? "Show" : "Fold") + " the menu (Alt+0)"; b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", String(!LAY.folded));
+  if (save) { clearTimeout(lay.timer); lay.timer = setTimeout(() => call("/layout", LAY).catch(() => {}), 400); }
+}
+function fold(on) { LAY.folded = on; lay(); }
+$("#fold").onclick = () => fold(!LAY.folded);
+function dock(where) { LAY.dock = where; lay(); draw(); T.get(cur().focus)?.term.focus(); }
+function swap(a, b) { const p = cur().panes, i = p.indexOf(a), j = p.indexOf(b); if (i < 0 || j < 0) return; [p[i], p[j]] = [p[j], p[i]]; draw(); T.get(a).term.focus(); }
+
+// Drag a terminal by its title: onto another terminal they change places, onto a side of the page all terminals go there.
+let drop_ = null;
+function target(t, x, y) {
+  const inside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom, w = cur();
+  for (const id of w.panes) { const r = T.get(id).pane.getBoundingClientRect(); if (id !== t.info.id && inside(r)) return {swap: id, box: r}; }
+  const page = $("#page").getBoundingClientRect(), all = $("#body").getBoundingClientRect();
+  if (w.mode !== "both" || !inside(page)) return null;
+  const far = {left: (x - page.left) / page.width, right: (page.right - x) / page.width, top: (y - page.top) / page.height, bottom: (page.bottom - y) / page.height};
+  const where = Object.keys(far).reduce((a, b) => far[b] < far[a] ? b : a), wide = all.width * LAY.width / 100, high = all.height * LAY.height / 100;
+  return {dock: where, box: {left: where === "right" ? all.right - wide : all.left, top: where === "bottom" ? all.bottom - high : all.top,
+    width: where === "left" || where === "right" ? wide : all.width, height: where === "top" || where === "bottom" ? high : all.height}};
+}
+function grab(t, e) {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  const from = [e.clientX, e.clientY], h = t.head, mark = $("#drop"); let moving = false;
+  h.setPointerCapture(e.pointerId);
+  const end = (go) => { h.onpointermove = h.onpointerup = h.onpointercancel = null; document.body.classList.remove("moving"); mark.style.display = "none"; const d = drop_; drop_ = null; if (go && moving && d) d.swap ? swap(t.info.id, d.swap) : dock(d.dock); };
+  h.onpointermove = (m) => {
+    if (!moving && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 6) return;
+    moving = true; document.body.classList.add("moving"); drop_ = target(t, m.clientX, m.clientY);
+    const all = $("#body").getBoundingClientRect();
+    mark.style.display = drop_ ? "block" : "none";
+    if (drop_) Object.assign(mark.style, {left: drop_.box.left - all.left + "px", top: drop_.box.top - all.top + "px", width: drop_.box.width + "px", height: drop_.box.height + "px"});
+  };
+  h.onpointerup = () => end(true); h.onpointercancel = () => end(false);
+}
+$("#drag").onpointerdown = (e) => {
+  const bar = e.currentTarget; bar.setPointerCapture(e.pointerId); document.body.classList.add("dragging");
+  bar.onpointermove = (m) => {
+    const r = $("#body").getBoundingClientRect(), x = (m.clientX - r.left) / r.width * 100, y = (m.clientY - r.top) / r.height * 100;
+    const [key, share] = {left: ["width", x], right: ["width", 100 - x], top: ["height", y], bottom: ["height", 100 - y]}[LAY.dock];
+    LAY[key] = Math.round(Math.min(80, Math.max(20, share)) * 10) / 10; lay(false);
+  };
+  bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = null; document.body.classList.remove("dragging"); lay(); };
+};
+
+// ---- open or create a project. P is what the person chose; each view draws the whole dialog.
+let P = null;
+const dlg = $("#dlg");
+const btn = (text, onclick, props = {}) => el("button", {class: "btn" + (props.main ? " main" : ""), type: "button", onclick, ...(props.off ? {disabled: ""} : {}), ...(props.label ? {"aria-label": props.label} : {})}, text);
+async function ask(path, body = {}) {   // like call, but the dialog shows the error
+  const res = await fetch(path, {method: "POST", headers: {"X-Token": TOKEN}, body: JSON.stringify(body)}), out = await res.json();
+  if (!res.ok) throw new Error(out.error || "the call failed");
+  return out;
+}
+function sheet(title, body, foot = []) {
+  dlg.replaceChildren(el("div", {class: "dh"}, el("h2", {id: "dlg-title"}, title), el("button", {"aria-label": "Close", title: "Close", onclick: leave}, "✕")),
+    el("div", {class: "db"}, ...body.filter(Boolean)), ...(foot.length ? [el("div", {class: "df"}, ...foot)] : []));
+  if (!dlg.open) dlg.showModal();
+}
+const saying = (text, ...more) => text ? el("div", {class: "say", role: "alert"}, text, more.length ? el("div", {}, ...more) : null) : null;
+function leave() {
+  if (P?.job && P.job.info.state !== "done" && !confirm("The setup still works. Stop it?")) return;
+  endJob(); P = null; dlg.close();
+}
+dlg.addEventListener("cancel", (e) => { e.preventDefault(); leave(); });
+function endJob() { const t = P?.job; if (t) { P.job = null; t.changed = null; call("/close", {id: t.info.id}).catch(() => {}); } }
+function project(view, more = {}) { P = {kind: "empty", name: "", parent: "", folder: "", urls: [], ...P, error: "", ...more, view}; VIEW[view](); }
+async function choose() { return (await ask("/project/choose")).folder; }
+async function openProject(folder) {
+  try { const r = await ask("/project/add", {folder}); names(r.workspaces); ws = r.name; look(); endJob(); P = null; dlg.close(); draw(); return true; }
+  catch (e) { P.error = e.message; return false; }
+}
+const VIEW = {
+  start() {
+    sheet("Add a project", [el("div", {class: "big"},
+      el("button", {onclick: () => project("open")}, el("strong", {}, "Open an existing project"), el("span", {class: "hint"}, "A folder that mush knows already.")),
+      el("button", {onclick: () => project("make")}, el("strong", {}, "Create a new project"), el("span", {class: "hint"}, "Start empty, from repos, or from your code. mush installs what is missing.")))]);
+  },
+  async open() {
+    const look = async (folder) => {
+      const seen = await ask("/project/look", {folder}).catch((e) => ({ok: false, why: e.message}));
+      if (seen.ok) { if (await openProject(folder)) return; seen.why = P.error; }
+      P.seen = {...seen, chosen: folder}; draw_();
+    };
+    const pick = async () => { const folder = await choose(); if (folder && P) look(folder); };
+    const draw_ = () => {
+      const s = P.seen, list = P.found?.projects;
+      sheet("Open an existing project", [
+        s && saying(s.why, s.kind === "above" ? btn("Open that project", () => look(s.folder)) : null, s.kind === "no" ? btn("Set up mush in this folder", () => project("make", {kind: "folder", folder: s.chosen, seen: null})) : null, btn("Choose another folder…", pick)),
+        el("div", {class: "hint"}, !list ? "Looking for projects…" : list.length ? "mush projects near your open ones:" : "No mush projects found near here. Choose the folder of your project."),
+        ...(list || []).map((x) => el("button", {class: "pick", ...(x.open ? {disabled: ""} : {}), onclick: () => look(x.folder)}, el("span", {class: "t"}, x.name, el("span", {class: "hint"}, x.folder)), x.open ? el("span", {class: "hint"}, "open") : ""))],
+        [btn("Back", () => project("start", {seen: null})), el("span", {class: "grow"}), btn("Choose a folder…", pick, {main: true})]);
+    };
+    draw_();
+    try { const found = await ask("/project/found"); if (P?.view !== "open") return; P.found = found; } catch (e) { P.found = {projects: []}; }
+    draw_();
+  },
+  async make() {
+    const KIND = [["empty", "Start empty", "A new folder. You and your agents write the first code."], ["repos", "Repos from GitHub", "One project with one or more repos. mush makes its own copies."], ["folder", "A folder on this computer", "Your code is there already. mush adds its files to it."]];
+    const input = (key, props) => el("input", {type: "text", value: P[key], oninput: (e) => { P[key] = e.target.value; }, ...props});
+    const add = () => { const v = (P.repo || "").trim(); if (v && !P.urls.includes(v)) P.urls.push(v); P.repo = ""; VIEW.make(); $("#p-repo")?.focus(); };
+    const browse = (key) => btn("Choose…", async () => { const f = await choose(); if (f && P) { P[key] = f; VIEW.make(); } });
+    const next = async () => {
+      if (P.kind === "repos" && (P.repo || "").trim()) { P.urls.push(P.repo.trim()); P.repo = ""; }
+      try { P.plan = await ask("/project/plan", {kind: P.kind, name: P.name, parent: P.parent, folder: P.folder, urls: P.urls}); project("check"); }
+      catch (e) { P.error = e.message; VIEW.make(); }
+    };
+    sheet("Create a new project", [
+      el("div", {class: "kinds", role: "radiogroup", "aria-label": "What do you start from?"}, ...KIND.map(([k, name, why]) => el("label", {}, el("input", {type: "radio", name: "kind", ...(P.kind === k ? {checked: ""} : {}), onchange: () => { P.kind = k; P.error = ""; VIEW.make(); }}), el("span", {class: "t"}, name, el("span", {class: "hint"}, why))))),
+      P.kind === "folder" ? el("label", {class: "field"}, el("span", {}, "The folder of your code"), el("div", {class: "with"}, input("folder", {id: "p-folder"}), browse("folder"))) : null,
+      P.kind === "repos" ? el("div", {class: "field"}, el("span", {}, "Repos: choose one of yours, or paste an address"), el("div", {class: "with"}, input("repo", {id: "p-repo", list: "p-repos", value: P.repo || "", placeholder: "owner/repo", "aria-label": "Repo", onkeydown: (e) => { if (e.key === "Enter") add(); }}), btn("Add", add)),
+        el("datalist", {id: "p-repos"}, ...(P.repos || []).map((r) => el("option", {value: r}))),
+        ...P.urls.map((u) => el("span", {class: "chip"}, u, el("button", {"aria-label": "Remove " + u, onclick: () => { P.urls = P.urls.filter((x) => x !== u); VIEW.make(); }}, "✕")))) : null,
+      P.kind !== "folder" ? el("label", {class: "field"}, el("span", {}, "Name of the project"), input("name", {id: "p-name", maxlength: "80", onkeydown: (e) => { if (e.key === "Enter") next(); }})) : null,
+      P.kind !== "folder" ? el("label", {class: "field"}, el("span", {}, "Make its folder in"), el("div", {class: "with"}, input("parent"), browse("parent"))) : null,
+      saying(P.error)], [btn("Back", () => project("start")), el("span", {class: "grow"}), btn("Next", next, {main: true})]);
+    if (!P.parent) { const f = await ask("/project/found").catch(() => null); if (f && P?.view === "make" && !P.parent) { P.parent = f.parent; VIEW.make(); if (P.kind !== "folder") $("#p-name").focus(); } }
+    if (P?.kind === "repos" && !P.repos) { P.repos = []; const r = await ask("/project/repos").catch(() => ({repos: []})); if (P) { P.repos = r.repos; $("#p-repos")?.replaceChildren(...r.repos.map((x) => el("option", {value: x}))); } }
+  },
+  async check() {   // what the computer has; each missing item has a button
+    const recheck = async () => { P.items = (await ask("/setup/check")).items; };
+    const missing = () => P.items.filter((i) => i.need && !i.ok);
+    const run = async (item) => {
+      P.error = ""; endJob(); P.now = item.id;
+      const info = await ask("/setup/step", {id: item.id, name: item.name});
+      await job(info, draw_); if (!P) return false;
+      await recheck(); if (!P) return false;
+      P.now = ""; const ok = P.items.find((i) => i.id === item.id).ok;
+      if (!ok) P.error = `${item.name} is not ready yet. Read the last lines below, then try again.`;
+      draw_(); return ok;
+    };
+    const all = async () => { for (;;) { const next = P && missing().find((i) => i.do !== "form"); if (!next || !(await run(next))) return; } };
+    const guard = (f) => () => f().catch((e) => { if (P) { P.now = ""; P.error = e.message; draw_(); } });
+    const draw_ = () => {
+      const list = P.items, left = list ? missing() : [], can = left.filter((i) => i.do !== "form");
+      const row = (i) => el("div", {class: "need"}, el("span", {class: "mark" + (i.ok ? " ok" : "")}, i.ok ? "✓" : i.need ? "!" : "–"), el("span", {class: "t"}, i.name, el("span", {class: "hint"}, (P.now === i.id ? "in work…" : i.detail) + " · " + i.why)),
+        i.do === "form" ? null : i.do ? btn(i.do, guard(() => run(i)), {off: !!P.now}) : null);
+      const me = list?.find((i) => i.id === "identity"), rest = list && !P.now ? list.filter((i) => !i.need && !i.ok) : [];   // while a step works, its terminal must be in view
+      sheet("Is this computer ready?", [
+        !list ? el("div", {class: "hint"}, "Checking what is installed…") : null,
+        ...(list ? list.filter((i) => i.need || i.ok).map(row) : []),
+        me && !me.ok ? el("div", {class: "field"}, el("div", {class: "with"}, el("input", {type: "text", id: "p-me", placeholder: "Your name", "aria-label": "Your name"}), el("input", {type: "email", id: "p-mail", placeholder: "Email", "aria-label": "Your email"}), btn("Save", guard(async () => { await ask("/setup/identity", {name: $("#p-me").value, email: $("#p-mail").value}); await recheck(); draw_(); })))) : null,
+        rest.length ? el("div", {class: "hint", style: "margin-top:14px"}, "Not needed to start:") : null, ...rest.map(row),
+        list && !P.now && list.some((i) => i.do === "Install") ? el("div", {class: "hint", style: "margin-top:10px"}, "Install uses winget and accepts the license of each program for you. Docker Desktop is not free for large companies.") : null,
+        saying(P.error), P.job ? el("div", {class: "setup"}, P.job.screen) : null],
+        [btn("Back", () => { endJob(); project("make"); }, {off: !!P.now}), el("span", {class: "grow"}), can.length ? btn(can.length === 1 ? `${can[0].do} ${can[0].name}` : `Set up everything (${can.length})`, guard(all), {main: true, off: !!P.now}) : null,
+          btn("Create project", () => project("work"), {main: !can.length, off: !list || left.length > 0 || !!P.now})].filter(Boolean));
+      if (P.job) { fit(P.job); dlg.querySelector(".setup").scrollIntoView({block: "end"}); if (P.now) P.job.term.focus(); }
+    };
+    P.items = null; draw_();
+    try { await recheck(); } catch (e) { if (P) { P.items = []; P.error = e.message; } }
+    if (P?.view === "check") draw_();
+  },
+  async work() {
+    endJob();
+    const draw_ = () => { const s = P.job?.info, over = s?.state === "done", ok = over && s.code === 0;
+      sheet(ok ? "Your project is ready" : over ? "The project is not ready" : "Making your project…", [
+        ok ? el("div", {}, "Start an agent in it and tell it what you want. The pages on the left show the work.") : over ? saying("Something went wrong. The last lines say what.") : el("ul", {}, ...P.plan.will.map((w) => el("li", {}, w))),
+        saying(P.error), P.job ? el("div", {class: "setup"}, P.job.screen) : null],
+        ok ? [el("span", {class: "grow"}), btn("Open the project", () => go()), btn("Open it and start " + agent()[1], () => go(agent()[0]), {main: true})] : over || P.error ? [btn("Back", () => { endJob(); project("make"); }), el("span", {class: "grow"})] : []);
+      if (P.job) fit(P.job); };
+    const agent = () => P.items?.find((i) => i.id === "claude")?.ok === false ? ["codex", "Codex"] : ["claude", "Claude Code"];
+    const go = async (kind) => { if (await openProject(P.plan.folder)) { if (kind) newTerm(kind).catch(() => {}); } else draw_(); };
+    draw_();
+    try { await job(await ask("/project/create", {kind: P.kind, name: P.name, parent: P.parent, folder: P.folder, urls: P.urls}), draw_); } catch (e) { if (P) P.error = e.message; }
+    if (P) draw_();
+  },
+};
+function job(info, redraw) {   // a setup program in the terminal of the dialog; resolves when it ends
+  const t = T.get(info.id) || makeTerm(info); P.job = t; redraw();
+  return new Promise((done) => { t.changed = () => { if (t.info.state === "done") { t.changed = null; setTimeout(done, 150); } }; t.changed(); });
+}
+
+// ---- connections: the accounts and the shared sources of the person. A key never comes to this page.
+const APPS = {slack: ["Slack", "Channels", "Channels, one on each line", "#dev-team"], trello: ["Trello", "Board", "Address of the board", "https://trello.com/b/…"], notion: ["Notion", "Page", "Address of the page or the database", "https://www.notion.so/…"]};
+const BY = {"cli:claude": "Claude login", "cli:codex": "Codex login", "cli:cursor": "Cursor login", "api:anthropic": "Anthropic API key", "api:openai": "OpenAI API key"};
+const accountName = (a) => a.default ? "Default account" : a.name.replace(a.app + "-", "");
+$("#conn").onclick = () => openConn();
+async function openConn(view = "list", more = {}) {
+  const now = P = {view: "conn", at: view, error: "", said: "", ...more};
+  now.c = await ask("/connections").catch((e) => ({accounts: [], sources: [], models: [], projects: [], problem: e.message}));
+  if (P === now) CONN[P.at]();   // not when the person closed the window in the meantime
+}
+async function changeConn(verb, body, then) {   // save, then show what the file says now
+  if (P.busy) return;
+  P.busy = true;
+  try { const r = await ask("/connections/" + verb, {...body, base: P.c.base}); for (const w of Object.values(WS)) tell(w, {mush: "fresh"}); await openConn(...then(r)); }
+  catch (e) { if (P) { P.busy = false; P.error = e.message; showConnError(); } }
+}
+function showConnError() { const at = dlg.querySelector("#c-say"); at?.replaceChildren(...[saying(P.error)].filter(Boolean)); at?.scrollIntoView({block: "nearest"}); }
+const field = (title, input, hint) => el("label", {class: "field"}, el("span", {}, title), input, hint ? el("div", {class: "hint", style: "font-size:12.5px"}, hint) : null);
+const area = (id, value, props = {}) => { const t = el("textarea", {id, rows: "3", spellcheck: "false", ...props}); t.value = value; return t; };
+const CONN = {
+  list() {
+    const c = P.c, row = (ok, name, hint, go) => el("div", {class: "need"}, el("span", {class: "mark" + (ok ? " ok" : "")}, ok ? "✓" : "–"), el("span", {class: "t"}, name, el("span", {class: "hint"}, hint)), btn("Edit", go, {label: "Edit " + name}));
+    const projects = (s) => s.projects.map((f) => c.projects.find((p) => p.folder === f)?.name || f).join(", ") || "no project uses it";
+    const body = Object.entries(APPS).flatMap(([app, [title, what]]) => {
+      const accounts = c.accounts.filter((a) => a.app === app);
+      return [el("div", {class: "sect"}, el("h3", {}, title), btn("+ Account", () => openConn("newAccount", {app})), btn("+ " + what, () => openConn("source", {app}))),
+        ...accounts.map((a) => { const lost = a.keys.filter((k) => !k.set && k.part !== "trello_write"); return row(!lost.length, accountName(a), (lost.length ? "No key yet" : "Key is set") + (a.me ? " · " + a.me : ""), () => openConn("account", {name: a.name})); }),
+        ...c.sources.filter((s) => s.kind === app).map((s) => row(s.projects.length, s.label, `${s.kind === "slack" ? s.place.split("\n").join(", ") : what} · ${accounts.length > 1 ? accountName(accounts.find((a) => a.name === s.account)) + " · " : ""}${projects(s)}`, () => openConn("source", {app, name: s.name})))];
+    });
+    const lost = (m) => m.by.startsWith("api:") && !m.key_set, models = [el("div", {class: "sect"}, el("h3", {}, "Models"), btn("+ Model", () => openConn("model"))),
+      ...(c.models.length ? c.models.map((m) => row(!m.off && !lost(m) && (m.all || m.projects.length), m.name, `${m.model}${m.effort ? ", " + m.effort : ""} · ${BY[m.by]} · ${m.off ? "off" : lost(m) ? "no key yet" : m.all ? "every project" : projects(m)}`, () => openConn("model", {name: m.name})))
+        : [el("div", {class: "hint"}, "No shared models yet. Each project uses the ones of its own mush.toml.")])];
+    sheet("Connections", [el("div", {class: "hint"}, "Set an account once. Then add what mush may read there, and choose the projects that use it."), saying(c.problem), ...(c.problem ? [] : [...body, ...models])],
+      [el("span", {class: "grow"}), btn("Close", leave)]);
+  },
+  newAccount() {
+    const name = el("input", {type: "text", id: "c-name", maxlength: "40", placeholder: "For example the name of the company"}), go = () => changeConn("account", {new: true, app: P.app, name: name.value}, (r) => ["account", {name: r.name}]);
+    name.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) go(); };
+    sheet(`New ${APPS[P.app][0]} account`, [field("Name", name, "Use letters a-z and digits. You set the key in the next step."), el("div", {id: "c-say"})], [btn("Back", () => openConn()), el("span", {class: "grow"}), btn("Next", go, {main: true})]);
+    name.focus();
+  },
+  account() {
+    const a = P.c.accounts.find((x) => x.name === P.name); if (!a) return openConn();
+    const me = el("input", {type: "text", id: "c-me"}), teams = area("c-teams", a.teams.join("\n"), {placeholder: "@ai-team: search, ranking"}); me.value = a.me;
+    const quiet = (verb, body, after) => async () => { P.error = ""; try { const r = await ask("/connections/" + verb, {name: a.name, ...body}); if (P?.name === a.name) after?.(r); } catch (e) { if (P) { P.error = e.message; } } if (P) showConnError(); };
+    const mine = () => { const now = P.c.accounts.find((x) => x.name === P.name) || a;
+      return [...now.keys.map((k) => el("div", {class: "need"}, el("span", {class: "mark" + (k.set ? " ok" : "")}, k.set ? "✓" : "–"), el("span", {class: "t"}, k.title, el("span", {class: "hint"}, (k.set ? "Set: " + k.name : k.part === "trello_write" ? "Not set. Without it, mush only shows what it would change." : "Not set") + (k.can_set ? "" : ". It is a variable of Windows; change it there."))),
+          k.part === "trello_write" && !k.set ? btn("Open Trello", quiet("allow", {}, () => { P.said = "Click Allow in Trello, copy the token, then click Set key here."; keys(); })) : null, k.can_set ? btn(k.set ? "Replace" : "Set key", quiet("key", {part: k.part}, () => { P.said = "A terminal opened. Paste the key there and press Enter, then come back."; keys(); }), {label: (k.set ? "Replace " : "Set ") + k.title}) : null)),
+        el("div", {class: "field with", style: "align-items:center"}, btn("Test", quiet("check", {}, (r) => { P.said = "It works: " + r.who; keys(); }), {off: now.keys.some((k) => !k.set && k.part !== "trello_write")}), el("span", {class: "hint", role: "status"}, P.said))]; };
+    const keys = () => dlg.querySelector("#c-keys")?.replaceChildren(...mine());
+    P.fresh = keys;
+    const save = () => changeConn("account", {name: a.name, me: me.value, teams: teams.value.split("\n")}, () => ["list"]);
+    sheet(APPS[a.app][0] + ": " + accountName(a), [el("div", {id: "c-keys"}, ...mine()),
+      ...(a.app === "slack" ? [field("Your name in Slack", me), field("Your teams, one on each line", teams, "mush uses your name and teams to see what is for you.")] : []), el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), a.default ? null : btn("Remove", () => { if (confirm(`Remove the account "${accountName(a)}"? Its keys stay in the password store of Windows.`)) changeConn("remove", {what: "accounts", name: a.name}, () => ["list"]); }), el("span", {class: "grow"}), a.app === "slack" ? btn("Save", save, {main: true}) : null].filter(Boolean));
+  },
+  source() {
+    const s = P.c.sources.find((x) => x.name === P.name), [title, what, hint, sample] = APPS[P.app], accounts = P.c.accounts.filter((a) => a.app === P.app);
+    if (P.name && !s) return openConn();
+    const label = el("input", {type: "text", id: "c-label", maxlength: "80"}); label.value = s?.label || "";
+    const place = P.app === "slack" ? area("c-place", s?.place || "", {rows: "4", placeholder: sample}) : el("input", {type: "text", id: "c-place", placeholder: sample}); if (P.app !== "slack") place.value = s?.place || "";
+    const account = el("select", {id: "c-account"}, ...accounts.map((a) => el("option", {value: a.name}, accountName(a)))); account.value = s?.account || P.app;
+    const labels = el("input", {type: "text", id: "c-labels", placeholder: "AI, Search"}); labels.value = (s?.labels || []).join(", ");
+    const teams = area("c-steams", (s?.teams || []).join("\n"), {placeholder: "@ai-team: search, ranking"});
+    const here = s ? s.projects : [], boxes = P.c.projects.map((p) => { const box = el("input", {type: "checkbox", value: p.folder}); box.checked = here.includes(p.folder); return el("label", {title: p.folder}, box, p.name); });
+    const save = () => changeConn("source", {new: !s, name: s?.name, kind: P.app, label: label.value, place: place.value, account: account.value, labels: labels.value.split(","), teams: teams.value.split("\n"), projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, () => ["list"]);
+    sheet(s ? s.label : `${title}: new ${what.toLowerCase()}`, [field("Name", label), accounts.length > 1 ? field("Account", account) : null, field(hint, place),
+      P.app === "trello" ? field("Only cards with one of these labels", labels, "Separate them with a comma. Empty: every card.") : null,
+      P.app === "slack" ? field("Your teams here, one on each line", teams, "Empty: the teams of the account.") : null,
+      el("div", {class: "field", role: "group", "aria-label": "Projects that use it"}, el("span", {}, "Projects that use it"), el("div", {class: "checks"}, ...boxes)),
+      s?.hidden.length ? saying(`${s.hidden.join(", ")} has its own source with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), s ? btn("Remove", () => { if (confirm(`Remove "${s.label}"? No project can use it after that.`)) changeConn("remove", {what: "sources", name: s.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
+    if (!s) label.focus();
+  },
+  model() {
+    const m = P.c.models.find((x) => x.name === P.name);
+    if (P.name && !m) return openConn();
+    const input = (id, value, props = {}) => { const n = el("input", {type: "text", id, spellcheck: "false", ...props}); n.value = value || ""; return n; };
+    const name = input("c-mname", "", {maxlength: "40", placeholder: "For example claude"}), by = el("select", {id: "c-by"}, ...Object.entries(BY).map(([k, t]) => el("option", {value: k}, t))); by.value = m?.by || "cli:claude";
+    const list = el("datalist", {id: "c-models"}), model = input("c-model", m?.model, {list: "c-models", placeholder: "Choose or type a model"});
+    const effort = el("select", {id: "c-effort"}), key = input("c-key", m?.key, {placeholder: "The usual key of this API"}), url = input("c-url", m?.base_url, {placeholder: "None"});
+    const box = (id, on) => { const b = el("input", {type: "checkbox", id}); b.checked = on; return b; };
+    const all = box("c-all", m ? m.all : true), on = box("c-on", !m?.off), boxes = P.c.projects.map((p) => { const b = el("input", {type: "checkbox", value: p.folder}); b.checked = !!m && !m.all && m.projects.includes(p.folder); return el("label", {title: p.folder}, b, p.name); });
+    const effortField = field("Effort", effort), keyField = field("Name of the key", key, "Only for a second key: a name such as OPENAI_KEY_FOXCALE, never the key itself. Save, then set the key here."), some = el("div", {class: "checks"}, ...boxes);
+    const show = () => { const levels = P.c.efforts[by.value] || [], was = effort.value || m?.effort || "";
+      list.replaceChildren(...(P.c.catalog[by.value] || []).map((x) => el("option", {value: x})));
+      effort.replaceChildren(el("option", {value: ""}, "The default of the model"), ...levels.map((x) => el("option", {value: x}, x))); effort.value = levels.includes(was) ? was : "";
+      effortField.hidden = !levels.length; keyField.hidden = !by.value.startsWith("api:"); some.hidden = all.checked; };
+    by.onchange = () => { model.value = ""; show(); }; all.onchange = show; show();
+    const save = () => changeConn("model", {new: !m, name: m ? m.name : name.value, by: by.value, model: model.value, effort: effort.value, key: key.value, base_url: url.value, off: !on.checked, all: all.checked, projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, (r) => by.value.startsWith("api:") && !m ? ["model", {name: r.name}] : ["list"]);
+    const setKey = async () => { P.error = ""; try { await ask("/connections/model-key", {name: m.name}); P.error = "A terminal opened. Paste the key there and press Enter, then come back."; } catch (e) { P.error = e.message; } if (P) showConnError(); };
+    sheet(m ? "Model: " + m.name : "New model", [m ? null : field("Name", name, "The same name in every project. A project that has a model with this name in its mush.toml keeps its own."), field("Account", by), field("Model", model), list, effortField, keyField,
+      m && m.by.startsWith("api:") ? el("div", {class: "need"}, el("span", {class: "mark" + (m.key_set ? " ok" : "")}, m.key_set ? "✓" : "–"), el("span", {class: "t"}, "API key", el("span", {class: "hint"}, m.key_set ? "Set" : "Not set")), btn(m.key_set ? "Replace" : "Set key", setKey)) : null,
+      field("Address of a proxy", url, "Empty: the address of the project, or none."),
+      el("div", {class: "field", role: "group", "aria-label": "Projects that use it"}, el("span", {}, "Projects that use it"), el("div", {class: "checks"}, el("label", {}, all, "Every project, also new ones")), some),
+      el("div", {class: "checks"}, el("label", {}, on, "On: mush may use it")),
+      m?.hidden.length ? saying(`${m.hidden.join(", ")} has its own model with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), m ? btn("Remove", () => { if (confirm(`Remove the model "${m.name}"?`)) changeConn("remove", {what: "models", name: m.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
+    if (!m) name.focus();
+  },
+};
+window.addEventListener("focus", async () => {   // back from the terminal that asked for a key
+  if (P?.view !== "conn" || P.at !== "account") return;
+  const c = await ask("/connections").catch(() => null);
+  if (c && P?.at === "account") { P.c = {...c, base: P.c.base}; P.fresh?.(); }
+});
+
+// ---- the stream from the app
+function names(list) { for (const name of list) WS[name] ||= {panes: [], focus: null, mode: "term", tab: "home", frame: null, note: ""}; if (!WS[ws]) ws = list[0] || ""; }
+function handle(m) {
+  if (m.type === "out") T.get(m.id)?.term.write(m.data);
+  else if (m.type === "hello") { names(m.workspaces); KINDS = m.kinds; BUILD = m.build; LAY = m.layout; lay(false); draw();
+    if (!m.workspaces.length) project("start"); else { ask("/ui", {workspace: ws}).catch(() => {}); look(); weigh(); } }   // start the pages of the first project now; an error shows when a page opens
+  else if (m.type === "all") {
+    for (const id of [...T.keys()]) gone(id);
+    for (const {text, ...info} of m.terms) { const t = makeTerm(info); t.muted = true; t.term.write(text, () => { t.muted = false; }); const w = WS[info.workspace]; if (!w) { call("/close", {id: info.id}).catch(() => {}); continue; } if (w.panes.length < 4) w.panes.push(info.id); w.focus ||= info.id; }
+    draw();
+  }
+  else if (m.type === "gone") gone(m.id);
+  else if (m.type === "term") {
+    const {type, ...info} = m, t = T.get(m.id) || makeTerm(info);
+    t.info = info; head(t); side(); t.changed?.();
+  }
+}
+async function listen() {
+  for (;;) {
+    try {
+      const res = await fetch("/stream", {headers: {"X-Token": TOKEN}});
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = "";
+      for (;;) {
+        const {value, done} = await reader.read(); if (done) break;
+        const lines = (rest + value).split("\n"); rest = lines.pop();
+        for (const line of lines) handle(JSON.parse(line));
+      }
+    } catch (e) { console.error(e); }
+    error = "The app does not answer. Trying again…"; status();
+    await new Promise((r) => setTimeout(r, 1000)); error = "";
+  }
+}
+listen();
+</script>
+</body>
+</html>

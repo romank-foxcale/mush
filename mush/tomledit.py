@@ -251,6 +251,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -810,7 +811,14 @@ def atomic_write(path: Path, content: bytes, *, base: str | None = None) -> None
         if base is not None:
             require_base(path, {'base': base})
         verify_write()
-        os.replace(tmp, path)
+        for attempt in range(40):   # Windows refuses the replace while a reader has the file open
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 39:
+                    raise
+                time.sleep(0.025)
         guard = WRITE_GUARD.get()
         if guard and path.resolve() == guard[0].resolve():
             guard[1] = digest(content)

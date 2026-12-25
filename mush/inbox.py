@@ -4,7 +4,8 @@
 Code reads what changed since the last check, with the person's own API keys (mush.apps). A model only gets that text
 and returns topics: a short summary, who it is for (the person, a team of the person, other) and what it could become. It
 has no tools, so any model can do it. mush keeps the topics in `.mush/inbox/<app>.json` (local, never in git) and
-creates nothing: the person makes a task, a lesson, a debt or an issue out of a topic on the Inbox page.
+creates nothing: the person makes a task, an event, a lesson, a debt or an issue out of a topic on the Inbox page. When
+that is dropped or deleted later, the topic is open again.
 
 - **Never a message, a card or a page body** is stored: only the title, the summary (secrets masked), the names and the link.
 - **A place** is a Slack channel, a Trello board or a Notion page. Its time moves only when every change in it was read
@@ -51,7 +52,7 @@ KEEP_DAYS = 90     # a handled topic is deleted after this time
 SUMMARY_MAX = 1500  # a topic with documents: the summary tells what they say
 DAY = 86400
 WHO = ("me", "team", "other")
-KINDS = ("task", "lesson", "debt", "issue", "info")
+KINDS = ("task", "event", "lesson", "debt", "issue", "info")
 GROUP, GROUP_CHARS = 8, 90_000   # topics and characters in one model call
 CALLS = 3                        # model calls at the same time
 READS = "judge"                  # the job class of the summaries: they are what the person and the knowledge step build on
@@ -127,6 +128,171 @@ def progress(ws: Workspace, kind: str) -> dict[str, Any]:
         return {}
 
 
+THIRD = {"is": "are", "was": "were", "has": "have", "does": "do", **{v + "s": v for v in ("need", "want", "ask", "own", "lead", "plan", "get", "give", "say", "agree", "approve", "work", "review")}}
+
+
+def to_you(text: str) -> str:
+    """"the person" -> "you", in a topic that was written before the check spoke to the person."""
+    def one(m: re.Match[str]) -> str:
+        word = ("Your" if m[1] else "You") if m[0][0] == "T" else "your" if m[1] else "you"
+        return word + (" " + THIRD.get(m[2], m[2]) if m[2] else "")
+    return re.sub(r"\b[Tt]he person\b(?! (?:who|whose|that|from|in charge)\b)(['’]s)?(?: ([a-z]+)\b)?", one, text)
+
+
+def _old_words(item: dict[str, Any]) -> None:
+    if item.get("you"):
+        return
+    item.update({k: to_you(item[k]) for k in ("title", "summary", "who_why", "why") if isinstance(item.get(k), str)}, you=True)
+    for d in item.get("docs") or []:
+        d["points"] = [to_you(p) for p in d.get("points") or []]
+
+
+def who_you(ws: Workspace, item: dict[str, Any]) -> str:
+    """For an agent that reads the text of a topic later: "you" is the person, not the agent."""
+    text = " ".join([item["title"], item["summary"], *(p for d in item.get("docs") or [] for p in d["points"])])
+    return f'\n\nIn this text, "you" is {person(ws)[0] or "the person who runs mush"}, not an agent.' if re.search(r"\byou(r|rs)?\b", text, re.I) else ""
+
+
+_DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b(?:[ ,]+(?:at |from )?((?:[01]?\d|2[0-3]):[0-5]\d)\b)?")
+_BY = re.compile(r"\b(by|before|until|deadline|due)\b[^.;]{0,20}$", re.I)
+
+
+def plan(item: dict[str, Any]) -> dict[str, str]:
+    """What "Add to timeline" makes of a topic: `as` a task (work; `day` is its deadline) or an event, with the days that are known.
+    The check gives the days. In a topic from before it did (no `due` key), code takes a date of the text after the day of the message."""
+    from mush import events
+    when, suggest = item.get("event") or {}, item["suggest"]
+    work = suggest in ("task", "issue", "debt")
+    if "due" in item:
+        if work or item["due"] and suggest != "event":
+            return {"as": "task", "day": item["due"], "end": "", "time": ""}
+        return {"as": "event" if when or suggest == "event" else "task", "day": "", "end": "", "time": "", **when}
+    if not when:
+        sent = datetime.fromtimestamp(float(item["latest"])).date().isoformat()
+        for text in (item["title"], item["summary"]):
+            found = [(m[1], m[2] or "", bool(_BY.search(text[:m.start()]))) for m in _DATE.finditer(text) if events.is_day(m[1]) and m[1] > sent]
+            found = [f for f in found if f[2]] or found
+            if len({f[0] for f in found}) == 1:   # two different days: the person must say which one
+                when = {"day": found[0][0], "end": "", "time": next((f[1].zfill(5) for f in found if f[1]), "")}
+                break
+    if work:
+        return {"as": "task", "day": when.get("day", ""), "end": "", "time": ""}
+    return {"as": "event" if when or suggest == "event" else "task", "day": "", "end": "", "time": "", **when}
+
+
+def _unmake(ws: Workspace, item: dict[str, Any]) -> None:
+    """Take back the last task or event of a topic. A task with a run stays: work was done on it."""
+    from mush import events, tasks
+    made = next((m for m in reversed(item.get("made") or []) if m["kind"] in ("task", "event")), None)
+    if made is None:
+        raise InboxError("nothing was added from this topic")
+    if not _gone(ws, made):
+        if made["kind"] == "event":
+            events.remove(ws, made["id"])
+        else:
+            task = tasks.get(ws, made["id"])
+            if task.get("runs"):
+                raise InboxError(f"{task.id} has a run already; change it in Tasks")
+            task.status, task.closed = "dropped", tasks.today()
+            tasks.save(ws, task)
+    item["made"].remove(made)
+    item["status"] = "new"
+    item.pop("back", None)
+
+
+def add(ws: Workspace, item_id: str, text: str = "", kind: str = "", when: dict[str, Any] | None = None, again: bool = False) -> dict[str, str]:
+    """"Add to timeline": one task or one event of a topic, from `plan` or from what the person says. `again` replaces what was
+    added before. Returns {id, as, day, end, time}."""
+    from mush import events, tasks
+    item = next((x for x in load(ws, item_id.partition(":")[0])["items"] if x["id"] == item_id), None) if item_id.partition(":")[0] in APPS else None
+    if item is None:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    if item["status"] != "new" and not again:
+        raise InboxError("this topic is handled already; load the page again")
+    p = plan(item)
+    if when is not None:
+        p.update({k: str(when.get(k) or "") for k in ("day", "end", "time")})
+    p["as"] = kind if kind in ("task", "event") else p["as"]
+    text = " ".join(text.split()) or item["title"]
+    if p["as"] == "task":
+        p.update(end="", time="")
+        if p["day"] and not events.is_day(p["day"]):
+            raise InboxError("a day is YYYY-MM-DD")
+    note = item["summary"] if when is None or when.get("note") is None else str(when["note"])
+    if p["as"] == "event":
+        events._checked({"title": text, "link": item["link"], "note": note, **{k: p[k] for k in ("day", "end", "time")}})   # before the old one goes
+    last = next((m for m in reversed(item.get("made") or []) if m["kind"] in ("task", "event")), None)
+    if again and last and last["kind"] == p["as"] and not _gone(ws, last):   # the same kind: change it in place
+        if p["as"] == "event":
+            events.edit(ws, last["id"], title=text, note=note, **{k: p[k] for k in ("day", "end", "time")})
+        else:
+            task = tasks.get(ws, last["id"])
+            task.title, task.due = tasks.one_line(text), p["day"]
+            if task.start and task.due and task.start > task.due:
+                task.start = ""
+            tasks.save(ws, task)
+        return {"id": last["id"], **p}
+    if again:
+        with change(ws, item_id.partition(":")[0]) as data:
+            _unmake(ws, next(x for x in data["items"] if x["id"] == item_id))
+    made = act(ws, item_id, p["as"], text, when={**p, "note": note})
+    if p["as"] == "task" and p["day"]:
+        task = tasks.get(ws, made)
+        task.due = p["day"]
+        tasks.save(ws, task)
+    return {"id": made, **p}
+
+
+def undo(ws: Workspace, item_id: str) -> None:
+    kind = item_id.partition(":")[0]
+    if kind not in APPS:
+        raise KeyError("this topic is not in the inbox any more; load the page again")
+    with change(ws, kind) as data:
+        item = next((x for x in data["items"] if x["id"] == item_id), None)
+        if item is None:
+            raise KeyError("this topic is not in the inbox any more; load the page again")
+        _unmake(ws, item)
+
+
+def asked(ws: Workspace, ids: list[str]) -> None:
+    """The person saw the question "Add them all?" for these topics: do not ask again."""
+    for kind in {i.partition(":")[0] for i in ids} & APPS.keys():
+        with change(ws, kind) as data:
+            for item in data["items"]:
+                if item["id"] in ids:
+                    item["asked"] = True
+
+
+def _gone(ws: Workspace, made: dict[str, Any]) -> bool:
+    """The task, event, debt or issue that was made from a topic was dropped or deleted."""
+    from mush import debts, events, notes, tasks
+    kind, made_id = made["kind"], made["id"]
+    try:
+        if kind == "task":
+            return tasks.get(ws, made_id).status == "dropped"
+        if kind == "event":
+            return all(e["id"] != made_id for e in events.load_all(ws))
+        if kind in ("debt", "issue"):
+            path = debts.path_of(ws, made_id)
+            return str(notes.parse(debts.rel(ws, path), path.read_text(encoding="utf-8")).get("closed") or "").startswith("dropped")
+    except (tasks.TaskError, FileNotFoundError):
+        return True
+    except (OSError, ValueError):   # it cannot be read now: that does not mean that it is gone
+        pass
+    return False
+
+
+def _settle(ws: Workspace, item: dict[str, Any]) -> None:
+    """A topic is handled only while something that was made from it exists, or when the person clicked Done (`closed`).
+    `back`: it is open again because all of that is gone; it closes again when, for example, the task is opened again."""
+    made = [m for m in item.get("made") or [] if m["kind"] != "knowledge"]
+    if made and item["status"] == "done" and not item.get("closed") and all(_gone(ws, m) for m in made):
+        item.update(status="new", back=True)
+    elif item.get("back") and item["status"] == "new" and not all(_gone(ws, m) for m in made):
+        item["status"] = "done"
+        del item["back"]
+
+
 def load(ws: Workspace, kind: str) -> dict[str, Any]:
     path = folder(ws) / f"{kind}.json"
     data: Any = {}
@@ -137,7 +303,11 @@ def load(ws: Workspace, kind: str) -> dict[str, Any]:
             raise InboxError(f"{path} is not valid JSON; repair it or delete it") from None
     if not isinstance(data, dict):
         data = {}
-    return {"channels": {}, "items": [], "last": {}, **data}
+    data = {"channels": {}, "items": [], "last": {}, **data}
+    for item in data["items"]:
+        _old_words(item)
+        _settle(ws, item)
+    return data
 
 
 @contextmanager
@@ -169,8 +339,7 @@ def counts(ws: Workspace, *kinds: str) -> dict[str, int]:
 
 
 def sources_of(ws: Workspace, kind: str) -> dict[str, dict[str, Any]]:
-    table = ws.config.data.get("sources") or {}
-    return {n: s for n, s in table.items() if isinstance(s, dict) and sources.kind_of(n, s) == kind}
+    return {n: s for n, s in ws.config.sources.items() if isinstance(s, dict) and sources.kind_of(n, s) == kind}
 
 
 def places_of(kind: str, name: str, spec: dict[str, Any]) -> dict[str, str]:
@@ -179,6 +348,11 @@ def places_of(kind: str, name: str, spec: dict[str, Any]) -> dict[str, str]:
         return {str(spec.get("label") or name): ""} if spec.get("board" if kind == "trello" else "meetings") else {}
     value = spec.get("channels") or {}
     return {str(k): str(v or "") for k, v in value.items()} if isinstance(value, dict) else {str(k): "" for k in value}
+
+
+def notion_account(ws: Workspace) -> str:
+    """The account for a Notion page that a message links to: the one of the first Notion source."""
+    return next((str(s.get("account") or "") for s in sources_of(ws, "notion").values()), "")
 
 
 def person(ws: Workspace) -> tuple[str, list[str]]:
@@ -223,6 +397,7 @@ def _clean(value: Any, limit: int) -> str:
 def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dict[str, str], areas: set[str]) -> tuple[list[dict], set[str], list[str]]:
     """The topics of one reply, the ids that it handled, and its problems. Code sets the id, the link, the time and the
     names; the model only says what it means. A bad topic is named by its position, never by its content."""
+    from mush import events
     by_id, out, done, errors = {u.id: u for u in units}, [], set(), []
     if not isinstance(reply.get("topics"), list):
         return [], set(), [f"{source}: the reply has no `topics` list"]
@@ -239,8 +414,9 @@ def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dic
         area = raw.get("area") if raw.get("area") in areas else spec_areas.get(u.place, "")
         out.append({"id": u.id, "source": source, "channel": u.place, "title": _clean(raw["title"], 100), "summary": _clean(raw["summary"], SUMMARY_MAX),
                     "people": [_clean(p, 60) for p in u.people[:8]], "link": u.link, "latest": f"{u.latest:.6f}", "who": raw["who"],
-                    "suggest": raw["suggest"], "why": _clean(raw.get("why"), 200), "who_why": _clean(raw.get("who_why"), 200),
+                    "suggest": raw["suggest"], "you": True, "why": _clean(raw.get("why"), 200), "due": raw["due"] if events.is_day(raw.get("due")) else "", "who_why": _clean(raw.get("who_why"), 200),
                     "area": area if area in areas else "", "docs": [_doc(d, points.get(str(i))) for i, d in enumerate(u.docs[:10], 1)],
+                    **({"event": when} if (when := events.when(raw.get("event"))) else {}),
                     **({"first": True} if u.first else {}), **({"force": True} if u.force else {})})
     skipped = {str(x) for x in reply.get("skipped") or []} & by_id.keys() if isinstance(reply.get("skipped"), list) else set()
     return out, done | skipped, errors
@@ -272,6 +448,10 @@ def merge(data: dict[str, Any], topics: list[dict], since: Callable[[str], float
             names = {d["name"] for d in topic["docs"]}   # a newer reply does not repeat the documents of an earlier check
             docs = [*topic["docs"], *(d for d in old.get("docs") or [] if d["name"] not in names)]
             old.update({**topic, **keep, "docs": docs, "status": "new", "updated": True})
+            for key in ("back", "asked"):
+                old.pop(key, None)
+            if not topic.get("event"):
+                old.pop("event", None)
             updated += 1
         else:
             by_id[topic["id"]] = item = {**topic, "status": "new", "made": []}
@@ -328,22 +508,33 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
         new, updated, errors, titles = 0, 0, [], []
         areas, before = set(Team(ws.config.data).areas), load(ws, kind)
         bar = Progress(ws, kind, before["last"].get("seconds", 0))
-        try:
-            gather = gather or Gather(kind, folder(ws))
-        except apps.AppError as error:
-            raise InboxError(str(error)) from None
+        fresh = list(dict.fromkeys(p for n, s in found.items() for p in places_of(kind, n, s) if f"{n}/{p}" not in before["channels"]))   # never checked
+        bar.write(first=fresh)
+        by_place: dict[str, int] = {}
+        gathers: dict[str, Any] = {}   # account -> its clients, or the text of its problem
+        for spec in found.values():
+            account = str(spec.get("account") or "")
+            if account not in gathers:
+                try:
+                    gathers[account] = gather or Gather(kind, folder(ws), account, notion_account(ws))
+                except apps.AppError as error:   # one account with no key must not stop the others
+                    gathers[account] = str(error)
+        errors += [g for g in gathers.values() if isinstance(g, str)]
+        if len(errors) == len(gathers):
+            raise InboxError("; ".join(errors))
         known = {x["id"]: x for x in before["items"]}
         work: list[tuple[str, dict[str, Any], list[Unit]]] = []
         open_ids: dict[tuple[str, str], set[str]] = {}   # (source, place) -> the units that have no summary yet
         ids: dict[tuple[str, str], str] = {}
         for name, spec in found.items():
-            for place in places_of(kind, name, spec):
+            reader = gathers[str(spec.get("account") or "")]
+            for place in places_of(kind, name, spec) if not isinstance(reader, str) else ():
                 key, since = f"{name}/{place}", since_of(before, kind, name, place, now)
                 first = kind == "notion" and key not in before["channels"]
                 say(f"{name}: reading {place}")
                 tell = lambda done, total, unit, p=place: bar.write(done=done, total=total, unit=unit, doing=f"reading {p}")  # noqa: E731
                 try:
-                    units, place_id, problems = gather.place(spec, place, before["channels"].get(key, {}).get("id", ""), since, now, known, first, tell)
+                    units, place_id, problems = reader.place(spec, place, before["channels"].get(key, {}).get("id", ""), since, now, known, first, tell)
                 except apps.AppError as error:   # one place that fails must not stop the others
                     errors.append(f"{place}: {error}")
                     continue
@@ -378,6 +569,7 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
                 with change(ws, kind) as data:   # each group is saved at once: a check that is stopped continues later
                     a, b = merge(data, topics, lambda c: -1.0)
                 new, updated = new + a, updated + b
+                by_place[units[0].place] = by_place.get(units[0].place, 0) + a + b   # a group is of one place
                 titles += [t["title"] for t in topics]
         with change(ws, kind) as data:
             for (name, place), rest in open_ids.items():
@@ -385,7 +577,8 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
                     data["channels"][f"{name}/{place}"] = {**({"id": ids[name, place]} if ids[name, place] else {}), "read": int(now)}
             data.pop("queue", None)
             data["items"] = [x for x in data["items"] if x["status"] == "new" or float(x["latest"]) > now - KEEP_DAYS * DAY]
-            data["last"] = {"when": int(now), "new": new, "updated": updated, "errors": errors, "seconds": round(time.time() - began)}
+            data["last"] = {"when": int(now), "new": new, "updated": updated, "errors": errors, "seconds": round(time.time() - began),
+                            "places": {p: n for p, n in by_place.items() if n}, "first": fresh}
         if new + updated and "memory log" in system.steps(ws.config, flow, "memory"):
             system.remember(ws.root, flow, f"{new} new and {updated} updated {app.title} topic(s): " + "; ".join(titles[:20]))
         return {"new": new, "updated": updated, "errors": errors, "counts": counts(ws, kind)}
@@ -394,11 +587,11 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
 # ---------------------------------------------------------------- the person's answer
 
 
-def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str = "", fix_when: str = "") -> str:
-    """`task`, `lesson`, `debt` or `issue` makes that thing and marks the topic as handled; `done` and `new` only mark it.
+def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str = "", fix_when: str = "", when: dict[str, Any] | None = None) -> str:
+    """`task`, `event` (`when`: its day, end, time and note), `lesson`, `debt` or `issue` makes that thing and marks the topic as handled; `done` and `new` only mark it.
     Returns the id of what was made, or ''."""
-    from mush import debts, napkin, tasks
-    if action not in ("task", "lesson", "debt", "issue", "done", "new"):
+    from mush import debts, events, napkin, tasks
+    if action not in ("task", "event", "lesson", "debt", "issue", "done", "new"):
         raise InboxError(f"no action '{action}'")
     kind = item_id.partition(":")[0]
     if kind not in APPS:
@@ -413,9 +606,12 @@ def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str =
             raise InboxError("write a text first")
         if action == "task":
             task = tasks.new(ws, text, item["link"], item.get("area", ""))
-            task.summary = f"{item['summary']}\n\nFrom {app}, {item['channel']}: {item['link']}{docs_text(item)}"
+            task.summary = f"{item['summary']}\n\nFrom {app}, {item['channel']}: {item['link']}{docs_text(item)}{who_you(ws, item)}"
             tasks.save(ws, task)
             made = task.id
+        elif action == "event":
+            asked = {k: (when or {}).get(k) for k in ("day", "end", "time", "note")}
+            made = events.add(ws, title=text, link=item["link"], src=kind, area=item.get("area", ""), **asked)
         elif action == "lesson":
             napkin.add(ws, [text], f"{app} {item['channel']}, kept by the person")
             made = "lesson"
@@ -427,8 +623,10 @@ def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str =
                 except tasks.TaskError:
                     tasks.save(ws, tasks.Task(GENERAL, "General: debts and issues of no task", "open", "", {}, tasks.today()))
             made = debts.add(ws, action, debts.Item(text, [], " ".join(fix_when.split())), task_id, "person", item.get("area", ""),
-                             f"{item['summary']}\n\nFrom {app}, {item['channel']}.{docs_text(item)}", [item["link"]])
+                             f"{item['summary']}\n\nFrom {app}, {item['channel']}.{docs_text(item)}{who_you(ws, item)}", [item["link"]])
         item["status"] = "new" if action == "new" else "done"
+        item.pop("back", None)
+        item["closed"] = action == "done"
         if made:
             item.setdefault("made", []).append({"kind": action, "id": made})
         item.pop("updated", None)

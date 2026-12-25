@@ -61,11 +61,11 @@ def value(prop: dict) -> str:
 
 
 class Notion:
-    def __init__(self, send=request, cache: Path | None = None):
+    def __init__(self, send=request, cache: Path | None = None, account: str = ""):
         """`cache`: a file that keeps the parent of each page and block (ids only), so a later check asks much less."""
-        if not ready("notion"):
-            raise AppError(missing("notion"))
-        self.head, self.send = {"Authorization": f"Bearer {key('notion')}", "Notion-Version": VERSION}, send
+        if not ready("notion", account):
+            raise AppError(missing("notion", account))
+        self.head, self.send = {"Authorization": f"Bearer {key('notion', account)}", "Notion-Version": VERSION}, send
         self.cache, self.parents = cache, {}
         try:
             self.parents = json.loads(cache.read_text(encoding="utf-8")) if cache else {}

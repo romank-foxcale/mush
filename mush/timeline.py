@@ -5,7 +5,8 @@
 | a task with a card | the start and the due date of the card in Trello, as of the last look (`mush.cards`) |
 | a task with no card | `start` and `due` in its task file |
 | a card of the person with no task | its dates in Trello |
-| a new topic of the inbox | none: with days, it becomes a task |
+| an event of the person | its first and its last day (`mush.events`); after its last day it is done |
+| a new topic of the inbox | none: with days, it becomes a task, or an event when the check says it is one |
 
 - **A task with no start** starts on the day of its first run. **With no deadline** it goes on until today (`open_end`).
 - **Done** work ends on the day it was done, not on its deadline.
@@ -19,7 +20,7 @@ import re
 from datetime import date
 from typing import Any
 
-from mush import cards, inbox, recap, tasks
+from mush import cards, events, inbox, recap, tasks
 from mush.workspace import Workspace
 
 RUN_DAY = re.compile(r"^(\d{4})(\d\d)(\d\d)-")
@@ -72,15 +73,17 @@ def _span(item: dict[str, Any], begun: str, ended: str, today: str) -> dict[str,
 def items(ws: Workspace, today: str = "") -> list[dict[str, Any]]:
     from mush.flows import runs
     today = today or date.today().isoformat()
-    groups, known = recap.overview(ws)["groups"], cards.load(ws)["dates"].get("cards", {})
+    everything = runs.all_runs(ws)
+    by_id = {r.folder.name: r for r in everything}
+    groups, known = recap.overview(ws, everything)["groups"], cards.load(ws)["dates"].get("cards", {})
     out, used = [], set()
     for task in tasks.load_all(ws):
         used |= set(task.get("cards"))
         if task.status == "dropped" or task.id == inbox.GENERAL:
             continue
-        found = [d for r in task.get("runs") if runs.has_state(p := runs.folder(ws) / r) and (d := runs.shown_status(p, runs.read_state(p) or {}))]
+        found = [runs.shown_status(r.folder, r.data) for i in task.get("runs") if (r := by_id.get(i))]
         days, dates = _run_days(task), dates_of(ws, task)
-        state = _state(task, groups[task.id], [s for s, _ in found], known.get(dates["card"], {}).get("stage", ""))
+        state = _state(task, groups.get(task.id, {"group": "open"}), [s for s, _ in found], known.get(dates["card"], {}).get("stage", ""))
         out.append(_span({"id": task.id, "kind": "task", "title": task.name, "src": _source(task), "area": task.area, "state": state, **dates},
                          days[0] if days else "", task.closed or (days[-1] if days else ""), today))
     for short, card in known.items():
@@ -90,19 +93,24 @@ def items(ws: Workspace, today: str = "") -> list[dict[str, Any]]:
         out.append(_span({"id": short, "kind": "card", "title": card["name"], "src": "trello", "area": "", "state": state, "list": card["list"],
                           "start": cards._day(card["start"]), "due": cards._day(card["due"]), "card": short, "card_name": card["name"]},
                          "", cards._day(card["due"] or card["last"]), today))
+    for e in events.load_all(ws):
+        last = e["end"] or e["day"]
+        out.append({**e, "kind": "event", "src": e["src"] or "you", "state": "done" if last < today else "event", "card": "", "card_name": "",
+                    "start": e["day"], "due": last, "from": e["day"], "to": last, "open_end": False})
     return out
 
 
 def topics(ws: Workspace) -> list[dict[str, Any]]:
-    """New topics that can become a task: those for the person, and those for their team where a task is suggested."""
+    """New topics that can become a task or an event: those for the person, and those for their team where one is suggested."""
     out = []
     for kind in ("slack", "notion"):
         try:
             found = inbox.load(ws, kind)["items"]
         except inbox.InboxError:   # the Inbox page shows the problem
             continue
-        out += [{"id": x["id"], "kind": "topic", "title": x["title"], "src": kind, "area": x.get("area", ""), "state": "planned", "latest": float(x["latest"])}
-                for x in found if x["status"] == "new" and not x.get("first") and (x["who"] == "me" or x["who"] == "team" and x["suggest"] == "task")]
+        out += [{"id": x["id"], "kind": "topic", "title": x["title"], "src": kind, "area": x.get("area", ""), "state": "planned", "latest": float(x["latest"]),
+                 "event": inbox.plan(x)["as"] == "event"}
+                for x in found if x["status"] == "new" and not x.get("first") and (x["who"] == "me" or x["who"] == "team" and x["suggest"] in ("task", "event"))]
     return sorted(out, key=lambda x: -x["latest"])
 
 
@@ -120,13 +128,18 @@ def _check(new: dict[str, str], old: dict[str, str]) -> None:
 
 def set_dates(ws: Workspace, item_id: str, new: dict[str, str], client: cards.Writer | None = None) -> str:
     """Set `start`, `due` or both; '' removes one. The card goes first: when Trello refuses, the task does not change.
-    A topic becomes a task. Returns the id of the item."""
+    A topic becomes a task or an event. Returns the id of the item."""
     from mush.tomledit import LOCK
+    if events.is_id(item_id):
+        events.move(ws, item_id, new)
+        return item_id
     if ":" in item_id:
         _check(new, {"start": "", "due": ""})
         topic = next((x for x in topics(ws) if x["id"] == item_id), None)
         if topic is None:
             raise KeyError("this topic is not in the inbox any more; load the page again")
+        if topic["event"]:
+            return inbox.act(ws, item_id, "event", topic["title"], when={"day": new.get("start") or new.get("due"), "end": new.get("due")})
         with LOCK:
             item_id = inbox.act(ws, item_id, "task", topic["title"])
     if not tasks.is_id(item_id):

@@ -12,6 +12,10 @@ dependencies = [
 mush = "mush.cli:main"
 
 [dependency-groups]
+app = [
+    "pywebview>=6",
+    "pywinpty>=3 ; sys_platform == 'win32'",
+]
 dev = ["pytest>=8"]
 
 [build-system]
@@ -20,7 +24,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
-source-include = ["mush/ui/static/**", "mush/ui/models.toml", "mush/ranking.toml"]
+source-include = ["mush/ui/static/**", "mush/app/static/**", "mush/ui/models.toml", "mush/ranking.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
