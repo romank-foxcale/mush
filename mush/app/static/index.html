@@ -21,8 +21,6 @@
   .ws { padding:0 16px; border-bottom:2px solid transparent; color:var(--muted); display:flex; align-items:center; gap:7px; }
   .ws.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
   .badge { font-size:11px; font-weight:600; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; border-radius:9px; padding:0 6px; line-height:16px; }
-  .seg { display:inline-flex; align-self:center; border:1px solid var(--line); border-radius:7px; overflow:hidden; margin-right:8px; }
-  .seg button { border-radius:0; padding:3px 12px; } .seg button.on { background:var(--soft); color:var(--accent); font-weight:600; }
   #new { align-self:center; }
 
   #side { background:var(--card); border-right:1px solid var(--line); overflow:hidden auto; padding:6px 8px 12px; scrollbar-width:thin; }
@@ -55,7 +53,8 @@
   .phead { cursor:grab; } body.moving, body.moving * { cursor:grabbing !important; }
   #body.term #page, #body.term #drag, #body.page #terms, #body.page #drag { display:none; }
   #drag { width:6px; cursor:col-resize; background:var(--line); flex:none; } #drag:hover { background:var(--accent); }
-  #page { flex:1; min-width:0; position:relative; } #page iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:var(--bg); }
+  #page { flex:1; min-width:0; position:relative; } #page iframe { position:absolute; inset:32px 0 0; width:100%; height:calc(100% - 32px); border:0; background:var(--bg); }
+  #pbar { display:flex; align-items:center; gap:4px; height:32px; padding:0 6px 0 14px; font-size:12.5px; color:var(--muted); background:var(--card); border-bottom:1px solid var(--line); } #pbar button { padding:1px 8px; }
   #page .wait { padding:24px; color:var(--muted); }
   :is(body.dragging, body.moving) iframe { pointer-events:none; }
 
@@ -103,9 +102,9 @@
 </style>
 </head>
 <body>
-<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><div class="seg" id="modes"></div><button id="new" title="New terminal">+ terminal</button></div>
+<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><button id="new" title="New terminal">+ terminal</button></div>
 <nav id="side"></nav>
-<div id="body" class="term"><div id="page"></div><div id="drag" title="Drag to change the size"></div><div id="terms" class="n0"></div><div id="drop"></div></div>
+<div id="body" class="term"><div id="page"><div id="pbar"></div></div><div id="drag" title="Drag to change the size"></div><div id="terms" class="n0"></div><div id="drop"></div></div>
 <div id="status"></div>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <dialog id="find"><input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="hits" role="listbox" aria-label="Results"></div></dialog>
@@ -219,16 +218,17 @@ function show(id, beside) {
     if ((beside && w.panes.length < 4) || !w.panes.length) w.panes.push(id);
     else w.panes[Math.max(0, w.panes.indexOf(w.focus))] = id;
   }
-  w.focus = id; if (w.mode === "page") w.mode = "term";
+  w.focus = id; if (w.mode === "page") w.mode = "both";
   draw(); T.get(id).term.focus();
 }
-function take(w, name, id) {   // a terminal leaves the view; when none is left there, another one of the project takes the place
+function take(w, name, id, fill = true) {   // a terminal leaves the view; when none is left there, another one of the project takes the place
   w.panes = w.panes.filter((p) => p !== id);
-  const next = w.panes.length ? null : termsOf(name).find((t) => t.info.id !== id);
+  const next = w.panes.length || !fill ? null : termsOf(name).find((t) => t.info.id !== id);
   if (next) w.panes = [next.info.id];
   if (!w.panes.includes(w.focus)) w.focus = w.panes[0] || null;
 }
-function hide(id) { const w = cur(); take(w, ws, id); draw(); T.get(w.focus)?.term.focus(); }
+function hide(id) { const w = cur(); w.hid = id; take(w, ws, id, w.mode === "term"); draw();   // next to a page: the page gets the place
+  T.get(w.focus)?.term.focus(); }
 function endTerm(t) { if (t.info.state === "done" || confirm(`Close "${t.info.name}"? This ends every program in it.`)) call("/close", {id: t.info.id}).catch(() => {}); }
 function gone(id) {
   const t = T.get(id); if (!t) return;
@@ -240,7 +240,7 @@ function gone(id) {
 // ---- the pages of mush, one frame for each workspace
 async function openPage(hash, mode) {
   const name = ws, w = cur();
-  w.mode = mode || (w.mode === "term" ? "page" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash.startsWith("task/") ? "tasks" : hash; w.back = "";
+  w.mode = mode || (w.mode === "term" ? "both" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash.startsWith("task/") ? "tasks" : hash; w.back = "";
   if (!w.frame) { w.frame = el("iframe", {title: "The pages of " + name}); w.note = "Starting the pages of " + name + "…"; }
   draw();
   try { w.port = (await call("/ui", {workspace: name})).port; w.note = ""; }
@@ -282,6 +282,10 @@ function sleepers() {   // ask the pages that nobody saw for some time; a page w
 setInterval(sleepers, 30000);
 function setMode(mode) {
   const w = cur(); w.mode = mode;
+  if (mode !== "page" && !w.panes.length) {   // the terminal that was hidden last comes back
+    const t = T.get(w.hid) || termsOf(ws)[0];
+    if (t) { w.panes = [t.info.id]; w.focus = t.info.id; }
+  }
   if (mode !== "term" && !w.frame) return openPage(w.back || w.tab || "home", mode);
   draw(); if (mode !== "page") T.get(w.focus)?.term.focus();
 }
@@ -304,8 +308,14 @@ function rename(t, box) {
   input.onblur = () => done(true); input.onclick = (e) => e.stopPropagation();
   t.renaming = true; box.replaceChildren(input); input.focus(); input.select();
 }
+function pageBar() {
+  const w = cur(), full = w.mode === "page", menu = MENU.find(([hash]) => hash === (MENU_OF[w.tab] || w.tab));
+  $("#pbar").replaceChildren(el("span", {}, menu ? menu[1] : ""), el("span", {class: "grow"}),
+    ...(w.panes.length ? [el("button", {title: full ? "Show the terminals next to the page (Alt+2)" : "Give the page the full width (Alt+3)", onclick: () => setMode(full ? "both" : "page")}, full ? "Show terminals" : "Full width")] : []),
+    el("button", {title: "Close the page (Alt+1)", "aria-label": "Close the page", onclick: () => setMode("term")}, "✕"));
+}
 function side() {
-  tabs(); status();
+  tabs(); status(); if (cur()) pageBar();
   const w = cur(); if (!w || [...T.values()].some((t) => t.renaming)) return;
   const item = (on, go, ...kids) => el("div", {class: "item" + (on ? " on" : ""), role: "button", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter" && e.target === e.currentTarget) go(e); }}, ...kids);
   $("#side").replaceChildren(
@@ -334,12 +344,12 @@ function status() {
   $("#status").replaceChildren(el("span", {}, n + " working"),
     MEM.total ? el("span", {title: "Memory that the programs reserved. The app: its window and the pages. Terminals: the agents and every program in them."}, `Memory: app ${size(MEM.app)} · terminals ${size(uses([...T.values()]))} · this PC ${size(MEM.free)} free`) : "",
     MEM.total && MEM.free < Math.max(MEM.total / 10, 1.5 * 2 ** 30) && idle.length ? el("button", {class: "low", onclick: () => openFind("idle")}, `Low memory: ${idle.length} idle agent${idle.length > 1 ? "s use" : " uses"} ${size(uses(idle))}`) : "", error ? el("span", {class: "bad"}, error) : "", el("span", {class: "grow"}),
-    el("span", {}, "Alt+1 terminals · Alt+2 side by side · Alt+3 page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
+    el("span", {}, "Alt+1 only terminals · Alt+2 both · Alt+3 only the page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
 }
 function draw() {
   const w = cur(); tabs(); $("#new").hidden = !w; if (!w) return;
+  if (w.mode === "both" && !w.panes.length) w.mode = "page";   // nothing to show next to it
   if (w.mode !== "term" && !w.frame) return openPage(w.back || w.tab || "home", w.mode);   // its page was unloaded
-  $("#modes").replaceChildren(...[["term", "Terminals"], ["both", "Side by side"], ["page", "Page"]].map(([m, text], i) => el("button", {class: w.mode === m ? "on" : "", "aria-pressed": String(w.mode === m), title: "Alt+" + (i + 1), onclick: () => setMode(m)}, text)));
   $("#body").className = w.mode + " " + LAY.dock;
   const box = $("#terms"), want = w.panes.map((id) => T.get(id).pane);
   box.className = "n" + want.length;
@@ -405,7 +415,7 @@ async function look() {
 }
 setInterval(() => { if (!document.hidden && Object.keys(WS).length) look(); }, 30000);
 function goTerm(t) { ws = t.info.workspace; show(t.info.id); }
-function goPage(name, hash) { ws = name; const w = cur(); openPage(hash, w.mode === "term" && w.panes.length ? "both" : undefined); }
+function goPage(name, hash) { ws = name; openPage(hash); }
 function needing() {   // the terminals first: an agent stands still there
   const out = [...T.values()].filter((t) => t.info.workspace && t.info.state === "ask").map((t) => ({group: "Needs you", key: "term/" + t.info.id, name: t.info.name, sub: "The agent waits in its terminal", at: t.info.workspace, dot: "ask", go: () => goTerm(t)}));
   for (const [name, f] of Object.entries(FOUND)) if (WS[name]) out.push(...f.waiting.map((r) => ({group: "Needs you", key: name + "/run/" + r.run, name: r.name, sub: r.text, at: name, dot: "ask", go: () => goPage(name, "run/" + encodeURIComponent(r.run))})));

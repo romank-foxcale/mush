@@ -1722,6 +1722,7 @@ let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 
 let lastJob = 0;   // the last call for a job of a model whose result comes to this page
 async function api(method, url, body) {
+  if (method !== "GET" && !S) await firstState;   // the server refuses a change that does not name the version of mush.toml
   if (method !== "GET" && S) {
     body = {base: S.base, ...(body || {})};
   }
