@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/connections":
             return connect.report(list(app.workspaces.values()))
         if path.startswith("/connections/"):
-            verbs = {"account": connect.save_account, "source": connect.save_source, "remove": connect.remove, "key": connect.set_key,
+            verbs = {"account": connect.save_account, "source": connect.save_source, "model": connect.save_model, "model-key": connect.model_key, "remove": connect.remove, "key": connect.set_key,
                      "allow": connect.allow, "check": connect.check}
             return verbs[path.rpartition("/")[2]](body)
         if path == "/setup/check":

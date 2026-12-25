@@ -790,7 +790,7 @@
     <div class="md-legend hint" id="md-legend"></div>
     <div class="panel md-keys"><b>API keys</b><span id="md-keys"></span><span class="md-sp"></span><button type="button" class="small" id="pv-add">+ Add API key</button></div>
     <div class="md-h"><h3>Who does which job</h3><span class="hint" id="md-jobs-hint"></span><span class="md-sp"></span>
-      <span class="hint">Save the order for</span><button type="button" class="small on" data-us-scope="workspace">this hub</button><button type="button" class="small" data-us-scope="person">every hub</button></div>
+      <span class="hint">Save the order for</span><button type="button" class="small" data-us-scope="workspace">this project</button><button type="button" class="small" data-us-scope="person">every project</button></div>
     <div class="panel md-board"><div class="md-scroll"><div class="md-jobs" id="md-jobs"></div></div><div class="md-det" id="md-det"></div></div>
     <div class="md-h"><h3>Model switches</h3><span class="hint">When mush gave a step to another model, and why</span></div>
     <div class="panel" id="md-switch"></div>
@@ -7179,7 +7179,7 @@ $("#st-clean").addEventListener("click", async () => {
 // =====================================================================================================
 // Models tab: the accounts (login from /api/providers, limits from /api/usage, models from the state), then the order
 // of the models per job. A drag, or the up and down keys on a row, changes the order and saves it at once.
-const US = {data: null, scope: "workspace", sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
+const US = {data: null, scope: null, sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
 const US_CLASS = {plan: ["Plan", "picked by the judge"], write: ["Write code", "passed the first gate"], review: ["Review", "did the job"],
   judge: ["Judge", "did the job"], light: ["Light jobs", "triage, notes, digests"]};
 const ACCOUNT_NAME = {claude: "Claude", codex: "Codex", cursor: "Cursor", anthropic: "Anthropic", openai: "OpenAI"};
@@ -7188,7 +7188,9 @@ async function loadUsage() {
   const res = await api("GET", "/api/usage");
   if (!res.ok) { $("#md-jobs-hint").textContent = "Could not read the usage."; return; }
   if (US.waiting) return;   // a newer order is on its way to the file; its own reload follows
-  US.data = res; drawModels();
+  US.data = res;
+  US.scope ||= res.classes.some((c) => c.workspace.length) ? "workspace" : "person";   // one order for every project, unless this one has its own
+  drawModels();
 }
 // The account of a model: a subscription CLI (with its named login), or an API with its key variable.
 const apiRow = (spec) => P && P.apis.find((r) => r.api === spec.api && (spec.key_env ? r.env === spec.key_env : !r.added && r.name === "default"));
@@ -7253,15 +7255,15 @@ function mdAccount(a) {
 }
 const keyName = (r) => (r.name === "default" ? "" : r.name + " · ") + r.env;
 function mdModel(m) {
-  const off = !!m.spec.off, rows = US.data ? US.data.classes.flatMap((c) => c.rows.filter((r) => r.name === m.name)) : [];
+  const off = !!m.spec.off, where = "This model is shared by your projects. Change it in Connections, at the top of the app.", rows = US.data ? US.data.classes.flatMap((c) => c.rows.filter((r) => r.name === m.name)) : [];
   const calls = rows.reduce((n, r) => n + r.calls, 0), failed = rows.reduce((n, r) => n + r.failed, 0);
-  const sw = el("input", {type: "checkbox", class: "switch", "aria-label": "Use " + m.name, title: off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off.", disabled: !!S.problem});
+  const sw = el("input", {type: "checkbox", class: "switch", "aria-label": "Use " + m.name, title: m.shared ? where : off ? "Off: mush does not pick it. Turn it on." : "On: mush can pick it. Turn it off.", disabled: !!S.problem || !!m.shared});
   sw.checked = !off;
   sw.addEventListener("change", () => toggleModel(m, !sw.checked));
   return el("div", {class: "md-mod" + (off ? " off" : ""), "data-name": m.name}, sw,
-    el("div", {class: "n"}, el("b", {text: m.name}), " ", el("span", {class: "hint mono", text: m.spec.model || ""})),
+    el("div", {class: "n"}, el("b", {text: m.name}), " ", m.shared ? el("span", {class: "tag", title: where, text: "shared"}) : "", " ", el("span", {class: "hint mono", text: m.spec.model || ""})),
     el("span", {class: "hint", style: "white-space:nowrap", text: off ? "off" : !US.data ? "…" : calls ? calls + " calls, " + failed + " failed" : "no calls yet"}),
-    mdMenu("More for " + m.name, el("button", {type: "button", class: "danger", text: "Delete model", disabled: !!S.problem, onclick: () => remove("models", m.name, "model")})));
+    m.shared ? "" : mdMenu("More for " + m.name, el("button", {type: "button", class: "danger", text: "Delete model", disabled: !!S.problem, onclick: () => remove("models", m.name, "model")})));
 }
 // Why mush passes over a model for a job now: [short text, full text], or null.
 function mdSkip(r, accounts) {
@@ -7275,7 +7277,7 @@ function mdSkip(r, accounts) {
 }
 function mdJob(c, accounts) {
   const [title, sub] = US_CLASS[c.class] || [c.class, ""], first = c.rows.find((r) => !mdSkip(r, accounts));
-  const own = c.workspace.length ? "own order of this hub" : c.person.length ? "your order for every hub" : "default order";
+  const own = c.workspace.length ? "own order of this project" : c.person.length ? "your order for every project" : "default order";
   const idea = (US.data.ideas || []).filter((x) => x.class === c.class && c.rows.findIndex((r) => r.name === x.better) > c.rows.findIndex((r) => r.name === x.worse)).sort((x, y) => y.score - x.score)[0];
   const rows = c.rows.map((r, i) => {
     const skip = mdSkip(r, accounts);
@@ -7303,8 +7305,9 @@ function drawModels() {
   $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of the last " + d.days + " days.";
   $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
   const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
-  const own = c.workspace.length ? "This hub has its own order." : c.person.length ? "Your order for every hub." : "The default order.";
+  const own = c.workspace.length ? "This project has its own order." : c.person.length ? "Your order for every project." : "The default order.";
   $("#md-det").replaceChildren(el("b", {text: title + ": all numbers"}), el("span", {class: "hint", text: "  " + own + " Click another job above to see its numbers."}),
+    c.workspace.length ? el("button", {type: "button", class: "small", style: "margin-left:8px", text: "Use the shared order", title: "Remove the own order of this project for this job", onclick: () => { const was = c.workspace; usSave(c.class, [], "workspace", () => usToast(title + ": this project uses the shared order now.", () => usSave(c.class, was, "workspace", () => usToast(title + ": the old order is back.")))); }}) : "",
     el("table", {}, el("tr", {}, ...["Model", "Now", "Calls", "Failed", "Switched away", "Escalated", "Average time", "Average tokens", c.class === "light" ? "Did the job" : sub[0].toUpperCase() + sub.slice(1)].map((h) => el("th", {text: h}))),
       ...c.rows.map((r) => { const skip = mdSkip(r, accounts); return el("tr", {}, el("td", {title: r.label}, el("b", {text: r.name})), el("td", {class: skip ? "st-bad" : "", text: skip ? "skipped: " + skip[1] : "ready"}),
         ...[r.calls, r.failed, r.switched, r.escalated, r.seconds == null ? "–" : r.seconds + " s", r.tokens == null ? "–" : r.tokens.toLocaleString(), usPct(r.score)].map((v) => el("td", {text: String(v)}))); })));
@@ -7332,7 +7335,7 @@ function usMove(c, name, target, after) {
   const title = (US_CLASS[c.class] || [c.class])[0];
   usSave(c.class, full, scope, () => {
     const hidden = scope === "person" && c.workspace.length;
-    usToast(`${title}: ${names.join(", ")}. Saved for ${scope === "person" ? "every hub" : "this hub"}.` + (hidden ? " This hub has its own order, and that order goes first here." : ""),
+    usToast(`${title}: ${names.join(", ")}. Saved for ${scope === "person" ? "every project" : "this project"}.` + (hidden ? " This project has its own order, and that order goes first here." : ""),
       () => usSave(c.class, before, scope, () => usToast(title + ": the old order is back.")));
   });
 }

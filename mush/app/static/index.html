@@ -27,6 +27,7 @@
   .grp { display:flex; align-items:center; font-size:12px; color:var(--muted); padding:10px 4px 4px 8px; }
   .item { position:relative; display:flex; align-items:center; gap:9px; width:100%; text-align:left; padding:5px 8px; border-radius:6px; cursor:pointer; }
   .item:hover { background:var(--bg); } .item.on { background:var(--soft); color:var(--accent); font-weight:600; }
+  [hidden] { display:none !important; }
   .item .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .item .sub { display:block; font-size:12px; font-weight:400; color:var(--muted); }
   .item .ic { width:16px; text-align:center; flex:none; }
@@ -442,7 +443,7 @@ function things() {
   const of = (key, make) => Object.entries(FOUND).filter(([name]) => WS[name]).sort(([a], [b]) => (b === ws) - (a === ws)).flatMap(([name, f]) => f[key].map((x) => make(name, x)));
   const tasks = of("tasks", (name, t) => ({group: "Tasks", key: name + "/task/" + t.id, name: t.id + ": " + t.name, sub: t.status, at: name, icon: "☰", go: () => goPage(name, "task/" + encodeURIComponent(t.id))}));
   const runs = of("runs", (name, r) => ({group: "Runs", key: name + "/run/" + r.id, name: r.name, sub: r.flow + ", " + r.status, also: r.id, at: name, icon: "▷", go: () => goPage(name, "run/" + encodeURIComponent(r.id))}));
-  fresh.push({group: "App", key: "conn", name: "Connections", sub: "Accounts, keys, channels, boards and pages for every project", also: "slack trello notion key account", icon: "⇄", go: () => openConn()});
+  fresh.push({group: "App", key: "conn", name: "Connections", sub: "Accounts, keys, channels, boards, pages and models for every project", also: "models claude codex slack trello notion key account", icon: "⇄", go: () => openConn()});
   if (idlers().length) fresh.push({group: "Memory", key: "idle", name: "Close idle agents", sub: "Shows what each one uses", icon: "◔", go: () => openFind("idle")});
   return {terms, projects, pages, tabbed, fresh, tasks, runs};
 }
@@ -672,11 +673,12 @@ function job(info, redraw) {   // a setup program in the terminal of the dialog;
 
 // ---- connections: the accounts and the shared sources of the person. A key never comes to this page.
 const APPS = {slack: ["Slack", "Channels", "Channels, one on each line", "#dev-team"], trello: ["Trello", "Board", "Address of the board", "https://trello.com/b/…"], notion: ["Notion", "Page", "Address of the page or the database", "https://www.notion.so/…"]};
+const BY = {"cli:claude": "Claude login", "cli:codex": "Codex login", "cli:cursor": "Cursor login", "api:anthropic": "Anthropic API key", "api:openai": "OpenAI API key"};
 const accountName = (a) => a.default ? "Default account" : a.name.replace(a.app + "-", "");
 $("#conn").onclick = () => openConn();
 async function openConn(view = "list", more = {}) {
   const now = P = {view: "conn", at: view, error: "", said: "", ...more};
-  now.c = await ask("/connections").catch((e) => ({accounts: [], sources: [], projects: [], problem: e.message}));
+  now.c = await ask("/connections").catch((e) => ({accounts: [], sources: [], models: [], projects: [], problem: e.message}));
   if (P === now) CONN[P.at]();   // not when the person closed the window in the meantime
 }
 async function changeConn(verb, body, then) {   // save, then show what the file says now
@@ -698,7 +700,10 @@ const CONN = {
         ...accounts.map((a) => { const lost = a.keys.filter((k) => !k.set && k.part !== "trello_write"); return row(!lost.length, accountName(a), (lost.length ? "No key yet" : "Key is set") + (a.me ? " · " + a.me : ""), () => openConn("account", {name: a.name})); }),
         ...c.sources.filter((s) => s.kind === app).map((s) => row(s.projects.length, s.label, `${s.kind === "slack" ? s.place.split("\n").join(", ") : what} · ${accounts.length > 1 ? accountName(accounts.find((a) => a.name === s.account)) + " · " : ""}${projects(s)}`, () => openConn("source", {app, name: s.name})))];
     });
-    sheet("Connections", [el("div", {class: "hint"}, "Set an account once. Then add what mush may read there, and choose the projects that use it."), saying(c.problem), ...(c.problem ? [] : body)],
+    const lost = (m) => m.by.startsWith("api:") && !m.key_set, models = [el("div", {class: "sect"}, el("h3", {}, "Models"), btn("+ Model", () => openConn("model"))),
+      ...(c.models.length ? c.models.map((m) => row(!m.off && !lost(m) && (m.all || m.projects.length), m.name, `${m.model}${m.effort ? ", " + m.effort : ""} · ${BY[m.by]} · ${m.off ? "off" : lost(m) ? "no key yet" : m.all ? "every project" : projects(m)}`, () => openConn("model", {name: m.name})))
+        : [el("div", {class: "hint"}, "No shared models yet. Each project uses the ones of its own mush.toml.")])];
+    sheet("Connections", [el("div", {class: "hint"}, "Set an account once. Then add what mush may read there, and choose the projects that use it."), saying(c.problem), ...(c.problem ? [] : [...body, ...models])],
       [el("span", {class: "grow"}), btn("Close", leave)]);
   },
   newAccount() {
@@ -739,6 +744,32 @@ const CONN = {
       s?.hidden.length ? saying(`${s.hidden.join(", ")} has its own source with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
       [btn("Back", () => openConn()), s ? btn("Remove", () => { if (confirm(`Remove "${s.label}"? No project can use it after that.`)) changeConn("remove", {what: "sources", name: s.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
     if (!s) label.focus();
+  },
+  model() {
+    const m = P.c.models.find((x) => x.name === P.name);
+    if (P.name && !m) return openConn();
+    const input = (id, value, props = {}) => { const n = el("input", {type: "text", id, spellcheck: "false", ...props}); n.value = value || ""; return n; };
+    const name = input("c-mname", "", {maxlength: "40", placeholder: "For example claude"}), by = el("select", {id: "c-by"}, ...Object.entries(BY).map(([k, t]) => el("option", {value: k}, t))); by.value = m?.by || "cli:claude";
+    const list = el("datalist", {id: "c-models"}), model = input("c-model", m?.model, {list: "c-models", placeholder: "Choose or type a model"});
+    const effort = el("select", {id: "c-effort"}), key = input("c-key", m?.key, {placeholder: "The usual key of this API"}), url = input("c-url", m?.base_url, {placeholder: "None"});
+    const box = (id, on) => { const b = el("input", {type: "checkbox", id}); b.checked = on; return b; };
+    const all = box("c-all", m ? m.all : true), on = box("c-on", !m?.off), boxes = P.c.projects.map((p) => { const b = el("input", {type: "checkbox", value: p.folder}); b.checked = !!m && !m.all && m.projects.includes(p.folder); return el("label", {title: p.folder}, b, p.name); });
+    const effortField = field("Effort", effort), keyField = field("Name of the key", key, "Only for a second key: a name such as OPENAI_KEY_FOXCALE, never the key itself. Save, then set the key here."), some = el("div", {class: "checks"}, ...boxes);
+    const show = () => { const levels = P.c.efforts[by.value] || [], was = effort.value || m?.effort || "";
+      list.replaceChildren(...(P.c.catalog[by.value] || []).map((x) => el("option", {value: x})));
+      effort.replaceChildren(el("option", {value: ""}, "The default of the model"), ...levels.map((x) => el("option", {value: x}, x))); effort.value = levels.includes(was) ? was : "";
+      effortField.hidden = !levels.length; keyField.hidden = !by.value.startsWith("api:"); some.hidden = all.checked; };
+    by.onchange = () => { model.value = ""; show(); }; all.onchange = show; show();
+    const save = () => changeConn("model", {new: !m, name: m ? m.name : name.value, by: by.value, model: model.value, effort: effort.value, key: key.value, base_url: url.value, off: !on.checked, all: all.checked, projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, (r) => by.value.startsWith("api:") && !m ? ["model", {name: r.name}] : ["list"]);
+    const setKey = async () => { P.error = ""; try { await ask("/connections/model-key", {name: m.name}); P.error = "A terminal opened. Paste the key there and press Enter, then come back."; } catch (e) { P.error = e.message; } if (P) showConnError(); };
+    sheet(m ? "Model: " + m.name : "New model", [m ? null : field("Name", name, "The same name in every project. A project that has a model with this name in its mush.toml keeps its own."), field("Account", by), field("Model", model), list, effortField, keyField,
+      m && m.by.startsWith("api:") ? el("div", {class: "need"}, el("span", {class: "mark" + (m.key_set ? " ok" : "")}, m.key_set ? "✓" : "–"), el("span", {class: "t"}, "API key", el("span", {class: "hint"}, m.key_set ? "Set" : "Not set")), btn(m.key_set ? "Replace" : "Set key", setKey)) : null,
+      field("Address of a proxy", url, "Empty: the address of the project, or none."),
+      el("div", {class: "field", role: "group", "aria-label": "Projects that use it"}, el("span", {}, "Projects that use it"), el("div", {class: "checks"}, el("label", {}, all, "Every project, also new ones")), some),
+      el("div", {class: "checks"}, el("label", {}, on, "On: mush may use it")),
+      m?.hidden.length ? saying(`${m.hidden.join(", ")} has its own model with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), m ? btn("Remove", () => { if (confirm(`Remove the model "${m.name}"?`)) changeConn("remove", {what: "models", name: m.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
+    if (!m) name.focus();
   },
 };
 window.addEventListener("focus", async () => {   // back from the terminal that asked for a key

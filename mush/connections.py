@@ -1,4 +1,4 @@
-"""The person's accounts and task sources, set once on this computer for every project: `~/.mush/connections.toml`.
+"""The person's accounts, task sources and models, set once on this computer for every project: `~/.mush/connections.toml`.
 
 ```toml
 [accounts.slack-foxcale]
@@ -13,11 +13,16 @@ account  = "slack-foxcale"        # none: the default account of the app
 channels = ["#dev"]
 projects = ["C:/code/shop_mush"]  # the projects that use it
 # teams  = ["@shop-team"]          # Slack: other teams than those of the account
+
+[models.claude]                    # the keys of a model in mush.toml, and who uses it
+cli   = "claude"
+model = "claude-opus-5-5"
+all   = true                       # every project, also a new one; or projects = [...]
 ```
 
 A Trello account has `key`, `token` and, to change cards, `write_token`. Each app has a default account with the name of
 the app; without a table it uses the keys of `mush.apps.NAMES`. A source in the `mush.toml` of a project works as before,
-and wins over a shared source with the same name.
+and wins over a shared source with the same name. The same is true for a model.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ PLACE = {"slack": "channels", "notion": "meetings", "trello": "board"}
 SOURCE_KEYS = {"kind", "account", "projects", "label", "since", "board", "labels", "card_lists", "area_by", "add_list", "list",
                "channels", "mentions", "meetings", "teams"}
 NAME = re.compile(r"[A-Za-z0-9_-]+")
+SECS = ("accounts", "sources", "models")
 
 
 class ConnectionsError(AppError, ValueError):
@@ -54,9 +60,9 @@ def _texts(value: Any) -> bool:
 def problems(data: dict[str, Any]) -> list[str]:
     """What is wrong in the file. A value is never repeated here: a person may have pasted a key."""
     from mush.keys import VAR
-    out = [f"unknown table '{k}'" for k in data if k not in ("accounts", "sources")]
+    out = [f"unknown table '{k}'" for k in data if k not in SECS]
     tables = {}
-    for sec in ("accounts", "sources"):
+    for sec in SECS:
         table = data.get(sec, {})
         if not isinstance(table, dict) or not all(isinstance(v, dict) for v in table.values()):
             return [*out, f"{sec}: each entry must be a table, [{sec}.<name>]"]
@@ -103,11 +109,25 @@ def problems(data: dict[str, Any]) -> list[str]:
         lists = spec.get("card_lists", {})
         if not isinstance(lists, dict) or not all(k in ("todo", "doing", "review", "done") and isinstance(v, str) for k, v in lists.items()):
             out.append(f"{where}.card_lists: the names of the lists; keys: todo, doing, review, done")
+    if tables["models"]:
+        from mush import config
+        specs = {n: _spec(s) for n, s in tables["models"].items()}
+        out += [str(p) for p in config.validate_models(specs)]
+        for name, spec in tables["models"].items():
+            if not _texts(spec.get("projects", [])):
+                out.append(f"models.{name}.projects: a list of project folders")
+            if not isinstance(spec.get("all", False), bool):
+                out.append(f"models.{name}.all: true or false")
     return out
 
 
+def _spec(model: dict[str, Any]) -> dict[str, Any]:
+    """The model as mush.toml would have it."""
+    return {k: v for k, v in model.items() if k not in ("projects", "all")}
+
+
 def load() -> dict[str, dict[str, dict[str, Any]]]:
-    """{"accounts": ..., "sources": ...}; both are empty when there is no file."""
+    """{"accounts": ..., "sources": ..., "models": ...}; all are empty when there is no file."""
     try:
         data = tomllib.loads(file().read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
@@ -117,7 +137,7 @@ def load() -> dict[str, dict[str, dict[str, Any]]]:
         raise ConnectionsError(f"{file()}: cannot read it ({type(error).__name__})") from None
     if found := problems(data):
         raise ConnectionsError(f"{file()}: " + "; ".join(found))
-    return {"accounts": data.get("accounts", {}), "sources": data.get("sources", {})}
+    return {sec: data.get(sec, {}) for sec in SECS}
 
 
 def same(a: str | Path, b: str | Path) -> bool:
@@ -139,6 +159,16 @@ def sources(root: Path | None, own: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(spec, dict) and spec.get("kind", name) == "slack":
             account = data["accounts"].get(spec.get("account") or "slack", {})
             out[name] = {**{k: account[k] for k in ("me", "teams") if account.get(k)}, **spec}
+    return out
+
+
+def models(root: Path | None, own: dict[str, Any] | None) -> dict[str, Any]:
+    """The models of a project: its own (`mush.toml`), then the shared ones for it."""
+    out = dict(own or {})
+    if root is not None:
+        for name, spec in load()["models"].items():
+            if name not in out and (spec.get("all") or any(same(p, root) for p in spec.get("projects", []))):
+                out[name] = _spec(spec)
     return out
 
 
@@ -167,4 +197,8 @@ def show() -> list[str]:
     out.append("Shared sources")
     for name, spec in data["sources"].items():
         out.append(f"  {name} ({spec.get('account') or spec['kind']}): {', '.join(spec.get('projects', [])) or 'no project'}")
-    return out + ([] if data["sources"] else ["  none"]) + [f"File: {file()}"]
+    out += [] if data["sources"] else ["  none"]
+    out.append("Shared models")
+    for name, spec in data["models"].items():
+        out.append(f"  {name} ({spec.get('cli', spec.get('api'))} {spec['model']}): {'every project' if spec.get('all') else ', '.join(spec.get('projects', [])) or 'no project'}")
+    return out + ([] if data["models"] else ["  none"]) + [f"File: {file()}"]

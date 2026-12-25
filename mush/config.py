@@ -317,10 +317,31 @@ def load(path: Path) -> Config:
         data = tomllib.loads(path.read_text(encoding="utf-8-sig"))  # Windows editors and PowerShell 5.1 add a BOM
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(path, [f"not valid TOML: {error}"]) from None
+    from mush.connections import ConnectionsError
+    try:
+        data = with_shared(data, path.parent)
+    except ConnectionsError as error:
+        raise ConfigError(path, [str(error)]) from None
     errors = validate(data)
     if errors:
         raise ConfigError(path, errors)
     return Config(path, data)
+
+
+def with_shared(data: dict[str, Any], root: Path | None, strict: bool = True) -> dict[str, Any]:
+    """The values of mush.toml with the shared models of the person for this project (mush.connections). An own model wins.
+    Not strict: a file that cannot be read gives no models, and the caller shows the problem another way."""
+    from mush import connections
+    own = data.get("models", {})
+    if not isinstance(own, dict) or root is None:
+        return data
+    try:
+        found = connections.models(root, own)
+    except connections.ConnectionsError:
+        if strict:
+            raise
+        return data
+    return {**data, "models": found} if len(found) > len(own) else data
 
 
 def _names(value: Any) -> list[str]:
@@ -372,7 +393,13 @@ def agent_defaults(agents: dict[str, Any]) -> dict[str, Any]:
 def problems(data: dict[str, Any], root: Path | None = None) -> list[Problem]:
     """All problems: the checks of `validate`, then the ones that read the disk. `root` is the folder of mush.toml:
     a project prompt (`roles/x.md`) and a project skill (`skills/<name>/`) are looked up there."""
-    found = _check(data)
+    from mush.connections import ConnectionsError
+    extra: list[Problem] = []
+    try:
+        data = with_shared(data, root)
+    except ConnectionsError as error:
+        extra = [Problem("connections", str(error))]
+    found = extra + _check(data)
     if old_format(data):
         return found
     return found + disk_problems(data, root)
@@ -737,6 +764,13 @@ def _style_problem(value: Any) -> str | None:
     if Path(value).is_absolute() or value.startswith(("/", "\\")):
         return None
     return None if inside(value) else "a relative path must stay inside the folder of the toml file"
+
+
+def validate_models(models: dict[str, Any]) -> list[Problem]:
+    """The problems of model tables that are not in a mush.toml (the shared ones of the person)."""
+    out: list[Problem] = []
+    _models(models, lambda where, message, *rest: out.append(Problem(where, message)))
+    return out
 
 
 def _models(models: dict[str, Any], bad: Any) -> None:

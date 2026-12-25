@@ -45,7 +45,7 @@ def _keys(app: str, account: str) -> list[dict[str, Any]]:
 def report(opened: list[Path]) -> dict[str, Any]:
     from mush.app import setup
     from mush.tomledit import digest
-    out: dict[str, Any] = {"file": str(con.file()), "base": digest(_read()[0]), "accounts": [], "sources": [], "projects": [], "problem": ""}
+    out: dict[str, Any] = {"file": str(con.file()), "base": digest(_read()[0]), "accounts": [], "sources": [], "models": [], "projects": [], "problem": ""}
     try:
         data = con.load()
     except ConnectionsError as error:
@@ -55,23 +55,37 @@ def report(opened: list[Path]) -> dict[str, Any]:
         out["accounts"].append({"name": name, "app": spec["app"], "default": name in con.APPS, "keys": _keys(spec["app"], name), "me": spec.get("me", ""),
                                 "teams": spec.get("teams", []), "sources": [n for n, s in data["sources"].items() if s.get("account", s["kind"]) == name]})
     folders = [Path(p["folder"]) for p in setup.found(opened)["projects"]]
-    for folder in [*opened, *(Path(p) for s in data["sources"].values() for p in s.get("projects", []))]:
+    for folder in [*opened, *(Path(p) for sec in ("sources", "models") for s in data[sec].values() for p in s.get("projects", []))]:
         if not any(con.same(folder, f) for f in folders):
             folders.append(folder)
     own = {}
     for folder in folders:
         try:
-            table = tomllib.loads((folder / "mush.toml").read_text(encoding="utf-8-sig")).get("sources")
+            table = tomllib.loads((folder / "mush.toml").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
-            table = None
-        own[folder] = set(table) if isinstance(table, dict) else set()
+            table = {}
+        own[folder] = {sec: set(table[sec]) if isinstance(table.get(sec), dict) else set() for sec in ("sources", "models")}
     out["projects"] = [{"name": f.name, "folder": str(f)} for f in folders]
     for name, spec in data["sources"].items():
         used = [f for f in folders if any(con.same(f, p) for p in spec.get("projects", []))]
         out["sources"].append({"name": name, "kind": spec["kind"], "account": spec.get("account", spec["kind"]), "label": spec.get("label", name),
                                "place": "\n".join(p) if not isinstance(p := spec[con.PLACE[spec["kind"]]], str) else p, "labels": spec.get("labels", []), "teams": spec.get("teams", []),
-                               "projects": [str(f) for f in used], "hidden": [f.name for f in used if name in own[f]]})
+                               "projects": [str(f) for f in used], "hidden": [f.name for f in used if name in own[f]["sources"]]})
+    for name, spec in data["models"].items():
+        used = [f for f in folders if spec.get("all") or any(con.same(f, p) for p in spec.get("projects", []))]
+        out["models"].append({"name": name, "by": "cli:" + spec["cli"] if "cli" in spec else "api:" + spec["api"], "model": spec["model"], "effort": spec.get("effort", ""),
+                              "base_url": spec.get("base_url", ""), "key": spec.get("key_env", ""), "key_set": bool(_model_key(spec)), "all": bool(spec.get("all")),
+                              "off": bool(spec.get("off")), "projects": [str(f) for f in used], "hidden": [f.name for f in used if name in own[f]["models"]]})
+    from mush.config import EFFORTS
+    from mush.ui.catalog import load_catalog
+    out["catalog"] = {f"{kind}:{p}": names for kind, table in load_catalog().items() for p, names in table.items()}
+    out["efforts"] = {f"cli:{cli}": list(levels) for cli, levels in EFFORTS.items()}
     return out
+
+
+def _model_key(spec: dict[str, Any]) -> str | None:
+    from mush.ui.providers import APIS
+    return keys.value(spec.get("key_env") or APIS[spec["api"]][0]) if "api" in spec else None
 
 
 # ---------------------------------------------------------------- changes
@@ -195,12 +209,75 @@ def save_source(body: dict[str, Any]) -> dict[str, Any]:
     return {"name": name}
 
 
+def _write_model(base: Any, name: str, changes: dict[str, Any] | None) -> None:
+    """Write a shared model, but not when a project then has a new problem, for example an agent whose model is gone."""
+    from mush import config
+    from mush.app import setup
+    from mush.tomledit import atomic_write
+
+    def wrong(folder: Path) -> set[str]:
+        try:
+            data = tomllib.loads((folder / "mush.toml").read_text(encoding="utf-8-sig"))
+            return set(config.validate(config.with_shared(data, folder)))
+        except (OSError, ValueError):
+            return set()
+
+    named = {p for s in con.load()["models"].values() for p in s.get("projects", [])}
+    folders = {Path(p["folder"]) for p in setup.found([])["projects"]} | {Path(p) for p in named}
+    before, old = {f: wrong(f) for f in folders}, _read()[0]
+    _write(base, "models", name, changes)
+    if found := [f"{f.name}: {p}" for f in sorted(folders) for p in sorted(wrong(f) - before[f])]:
+        atomic_write(con.file(), old)
+        raise ConnectionsError("Not saved, because a project still needs this model. Change it there first. " + "; ".join(found[:3]))
+
+
+def save_model(body: dict[str, Any]) -> dict[str, Any]:
+    from mush.config import APIS, CLIS, EFFORTS
+    data = con.load()
+    text = lambda k: str(body.get(k) or "").strip()  # noqa: E731
+    name = text("name")
+    if body.get("new"):
+        if not con.NAME.fullmatch(name):
+            raise ConnectionsError("Give the model a short name: letters a-z, digits, - and _.")
+        if name in data["models"]:
+            raise ConnectionsError("There is a model with this name already.")
+    elif name not in data["models"]:
+        raise ConnectionsError("this model does not exist any more")
+    kind, _, by = text("by").partition(":")
+    if (kind, by) not in {*(("cli", c) for c in CLIS), *(("api", a) for a in APIS)}:
+        raise ConnectionsError("Choose the account.")
+    if not text("model"):
+        raise ConnectionsError("Choose a model.")
+    old = data["models"].get(name, {})
+    changes: dict[str, Any] = {"cli": by if kind == "cli" else None, "api": by if kind == "api" else None, "model": text("model"),
+                               "effort": text("effort") if kind == "cli" and text("effort") in EFFORTS.get(by, ()) else None,
+                               "base_url": text("base_url") or None, "key_env": (text("key") or None) if kind == "api" else None,
+                               "off": True if body.get("off") else None, "all": True if body.get("all") else None,
+                               "projects": None if body.get("all") else _lines(body.get("projects") or [])}
+    if old and old.get(kind) != by:   # what belongs to the old account
+        changes |= {k: None for k in ("login", "escalate")}
+    _write_model(body.get("base"), name, changes)
+    return {"name": name}
+
+
+def model_key(body: dict[str, Any]) -> None:
+    """Open the terminal that asks for the API key of a model."""
+    from mush.ui.cards_api import open_key
+    from mush.ui.providers import APIS
+    spec = con.load()["models"].get(str(body.get("name")))
+    if spec is None or "api" not in spec:
+        raise ConnectionsError("this model has no key")
+    _done(open_key(spec.get("key_env") or APIS[spec["api"]][0]))
+
+
 def remove(body: dict[str, Any]) -> None:
     data, name, sec = con.load(), body.get("name"), body.get("what")
-    if sec not in ("accounts", "sources") or name not in data[sec]:
+    if sec not in con.SECS or name not in data[sec]:
         raise ConnectionsError("this does not exist any more")
     if sec == "accounts" and (used := [s.get("label", n) for n, s in data["sources"].items() if s.get("account", s["kind"]) == name]) and name not in con.APPS:
         raise ConnectionsError("These sources use this account: " + ", ".join(used) + ". Change or remove them first.")
+    if sec == "models":
+        return _write_model(body.get("base"), name, None)
     _write(body.get("base"), sec, name, None)
 
 

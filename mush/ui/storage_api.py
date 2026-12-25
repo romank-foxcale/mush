@@ -10,11 +10,11 @@ from mush import storage
 
 
 def _workspace(path: Path):
-    from mush.config import Config
+    from mush.config import Config, with_shared
     from mush.tomledit import parse_text, read_file
     from mush.workspace import Workspace
     parsed = parse_text(read_file(path)[2])
-    return Workspace(path.parent, Config(path, parsed.data if not parsed.problem else {}))
+    return Workspace(path.parent, Config(path, with_shared(parsed.data, path.parent, strict=False) if not parsed.problem else {}))
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:

@@ -43,7 +43,8 @@ def state(path: Path) -> dict[str, Any]:
     defaults = parsed.data.get("defaults") if isinstance(parsed.data.get("defaults"), dict) else {}
     out["default_model"] = defaults.get("model") if isinstance(defaults.get("model"), str) else ""
     from mush.apps import AppError
-    from mush.config import Config
+    from mush.config import Config, with_shared
+    full = with_shared(parsed.data, path.parent, strict=False) if not parsed.problem else parsed.data   # with the shared models of the person
     own = parsed.data.get("sources") if isinstance(parsed.data.get("sources"), dict) else {}
     try:   # the shared ones of the person too (mush.connections); this page cannot change them
         every, out["connections_problem"] = Config(path, parsed.data).sources, ""
@@ -70,6 +71,8 @@ def state(path: Path) -> dict[str, Any]:
             for name, block in parsed.blocks[sec].items():
                 out[sec].append({"name": name, "spec": parsed.data[sec][name], "comment": block.comment,
                                  "line": block.start + 1})
+        mine = parsed.data.get("models") if isinstance(parsed.data.get("models"), dict) else {}
+        out["models"] += [{"name": n, "spec": s, "comment": "", "line": 0, "shared": True} for n, s in (full.get("models") or {}).items() if n not in mine]
         for name, block in parsed.blocks["hooks"].items():
             out["hooks"].append({"name": name, "spec": parsed.data["hooks"][name], "comment": block.comment,
                                  "line": block.start + 1, "users": hook_users(parsed.data, name)})
@@ -89,21 +92,21 @@ def state(path: Path) -> dict[str, Any]:
         values = parsed.data.get("style", {})
         out["style"] = {"values": values, "comment": "",
                         "info": {k: style_info(values.get(k), path.parent) for k in STYLE_ORDER}}
-    models = parsed.data.get("models") if isinstance(parsed.data.get("models"), dict) else {}
+    models = full.get("models") if isinstance(full.get("models"), dict) else {}
     out["adapt"] = {"writer": ADAPT_WRITER,
                     "models": [{"name": n, "model": v.get("model", ""), "provider": v.get("cli", ""),
                                 "reason": runnable(v) or ""}
                                for n, v in models.items() if isinstance(v, dict)]}
     out["provider_logins"] = login_status()
     cached = cached_cursor_models(path)
-    model_options = with_codex_list(with_cursor_list(model_list(models_for(parsed.data, catalog)), cached), cached_codex_models(path))
+    model_options = with_codex_list(with_cursor_list(model_list(models_for(full, catalog)), cached), cached_codex_models(path))
     model_options = with_claude_list(model_options, cached_claude_models(path))
     from mush.ui.agent_design import provider_model_choices
     out["assistant_models"] = [{k: v for k, v in item.items() if k != "_entry"}
-                               for item in provider_model_choices(path, parsed.data)]
+                               for item in provider_model_choices(path, full)]
     out["options"] = {"providers": {k: list(v) for k, v in PROVIDERS.items()},
                       "efforts": {k: list(v) for k, v in EFFORTS.items()},
-                      "models": models_for(parsed.data, catalog),
+                      "models": models_for(full, catalog),
                       "model_list": model_options,
                       "key_hint": KEY_HINT, "tools": list(TOOLS)}
     from mush.config import Config
@@ -112,8 +115,8 @@ def state(path: Path) -> dict[str, Any]:
     from mush.ui.adapt import container_problem
     out['active_runs'] = [{'id': d.get('id', f.name), 'status': d['status'], 'flow': d.get('flow', '')}
                           for f, d in active_runs(path.parent)]
-    out['adapt']['problem'] = container_problem(Config(path, parsed.data))
-    out['default_agents'] = prompts.defaults(Config(path, parsed.data))
+    out['adapt']['problem'] = container_problem(Config(path, full))
+    out['default_agents'] = prompts.defaults(Config(path, full))
     out['types'] = prompts.types()   # the node types: the contracts mush can parse
     out['judges'] = list(prompts.JUDGES)   # what a judge node can judge
     from mush.flows import tasktemplate

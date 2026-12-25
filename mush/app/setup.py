@@ -134,6 +134,11 @@ def look(folder: Path) -> dict[str, Any]:
         try:
             cfg.load(folder / cfg.FILE)
         except (cfg.ConfigError, OSError, UnicodeDecodeError) as error:
+            from mush import connections
+            try:
+                connections.load()
+            except connections.ConnectionsError:   # not the fault of the project: open it, and the Connections window explains it
+                return {"ok": True, "folder": str(folder)}
             return {"ok": False, "kind": "broken", "why": f"{folder.name} is a mush project, but its mush.toml has an error: {error}"}
         return {"ok": True, "folder": str(folder)}
     above = cfg.find(folder)
@@ -400,7 +405,17 @@ def create(made: dict[str, Any]) -> None:
         print(action, flush=True)
     file = folder / cfg.FILE
     data = tomllib.loads(file.read_text(encoding="utf-8-sig"))
-    if not data.get("models") and not data.get("defaults"):
+    from mush import connections
+    try:
+        shared = connections.models(folder, {})
+    except connections.ConnectionsError:   # the check below explains it
+        shared = {}
+    if not data.get("models") and not data.get("defaults") and shared:
+        with file.open("a", encoding="utf-8", newline="\n") as out:
+            out.write(models([]))
+        cfg.load(file)
+        print("models: your shared ones, " + ", ".join(shared))
+    elif not data.get("models") and not data.get("defaults"):
         signed = [cli for cli in ("claude", "codex") if subscription_status(cli)["status"] == "logged_in"]
         with file.open("a", encoding="utf-8", newline="\n") as out:
             out.write(models(signed))

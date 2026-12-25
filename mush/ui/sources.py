@@ -56,9 +56,11 @@ def save_source(path: Path, payload: dict) -> tuple[int, dict]:
             return error("A source with that name already exists.")
         if old is not None and (not isinstance(old, dict) or old.get("kind", name) != kind):
             return error("A source with that name already exists.")
-        if via != "auto" and via not in parsed.data.get("models", {}):
+        from mush.config import problems, with_shared
+        models = with_shared(parsed.data, path.parent, strict=False).get("models", {})
+        if via != "auto" and via not in models:
             return error("Choose an existing model.")
-        if via != "auto" and parsed.data["models"][via].get("cli") != "claude":
+        if via != "auto" and models[via].get("cli") != "claude":
             return error("Sources currently require a Claude model.")
         doc = parse(text)
         block = doc.find("sources", name)
@@ -116,8 +118,7 @@ def save_source(path: Path, payload: dict) -> tuple[int, dict]:
             data = tomllib.loads(new)
         except tomllib.TOMLDecodeError:
             return error("Cannot update this TOML layout.")
-        from mush.config import validate
-        errors = validate(data)
+        errors = [str(p) for p in problems(data, path.parent)]
         if errors:
             return error("; ".join(errors))
         save(path, raw, bom, new)

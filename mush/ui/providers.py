@@ -92,6 +92,9 @@ def key_names(data: dict[str, Any], api: str, base: Path | None = None) -> list[
     names = [APIS[api][0]]
     if base is not None:
         names += [v for v, e in read_added(base).items() if e["api"] == api and v not in names]
+    if base is not None:
+        from mush.config import with_shared
+        data = with_shared(data, base, strict=False)
     models = data.get("models") if isinstance(data.get("models"), dict) else {}
     for spec in models.values():
         entries = [spec, *(spec.get("fallback") or [])] if isinstance(spec, dict) else []

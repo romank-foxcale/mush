@@ -11,11 +11,11 @@ from mush import health, pick, records, usage
 
 
 def _workspace(path: Path):
-    from mush.config import Config
+    from mush.config import Config, with_shared
     from mush.tomledit import parse_text, read_file
     from mush.workspace import Workspace
     parsed = parse_text(read_file(path)[2])
-    return Workspace(path.parent, Config(path, parsed.data if not parsed.problem else {}))
+    return Workspace(path.parent, Config(path, with_shared(parsed.data, path.parent, strict=False) if not parsed.problem else {}))
 
 
 def subscriptions(config, now: datetime) -> list[dict[str, Any]]:
@@ -107,7 +107,8 @@ def set_rank(path: Path, payload: dict[str, Any], dry: bool) -> tuple[int, dict[
         if parsed.problem:
             return 409, {"ok": False, "errors": [_err("file", parsed.problem)]}
         if scope == "workspace":
-            trial = {**parsed.data, "rank": {**(parsed.data.get("rank") or {}), cls: names}}
+            from mush.config import with_shared
+            trial = {**with_shared(parsed.data, path.parent, strict=False), "rank": {**(parsed.data.get("rank") or {}), cls: names}}
             found = [{"where": w, "message": m} for w, m in pick.problems(trial) if w.startswith("rank")]
             if found:
                 return 422, {"ok": False, "errors": found}
