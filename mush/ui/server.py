@@ -214,7 +214,28 @@ class Handler(BaseHTTPRequestHandler):
                 q = lambda key: query.get(key, [""])[0]  # noqa: E731
                 return self.reply(*skillfiles.route(method, parts[3] if len(parts) == 4 else "", q("ref"), q("file") or "SKILL.md",
                                                     payload, path.parent))
-            if parts[:2] == ["api", "memory"]:   # the Memory page: facts, lessons, dictionary, lint
+            if parts[:2] == ["api", "knowledge"]:   # the Knowledge page: what mush knows, what waits, the map, the code map
+                from mush.ui import knowledge_api
+                q = lambda key: query.get(key, [""])[0]  # noqa: E731
+                if method == "GET":
+                    answer = {(): lambda: knowledge_api.report(path), ("find",): lambda: knowledge_api.find(path, q("q")),
+                              ("item",): lambda: knowledge_api.item(path, q("id")), ("map",): lambda: knowledge_api.map_of(path, q("id")),
+                              ("code",): lambda: knowledge_api.code(path, q("at")), ("run",): lambda: knowledge_api.run(path, q("id")),
+                              ("job",): lambda: (200, {"ok": True, "job": knowledge_api.job()})}.get(tuple(parts[2:]))
+                    if answer:
+                        return self.reply(*answer())
+                if method == "POST" and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    answer = {"act": lambda: knowledge_api.act(path, payload), "answer": lambda: knowledge_api.answer(path, payload),
+                              "update": lambda: knowledge_api.start(path, "update"), "rebuild": lambda: knowledge_api.start(path, "rebuild")}.get(parts[2])
+                    if answer:
+                        return self.reply(*answer())
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "memory"]:   # part of the Knowledge page: facts, lessons, dictionary, lint
                 from mush.ui import memory_api
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*memory_api.report(path))

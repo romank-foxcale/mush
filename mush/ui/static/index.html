@@ -241,6 +241,16 @@
   .st-usage div { height:100%; cursor:pointer; min-width:2px; }
   .st-legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; }
   .st-legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .kn-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; } .kn-top form { display:flex; gap:4px; flex:1; min-width:200px; max-width:380px; } .kn-top input { flex:1; min-width:0; } #kn-tabs button { border-radius:0; margin-left:-1px; } #kn-tabs button:first-child { border-radius:6px 0 0 6px; } #kn-tabs button:last-child { border-radius:0 6px 6px 0; }
+  #kn-update { display:flex; gap:8px; align-items:center; margin-left:auto; } .kn-cols { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(300px,1fr); gap:10px; align-items:start; } .kn-cols:has(.kn-wide) { grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr); }
+  #kn-main, #kn-dock { max-height:calc(100vh - 190px); min-height:280px; overflow:auto; } #kn-main { padding:0; } #kn-dock .panel { padding:10px 14px 14px; } .kn-filters, .kn-path { padding:8px 10px; margin:0; flex-wrap:wrap; } .kn-empty { padding:14px; } .kn-lint { padding:8px 10px; }
+  .kn-row { display:block; width:100%; text-align:left; border:0; border-bottom:1px solid #eef0f3; border-radius:0; padding:7px 10px; background:none; } .kn-row:hover { background:#f8f9fb; } .kn-row.sel { background:#eef2ff; } .kn-row > span { display:block; } .kn-row .nm, .kn-ask .nm { font-weight:600; font-size:13px; overflow-wrap:anywhere; } .kn-row .meta { margin-top:2px; }
+  .kn-two { display:-webkit-box !important; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; } .kn-more { padding:7px 10px; } .kn-check { display:flex; align-items:center; border-bottom:1px solid #eef0f3; } .kn-check .kn-row { border:0; } .kn-check > button:last-child { flex:none; margin-right:10px; }
+  .kn-ask { padding:9px 12px; border-bottom:1px solid var(--line); } .kn-ask > * { margin-bottom:3px; } .kn-ask textarea, .kn-form textarea, .kn-form input, .kn-form select { width:100%; } .kn-was { text-decoration:line-through; color:var(--muted); font-size:13px; } .kn-body { font-size:13px; white-space:pre-wrap; }
+  .kn-title { font-size:15px !important; overflow-wrap:anywhere; } .kn-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; max-height:46vh; overflow:auto; border-top:1px solid #eef0f3; border-bottom:1px solid #eef0f3; padding:8px 0; margin:8px 0; } .kn-link { display:flex; gap:4px; width:100%; text-align:left; border:0; padding:3px 0; background:none; font-size:13px; } .kn-link:hover { color:var(--accent); } .kn-link > span:nth-child(2) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .kn-syms { max-height:260px; overflow:auto; font-size:12.5px; } .kn-syms > div { display:grid; grid-template-columns:38px minmax(0,1fr); padding:2px 0; } .kn-syms code { overflow-wrap:anywhere; } .kn-syms .hint:nth-child(3) { grid-column:2; } .kn-form { display:grid; gap:6px; margin:8px 0; padding:8px; background:#f8f9fb; border-radius:6px; } .kn-where { margin-top:10px; overflow-wrap:anywhere; }
+  #kn-main .st-legend { padding:4px 10px 10px; } .kn-map { width:100%; height:auto; display:block; } .kn-map line { stroke:#e4e7ec; } .kn-map line.on { stroke:#98a2b3; } .kn-node { cursor:pointer; } .kn-node text { text-anchor:middle; font-size:14.5px; fill:#1d2433; paint-order:stroke; stroke:#fff; stroke-width:3px; } .kn-node .k { font-size:12px; fill:var(--muted); } .kn-node.mid text:first-of-type { font-weight:700; font-size:15px; } .kn-node.old { opacity:.45; } .kn-node .ring { fill:none; stroke:#f79009; stroke-width:2.5; } .kn-node:hover circle:first-child, .kn-node:focus-visible circle:first-child { stroke:var(--accent); stroke-width:3; } .kn-node:focus { outline:none; }
+  @media (max-width:900px) { .kn-cols, .kn-cols:has(.kn-wide) { grid-template-columns:minmax(0,1fr); } #kn-main, #kn-dock { max-height:none; } }
   .st-gh { position:sticky; top:0; background:#fafbfc; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:5px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
   .st-row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:6px 10px; border-bottom:1px solid #eef0f3; cursor:pointer; }
   .st-row:hover { background:#f8f9fb; } .st-row.sel { background:#eef2ff; }
@@ -674,6 +684,7 @@
   <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
   <a href="#timeline" data-tab="timeline" title="Work: the timeline, and the sessions: your tasks and their runs"><span class="ic">☰</span><span class="lbl">Work</span></a>
   <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
+  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, what needs your answer, problems, a map and the code map"><span class="ic">❖</span><span class="lbl">Knowledge</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
   <div class="grp">Library</div>
@@ -684,7 +695,6 @@
   <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job"><span class="ic">◔</span><span class="lbl">Models</span></a>
   <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
   <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
-  <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint"><span class="ic">✎</span><span class="lbl">Memory</span></a>
   <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
 </nav>
 <main>
@@ -698,7 +708,6 @@
     <a href="#team" data-tab="team" title="Team: who works on what, and what is risky">Team</a>
     <a href="#skills" data-tab="skills" title="Skills: how the agents do each job">Skills</a>
     <a href="#style" data-tab="style" title="Reply style: how the agents write">Reply style</a>
-    <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint">Memory</a>
     <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no">Calibration</a>
     <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long">Storage</a>
   </nav>
@@ -1025,33 +1034,32 @@
     </div>
   </section>
 
-  <section class="tab hidden" id="tab-memory">
-    <div class="phead"><h2>Memory</h2><span class="hint">What mush knows: facts, lessons and your words. Agents get the rules of a task's areas and the rest that matches the task.</span></div>
-    <div class="panel" style="margin-bottom:10px" id="mem-head"></div>
-    <div class="panel" style="margin-bottom:10px" id="mem-lint"></div>
-    <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px;align-items:start">
-      <div class="panel">
-        <div class="row" style="margin:0 0 6px;flex-wrap:wrap;gap:6px" id="mem-filters"></div>
-        <div id="mem-list" style="max-height:70vh;overflow:auto"></div>
-      </div>
-      <div id="mem-dock" style="position:sticky;top:10px"></div>
+  <section class="tab hidden" id="tab-knowledge">
+    <div class="phead"><h2>Knowledge</h2><span class="hint">What mush knows about this project now. Agents get the parts that match their task.</span></div>
+    <div class="kn-top">
+      <div class="seg" id="kn-tabs" role="group" aria-label="View"></div>
+      <form id="kn-find" role="search"><input type="search" id="kn-q" placeholder="Ask or find…" aria-label="Find in what mush knows"><button type="submit" class="small">Find</button></form>
+      <button type="button" class="small primary" id="kn-add">Add a fact</button>
+      <div id="kn-update"></div>
     </div>
-    <div class="panel" style="margin-top:10px" id="mem-dict"></div>
+    <div class="kn-cols" id="kn-cols"><div class="panel" id="kn-main"></div><div id="kn-dock"></div></div>
+    <div class="panel hidden" id="mem-dict"></div>
   </section>
 
   <section class="tab hidden" id="tab-storage">
-    <div class="phead"><h2>Storage</h2><span class="hint">Everything mush keeps: where, in what format, how big, and for how long.</span></div>
+    <div class="phead"><h2>Storage</h2><span class="hint">What mush keeps on this PC, how big it is, and how long it stays.</span></div>
+    <div class="panel" style="margin-bottom:10px" id="st-graph"></div>
     <div class="panel" style="margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
-        <div><b id="st-total">…</b> <span class="hint">in this workspace (the home folder not counted)</span></div>
-        <div class="row" style="margin:0" id="st-scope"><button type="button" class="small on" data-scope="all">All</button><button type="button" class="small" data-scope="committed">Committed</button><button type="button" class="small" data-scope="local">Local</button><button type="button" class="small" data-scope="home">Home folder</button></div>
+        <div><b id="st-total">…</b> <span class="hint">in this project</span></div>
+        <div class="row" style="margin:0" id="st-scope"><button type="button" class="small on" data-scope="all">All</button><button type="button" class="small" data-scope="committed">In git</button><button type="button" class="small" data-scope="local" title="Only on this PC, not in git">Only this PC</button><button type="button" class="small" data-scope="home">All projects</button></div>
       </div>
       <div class="st-usage" id="st-usage"></div>
       <div class="st-legend" id="st-legend"></div>
     </div>
     <div class="bar">
-      <span class="row" style="margin:0"><button type="button" class="small on" id="st-bykind">By kind</button><button type="button" class="small" id="st-bymap">Folder map</button></span>
-      <span class="row" style="margin:0"><span class="hint" id="st-plan"></span><button type="button" id="st-preview">Preview cleanup</button><button type="button" class="primary" id="st-clean">Clean now</button></span>
+      <span class="row" style="margin:0"><button type="button" class="small on" id="st-bykind">What it is</button><button type="button" class="small" id="st-bymap">Where it is</button></span>
+      <span class="row" style="margin:0"><span class="hint" id="st-plan"></span><button type="button" id="st-preview">Show what goes</button><button type="button" class="primary" id="st-clean">Clean up</button></span>
     </div>
     <div id="st-planlist" class="panel hidden" style="margin-bottom:10px"></div>
     <div class="split fit" id="st-kind">
@@ -7052,8 +7060,9 @@ let CUR_TAB = "";
 // Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
 // =====================================================================================================
 const ST = {data: null, sel: "runs", scope: "all", mode: "kind"};
-const ST_GROUP = {memory: ["Memory", "#7c3aed"], runs: ["Runs and logs", "#2457d6"], repos: ["Clones and trails", "#0e9384"],
-  cache: ["Caches", "#f79009"], config: ["Settings and notes", "#12b76a"], home: ["Home folder", "#ee46bc"]};
+const ST_GROUP = {memory: ["Knowledge", "#7c3aed"], runs: ["Runs and their logs", "#2457d6"], repos: ["Copies of your code", "#0e9384"],
+  cache: ["Temporary files", "#f79009"], config: ["Settings and tasks", "#12b76a"], home: ["Shared by all projects", "#ee46bc"]};
+const ST_SCOPE = {local: "only this PC", committed: "in git", home: "all projects"};
 const stSize = (b) => b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + " GB" : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + " MB" : b >= 1024 ? Math.round(b / 1024) + " KB" : b + " B";
 const stRules = (r) => !Object.keys(r || {}).length ? "kept until you delete it" :
   [r.keep_days && "older than " + r.keep_days + " days", r.keep_last && "more than the last " + r.keep_last].filter(Boolean).join(" or ") +
@@ -7061,7 +7070,16 @@ const stRules = (r) => !Object.keys(r || {}).length ? "kept until you delete it"
 async function loadStorage() {
   const res = await api("GET", "/api/storage");
   if (!res.ok) { $("#st-total").textContent = "could not read"; return; }
-  ST.data = res; drawStorage();
+  ST.data = res; drawStGraph(); drawStorage();
+}
+function drawStGraph() {   // the index that agents and the Knowledge page search
+  const g = ST.data?.graph; if (!g) return;
+  const j = KN.data ? KN.data.job : g.job, last = g.parts.map((p) => p.built).sort().pop();
+  const n = (...kinds) => kinds.reduce((t, k) => t + (g.kinds[k] || 0), 0);
+  $("#st-graph").replaceChildren(el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"},
+    el("div", {}, el("b", {text: "Knowledge graph and code map "}), el("span", {class: "hint", text: g.exists ? `${stSize(g.size)} · last update ${last ? day(last) : "unknown"}` : "not built yet: the first task or the Knowledge page builds it"}),
+      g.exists ? el("div", {class: "hint", text: `${n("rule", "decision", "fact", "lesson", "doc")} known items · ${n("code")} code files with ${g.symbols.toLocaleString("en")} functions and classes · ${g.edges.toLocaleString("en")} links. It is only a copy: mush can build it again from your files.`}) : ""),
+    el("div", {class: "row", style: "margin:0"}, el("a", {href: "#knowledge", text: "Open Knowledge"}), el("button", {type: "button", class: "small", disabled: j.running, text: j.running ? `Working: ${j.say}…` : "Rebuild", title: "Reads everything again. It takes some seconds and removes no knowledge.", onclick: () => knStart("rebuild")}))));
 }
 function stShown() { return (ST.data?.items || []).filter((i) => ST.scope === "all" || i.scope === ST.scope); }
 function drawStorage() {
@@ -7075,7 +7093,7 @@ function drawStorage() {
   }));
   $("#st-legend").replaceChildren(...Object.entries(by).map(([g, b]) => el("span", {}, el("i", {style: "background:" + ST_GROUP[g][1]}), ST_GROUP[g][0] + " ", el("b", {text: stSize(b)}))));
   const plan = ST.data.plan || [];
-  $("#st-plan").textContent = plan.length ? "Cleanup by the rules: " + plan.length + " item(s), " + stSize(plan.reduce((t, a) => t + a.bytes, 0)) : "Everything is inside its rules.";
+  $("#st-plan").textContent = plan.length ? plan.length + " old item(s) can go, " + stSize(plan.reduce((t, a) => t + a.bytes, 0)) : "Nothing to clean up.";
   $("#st-clean").disabled = !plan.length;
   ST.mode === "map" ? drawStMap() : (drawStList(), drawStDetail());
 }
@@ -7088,7 +7106,7 @@ function drawStList() {
     for (const i of its) {
       const row = el("div", {class: "st-row" + (i.id === ST.sel ? " sel" : "")},
         el("div", {}, el("div", {class: "nm", text: i.name}), el("div", {},
-          el("span", {class: "sbadge " + i.scope, text: i.scope}),
+          el("span", {class: "sbadge " + i.scope, text: ST_SCOPE[i.scope]}),
           el("span", {class: "sbadge" + (Object.keys(i.rules_now).length ? "" : " forever"), text: Object.keys(i.rules_now).length ? (i.rules_now.keep_days ? i.rules_now.keep_days + " days" : "last " + i.rules_now.keep_last) : "kept"}),
           i.planned ? el("span", {class: "sbadge planned", text: "planned"}) : "")),
         el("div", {class: "sz", text: i.planned && !i.exists ? "—" : stSize(i.bytes)}),
@@ -7110,7 +7128,7 @@ function drawStDetail() {
     const arch = el("input", {type: "checkbox"}); arch.checked = !!r.archive;
     const summ = el("input", {type: "checkbox"}); summ.checked = !!r.summarize;
     const msg = el("div", {class: "hint"});
-    const save = el("button", {type: "button", class: "primary small", text: "Save rules"});
+    const save = el("button", {type: "button", class: "primary small", text: "Save"});
     save.addEventListener("click", async () => {
       const rules = {keep_days: days.value ? Number(days.value) : null, keep_last: last.value ? Number(last.value) : null,
         archive: i.rules.includes("archive") ? arch.checked : null, summarize: i.rules.includes("summarize") ? summ.checked : null};
@@ -7118,14 +7136,14 @@ function drawStDetail() {
       if (res.ok) { S = res.state; msg.textContent = "Saved to [storage." + i.id + "] in mush.toml."; await loadStorage(); }
       else msg.textContent = (res.errors || []).map((e) => e.message).join(" ");
     });
-    form.append(el("h4", {text: "Rules", style: "margin:14px 0 4px"}),
+    form.append(el("h4", {text: "How long to keep it", style: "margin:14px 0 4px"}),
       ...(i.rules.includes("keep_days") ? [el("label", {text: "Archive or delete what is older than (days)"}), days] : []),
       ...(i.rules.includes("keep_last") ? [el("label", {text: "Keep only the last N " + (i.unit || "item") + "s"}), last] : []),
       ...(i.rules.includes("archive") ? [el("label", {class: "inline"}, arch, "Archive (zip into .mush/archive/" + i.id + "/) instead of deleting")] : []),
       ...(i.rules.includes("summarize") ? [el("label", {class: "inline"}, summ, "Summarize first: one line in .mush/archive/index.jsonl, so an agent can still find it")] : []),
       el("div", {style: "margin-top:8px"}, save), msg,
       el("div", {class: "hint", text: "Empty fields use the built-in default. A running or waiting run is never touched."}));
-  } else form.append(el("div", {class: "hint", style: "margin-top:12px", text: "mush has no clean rule for this item. " + (i.note || "")}));
+  } else form.append(el("div", {class: "hint", style: "margin-top:12px", text: "mush never deletes this. " + (i.note || "")}));
   dock.replaceChildren(el("div", {class: "panel"},
     el("div", {style: "display:flex;justify-content:space-between;gap:10px"},
       el("div", {}, el("h3", {text: i.name, style: "margin:0"}), el("div", {class: "hint", text: i.what})),
@@ -7133,8 +7151,8 @@ function drawStDetail() {
         el("div", {class: "hint", text: i.count + " file(s) or folder(s)"}))),
     i.note && i.rules.length ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px", text: i.note}) : "",
     el("dl", {class: "st-kv"}, ...kv("Where", el("span", {class: "mono", text: where})),
-      ...kv("Scope", {local: "local: in .mush/, git ignores it", committed: "committed: in git, shared with the team", home: "home folder: this computer, every workspace"}[i.scope]),
-      ...kv("Format", i.format), ...kv("Written by", i.writer), ...kv("Read by", i.reader), ...kv("Rule now", stRules(r))),
+      ...kv("Who has it", {local: "only this PC; git ignores it", committed: "everybody who has the repo: it is in git", home: "only this PC, for all your projects"}[i.scope]),
+      ...kv("Format", i.format), ...kv("Written by", i.writer), ...kv("Read by", i.reader), ...kv("How long", stRules(r))),
     form,
     i.sample ? el("div", {}, el("h4", {text: "What it looks like (an example, not your data)", style: "margin:14px 0 4px"}), el("pre", {text: i.sample, style: "white-space:pre-wrap"})) : ""));
 }
@@ -7388,145 +7406,277 @@ document.addEventListener("click", (e) => {
   document.querySelectorAll("details.md-menu[open]").forEach((m) => { if (!m.contains(e.target) || e.target.closest(".md-pop button")) m.open = false; });
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll("details.md-menu[open]").forEach((m) => { m.open = false; m.querySelector("summary").focus(); }); });
-const MEM = {data: null, kind: "all", area: "all", status: "active", q: "", sel: null, fact: null};
-const MEM_KINDS = ["all", "rule", "decision", "debt", "lesson"];
-async function loadMemory() {
-  const res = await api("GET", "/api/memory");
-  if (!res.ok) { $("#mem-head").textContent = "Could not read the memory."; return; }
-  MEM.data = res; drawMemory();
+// =====================================================================================================
+// Knowledge (/api/knowledge): what mush knows now, what needs the person's answer, the problems, a map, the code map and the
+// person's words. Agents get their context from the same graph. Nothing is written before the person says yes.
+// =====================================================================================================
+const KN = {data: null, view: "knowledge", kind: "all", area: "all", old: false, q: "", hits: null, sel: null, item: null, map: null, back: [], code: null, at: "", form: null, all: new Set(), timer: null, busy: false};
+const KN_VIEWS = [["knowledge", "What mush knows"], ["waiting", "Needs your answer"], ["problems", "Problems"], ["map", "Map"], ["code", "Code"], ["words", "Your words"]];
+const KN_KIND = {rule: ["Rule", "#b42318"], decision: ["Decision", "#7c3aed"], fact: ["Fact", "#2457d6"], lesson: ["Lesson", "#b54708"], doc: ["Document", "#0e7490"], issue: ["Undecided", "#c11574"], debt: ["Fix later", "#93370d"],
+  task: ["Task", "#067647"], run: ["Run", "#475467"], pr: ["Pull request", "#475467"], topic: ["Message", "#475467"], plan: ["Plan", "#0e7490"], code: ["Code", "#344054"], api: ["API", "#344054"], area: ["Area", "#1d2433"], word: ["Word", "#475467"]};
+const KN_GROUPS = [["rule", "Rules: agents must follow them"], ["decision", "Decisions"], ["fact", "Facts"], ["lesson", "Lessons: what went wrong before"], ["doc", "Documents"]];
+const KN_ASK = {new: "New", changed: "Changed", gone: "No longer true", true: "Still true"};
+const KN_HOW = {uses: ["uses", "used by"], calls: ["calls", "called by"], serves: ["serves", "served by"], evidence: ["relies on", "is the evidence of"], replaces: ["replaced", "replaced by"], describes: ["describes", "described in"], names: ["names", "named in"],
+  related: ["related to", "related to"], about: ["about", "about it"], changed: ["changed", "changed by"], "has run": ["has the run", "a run of"], "has PR": ["has the pull request", "the pull request of"], "comes from": ["comes from", "led to"], "fixed by": ["fixed by", "fixes"]};
+const knKind = (k) => el("span", {class: "sbadge", style: `color:${(KN_KIND[k] || KN_KIND.word)[1]}`, text: (KN_KIND[k] || [k])[0]});
+const knState = (i) => i.state === "check" ? el("span", {class: "sbadge forever", text: "to check", title: i.why || ""}) : i.state === "replaced" ? el("span", {class: "sbadge", text: "old", title: i.why || ""}) : "";
+const knBtn = (text, onclick, cls = "small", title) => el("button", {type: "button", class: cls, text, onclick, title});
+const knErr = (title, res) => banner("bad", title, (res.errors || []).map((e) => e.message));
+async function loadKnowledge() {
+  if (!KN.data) $("#kn-main").replaceChildren(el("div", {class: "hint", text: "Reading what mush knows. The first time can take 10 seconds."}));
+  const res = await api("GET", "/api/knowledge");
+  if (!res.ok) { $("#kn-main").replaceChildren(el("div", {class: "err", text: tkErrors(res).join("; ") || "Could not read the knowledge."})); return; }
+  knTake(res);
 }
-function memErrors(res) { return (res.errors || []).map((e) => e.message); }
-function memItems() {
-  const d = MEM.data, q = MEM.q.toLowerCase();
-  const facts = d.facts.map((f) => ({...f, id: f.path, text: f.summary || ""}));
-  const lessons = d.lessons.map((x) => ({id: "napkin:" + x.id, kind: "lesson", area: null, status: "active", text: x.text, uses: x.uses, last_used: x.last_used, lesson: x}));
-  return [...facts, ...lessons].filter((i) => (MEM.kind === "all" || i.kind === MEM.kind)
-    && (MEM.area === "all" || (MEM.area === "workspace" ? !i.area : i.area === MEM.area))
-    && (MEM.status === "all" || i.status === MEM.status)
-    && (!q || (i.text + " " + i.id).toLowerCase().includes(q)));
+function knTake(res) { KN.data = res; drawKnowledge(); knWatch(); }
+function knWatch() {   // an update or a rebuild that runs
+  clearTimeout(KN.timer);
+  if (!KN.data.job.running) return;
+  lastJob = Date.now();
+  KN.timer = setTimeout(async () => {
+    const res = await api("GET", "/api/knowledge/job"); if (!res.ok) return knWatch();
+    KN.data.job = res.job; if (CUR_TAB === "knowledge") knHead(); if (CUR_TAB === "storage") drawStGraph();
+    if (res.job.running) return knWatch();
+    banner(res.job.error ? "bad" : "ok", res.job.error ? "Not finished" : res.job.done, res.job.error ? [res.job.error] : []);
+    KN.map = KN.code = null; if (CUR_TAB === "storage") loadStorage(); await loadKnowledge();
+  }, 1500);
 }
-function drawMemory() {
-  const d = MEM.data, active = d.facts.filter((f) => f.status === "active");
-  const count = (k) => active.filter((f) => f.kind === k).length;
-  $("#mem-head").replaceChildren(
-    el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"},
-      el("div", {}, el("b", {text: active.length + " active fact(s)"}),
-        el("span", {class: "hint", text: ` · ${count("rule")} rules, ${count("decision")} decisions, ${count("debt")} debts · ${d.lessons.length} lessons · ${d.dictionary.entries.length} word(s) · ${d.facts.length - active.length} superseded or retired`})),
-      el("div", {class: "hint", text: `Folder ${d.folder}/ · recall ${d.recall.mode}, budget ${d.recall.budget} tokens`})),
-    d.can_migrate ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px;display:flex;gap:10px;align-items:center"},
-      el("span", {text: "This workspace still uses notes/. Move it to memory/ (a backup is kept, and mush checks that no fact is lost)."}),
-      el("button", {type: "button", class: "small primary", text: "Migrate", onclick: memMigrate})) : "",
-    d.problems.length ? el("div", {class: "warn", style: "margin-top:8px;padding:6px 8px"}, el("b", {text: "Problems: "}), d.problems.slice(0, 5).join("; ")) : "");
-  drawMemLint(); drawMemFilters(); drawMemList(); drawMemDock(); drawMemDict();
+async function knStart(what) {
+  const res = await api("POST", "/api/knowledge/" + what, {});
+  if (!res.ok) return knErr("Not started", res);
+  if (KN.data) KN.data.job = res.job; else await loadKnowledge();
+  if (CUR_TAB === "knowledge") knHead(); else drawStGraph();
+  knWatch();
 }
+async function knAct(payload, done) {
+  if (KN.busy) return null;
+  KN.busy = true;
+  let res; try { res = await api("POST", "/api/knowledge/act", payload); } finally { KN.busy = false; }
+  if (!res.ok) { knErr("Not saved", res); return null; }
+  KN.form = null; KN.map = null; knTake(res);
+  if (done) banner("ok", typeof done === "function" ? done(res) : done);
+  return res;
+}
+async function knAnswer(ids, action, own = {}) {
+  if (KN.busy) return;
+  KN.busy = true;
+  let res; try { res = await api("POST", "/api/knowledge/answer", {ids, action, ...own}); } finally { KN.busy = false; }
+  if (!res.ok) return knErr("Not saved", res);
+  KN.form = null; knTake(res);
+  if (res.failed.length) banner("warn", `${res.answered} done, ${res.failed.length} not`, res.failed);
+  else if (action === "accept") banner("ok", `Saved ${res.answered}. The next agent gets ${res.answered > 1 ? "them" : "it"} when a task needs it.`);
+}
+const knCount = (v) => v === "waiting" ? KN.data.waiting.length + KN.data.items.filter((i) => i.state === "check").length : v === "problems" ? KN.data.items.filter((i) => ["debt", "issue"].includes(i.kind) && i.state !== "replaced").length : 0;
+function knGo(view) { KN.view = view; KN.hits = null; KN.q = ""; KN.form = null; drawKnowledge(); }
+function knHead() {
+  const u = KN.data.update, j = KN.data.job, last = u.when ? `Last look ${day(u.when)}: ${u.changes} change(s) read.` : "mush did not look at your code and runs yet.";
+  $("#kn-tabs").replaceChildren(...KN_VIEWS.map(([v, name]) => { const n = knCount(v); return el("button", {type: "button", class: KN.view === v && !KN.hits ? "on" : "", "aria-pressed": String(KN.view === v && !KN.hits), "data-kn": v, onclick: () => knGo(v)}, name, n ? el("b", {text: " " + n}) : ""); }));
+  $("#kn-update").replaceChildren(
+    el("span", {class: u.error && !j.running ? "err" : "hint", text: j.running ? `${j.what === "rebuild" ? "Building the graph again" : "Looking for changes"}: ${j.say}…` : u.error ? "The last look failed: " + u.error : last, title: {auto: "mush also looks on its own after a run and after an inbox check, at most once in 30 minutes. It only proposes.", ask: "mush looks only when you click ([memory] update = \"ask\").", off: "Automatic updates are off ([memory] update = \"off\")."}[u.mode]}),
+    el("button", {type: "button", class: "small", text: j.running ? "Working…" : "Look for changes now", disabled: j.running || !u.can, title: u.can ? "Compares merged code and finished runs with what mush knows. One model reads them; you answer the proposals." : "Add a model first", onclick: () => knStart("update")}));
+}
+function drawKnowledge() {
+  if (!KN.data) return;
+  knHead();
+  const search = $("#kn-q"); if (document.activeElement !== search) search.value = KN.q;
+  const main = $("#kn-main"), top = main.scrollTop;
+  main.classList.toggle("kn-wide", ["map", "code"].includes(KN.view) && !KN.hits);
+  $("#mem-dict").classList.toggle("hidden", KN.view !== "words" || !!KN.hits); $("#kn-cols").classList.toggle("hidden", KN.view === "words" && !KN.hits);
+  if (KN.hits) knList(KN.hits, `${KN.hits.length} result(s) for “${KN.q}”, the best first`);
+  else ({knowledge: knNow, waiting: knWaiting, problems: knProblems, map: knMap, code: knCode, words: drawMemDict})[KN.view]();
+  main.scrollTop = top;
+  knDock();
+}
+function knRow(i) {
+  const row = el("button", {type: "button", class: "kn-row" + (i.id === KN.sel ? " sel" : ""), "data-id": i.id, onclick: () => knOpen(i.id)},
+    el("span", {class: "nm", text: (i.number ? i.number + ": " : "") + (i.title || i.path || i.id)}),
+    el("span", {class: "meta"}, knKind(i.kind), knState(i), el("span", {class: "hint", text: [i.area, i.date, i.uses ? `agents got it ${i.uses}×` : ""].filter(Boolean).join(" · ")})),
+    i.text && i.text !== i.title ? el("span", {class: "hint kn-two", text: i.text}) : "");
+  return row;
+}
+function knList(items, title) {
+  $("#kn-main").replaceChildren(el("div", {class: "st-gh"}, el("span", {text: title}), knBtn("Close", () => { KN.hits = null; KN.q = ""; drawKnowledge(); }, "tk-link")), ...items.map(knRow));
+}
+function knFilters() {
+  const pick = (label, key, values) => el("select", {"aria-label": label, style: "width:auto", onchange: (e) => { KN[key] = e.target.value; drawKnowledge(); }}, ...values.map(([v, t]) => el("option", {value: v, text: t, selected: KN[key] === v})));
+  const old = el("input", {type: "checkbox", onchange: (e) => { KN.old = e.target.checked; drawKnowledge(); }}); old.checked = KN.old;
+  return el("div", {class: "row kn-filters"}, KN.view === "knowledge" ? pick("Kind", "kind", [["all", "Every kind"], ...KN_GROUPS.map(([k]) => [k, KN_KIND[k][0] + "s"])]) : "",
+    pick("Area", "area", [["all", "Every area"], ["", "Whole project"], ...KN.data.areas.map((a) => [a, a])]), el("label", {class: "inline"}, old, "Show old ones too"));
+}
+const knShown = (kinds) => KN.data.items.filter((i) => kinds.includes(i.kind) && (KN.old || i.state !== "replaced") && (KN.area === "all" || i.area === KN.area));
+function knGroups(groups) {
+  const out = [];
+  for (const [kind, title] of groups) {
+    const items = knShown([kind]); if (!items.length) continue;
+    const most = KN.all.has(kind) || groups.length === 1 ? items.length : kind === "doc" ? 12 : 40;
+    out.push(el("div", {class: "st-gh"}, el("span", {text: title}), el("span", {text: String(items.length)})), ...items.slice(0, most).map(knRow));
+    if (items.length > most) out.push(knBtn(`Show all ${items.length}`, () => { KN.all.add(kind); drawKnowledge(); }, "tk-link kn-more"));
+  }
+  return out;
+}
+function knNow() {
+  const m = KN.data.memory, rows = knGroups(KN.kind === "all" ? KN_GROUPS : KN_GROUPS.filter(([k]) => k === KN.kind));
+  $("#kn-main").replaceChildren(knFilters(),
+    m.can_migrate ? el("div", {class: "warn", style: "padding:6px 8px;display:flex;gap:10px;align-items:center"}, el("span", {text: "This project still uses notes/. Move it to memory/. mush keeps a backup and checks that no fact is lost."}), knBtn("Move", memMigrate, "small primary")) : "",
+    m.problems.length ? el("details", {class: "warn", style: "padding:6px 8px"}, el("summary", {text: `${m.problems.length} file(s) have a mistake`}), el("ul", {}, ...m.problems.slice(0, 20).map((p) => el("li", {text: p})))) : "",
+    ...(rows.length ? rows : [el("div", {class: "hint kn-empty", text: "Nothing here yet. Add a fact, or let mush look for changes."})]));
+}
+function knWaiting() {
+  const w = KN.data.waiting, check = KN.data.items.filter((i) => i.state === "check");
+  const card = (p) => {
+    const edit = KN.form === "ask:" + p.id, sum = el("textarea", {rows: 2, "aria-label": "Sentence"}), body = el("textarea", {rows: 4, "aria-label": "Details"}); sum.value = p.summary; body.value = p.body;
+    return el("div", {class: "kn-ask", "data-ask": p.id},
+      el("div", {class: "meta"}, el("span", {class: "tag", text: KN_ASK[p.kind]}), el("span", {class: "hint", text: [p.area, p.since].filter(Boolean).join(" · ")})),
+      p.old_text ? el("div", {class: p.kind === "true" ? "nm" : "kn-was", text: p.old_text}) : "",
+      edit ? sum : p.summary ? el("div", {class: "nm", text: p.summary}) : "", edit ? body : p.body ? el("div", {class: "kn-body", text: p.body}) : "",
+      p.why ? el("div", {class: "hint", text: "Why: " + p.why}) : "",
+      el("div", {class: "hint"}, "From: ", /^https?:/.test(p.link) ? el("a", {href: p.link, target: "_blank", rel: "noopener", text: p.from}) : p.link.startsWith("run:") ? el("a", {href: "#run/" + encodeURIComponent(p.link.slice(4)), text: p.from}) : p.from),
+      el("div", {class: "row"}, knBtn({new: "Save", changed: "Replace", gone: "Mark as old", true: "Confirm"}[p.kind], () => knAnswer([p.id], "accept", edit ? {summary: sum.value, body: body.value} : {}), "small primary"),
+        p.summary ? knBtn(edit ? "Cancel" : "Edit", () => { KN.form = edit ? null : "ask:" + p.id; drawKnowledge(); }) : "", knBtn("Skip", () => knAnswer([p.id], "skip")), p.old ? knBtn("See the old one", () => knOpen(p.old), "tk-link") : ""));
+  };
+  $("#kn-main").replaceChildren(
+    el("div", {class: "st-gh"}, el("span", {text: "mush proposes"}), w.length > 1 ? knBtn(`Accept all ${w.length}`, () => confirm(`Accept all ${w.length} proposals? Agents follow them from the next task.`) && knAnswer(w.map((p) => p.id), "accept"), "small") : ""),
+    w.length && KN.data.runs_wait.length ? el("div", {class: "warn", style: "padding:6px 10px"}, "A run waits for you: ", el("a", {href: "#run/" + encodeURIComponent(KN.data.runs_wait[0]), text: KN.data.runs_wait[0]}), ". Answer it first. It cannot go on after the knowledge changed.") : "",
+    ...(w.length ? w.map(card) : [el("div", {class: "hint kn-empty", text: "Nothing waits. mush looks after each run and each inbox check."})]),
+    ...(check.length ? [el("div", {class: "st-gh"}, el("span", {text: "To check: the code behind them changed"}), el("span", {text: String(check.length)})),
+      ...check.map((i) => el("div", {class: "kn-check"}, knRow({...i, text: i.why}), knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed. The mark comes back when the code changes again."))))] : []),
+    el("div", {class: "st-gh"}, el("span", {text: "Health check"})), el("div", {id: "mem-lint", class: "kn-lint"}));
+  drawMemLint();
+}
+function knProblems() {
+  $("#kn-main").replaceChildren(knFilters(), ...(knShown(["issue", "debt"]).length ? knGroups([["issue", "Undecided: decide what to do"], ["debt", "Fix later: you decided to carry them"]]) : [el("div", {class: "hint kn-empty", text: "No open problems."})]));
+}
+// ---- one item
+async function knOpen(id, center = false) {
+  KN.sel = id; KN.form = null;
+  const res = await api("GET", "/api/knowledge/item?id=" + encodeURIComponent(id));
+  if (KN.sel !== id) return;
+  KN.item = res.ok ? res : null; if (!res.ok) knErr("Not found", res);
+  if (center && res.ok) { KN.view = "map"; KN.hits = null; await knCenter(id); return; }
+  document.querySelectorAll("#kn-main .kn-row").forEach((r) => r.classList.toggle("sel", r.dataset.id === id));
+  knDock(); $("#kn-dock").scrollTop = 0;
+}
+function knLinkRow(x) {
+  return el("button", {type: "button", class: "kn-link", onclick: () => KN.view === "map" && !KN.hits ? knOpen(x.id, true) : knOpen(x.id)}, knKind(x.kind), el("span", {text: x.title || x.path || x.id}), knState(x));
+}
+function knForm(kind, i) {
+  const f = {}, field = (key, label, input) => { f[key] = input; return el("label", {}, label, input); };
+  const text = (value, rows) => { const t = rows ? el("textarea", {rows}) : el("input", {type: "text"}); t.value = value || ""; return t; };
+  const area = () => el("select", {}, el("option", {value: "", text: "Whole project"}), ...KN.data.areas.map((a) => el("option", {value: a, text: a, selected: i && i.area === a})));
+  const send = {
+    write: () => knAct({action: "write", id: i ? i.id : "", summary: f.summary.value, body: f.body.value, area: f.area.value}, "Saved. The next agent gets it when a task needs it.").then((r) => r && knOpen(r.made)),
+    task: () => knAct({action: "task", id: i.id, title: f.title.value, area: i.area}, (r) => `${r.made} is created. You find it in Work.`),
+    raw: async () => { const r = await api("PUT", "/api/memory/fact", {path: i.id, text: f.raw.value}); if (!r.ok) return knErr("Not saved", r); KN.form = null; banner("ok", "Saved " + i.id); await loadKnowledge(); knOpen(i.id); },
+  }[kind];
+  const rows = {
+    write: () => [field("summary", i ? "What is true now, in one sentence" : "What must agents know, in one sentence?", text(i ? i.title : "", 2)), field("body", "The reason and the limits (optional)", text("", 4)), field("area", "Area", area())],
+    task: () => [field("title", "What must be done?", text(i.kind === "issue" || i.kind === "debt" ? i.title : i.state === "check" ? "Check: " + i.title : i.title, 2))],
+    raw: () => [field("raw", i.id, text(i.raw, 16))],
+  }[kind]();
+  return el("form", {class: "kn-form", onsubmit: (e) => { e.preventDefault(); send(); }}, ...rows, i && kind === "write" ? el("div", {class: "hint", text: "The old text stays as history. Agents get only the new one."}) : "",
+    el("div", {class: "row"}, el("button", {type: "submit", class: "small primary", text: kind === "task" ? "Create task" : "Save"}), knBtn("Cancel", () => { KN.form = null; knDock(); })));
+}
+function knDock() {
+  const dock = $("#kn-dock"), i = KN.item;
+  if (KN.form === "new") { dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Add a fact"}), knForm("write", null))); dock.querySelector("textarea").focus(); return; }
+  if (!i || i.id !== KN.sel) { dock.replaceChildren(el("div", {class: "panel hint kn-empty", text: "Select something to see what it says, where it comes from, and what it is linked to."})); return; }
+  const set = (form) => { KN.form = KN.form === form ? null : form; knDock(); }, problem = ["debt", "issue"].includes(i.kind), known = ["rule", "decision", "fact", "lesson", "doc"].includes(i.kind), old = i.state === "replaced";
+  const ask = (question, payload, done) => () => { if (confirm(question)) knAct(payload, done).then((r) => r && (i.kind === "lesson" ? (KN.sel = KN.item = null, knDock()) : knOpen(i.id))); };
+  const acts = known && !old ? [i.state === "check" ? knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed.").then((r) => r && knOpen(i.id)), "small primary") : "", knBtn("Change…", () => set("write")),
+      knBtn("No longer true", ask(i.kind === "lesson" ? "Delete this lesson?" : "Agents will not get this any more. The text stays as history. Go on?", {action: "retire", id: i.id}, i.kind === "lesson" ? "The lesson is deleted." : "Marked as old.")), knBtn("Make a task…", () => set("task"))]
+    : known && old && (i.marked || i.note) ? [knBtn("Use it again", () => knAct({action: "restore", id: i.id}, "Agents get it again.").then((r) => r && knOpen(i.id)))]
+    : problem && !old ? [knBtn("Make a task…", () => set("task"), "small primary"), knBtn("It is fixed", ask("Close it as fixed?", {action: "close", number: i.extra.id, how: "fixed"}, "Closed as fixed.")), knBtn("Not a problem", ask("Close it? Agents do not hear about it any more.", {action: "close", number: i.extra.id, how: "dropped"}, "Closed.")),
+      i.kind === "issue" ? knBtn("Fix later", ask("Carry it as something to fix later?", {action: "debt", number: i.extra.id}, "It is in Fix later now.")) : ""] : [];
+  const groups = {};
+  for (const x of i.links) { const names = KN_HOW[x.how] || [x.how, x.how]; (groups[names[x.back ? 1 : 0]] ||= []).push(x); }
+  const url = /^https?:/.test(i.source) ? i.source : "";
+  dock.replaceChildren(el("div", {class: "panel"},
+    el("div", {class: "meta"}, knKind(i.kind), knState(i), el("span", {class: "hint", text: [i.area || "whole project", i.date].filter(Boolean).join(" · ")})),
+    el("h3", {class: "kn-title", text: i.title}), i.why ? el("div", {class: i.state === "check" ? "warn" : "hint", style: "padding:4px 8px;margin:4px 0", text: (i.state === "check" ? "To check: " : "Old: ") + i.why}) : "",
+    el("div", {class: "row", style: "flex-wrap:wrap"}, ...acts, KN.view !== "map" ? knBtn("Show on the map", () => knOpen(i.id, true)) : "", i.kind === "task" ? el("a", {href: "#task/" + encodeURIComponent(i.id.replace(/^task:/, "")), text: "Open in Work"}) : i.kind === "run" ? el("a", {href: "#run/" + encodeURIComponent(i.id.slice(4)), text: "Open the run"}) : ""),
+    ["write", "task", "raw"].includes(KN.form) ? knForm(KN.form, i) : "",
+    i.text && i.text.trim() !== i.title ? el("div", {class: "kn-text", text: i.text}) : "",
+    i.symbols.length ? el("div", {}, el("h4", {text: `In this file (${i.symbols.length})`}), el("div", {class: "kn-syms"}, ...i.symbols.map((s) => el("div", {title: s.doc}, el("span", {class: "hint", text: String(s.line)}), el("code", {text: s.name + (s.sig || "")}), s.doc ? el("span", {class: "hint", text: s.doc}) : "")))) : "",
+    ...Object.entries(groups).map(([name, xs]) => el("details", {open: xs.length <= 8}, el("summary", {text: `${name[0].toUpperCase() + name.slice(1)} (${xs.length})`}), ...xs.map(knLinkRow))),
+    i.more ? el("div", {class: "hint", text: `and ${i.more} more links`}) : "",
+    i.runs.length ? el("details", {}, el("summary", {text: `Agents that got it (${i.runs.length})`}), ...i.runs.map((r) => el("div", {}, el("a", {href: "#run/" + encodeURIComponent(r.run), text: r.run}), el("span", {class: "hint", text: ` ${r.node} · ${day(r.when)}`})))) : "",
+    el("div", {class: "hint kn-where"}, i.path ? el("span", {class: "mono", text: i.path + " "}) : "", url ? el("a", {href: url, target: "_blank", rel: "noopener", text: " Open the source"}) : "", i.note && i.raw ? knBtn("Edit the file", () => set("raw"), "tk-link") : "")));
+}
+// ---- the map: one item in the middle with its neighbours, or the areas
+async function knCenter(id, back = false) {
+  const res = await api("GET", "/api/knowledge/map" + (id ? "?id=" + encodeURIComponent(id) : ""));
+  if (!res.ok) return knErr("No map", res);
+  if (!back && KN.map && KN.map.center !== id) KN.back.push(KN.map.center);
+  KN.map = res; drawKnowledge();
+}
+function knMap() {
+  const main = $("#kn-main"), m = KN.map;
+  if (!m) { main.replaceChildren(el("div", {class: "hint", text: "Drawing the map…"})); knCenter(""); return; }
+  const W = 960, H = 640, svg = sv("svg", {viewBox: `0 0 ${W} ${H}`, class: "kn-map", role: "group", "aria-label": m.center ? "The item and what it is linked to" : "The areas of the project"});
+  const at = {}, others = m.nodes.filter((n) => n.id !== m.center || !m.center), cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+  if (m.center) at[m.center] = [W / 2, H / 2];
+  const rings = !m.center ? [others.length] : others.length <= 12 ? [others.length] : [Math.min(8, Math.round(others.length * .3)), 0], key = (n) => n.id || n.title;
+  if (rings.length === 2) rings[1] = others.length - rings[0];
+  let k = 0; rings.forEach((size, r) => { const rx = rings.length === 1 ? 320 : r ? 400 : 190, ry = rings.length === 1 ? 225 : r ? 272 : 130; for (let n = 0; n < size; n++, k++) { const a = (n + (r ? .5 : 0)) / size * 2 * Math.PI - Math.PI / 2; at[key(others[k])] = [W / 2 + rx * Math.cos(a), H / 2 + ry * Math.sin(a)]; } });
+  if (!m.center) for (const n of others) if (n.area) at[n.area] = at[key(n)];
+  const most = Math.max(1, ...m.edges.map((e) => e.n || 1));
+  for (const e of m.edges) { const a = at[e.a], b = at[e.b]; if (!a || !b) continue;
+    const line = sv("line", {x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: e.a === m.center || e.b === m.center || !m.center ? "on" : "", "stroke-width": e.n ? 1 + 6 * Math.sqrt(e.n / most) : 1.3}); line.append(sv("title")); line.firstChild.textContent = (KN_HOW[e.how] || [e.how])[0]; svg.append(line); }
+  for (const n of m.nodes) {
+    const [x, y] = at[key(n)], mid = m.center && n.id === m.center, [name, color] = KN_KIND[n.kind] || KN_KIND.word, total = n.counts ? Object.entries(n.counts).filter(([t]) => ["rule", "decision", "fact", "doc"].includes(t)).reduce((t, [, c]) => t + c, 0) : 0;
+    const g = sv("g", {class: "kn-node" + (mid ? " mid" : "") + (n.state === "replaced" ? " old" : ""), transform: `translate(${x} ${y})`, tabindex: n.id ? 0 : -1, role: "button", "data-node": n.id});
+    const r = n.counts ? 20 + 14 * Math.min(1, total / 100) : mid ? 17 : 10, t1 = sv("text", {y: r + 16}), t2 = sv("text", {y: r + 31, class: "k"}), tip = sv("title");
+    t1.textContent = cut(n.title || n.id, mid ? 60 : others.length > 14 ? 20 : 32); t2.textContent = n.counts ? `${n.counts.code || 0} code · ${total} known` + ((n.counts.debt || 0) + (n.counts.issue || 0) ? ` · ${(n.counts.debt || 0) + (n.counts.issue || 0)} problem(s)` : "") : name + (n.state === "check" ? ", to check" : ""); tip.textContent = `${name}: ${n.title}`;
+    g.append(sv("circle", {r, fill: color}), t1, t2, tip); if (n.state === "check") g.append(sv("circle", {r: r + 3, class: "ring"}));
+    const go = () => n.id && !mid && knOpen(n.id, true); g.addEventListener("click", go); g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }); svg.append(g);
+  }
+  const kinds = [...new Set(m.nodes.map((n) => n.kind))];
+  main.replaceChildren(el("div", {class: "row kn-filters"}, m.center ? knBtn("← Back", () => knCenter(KN.back.pop() || "", true)) : "", m.center ? knBtn("All areas", () => { KN.back = []; knCenter("", true); }) : "",
+    el("span", {class: "hint", text: m.center ? `Click a circle to go there.${m.more ? ` ${m.more} more links are in the list on the right.` : ""}` : "Each circle is an area. A thicker line means more links. Click one to see what mush knows about it."})),
+    svg, el("div", {class: "st-legend"}, ...kinds.map((t) => el("span", {}, el("i", {style: "background:" + KN_KIND[t][1]}), KN_KIND[t][0]))));
+}
+// ---- the code map
+async function knCodeAt(at) {
+  const res = await api("GET", "/api/knowledge/code?at=" + encodeURIComponent(at));
+  if (!res.ok) return knErr("Not read", res);
+  KN.code = res; KN.at = at; drawKnowledge();
+}
+function knCode() {
+  const c = KN.code, main = $("#kn-main"); if (!c) { main.replaceChildren(el("div", {class: "hint", text: "Reading the code map…"})); knCodeAt(KN.at); return; }
+  const parts = c.at ? c.at.split("/") : [];
+  main.replaceChildren(el("div", {class: "row kn-path"}, knBtn("All repos", () => knCodeAt(""), "tk-link"), ...parts.flatMap((p, n) => ["/", knBtn(p, () => knCodeAt(parts.slice(0, n + 1).join("/")), "tk-link")])),
+    ...c.folders.map((f) => el("button", {type: "button", class: "kn-row", "data-at": f.at, onclick: () => knCodeAt(f.at)}, el("span", {class: "nm", text: f.name + "/"}), el("span", {class: "hint", text: [`${f.files} file(s)`, f.lines && `${f.lines.toLocaleString("en")} lines`, f.known && `${f.known} link(s) from knowledge`, f.date && `changed ${f.date}`].filter(Boolean).join(" · ")}))),
+    ...c.files.map((f) => el("button", {type: "button", class: "kn-row" + (f.id === KN.sel ? " sel" : ""), "data-id": f.id, onclick: () => knOpen(f.id)}, el("span", {class: "nm", text: f.name}),
+      el("span", {class: "hint", text: [f.test ? "test" : f.lang, f.lines && f.lines + " lines", f.users && `used by ${f.users}`, f.known && `${f.known} link(s) from knowledge`, f.date].filter(Boolean).join(" · ")}), f.text ? el("span", {class: "hint kn-two", text: f.text}) : "")));
+}
+$("#kn-find").addEventListener("submit", async (e) => {
+  e.preventDefault(); const q = $("#kn-q").value.trim(); if (!q) { KN.hits = null; KN.q = ""; drawKnowledge(); return; }
+  const res = await api("GET", "/api/knowledge/find?q=" + encodeURIComponent(q)); if (!res.ok) return knErr("No search", res);
+  KN.q = q; KN.hits = res.hits; drawKnowledge();
+});
+$("#kn-add").addEventListener("click", () => { KN.form = "new"; if (KN.view === "words" && !KN.hits) KN.view = "knowledge"; drawKnowledge(); });
 function drawMemLint() {
-  const l = MEM.data.lint, st = l.state || {};
+  const l = KN.data.memory.lint, st = l.state || {};
   const script = el("input", {type: "checkbox"});
-  const run = el("button", {type: "button", class: "small primary", text: "Run lint now", disabled: !l.can,
-    title: l.can ? "The script check, then the agent review (one model call)" : l.why});
+  const run = el("button", {type: "button", class: "small primary", text: "Run it now", disabled: !l.can,
+    title: l.can ? "Code looks for double, old and unused entries, then one model reads the result" : l.why});
   run.addEventListener("click", async () => {
     run.disabled = true; run.textContent = "Running…";
     const res = await api("POST", "/api/memory/lint", {script: script.checked});
-    if (res.ok) { MEM.data = res; banner("ok", "The memory lint is done."); drawMemory(); }
-    else { banner("bad", "The lint did not run", memErrors(res)); run.disabled = false; run.textContent = "Run lint now"; }
+    if (res.ok) { banner("ok", "The health check is done."); loadKnowledge(); }
+    else { banner("bad", "The check did not run", tkErrors(res)); run.disabled = false; run.textContent = "Run it now"; }
   });
-  const report = el("details", {}, el("summary", {text: "Last report"}), el("pre", {text: l.report || "No lint yet.", style: "white-space:pre-wrap;max-height:360px;overflow:auto"}));
+  const report = el("details", {}, el("summary", {text: "Last report"}), el("pre", {text: l.report || "No report yet.", style: "white-space:pre-wrap;max-height:360px;overflow:auto"}));
   $("#mem-lint").replaceChildren(
     el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"},
-      el("div", {}, el("b", {text: "Lint "}),
+      el("div", {}, el("b", {text: "Double, old and unused entries "}),
         el("span", {class: "hint", text: st.when ? `last ${st.when.replace("T", " ").replace("Z", " UTC")} (${st.status}, ${st.findings} script finding(s))` : "never ran"}),
         el("div", {class: "hint", text: `${l.runs_since} work run(s) ended since. It runs on its own after ${l.every}; you can start it after more than ${l.min}` + (l.can ? "." : ` (${l.min + 1 - l.runs_since} more).`)})),
       el("div", {class: "row", style: "margin:0;gap:8px;align-items:center"}, el("label", {class: "inline"}, script, "Script only (no model call)"), run)),
     report);
 }
-function drawMemFilters() {
-  const areas = ["all", "workspace", ...MEM.data.areas];
-  const pick = (values, key) => el("select", {style: "width:auto;flex:0 0 auto", onchange: (e) => { MEM[key] = e.target.value; drawMemList(); }},
-    ...values.map((v) => { const o = el("option", {value: v, text: key === "area" && v === "all" ? "all areas" : v}); if (MEM[key] === v) o.selected = true; return o; }));
-  const search = el("input", {type: "search", placeholder: "Find…", style: "flex:1;min-width:120px"}); search.value = MEM.q;
-  search.addEventListener("input", () => { MEM.q = search.value; drawMemList(); });
-  const add = el("button", {type: "button", class: "small", text: "New fact", onclick: () => { MEM.sel = "new"; drawMemList(); drawMemDock(); }});
-  $("#mem-filters").replaceChildren(pick(MEM_KINDS, "kind"), pick(areas, "area"), pick(["active", "superseded", "retired", "all"], "status"), search, add);
-}
-function drawMemList() {
-  const items = memItems(), box = $("#mem-list");
-  box.replaceChildren(items.length ? "" : el("div", {class: "hint", text: "Nothing matches."}));
-  for (const i of items) {
-    const row = el("div", {class: "st-row" + (i.id === MEM.sel ? " sel" : ""), style: "grid-template-columns:minmax(0,1fr) auto"},
-      el("div", {}, el("div", {class: "nm", text: i.text || i.id}),
-        el("div", {}, el("span", {class: "sbadge", text: i.kind}), el("span", {class: "sbadge", text: i.area || "workspace"}),
-          i.status !== "active" ? el("span", {class: "sbadge forever", text: i.status}) : "",
-          el("span", {class: "hint mono", text: " " + i.id}))),
-      el("div", {class: "hint", style: "text-align:right", title: i.last_used ? "last used " + i.last_used : "no prompt got it yet",
-        text: i.uses ? i.uses + " use(s)" : "unused"}));
-    row.addEventListener("click", async () => { MEM.sel = i.id; MEM.fact = null; drawMemList(); await memOpen(i); });
-    box.append(row);
-  }
-}
-async function memOpen(i) {
-  if (i.kind !== "lesson") {
-    const res = await api("GET", "/api/memory/fact?path=" + encodeURIComponent(i.id));
-    MEM.fact = res.ok ? res : null;
-  }
-  drawMemDock();
-}
-function drawMemDock() {
-  const dock = $("#mem-dock"), d = MEM.data;
-  if (MEM.sel === "new") {
-    const folder = d.folder, path = el("input", {type: "text", style: "width:100%", placeholder: folder + "/<kebab-name>.md"});
-    const text = el("textarea", {rows: 12, style: "width:100%;font-family:monospace"});
-    text.value = "---\nkind: rule\narea: \nstatus: active\nsummary: \nevidence: []\n---\n\nWhy: \n";
-    const msg = el("div", {class: "hint"});
-    const save = el("button", {type: "button", class: "small primary", text: "Save fact", onclick: async () => {
-      const res = await api("PUT", "/api/memory/fact", {path: path.value.trim(), text: text.value});
-      if (res.ok) { MEM.data = res; MEM.sel = path.value.trim(); banner("ok", "Saved " + MEM.sel + ". Commit it."); drawMemory(); }
-      else msg.textContent = memErrors(res).join(" ");
-    }});
-    dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "New fact", style: "margin:0 0 6px"}),
-      el("label", {text: "File"}), path, el("label", {text: "Text (front matter, then why)"}), text, el("div", {style: "margin-top:6px"}, save), msg));
-    return;
-  }
-  const lesson = d.lessons.find((x) => "napkin:" + x.id === MEM.sel);
-  if (lesson) {
-    const drop = el("button", {type: "button", class: "small", text: "Drop lesson", onclick: async () => {
-      if (!confirm("Drop lesson [" + lesson.id + "] from the napkin?")) return;
-      const res = await fetch("/api/memory/lesson/" + lesson.id, {method: "DELETE"}).then((r) => r.json());
-      if (res.ok) { MEM.data = res; MEM.sel = null; drawMemory(); } else banner("bad", "Not dropped", memErrors(res));
-    }});
-    dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Lesson [" + lesson.id + "]", style: "margin:0"}),
-      el("p", {text: lesson.text}),
-      el("dl", {class: "st-kv"}, el("dt", {text: "Seen"}), el("dd", {text: lesson.seen + " time(s), last " + lesson.last}),
-        el("dt", {text: "From"}), el("dd", {text: lesson.source || "—"}),
-        el("dt", {text: "Used"}), el("dd", {text: lesson.uses ? lesson.uses + " prompt(s), last " + lesson.last_used : "no prompt got it yet"})),
-      drop));
-    return;
-  }
-  const f = d.facts.find((x) => x.path === MEM.sel);
-  if (!f) { dock.replaceChildren(el("div", {class: "panel hint", text: "Pick a fact or a lesson to see it, change it or see where it comes from."})); return; }
-  const text = el("textarea", {rows: 14, style: "width:100%;font-family:monospace"}); text.value = MEM.fact ? MEM.fact.text : "…";
-  const msg = el("div", {class: "hint"});
-  const save = el("button", {type: "button", class: "small primary", text: "Save", onclick: async () => {
-    const res = await api("PUT", "/api/memory/fact", {path: f.path, text: text.value});
-    if (res.ok) { MEM.data = res; banner("ok", "Saved " + f.path + ". Commit it."); drawMemory(); } else msg.textContent = memErrors(res).join(" ");
-  }});
-  const retire = el("button", {type: "button", class: "small", text: "Retire", disabled: f.status !== "active", onclick: async () => {
-    if (!confirm("Retire " + f.path + "? Agents stop getting it; the file stays with status: retired.")) return;
-    const res = await api("POST", "/api/memory/retire", {path: f.path});
-    if (res.ok) { MEM.data = res; drawMemory(); } else msg.textContent = memErrors(res).join(" ");
-  }});
-  const fact = MEM.fact || {log: [], runs: []};
-  dock.replaceChildren(el("div", {class: "panel"},
-    el("h3", {text: f.summary || f.path, style: "margin:0"}), el("div", {class: "hint mono", text: f.path}),
-    el("dl", {class: "st-kv"},
-      el("dt", {text: "Kind"}), el("dd", {text: f.kind + " · " + (f.area || "workspace") + " · " + f.status}),
-      el("dt", {text: "Evidence"}), el("dd", {class: "mono", text: f.evidence.length ? f.evidence.join(", ") : "none: name the file, PR or run it comes from"}),
-      el("dt", {text: "Links"}), el("dd", {class: "mono", text: f.links.length ? f.links.join(", ") : "—"}),
-      el("dt", {text: "Written"}), el("dd", {text: fact.log.length ? fact.log.join("; ") : "not in log.md"}),
-      el("dt", {text: "Used by"}), el("dd", {class: "mono", text: fact.runs.length ? fact.runs.map((r) => r.run + " " + r.node).join(", ") : (f.uses ? f.uses + " prompt(s)" : "no prompt yet")})),
-    text, el("div", {class: "row", style: "margin-top:6px;gap:8px"}, save, retire), msg));
-}
 function drawMemDict() {
-  const d = MEM.data.dictionary, rows = d.entries.map((e) => ({...e}));
+  const d = KN.data.memory.dictionary, rows = d.entries.map((e) => ({...e}));
   const table = el("table", {class: "dlist", style: "width:100%"});
   const draw = () => {
     table.replaceChildren(el("tr", {}, ...["Word", "Means", "Area", "Not", ""].map((h) => el("th", {text: h, style: "text-align:left"}))),
@@ -7538,12 +7688,12 @@ function drawMemDict() {
   draw();
   const msg = el("div", {class: "hint"});
   const add = el("button", {type: "button", class: "small", text: "Add word", onclick: () => { rows.push({word: "", means: "", area: "", not: ""}); draw(); }});
-  const save = el("button", {type: "button", class: "small primary", text: "Save dictionary", onclick: async () => {
+  const save = el("button", {type: "button", class: "small primary", text: "Save", onclick: async () => {
     const res = await api("PUT", "/api/memory/dictionary", {entries: rows});
-    if (res.ok) { MEM.data = res; banner("ok", "Saved the dictionary. Commit it."); drawMemory(); } else msg.textContent = memErrors(res).join(" ");
+    if (res.ok) { banner("ok", "Saved your words."); loadKnowledge(); } else msg.textContent = tkErrors(res).join(" ");
   }});
-  $("#mem-dict").replaceChildren(el("h3", {text: "Dictionary", style: "margin:0"}),
-    el("div", {class: "hint", text: "Your words and the exact terms agents need. A prompt gets a row only when its word is in the task; a search also looks for its meaning."}),
+  $("#mem-dict").replaceChildren(el("h3", {text: "Your words", style: "margin:0"}),
+    el("div", {class: "hint", text: "Words that you use, and the exact terms that agents need. A prompt gets a row only when its word is in the task; a search also looks for its meaning."}),
     d.problems.length ? el("div", {class: "warn", style: "padding:6px 8px;margin:6px 0", text: d.problems.join("; ")}) : "",
     table, el("div", {class: "row", style: "margin-top:6px;gap:8px"}, add, save), msg);
 }
@@ -7920,6 +8070,7 @@ function drawHome() {
       : el("div", {class: "hint", text: "Nothing waits for you."}),
     old.length ? el("div", {class: "hint", style: "margin-top:8px"}, "Closed tasks with something left to decide: ", ...old.flatMap((r, i) => [i ? ", " : "", link(r), ` (${r.runs + r.lessons + r.debts + r.issues})`])) : "",
     d.inbox && d.inbox.me + d.inbox.team + d.inbox.other ? el("div", {style: "margin-top:6px"}, el("a", {href: "#inbox", text: `Inbox: ${d.inbox.me} for you, ${d.inbox.team} for your team, ${d.inbox.other} other`})) : "",
+    d.knowledge ? el("div", {style: "margin-top:6px"}, el("a", {href: "#waiting", text: `Knowledge: ${d.knowledge} proposal(s) wait for your yes`})) : "",
     d.calibration.pending.length ? el("div", {style: "margin-top:6px"}, el("a", {href: "#calibration", text: `${d.calibration.pending.length} calibration proposal(s) wait for your yes`})) : "");
   $("#db-tasks").replaceChildren(el("h3", {style: "margin-top:0"}, el("a", {href: "#tasks", text: `Open tasks (${d.open_tasks})`}), d.review_tasks ? el("span", {class: "hint", style: "font-weight:400", text: ` · ${d.review_tasks} to review`}) : ""),
     d.tasks.length ? dbTable(["Task", "Title", "Runs", "Asked you", "Min", "PR", "Open debts"], d.tasks.slice(0, 12).map((t) =>
@@ -8222,13 +8373,19 @@ function renderRunHead() {
     fold.addEventListener("toggle", async () => { if (!fold.open || pre.textContent) return; const res = await api("GET", `/api/tasks/context/${encodeURIComponent(run.id)}/${encodeURIComponent(name)}`); pre.textContent = res.ok ? res.text : tkErrors(res).join("; "); });
     return fold;
   }));
+  const got = el("div"); box.append(got);
+  if (known.length) api("GET", "/api/knowledge/run?id=" + encodeURIComponent(run.id)).then((res) => {
+    if (!res.ok || !res.steps.length) return;
+    got.append(el("div", {class: "hint", style: "margin-top:6px", text: "Knowledge that mush found for it:"}), ...res.steps.map((s) => el("details", {}, el("summary", {text: `${s.step} (${s.items.length})`}),
+      ...s.items.map((i) => el("div", {}, knKind(i.kind), i.id ? el("a", {href: "#know/" + encodeURIComponent(i.id), text: i.title || i.id}) : i.title, " ", knState(i))))));
+  });
 }
 
 async function memMigrate() {
   if (!confirm("Move notes/ to memory/? A backup goes to .mush/backup/. Commit the change after it.")) return;
   const res = await api("POST", "/api/memory/migrate", {});
-  if (res.ok) { MEM.data = res; banner("ok", "Moved to memory/. No fact was lost.", res.done || []); drawMemory(); }
-  else banner("bad", "Not migrated", memErrors(res));
+  if (res.ok) { banner("ok", "Moved to memory/. No fact was lost.", res.done || []); loadKnowledge(); }
+  else banner("bad", "Not migrated", tkErrors(res));
 }
 
 // =====================================================================================================
@@ -8236,7 +8393,7 @@ async function memMigrate() {
 // edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
-const WORK = ["timeline", "tasks"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
+const WORK = ["timeline", "tasks"], SETTINGS = ["models", "sources", "team", "skills", "style", "calibration", "storage"], TL_WAIT = 6000;
 const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", event: "Events", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
@@ -8490,7 +8647,7 @@ $("#tl-add").addEventListener("submit", async (e) => {
 });
 setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden && !unseen()) loadTimeline(); }, 30000);
 
-const NO_SETTINGS = new Set(["home", "timeline", "tasks", "inbox", "calibration"]);   // pages that show work: no note about saved settings
+const NO_SETTINGS = new Set(["home", "timeline", "tasks", "inbox", "knowledge", "calibration"]);   // pages that show work: no note about saved settings
 const EMBED = new URLSearchParams(location.search).has("embed");
 document.body.classList.toggle("embed", EMBED);
 if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
@@ -8512,7 +8669,7 @@ if (EMBED) window.addEventListener("message", (e) => {
   if (e.data.mush === "seen") inView = e.data.on === true;
   if (e.data.mush === "fresh" && canSleep()) load();   // the shared sources changed in the app
   if (e.data.mush !== "sleep") return;
-  const at = CUR_TAB === "inbox" && IB.kind === "trello" && IB.view === "cards" ? "cards" : CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
+  const at = CUR_TAB === "inbox" && IB.kind === "trello" && IB.view === "cards" ? "cards" : CUR_TAB === "knowledge" ? (KN.sel && KN.view === "knowledge" ? "know/" + encodeURIComponent(KN.sel) : KN.view) : CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
   parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");
 });
 // The menu entry and the tab that are open. Work and, in the app, Settings are one entry with tabs.
@@ -8537,6 +8694,12 @@ function showTab() {
   if (location.hash === "#cards") {   // the cards: a view of Trello in the inbox
     ibShow("trello", "cards"); history.replaceState(null, "", location.pathname + location.search + "#inbox");
   }
+  if (location.hash.startsWith("#know/")) {   // a link to one thing that mush knows
+    const id = decodeURIComponent(location.hash.slice(6)); history.replaceState(null, "", location.pathname + location.search + "#knowledge"); knOpen(id);
+  }
+  const knView = location.hash === "#memory" ? "knowledge" : location.hash.slice(1);
+  if (knView !== "knowledge" && KN_VIEWS.some(([v]) => v === knView)) KN.view = knView;
+  if (location.hash === "#memory" || KN.view === knView) history.replaceState(null, "", location.pathname + location.search + "#knowledge");
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
@@ -8551,10 +8714,10 @@ function showTab() {
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
-  if (tab === "memory" && typeof loadMemory === "function") loadMemory();
   markTabs();
   if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
+  if (tab === "knowledge") loadKnowledge();
   if (tab === "home" && typeof loadHome === "function") loadHome();
   if (tab === "inbox") { ibView(); loadInbox(); if (IB.kind === "trello") loadCards(); }
   if (tab === "sources" && typeof loadKeys === "function") loadKeys();

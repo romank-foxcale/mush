@@ -98,7 +98,7 @@ def test_a_fact_is_to_check_when_its_evidence_changed_and_a_confirmation_ends_it
     assert node(ws, "memory/limit.md")["state"] == "current"
     commit(tmp_path / ".mush" / "repos" / "back", {"up.py": "LIMIT = 9\n"}, "2026-12-05")
     found = node(ws, "memory/limit.md")
-    assert (found["state"], found["why"]) == ("check", "up.py changed on 2026-12-05")
+    assert (found["state"], found["why"]) == ("check", "up.py in back changed on 2026-12-05")
     write(tmp_path, {"memory/limit.md": note("company", "The upload limit is 9 MB.", evidence="[back/up.py]", since="2026-12-01", source="x",
                                              checked="2026-12-06")})
     assert node(ws, "memory/limit.md")["state"] == "current"

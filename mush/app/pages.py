@@ -29,8 +29,19 @@ def start(config: Path) -> tuple[subprocess.Popen[bytes], int]:
     return child, port
 
 
-def _until_closed() -> None:
-    sys.stdin.buffer.read()
+def own_input() -> int:
+    """Take the input pipe away from the programs that this process starts, and return it. On Windows a program that gets
+    a pipe which somebody reads waits until the read ends: `git` in a request then never answers."""
+    pipe = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)   # also sets the standard input that a child gets
+    os.close(nothing)
+    return pipe
+
+
+def _until_closed(pipe: int) -> None:
+    while os.read(pipe, 4096):
+        pass
     os._exit(0)
 
 
@@ -44,7 +55,7 @@ def _warm(config: Path) -> None:
 
 
 if __name__ == "__main__":
-    threading.Thread(target=_until_closed, daemon=True).start()
+    threading.Thread(target=_until_closed, args=(own_input(),), daemon=True).start()
     from mush.ui.server import run
 
     threading.Thread(target=_warm, args=(Path(sys.argv[1]),), daemon=True).start()

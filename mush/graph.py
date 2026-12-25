@@ -401,7 +401,8 @@ def _inbox(ws: Workspace, part: Part) -> None:
 # ------------------------------------------------------------------ the code
 
 def _git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
-    done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=repo, input=data, capture_output=True)
+    # never the input of this process: in the app that is an open pipe, and on Windows git then waits for ever
+    done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=repo, input=data or b"", capture_output=True)
     if done.returncode:
         raise GraphError(f"git {args[0]} in {repo.name}: {done.stderr.decode('utf-8', 'replace').strip()[:200]}")
     return done.stdout
@@ -687,12 +688,13 @@ def _check(ws: Workspace, db: sqlite3.Connection) -> None:
     checked = {id: mark["checked"] for id, mark in marks.items() if mark.get("checked")}
     db.execute("UPDATE node SET state='current', why='' WHERE state='check'")
     found: dict[str, list[str]] = {}
-    for r in db.execute("""SELECT a.id, b.path, b.date FROM edge e JOIN node a ON a.id=e.src JOIN node b ON b.id=e.dst
+    for r in db.execute("""SELECT a.id, a.date AS since, b.id AS other, b.path, b.date FROM edge e JOIN node a ON a.id=e.src JOIN node b ON b.id=e.dst
                            WHERE e.kind='evidence' AND a.state='current' AND a.kind IN ('rule','decision','fact','doc','debt','issue')
                            AND a.date != '' AND b.date > a.date AND b.kind IN ('code','doc','decision') ORDER BY b.date DESC"""):
         if checked.get(r["id"], "") >= r["date"]:
             continue
-        found.setdefault(r["id"], []).append(f"{r['path'].rsplit('/', 1)[-1]} changed on {r['date']}")
+        repo = r["path"].split("/")[0] if r["other"].startswith("code:") else ""
+        found.setdefault(r["id"], []).append(f"{r['path'].rsplit('/', 1)[-1]}{f' in {repo}' if repo else ''} changed on {r['date']}")
     for r in db.execute("""SELECT a.id, b.id AS other FROM edge e JOIN node a ON a.id=e.src JOIN node b ON b.id=e.dst
                            WHERE e.kind='evidence' AND a.state='current' AND b.state='replaced'
                            AND a.kind IN ('rule','decision','fact') AND b.kind IN ('rule','decision','fact')

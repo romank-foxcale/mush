@@ -47,7 +47,7 @@ def test_a_merged_change_replaces_what_a_document_said_and_the_next_task_gets_on
     done, asked = look(ws, {"change": id, "kind": "changed", "fact": "docs/decisions/0001-limit.md", "summary": "An upload is at most 200 MB.",
                             "body": "The proxy allows it now.", "files": "api/up.py", "area": "api", "since": "2026-12-20", "why": "It was 100 MB."})
     assert done == {"changes": 1, "proposals": 1, "failed": 0}
-    assert "docs/decisions/0001-limit.md" in asked[0] and "its evidence changed: up.py changed on 2026-12-20" in asked[0]
+    assert "docs/decisions/0001-limit.md" in asked[0] and "its evidence changed: up.py in api changed on 2026-12-20" in asked[0]
     before = (ws.root / "docs/decisions/0001-limit.md").read_text(encoding="utf-8")
     assert len(notes.load(ws)) == 1   # nothing is written before a yes
     made = keep.decide(ws, keep.open_proposals(ws)[0]["id"], "accept")

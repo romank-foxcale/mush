@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from mush import storage
+from mush import graph, storage
 
 
 def _workspace(path: Path):
@@ -18,9 +18,11 @@ def _workspace(path: Path):
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:
+    from mush.ui import knowledge_api
     ws = _workspace(path)
     body = storage.report(ws)
     body["plan"] = [asdict(a) for a in storage.plan(ws)]
+    body["graph"] = {**graph.status(ws), "job": knowledge_api.job()}
     return 200, {"ok": True, **body}
 
 
