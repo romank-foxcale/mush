@@ -138,7 +138,7 @@ def fact(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     try:
         made = inbox.act(_workspace(path), str(payload.get("id") or ""), str(payload.get("action") or ""), str(payload.get("text") or ""),
-                         str(payload.get("task") or "").strip(), str(payload.get("fix_when") or ""))
+                         str(payload.get("task") or "").strip(), str(payload.get("fix_when") or ""), payload.get("event") if isinstance(payload.get("event"), dict) else None)
     except ValueError as error:   # InboxError, TaskError and DebtError too
         return 422, _err(str(error))
     except KeyError as error:

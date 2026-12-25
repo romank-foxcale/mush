@@ -26,12 +26,12 @@ def known(ws: Workspace) -> dict[str, notes.Note]:
     return {n.path: n for n in notes.load(ws) if n.get("status") == "active" and n.get("kind") in KINDS}
 
 
-def _topic(item: dict[str, Any]) -> str:
+def _topic(ws: Workspace, item: dict[str, Any]) -> str:
     lines = [f"### {item['id']}", f"Title: {item['title']}", f"Date: {inbox._time(float(item['latest'])).split('(')[1][:10]}",
              f"Summary: {item['summary']}"]
     for d in item.get("docs") or []:
         lines += [f"Document {d['name']} ({ {'all': 'read', 'part': 'read in part', 'no': 'not read'}[d['read']]}):", *(f"- {p}" for p in d["points"])]
-    return "\n".join(lines)
+    return "\n".join(lines) + inbox.who_you(ws, item)
 
 
 def propose(ws: Workspace, kind: str, ids: list[str], call: Callable[[str, Request], Reply], say: Callable[[str], None] = print,
@@ -65,7 +65,7 @@ def _ask(ws: Workspace, kind: str, items: list[dict[str, Any]], call: Callable[[
              + (f"\n  {' '.join(n.body.partition('Sources:')[0].split())[:400]}" if n.get("kind") == "company" else "") for n in facts.values()]
     lines += [f"- proposed ({f['since'] or 'no date'}): {f['summary']}" for app in inbox.APPS for x in inbox.load(ws, app)["items"] if x["id"] not in asked
               for f in x.get("facts") or [] if f["state"] == "open"]
-    prompt = prompts.build(ROLE, [("Topics", prompts.block("TOPICS", "", "\n\n".join(_topic(x) for x in items))),
+    prompt = prompts.build(ROLE, [("Topics", prompts.block("TOPICS", "", "\n\n".join(_topic(ws, x) for x in items))),
                                   ("Known facts", "\n".join(lines) or "none"), ("Areas", ", ".join(areas) or "none")],
                            heading="#", config=ws.config)
     body = inbox.ask(ws, ROLE, "light", call, prompt, say=say)

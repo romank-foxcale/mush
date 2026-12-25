@@ -4,7 +4,8 @@
 Code reads what changed since the last check, with the person's own API keys (mush.apps). A model only gets that text
 and returns topics: a short summary, who it is for (the person, a team of the person, other) and what it could become. It
 has no tools, so any model can do it. mush keeps the topics in `.mush/inbox/<app>.json` (local, never in git) and
-creates nothing: the person makes a task, a lesson, a debt or an issue out of a topic on the Inbox page.
+creates nothing: the person makes a task, an event, a lesson, a debt or an issue out of a topic on the Inbox page. When
+that is dropped or deleted later, the topic is open again.
 
 - **Never a message, a card or a page body** is stored: only the title, the summary (secrets masked), the names and the link.
 - **A place** is a Slack channel, a Trello board or a Notion page. Its time moves only when every change in it was read
@@ -51,7 +52,7 @@ KEEP_DAYS = 90     # a handled topic is deleted after this time
 SUMMARY_MAX = 1500  # a topic with documents: the summary tells what they say
 DAY = 86400
 WHO = ("me", "team", "other")
-KINDS = ("task", "lesson", "debt", "issue", "info")
+KINDS = ("task", "event", "lesson", "debt", "issue", "info")
 GROUP, GROUP_CHARS = 8, 90_000   # topics and characters in one model call
 CALLS = 3                        # model calls at the same time
 READS = "judge"                  # the job class of the summaries: they are what the person and the knowledge step build on
@@ -127,6 +128,61 @@ def progress(ws: Workspace, kind: str) -> dict[str, Any]:
         return {}
 
 
+THIRD = {"is": "are", "was": "were", "has": "have", "does": "do", **{v + "s": v for v in ("need", "want", "ask", "own", "lead", "plan", "get", "give", "say", "agree", "approve", "work", "review")}}
+
+
+def to_you(text: str) -> str:
+    """"the person" -> "you", in a topic that was written before the check spoke to the person."""
+    def one(m: re.Match[str]) -> str:
+        word = ("Your" if m[1] else "You") if m[0][0] == "T" else "your" if m[1] else "you"
+        return word + (" " + THIRD.get(m[2], m[2]) if m[2] else "")
+    return re.sub(r"\b[Tt]he person\b(?! (?:who|whose|that|from|in charge)\b)(['’]s)?(?: ([a-z]+)\b)?", one, text)
+
+
+def _old_words(item: dict[str, Any]) -> None:
+    if item.get("you"):
+        return
+    item.update({k: to_you(item[k]) for k in ("title", "summary", "who_why", "why") if isinstance(item.get(k), str)}, you=True)
+    for d in item.get("docs") or []:
+        d["points"] = [to_you(p) for p in d.get("points") or []]
+
+
+def who_you(ws: Workspace, item: dict[str, Any]) -> str:
+    """For an agent that reads the text of a topic later: "you" is the person, not the agent."""
+    text = " ".join([item["title"], item["summary"], *(p for d in item.get("docs") or [] for p in d["points"])])
+    return f'\n\nIn this text, "you" is {person(ws)[0] or "the person who runs mush"}, not an agent.' if re.search(r"\byou(r|rs)?\b", text, re.I) else ""
+
+
+def _gone(ws: Workspace, made: dict[str, Any]) -> bool:
+    """The task, event, debt or issue that was made from a topic was dropped or deleted."""
+    from mush import debts, events, notes, tasks
+    kind, made_id = made["kind"], made["id"]
+    try:
+        if kind == "task":
+            return tasks.get(ws, made_id).status == "dropped"
+        if kind == "event":
+            return all(e["id"] != made_id for e in events.load_all(ws))
+        if kind in ("debt", "issue"):
+            path = debts.path_of(ws, made_id)
+            return str(notes.parse(debts.rel(ws, path), path.read_text(encoding="utf-8")).get("closed") or "").startswith("dropped")
+    except (tasks.TaskError, FileNotFoundError):
+        return True
+    except (OSError, ValueError):   # it cannot be read now: that does not mean that it is gone
+        pass
+    return False
+
+
+def _settle(ws: Workspace, item: dict[str, Any]) -> None:
+    """A topic is handled only while something that was made from it exists, or when the person clicked Done (`closed`).
+    `back`: it is open again because all of that is gone; it closes again when, for example, the task is opened again."""
+    made = [m for m in item.get("made") or [] if m["kind"] != "knowledge"]
+    if made and item["status"] == "done" and not item.get("closed") and all(_gone(ws, m) for m in made):
+        item.update(status="new", back=True)
+    elif item.get("back") and item["status"] == "new" and not all(_gone(ws, m) for m in made):
+        item["status"] = "done"
+        del item["back"]
+
+
 def load(ws: Workspace, kind: str) -> dict[str, Any]:
     path = folder(ws) / f"{kind}.json"
     data: Any = {}
@@ -137,7 +193,11 @@ def load(ws: Workspace, kind: str) -> dict[str, Any]:
             raise InboxError(f"{path} is not valid JSON; repair it or delete it") from None
     if not isinstance(data, dict):
         data = {}
-    return {"channels": {}, "items": [], "last": {}, **data}
+    data = {"channels": {}, "items": [], "last": {}, **data}
+    for item in data["items"]:
+        _old_words(item)
+        _settle(ws, item)
+    return data
 
 
 @contextmanager
@@ -227,6 +287,7 @@ def _clean(value: Any, limit: int) -> str:
 def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dict[str, str], areas: set[str]) -> tuple[list[dict], set[str], list[str]]:
     """The topics of one reply, the ids that it handled, and its problems. Code sets the id, the link, the time and the
     names; the model only says what it means. A bad topic is named by its position, never by its content."""
+    from mush import events
     by_id, out, done, errors = {u.id: u for u in units}, [], set(), []
     if not isinstance(reply.get("topics"), list):
         return [], set(), [f"{source}: the reply has no `topics` list"]
@@ -243,8 +304,9 @@ def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dic
         area = raw.get("area") if raw.get("area") in areas else spec_areas.get(u.place, "")
         out.append({"id": u.id, "source": source, "channel": u.place, "title": _clean(raw["title"], 100), "summary": _clean(raw["summary"], SUMMARY_MAX),
                     "people": [_clean(p, 60) for p in u.people[:8]], "link": u.link, "latest": f"{u.latest:.6f}", "who": raw["who"],
-                    "suggest": raw["suggest"], "why": _clean(raw.get("why"), 200), "who_why": _clean(raw.get("who_why"), 200),
+                    "suggest": raw["suggest"], "you": True, "why": _clean(raw.get("why"), 200), "who_why": _clean(raw.get("who_why"), 200),
                     "area": area if area in areas else "", "docs": [_doc(d, points.get(str(i))) for i, d in enumerate(u.docs[:10], 1)],
+                    **({"event": when} if (when := events.when(raw.get("event"))) else {}),
                     **({"first": True} if u.first else {}), **({"force": True} if u.force else {})})
     skipped = {str(x) for x in reply.get("skipped") or []} & by_id.keys() if isinstance(reply.get("skipped"), list) else set()
     return out, done | skipped, errors
@@ -276,6 +338,7 @@ def merge(data: dict[str, Any], topics: list[dict], since: Callable[[str], float
             names = {d["name"] for d in topic["docs"]}   # a newer reply does not repeat the documents of an earlier check
             docs = [*topic["docs"], *(d for d in old.get("docs") or [] if d["name"] not in names)]
             old.update({**topic, **keep, "docs": docs, "status": "new", "updated": True})
+            old.pop("back", None)
             updated += 1
         else:
             by_id[topic["id"]] = item = {**topic, "status": "new", "made": []}
@@ -406,11 +469,11 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
 # ---------------------------------------------------------------- the person's answer
 
 
-def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str = "", fix_when: str = "") -> str:
-    """`task`, `lesson`, `debt` or `issue` makes that thing and marks the topic as handled; `done` and `new` only mark it.
+def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str = "", fix_when: str = "", when: dict[str, Any] | None = None) -> str:
+    """`task`, `event` (`when`: its day, end, time and note), `lesson`, `debt` or `issue` makes that thing and marks the topic as handled; `done` and `new` only mark it.
     Returns the id of what was made, or ''."""
-    from mush import debts, napkin, tasks
-    if action not in ("task", "lesson", "debt", "issue", "done", "new"):
+    from mush import debts, events, napkin, tasks
+    if action not in ("task", "event", "lesson", "debt", "issue", "done", "new"):
         raise InboxError(f"no action '{action}'")
     kind = item_id.partition(":")[0]
     if kind not in APPS:
@@ -425,9 +488,12 @@ def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str =
             raise InboxError("write a text first")
         if action == "task":
             task = tasks.new(ws, text, item["link"], item.get("area", ""))
-            task.summary = f"{item['summary']}\n\nFrom {app}, {item['channel']}: {item['link']}{docs_text(item)}"
+            task.summary = f"{item['summary']}\n\nFrom {app}, {item['channel']}: {item['link']}{docs_text(item)}{who_you(ws, item)}"
             tasks.save(ws, task)
             made = task.id
+        elif action == "event":
+            asked = {k: (when or {}).get(k) for k in ("day", "end", "time", "note")}
+            made = events.add(ws, title=text, link=item["link"], src=kind, area=item.get("area", ""), **asked)
         elif action == "lesson":
             napkin.add(ws, [text], f"{app} {item['channel']}, kept by the person")
             made = "lesson"
@@ -439,8 +505,10 @@ def act(ws: Workspace, item_id: str, action: str, text: str = "", task_id: str =
                 except tasks.TaskError:
                     tasks.save(ws, tasks.Task(GENERAL, "General: debts and issues of no task", "open", "", {}, tasks.today()))
             made = debts.add(ws, action, debts.Item(text, [], " ".join(fix_when.split())), task_id, "person", item.get("area", ""),
-                             f"{item['summary']}\n\nFrom {app}, {item['channel']}.{docs_text(item)}", [item["link"]])
+                             f"{item['summary']}\n\nFrom {app}, {item['channel']}.{docs_text(item)}{who_you(ws, item)}", [item["link"]])
         item["status"] = "new" if action == "new" else "done"
+        item.pop("back", None)
+        item["closed"] = action == "done"
         if made:
             item.setdefault("made", []).append({"kind": action, "id": made})
         item.pop("updated", None)

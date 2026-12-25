@@ -642,6 +642,8 @@
   .tl-b { position:absolute; top:6px; height:25px; border-radius:6px; border:1px solid; cursor:grab; touch-action:none; user-select:none; display:flex; align-items:center; font-size:12px; z-index:1; } .tl-b:hover, .tl-b.drag { box-shadow:0 2px 8px #10182833; z-index:3; } .tl-b.drag { cursor:grabbing; } .tl-b.fixed { cursor:pointer; }
   .tl-b .l { position:sticky; left:var(--name); padding:0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; } .tl-b.out .l { position:absolute; left:100%; overflow:visible; color:#475467; padding:0 7px; }
   .tl-b.planned { background:#eef2ff; border-color:#a4b8f0; color:#1e3a8a; } .tl-b.doing { background:var(--accent); border-color:#1d47b3; color:#fff; } .tl-b.review { background:#ede9fe; border-color:#a78bfa; color:#4c1d95; } .tl-b.needs { background:#fef0c7; border-color:#f79009; color:#7a2e0e; } .tl-b.done { background:#ecfdf3; border-color:#abefc6; color:var(--ok); }
+  .tl-b.event { background:#ccfbf1; border-color:#14b8a6; color:#115e59; }
+  dialog.ev { width:min(520px, 96vw); } dialog.ev form { padding:18px 20px; } dialog.ev h3 { margin:0 0 6px; } dialog.ev label { display:grid; gap:3px; margin-top:10px; } dialog.ev :is(input,textarea) { width:100%; font:inherit; } dialog.ev .ev-when { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; } dialog.ev .row { margin-top:14px; }
   .tl-b.late { border-color:var(--bad); border-right-width:3px; } .tl-b.open { border-right-style:dashed; border-right-width:2px; border-radius:6px 0 0 6px; } .tl-b.point { border-style:dashed; } .tl-b.wait { opacity:.65; }
   .tl-h { position:absolute; top:0; bottom:0; width:9px; cursor:ew-resize; touch-action:none; z-index:2; } .tl-h.a { left:-3px; } .tl-h.z { right:-3px; } .tl-b:hover .tl-h::after, .tl-b:focus .tl-h::after { content:""; position:absolute; top:6px; bottom:6px; left:3px; width:3px; border-radius:2px; background:currentColor; opacity:.65; }
   .tl-over { position:absolute; top:11px; height:15px; background:repeating-linear-gradient(135deg,#fda29b 0 4px,#fef3f2 4px 8px); border-radius:0 4px 4px 0; } .tl-ghost { position:absolute; top:6px; height:25px; border-radius:6px; border:2px dashed var(--accent); background:#2457d61a; pointer-events:none; }
@@ -957,11 +959,11 @@
   </section>
 
   <section class="tab hidden" id="tab-timeline">
-    <div class="phead"><h2>Work</h2><span class="hint">Your tasks and your Trello cards by day. Drag a bar to move it, drag an edge to change its start or its deadline.</span></div>
+    <div class="phead"><h2>Work</h2><span class="hint">Your tasks, your Trello cards and your events by day. Drag a bar to move it, drag an edge to change its start or its deadline.</span></div>
     <div class="tl-bar">
       <button type="button" id="tl-today">Today</button><span class="seg" id="tl-zoom" role="group" aria-label="Zoom"></span>
       <label>Group by <select id="tl-by"><option value="state">State</option><option value="area">Area</option><option value="src">Where it came from</option></select></label>
-      <label><input type="checkbox" id="tl-done"> Show done</label><span class="hint" id="tl-sum"></span>
+      <label><input type="checkbox" id="tl-done"> Show done</label><button type="button" id="tl-event" title="A meeting, a release or another thing that happens on a day">+ Event</button><span class="hint" id="tl-sum"></span>
       <form id="tl-add"><input type="text" id="tl-new" placeholder="New task: what do you want done?" aria-label="New task"><button class="primary">Add</button></form>
     </div>
     <div class="tl-cols"><div class="tl" id="tl"><div class="hint" style="padding:12px">Loading…</div></div><aside class="tl-tray" id="tl-tray" aria-label="Without dates"></aside></div>
@@ -7650,7 +7652,7 @@ const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "s
 if (!Object.hasOwn(IB_APPS, IB.kind)) IB.kind = "slack";
 function ibShow(kind) { IB.kind = kind; localStorage.setItem("ib-kind", kind); if (IB.data) drawInbox(); }
 const IB_WHO = {me: "For you", team: "For your team", other: "Other news"};
-const IB_MAKE = {task: "Make task", lesson: "Lesson", debt: "Debt", issue: "Issue"};
+const IB_MAKE = {task: "Make task", event: "Event", lesson: "Lesson", debt: "Debt", issue: "Issue"};
 async function loadInbox() {
   const res = await api("GET", "/api/inbox");
   if (!res.ok) { $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
@@ -7663,6 +7665,11 @@ async function runInbox(kind) {
   if (CUR_TAB !== "inbox") location.hash = "#inbox";
 }
 async function ibAct(x, action) {
+  if (action === "event") return evOpen({title: x.title, note: x.summary, link: x.link, day: "", end: "", time: "", ...x.event}, async (e) => {
+    const res = await api("POST", "/api/inbox/act", {id: x.id, action, text: e.title, event: e});
+    if (res.ok) { IB.data = res; drawInbox(); banner("ok", "The event is on the timeline."); }
+    return res;
+  });
   const body = {id: x.id, action, text: x.title};
   if (IB_MAKE[action]) {
     body.text = prompt({task: "Title of the task", lesson: "The lesson, as one rule for later work", debt: "What is left for later?", issue: "What is wrong?"}[action], action === "task" ? x.title : x.summary);
@@ -7737,6 +7744,8 @@ function ibRow(x) {
         el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open in " + IB_APPS[IB.kind][0]}), ...made.flatMap((m) => [" · made ", m])),
       ...(x.docs || []).map(ibDoc), ibFacts(x),
       !done && x.who_why && x.who !== "other" ? el("div", {class: "hint", text: `${IB_WHO[x.who]}: ${x.who_why}`}) : "",
+      !done && x.back ? el("div", {class: "hint", text: `Open again: ${x.made.filter((m) => m.kind !== "knowledge").map((m) => m.id).join(", ")} was removed.`}) : "",
+      !done && x.event ? el("div", {class: "hint", text: "When: " + evWhen(x.event)}) : "",
       !done && x.why ? el("div", {class: "hint", text: (x.suggest === "info" ? "Only information: " : `Suggested: ${x.suggest}. `) + x.why}) : ""),
     el("span", {class: "row db-acts"}, ...(done ? [button("new", "Bring back", "Put it back in the inbox")]
       : [...Object.entries(IB_MAKE).map(([k, t]) => button(k, t, "Create it from this topic")), dbButton("Knowledge", "Propose facts for the memory from this topic; you decide on each one", () => ibLearn(IB.kind, [x.id])), button("done", "Done", "Nothing to do: remove it from the list")])));
@@ -8153,7 +8162,7 @@ async function memMigrate() {
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
 const WORK = ["timeline", "tasks", "cards", "inbox"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
-const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
+const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", event: "Events", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
 if (!Object.hasOwn(TL_W, TL.zoom)) TL.zoom = "Month";
@@ -8168,6 +8177,7 @@ const tlFixed = (x) => x.state === "done" || !!x.card && !TL.data.can_write;   /
 const tlSpan = (x) => x.e - x.s + 1;
 function tlWhen(x) {
   if (x.s == null) return "no dates";
+  if (x.kind === "event") return (x.s === x.e ? tlText(x.s) : `${tlText(x.s)} to ${tlText(x.e)}`) + (x.time ? ", " + x.time : "");
   if (x.state === "done") return `${tlText(x.s)} to ${tlText(x.e)}`;
   if (x.open) return `since ${tlText(x.s)}, no deadline`;
   if (x.point) return `deadline ${tlText(x.due)}, no start`;
@@ -8197,8 +8207,8 @@ async function tlLook(asked) {   // read the dates of the cards again; without a
   if (res.ok && tlIdle()) { tlTake(res); drawTimeline(); } else if (TL.data) tlHead();
 }
 function tlHead() {
-  const live = TL.data.items.filter((x) => x.state !== "done"), at = TL.data.at;
-  $("#tl-sum").replaceChildren(`${live.length} open · ${live.filter(tlLate).length} late · ${live.filter((x) => x.due != null && x.due >= 0 && x.due <= 7).length} due in 7 days`,
+  const live = TL.data.items.filter((x) => x.state !== "done" && x.kind !== "event"), soon = TL.data.items.filter((x) => x.state === "event" && x.s <= 7).length, at = TL.data.at;
+  $("#tl-sum").replaceChildren(`${live.length} open · ${live.filter(tlLate).length} late · ${live.filter((x) => x.due != null && x.due >= 0 && x.due <= 7).length} due in 7 days${soon ? ` · ${soon} event${soon > 1 ? "s" : ""} in 7 days` : ""}`,
     ...(!TL.data.can_read ? [] : [TL.looking ? " · reading Trello…" : TL.problem ? el("span", {class: "err", text: " · Trello: " + TL.problem + " "}) : at ? ` · Trello of ${day(new Date(at * 1000).toISOString())} ` : " · Trello not read yet ",
       TL.looking ? "" : el("button", {type: "button", class: "tk-link", text: "Refresh", title: "Read the dates of the cards from Trello again", onclick: () => tlLook(true)})]),
     ...(TL.data.can_write || !TL.data.items.some((x) => x.card) ? [] : [" · Cards are fixed: ", el("a", {href: "#trello", text: "add the token to write"})]));
@@ -8238,7 +8248,7 @@ function tlPlace(node, x) {
   node.classList.toggle("out", tlSpan(x) * tlW() < 110 && !tlLate(x)); node.classList.toggle("point", x.point); node.classList.toggle("open", x.open); node.classList.toggle("late", tlLate(x));
 }
 function tlRow(x) {
-  const fixed = tlFixed(x), label = tlLate(x) ? `${-x.due} day${x.due < -1 ? "s" : ""} late` : x.point ? "◆ Deadline" : x.open ? TL_STATE[x.state] + ", no deadline" : TL_STATE[x.state];
+  const fixed = tlFixed(x), label = x.kind === "event" ? x.time || "Event" : tlLate(x) ? `${-x.due} day${x.due < -1 ? "s" : ""} late` : x.point ? "◆ Deadline" : x.open ? TL_STATE[x.state] + ", no deadline" : TL_STATE[x.state];
   const about = `${x.title}: ${tlWhen(x)}. ${TL_STATE[x.state]}${x.list ? ", in " + x.list : ""}.` + (x.card && fixed && x.state !== "done" ? " mush has no token to change Trello." : "");
   const bar = el("div", {class: `tl-b ${x.state}${fixed ? " fixed" : ""}${TL.wait && TL.wait.x === x ? " wait" : ""}`, tabindex: "0", role: "button", "aria-label": about, "data-tl-id": x.id, onkeydown: (e) => tlKey(e, x), onpointerdown: (e) => tlGrab(e, x, "move", bar),
     onpointerenter: (e) => { if (!TL.drag) tlTip(e, about); }, onpointerleave: () => { if (!TL.drag) tlTip(); }}, el("span", {class: "l", text: label}));
@@ -8246,14 +8256,14 @@ function tlRow(x) {
   tlPlace(bar, x);
   const lane = el("div", {class: "tl-lane"}, bar);
   if (tlLate(x)) lane.append(el("div", {class: "tl-over", title: "Past the deadline", style: `left:${(x.e + 1 - TL.first) * tlW()}px;width:${(-x.e - .5) * tlW()}px`}));
-  return el("div", {class: "tl-r"}, el("div", {class: "tl-name"}, tlIcon(x), el("span", {class: "tl-id", text: x.kind === "task" ? x.id : "card"}), el("button", {type: "button", class: "tl-t", title: x.title, text: x.title, onclick: () => tlOpen(x)})), lane);
+  return el("div", {class: "tl-r"}, el("div", {class: "tl-name"}, tlIcon(x), el("span", {class: "tl-id", text: x.kind === "task" ? x.id : x.kind}), el("button", {type: "button", class: "tl-t", title: x.title, text: x.title, onclick: () => tlOpen(x)})), lane);
 }
 function tlTray() {
   const card = (x) => el("div", {class: "tl-c" + (x.kind === "topic" ? " topic" : ""), tabindex: "0", role: "button", title: "Open it, or drag it onto a day", "data-tl-id": x.id, onpointerdown: (e) => tlGrab(e, x, "tray", e.currentTarget), onkeydown: (e) => { if (e.key === "Enter") tlOpen(x); }},
-    tlIcon(x), el("div", {}, x.title, el("div", {class: "hint", text: x.kind === "topic" ? "Not a task yet" : [x.kind === "task" ? x.id : x.list || "card", x.area].filter(Boolean).join(" · ")})));
+    tlIcon(x), el("div", {}, x.title, el("div", {class: "hint", text: x.kind === "topic" ? (x.event ? "An event" : "Not a task yet") : [x.kind === "task" ? x.id : x.list || "card", x.area].filter(Boolean).join(" · ")})));
   const none = TL.data.items.filter((x) => x.s == null && x.state !== "done"), topics = TL.data.topics.filter((x) => x.s == null);
   $("#tl-tray").replaceChildren(el("h3", {text: `No dates yet (${none.length})`}), el("div", {class: "hint", text: "Drag one onto a day. Drop a bar here to remove its dates."}), ...none.map(card),
-    el("h3", {text: `New in your inbox (${topics.length})`}), el("div", {class: "hint"}, "Slack and Notion. Drag one onto a day to make a task of it. ", el("a", {href: "#inbox", text: "Open the inbox"})), ...topics.slice(0, 15).map(card));
+    el("h3", {text: `New in your inbox (${topics.length})`}), el("div", {class: "hint"}, "Slack and Notion. Drag one onto a day to make a task or an event of it. ", el("a", {href: "#inbox", text: "Open the inbox"})), ...topics.slice(0, 15).map(card));
 }
 function tlTip(e, text) {
   let tip = $(".tl-tip"); if (!text) { if (tip) tip.remove(); return; }
@@ -8262,7 +8272,8 @@ function tlTip(e, text) {
 }
 function tlOpen(x) {
   tlTip();
-  if (x.kind === "topic") { ibShow(x.src); location.hash = "#inbox"; }
+  if (x.kind === "event") evOpen({...x, day: tlIso(x.s), end: x.e === x.s ? "" : tlIso(x.e)});
+  else if (x.kind === "topic") { ibShow(x.src); location.hash = "#inbox"; }
   else if (x.kind === "card") { CD.sel = x.id; location.hash = "#cards"; }
   else { TK.sel = x.id; TK.run = null; TK.view = "task"; TK.open.add(x.id); location.hash = "#tasks"; }
 }
@@ -8287,8 +8298,8 @@ addEventListener("pointermove", (e) => {
     g.day = within(r) && e.clientX > names ? Math.floor((e.clientX - $(".tl-scale").getBoundingClientRect().left) / tlW()) + TL.first : null;
     if (g.day == null) { tlTip(); return; }
     const lane = document.elementFromPoint(e.clientX, e.clientY)?.closest(".tl-lane") || $(".tl-lane");
-    if (lane) lane.append(el("div", {class: "tl-ghost", style: `left:${(g.day - TL.first) * tlW()}px;width:${2 * tlW()}px`}));
-    tlTip(e, `${tlText(g.day)} to ${tlText(g.day + 1)}`); return;
+    if (lane) lane.append(el("div", {class: "tl-ghost", style: `left:${(g.day - TL.first) * tlW()}px;width:${(g.x.event ? 1 : 2) * tlW()}px`}));
+    tlTip(e, g.x.event ? tlText(g.day) : `${tlText(g.day)} to ${tlText(g.day + 1)}`); return;
   }
   g.out = g.mode === "move" && within(t); $("#tl-tray").classList.toggle("hot", g.out);
   const d = Math.round((e.clientX - g.x0 + box.scrollLeft - g.scroll) / tlW());
@@ -8299,7 +8310,7 @@ addEventListener("pointerup", () => {
   const g = TL.drag; if (!g) return;
   tlStop();
   if (!g.moved) return tlOpen(g.x);
-  if (g.mode === "tray") { if (g.day == null) return; Object.assign(g.x, {start: g.day, due: g.day + 1, s: g.day, e: g.day + 1, open: false, point: false}); }
+  if (g.mode === "tray") { if (g.day == null) return; const last = g.day + (g.x.event ? 0 : 1); Object.assign(g.x, {start: g.day, due: last, s: g.day, e: last, open: false, point: false}); }
   if (g.out) Object.assign(g.x, {start: null, due: null, s: null, e: null, open: false, point: false});
   tlChanged(g.x, g.was);
 });
@@ -8324,7 +8335,7 @@ async function tlChanged(x, was) {
   const what = `${x.kind === "task" ? x.id : x.title}: ${tlWhen(x)}.`;
   if (x.card || x.kind === "topic") {
     TL.wait = {x, was, timer: setTimeout(tlSend, TL_WAIT)}; tlDraw();
-    tlToast(what + (x.card ? " Trello gets the new dates in 6 seconds." : " It becomes a task in 6 seconds."), () => { if (!TL.wait || TL.wait.x !== x) return; clearTimeout(TL.wait.timer); TL.wait = null; Object.assign(x, was); tlDraw(); tlSaved(); });
+    tlToast(what + (x.card ? " Trello gets the new dates in 6 seconds." : ` It becomes ${x.event ? "an event" : "a task"} in 6 seconds.`), () => { if (!TL.wait || TL.wait.x !== x) return; clearTimeout(TL.wait.timer); TL.wait = null; Object.assign(x, was); tlDraw(); tlSaved(); });
     return;
   }
   tlDraw();
@@ -8367,6 +8378,29 @@ function tlDates(id, kind, d) {
   return el("div", {class: "tl-dates"}, field("start", "Start"), field("due", "Deadline"),
     el("span", {class: "hint"}, ...(d.card ? [locked ? "These are the dates of " : "Also changes ", d.card_name ? cdLink(d.card, d.card_name) : "the card", " in Trello."] : []), ...(locked ? [" ", el("a", {href: "#trello", text: "Add the token to write"}), "."] : [])));
 }
+// ---- events: a meeting or another thing that happens on a day. `save` is given when the event comes from the inbox.
+const evWhen = (e) => [e.day, e.end && "to " + e.end, e.time].filter(Boolean).join(" ");
+function evOpen(x, save) {
+  const input = (id, label, props) => { const n = el("input", {id: "ev-" + id, ...props}); n.value = x[id] || ""; return [el("label", {}, label, n), n]; };
+  const [t, title] = input("title", "What", {type: "text", maxlength: "200"}), [d, first] = input("day", "Day", {type: "date", min: "2000-01-01"}), [l, last] = input("end", "Last day (if longer)", {type: "date", min: "2000-01-01"}), [c, clock] = input("time", "Time (optional)", {type: "time"});
+  const note = el("textarea", {id: "ev-note", rows: "4", maxlength: "2000"}), err = el("div", {class: "err", role: "alert"}), box = el("dialog", {class: "ev", "aria-label": x.id ? "Event" : "New event"}); note.value = x.note || "";
+  const send = async (action, body) => {
+    if (box.busy) return; box.busy = true;
+    const res = await (save && action === "event" ? save(body) : api("POST", "/api/timeline/" + action, body)).catch(() => ({ok: false, errors: [{message: "no answer from mush"}]})); box.busy = false;
+    if (!res.ok) { err.textContent = tkErrors(res).join("; "); return; }
+    box.close(); if (!save && tlIdle()) { tlTake(res); tlDraw(); } else loadTimeline();
+  };
+  box.append(el("form", {onsubmit: (e) => { e.preventDefault();
+    if ([first, last, clock].some((n) => n.validity.badInput)) { err.textContent = "A day or the time is not complete."; return; }
+    send("event", {...(x.id ? {id: x.id} : {}), title: title.value, day: first.value, end: last.value, time: clock.value, note: note.value}); }},
+    el("h3", {text: x.id ? "Event" : "New event"}), t, el("div", {class: "ev-when"}, d, c, l), el("label", {}, "Note", note),
+    x.link ? el("div", {class: "hint"}, el("a", {href: x.link, target: "_blank", rel: "noopener", text: "Open the source"})) : "", err,
+    el("div", {class: "row"}, el("button", {class: "primary", text: x.id ? "Save" : "Add to the timeline"}), el("button", {type: "button", text: "Cancel", onclick: () => box.close()}), el("span", {style: "flex:1"}),
+      x.id ? el("button", {type: "button", class: "danger", text: "Delete", onclick: () => { if (confirm(`Delete the event "${x.title}"?`)) send("event-delete", {id: x.id}); }}) : "")));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box); box.showModal(); (x.title ? first : title).focus();
+}
+$("#tl-event").addEventListener("click", () => evOpen({}));
 $("#tl-today").addEventListener("click", tlToday);
 $("#tl-by").value = TL.by; $("#tl-by").addEventListener("change", (e) => { TL.by = e.target.value; localStorage.setItem("tl-by", TL.by); drawTimeline(); });
 $("#tl-done").checked = TL.done; $("#tl-done").addEventListener("change", (e) => { TL.done = e.target.checked; localStorage.setItem("tl-done", TL.done ? "1" : "0"); drawTimeline(); });
