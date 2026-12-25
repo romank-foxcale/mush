@@ -50,7 +50,7 @@ VERBS = {
     "storage": ("what mush keeps, where and how big; `clean` archives or deletes old data by the [storage] rules "
                 "(asks first); `find <words>` searches the archive index", "storage"),
     "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
-               "memory/index.md, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
+               "memory/index.md, `update` compares merged code and finished runs with what mush knows and proposes changes, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
                "an agent gets the fact it needs and how many tokens that costs", "memory"),
     "know": ("what the project knows about a question or a task: decisions, documents, earlier work, problems and code. "
              "`--job plan|write|debug|review|pr`, `--file <repo>/<path>` (repeat), `--old` (also what was replaced), `--json`", "memory"),
@@ -1131,6 +1131,9 @@ def main(argv: list[str] | None = None) -> int:
     code = run_verb(config, args)
     if not args.dry_run:
         clean_after(config)
+        if config.root is not None and args.verb in ("do", "build", "plan", "fix", "pr", "babysit", "run", "poll"):
+            from mush import keep
+            keep.start_auto(workspace.Workspace(config.root, config))   # compare what changed with what mush knows
     return code
 
 
@@ -1194,6 +1197,8 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 1 if result.errors or result.lost else 0
     if what == "lint":
         return memory_lint_command(config, space, args)
+    if what == "update":
+        return memory_update_command(config, space)
     if what == "index":
         from mush import memory_files
         path = memory_files.write_index(space)
@@ -1201,7 +1206,7 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
               "no memory/ folder: run `mush memory migrate` first")
         return 0 if path else 1
     if what != "eval":
-        print("usage: mush memory eval [questions.jsonl] | migrate [--dry-run] | index | lint [--last] [--script]",
+        print("usage: mush memory update | eval [questions.jsonl] | migrate [--dry-run] | index | lint [--last] [--script]",
               file=sys.stderr)
         return 2
     path = Path(args.args[1]) if len(args.args) > 1 else config.root / memory_eval.DEFAULT_FILE
@@ -1218,6 +1223,22 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
     for line in memory_eval.report(result):
         print(line)
     print(f"Saved: {memory_eval.save(space, result).relative_to(config.root).as_posix()}")
+    return 0
+
+
+def memory_update_command(config: cfg.Config, space: workspace.Workspace) -> int:
+    """`mush memory update`: propose new, changed and outdated knowledge. The person answers on the Knowledge page."""
+    from mush import inbox, keep
+    from mush.flows import real_runtime
+    say = lambda text: print(f"… {text}", file=sys.stderr)   # noqa: E731
+    try:
+        done = keep.look(space, real_runtime(space, say=say).call, say)
+    except (keep.KeepError, inbox.InboxError, OSError) as error:
+        print(f"not done: {error}", file=sys.stderr)
+        return 1
+    waiting = len(keep.open_proposals(space))
+    print(f"{done['changes']} change(s) read, {done['proposals']} new proposal(s); {waiting} wait for your answer on the Knowledge page"
+          + (f"; {done['failed']} part(s) failed" if done["failed"] else ""))
     return 0
 
 
@@ -1384,7 +1405,7 @@ def cards_command(config: cfg.Config, args: argparse.Namespace) -> int:
 
 def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
     """`mush run slack-inbox` (also trello-inbox, notion-inbox), and `mush poll ...` for a timer: one check, reads only."""
-    from mush import apps, inbox
+    from mush import apps, inbox, keep
     from mush.sandbox import SandboxError
     space = workspace.Workspace(config.root, config)
     try:
@@ -1392,7 +1413,9 @@ def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
             names = [p for n, s in inbox.sources_of(space, kind).items() for p in inbox.places_of(kind, n, s)]
             print(f"would read {', '.join(names) or 'nothing'}; code reads it, a model writes the summaries; no writes to {inbox.APPS[kind].title}")
             return 0
-        result = inbox.run(space, kind, flows.real_runtime(space).call)
+        call, before = flows.real_runtime(space).call, {x["id"]: x["latest"] for x in inbox.load(space, kind)["items"]}
+        result = inbox.run(space, kind, call)
+        keep.after_inbox(space, kind, before, call, lambda text: print(text, file=sys.stderr))
     except (inbox.InboxError, SandboxError, apps.AppError) as error:
         print(error, file=sys.stderr)
         return 1

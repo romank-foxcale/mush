@@ -510,7 +510,7 @@ def _parts(ws: Workspace) -> dict[str, tuple[str, Callable[[Part], Any]]]:
     prs = sorted((ws.state / "prs").glob("*.json")) if (ws.state / "prs").is_dir() else []
     inbox = sorted(f for f in (ws.state / "inbox").glob("*.json") if "progress" not in f.name) if (ws.state / "inbox").is_dir() else []
     out: dict[str, tuple[str, Callable[[Part], Any]]] = {
-        "memory": (_stamp([ws.root / "mush.toml", *sorted(folder.rglob("*.md"))]) if folder.is_dir() else _stamp([ws.root / "mush.toml"]),
+        "memory": (_stamp([ws.root / "mush.toml", ws.state / "knowledge.json", *sorted(folder.rglob("*.md"))]) if folder.is_dir() else _stamp([ws.root / "mush.toml"]),
                    lambda p: _memory(ws, p)),
         "docs": (_stamp(_doc_files(ws)), lambda p: _docs(ws, p)),
         "tasks": (_stamp(sorted(tasks.folder(ws).glob("*.md"))) if tasks.folder(ws).is_dir() else "", lambda p: _tasks(ws, p)),
@@ -647,7 +647,7 @@ def _link(ws: Workspace, db: sqlite3.Connection) -> None:
     strong = {(a, b) for a, kind, b in rows if kind != "names"}
     rows = {r for r in rows if r[1] != "names" or (r[0], r[2]) not in strong}
     db.executemany("INSERT OR IGNORE INTO edge VALUES (?,?,?)", sorted(rows))
-    _check(db)
+    _check(ws, db)
 
 
 def _code_data(ws: Workspace, db: sqlite3.Connection, files: dict[str, dict]) -> dict[str, dict[str, dict]]:
@@ -670,13 +670,28 @@ def _code_data(ws: Workspace, db: sqlite3.Connection, files: dict[str, dict]) ->
     return out
 
 
-def _check(db: sqlite3.Connection) -> None:
-    """`check`: an item whose evidence file changed on a later day. A `checked:` day in the note ends it."""
+def _check(ws: Workspace, db: sqlite3.Connection) -> None:
+    """`check`: an item whose evidence file changed on a later day. A `checked:` day in the note ends it, or a mark of
+    the person (mush.keep) for a document, which can also say that it was replaced."""
+    from mush import keep
+    try:
+        marks = keep.load(ws)["marks"]
+    except keep.KeepError:
+        marks = {}
+    db.execute("UPDATE node SET state='current', why='' WHERE state='replaced' AND why LIKE '[mark]%'")
+    for id, mark in marks.items():
+        if mark.get("replaced"):
+            db.execute("UPDATE node SET state='replaced', why=? WHERE id=?", ("[mark] " + mark["replaced"], id))
+            if mark.get("by"):
+                db.execute("INSERT OR IGNORE INTO edge SELECT id, 'replaces', ? FROM node WHERE id=?", (id, mark["by"]))
+    checked = {id: mark["checked"] for id, mark in marks.items() if mark.get("checked")}
     db.execute("UPDATE node SET state='current', why='' WHERE state='check'")
     found: dict[str, list[str]] = {}
     for r in db.execute("""SELECT a.id, b.path, b.date FROM edge e JOIN node a ON a.id=e.src JOIN node b ON b.id=e.dst
                            WHERE e.kind='evidence' AND a.state='current' AND a.kind IN ('rule','decision','fact','doc','debt','issue')
                            AND a.date != '' AND b.date > a.date AND b.kind IN ('code','doc','decision') ORDER BY b.date DESC"""):
+        if checked.get(r["id"], "") >= r["date"]:
+            continue
         found.setdefault(r["id"], []).append(f"{r['path'].rsplit('/', 1)[-1]} changed on {r['date']}")
     for r in db.execute("""SELECT a.id, b.id AS other FROM edge e JOIN node a ON a.id=e.src JOIN node b ON b.id=e.dst
                            WHERE e.kind='evidence' AND a.state='current' AND b.state='replaced'
