@@ -69,7 +69,7 @@ def report(opened: list[Path]) -> dict[str, Any]:
     for name, spec in data["sources"].items():
         used = [f for f in folders if any(con.same(f, p) for p in spec.get("projects", []))]
         out["sources"].append({"name": name, "kind": spec["kind"], "account": spec.get("account", spec["kind"]), "label": spec.get("label", name),
-                               "place": "\n".join(p) if not isinstance(p := spec[con.PLACE[spec["kind"]]], str) else p, "labels": spec.get("labels", []),
+                               "place": "\n".join(p) if not isinstance(p := spec[con.PLACE[spec["kind"]]], str) else p, "labels": spec.get("labels", []), "teams": spec.get("teams", []),
                                "projects": [str(f) for f in used], "hidden": [f.name for f in used if name in own[f]]})
     return out
 
@@ -189,6 +189,8 @@ def save_source(body: dict[str, Any]) -> dict[str, Any]:
     changes = {"kind": kind, "account": None if account == kind else account, "label": label or None, con.PLACE[kind]: place, "projects": _lines(body.get("projects") or [])}
     if kind == "trello":
         changes["labels"] = _lines(body.get("labels") or []) or None
+    if kind == "slack":
+        changes["teams"] = _lines(body.get("teams") or []) or None
     _write(body.get("base"), "sources", name, changes)
     return {"name": name}
 

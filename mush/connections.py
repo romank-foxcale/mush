@@ -12,6 +12,7 @@ kind     = "slack"
 account  = "slack-foxcale"        # none: the default account of the app
 channels = ["#dev"]
 projects = ["C:/code/shop_mush"]  # the projects that use it
+# teams  = ["@shop-team"]          # Slack: other teams than those of the account
 ```
 
 A Trello account has `key`, `token` and, to change cards, `write_token`. Each app has a default account with the name of
@@ -33,7 +34,7 @@ APPS = {"slack": ("token",), "notion": ("token",), "trello": ("key", "token", "w
 FIELD = {"slack": "token", "notion": "token", "trello_key": "key", "trello": "token", "trello_write": "write_token"}   # apps.NAMES -> the key of an account
 PLACE = {"slack": "channels", "notion": "meetings", "trello": "board"}
 SOURCE_KEYS = {"kind", "account", "projects", "label", "since", "board", "labels", "card_lists", "area_by", "add_list", "list",
-               "channels", "mentions", "meetings"}
+               "channels", "mentions", "meetings", "teams"}
 NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -95,6 +96,8 @@ def problems(data: dict[str, Any]) -> list[str]:
             out.append(f"{where}.{PLACE[kind]}: missing")
         if not _texts(spec.get("projects", [])):
             out.append(f"{where}.projects: a list of project folders")
+        if "teams" in spec and (kind != "slack" or not _texts(spec["teams"])):
+            out.append(f"{where}.teams: a list of your teams, only for Slack")
         if not _texts(spec.get("labels", [])):
             out.append(f"{where}.labels: a list of Trello labels")
         lists = spec.get("card_lists", {})

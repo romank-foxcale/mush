@@ -729,10 +729,12 @@ const CONN = {
     const place = P.app === "slack" ? area("c-place", s?.place || "", {rows: "4", placeholder: sample}) : el("input", {type: "text", id: "c-place", placeholder: sample}); if (P.app !== "slack") place.value = s?.place || "";
     const account = el("select", {id: "c-account"}, ...accounts.map((a) => el("option", {value: a.name}, accountName(a)))); account.value = s?.account || P.app;
     const labels = el("input", {type: "text", id: "c-labels", placeholder: "AI, Search"}); labels.value = (s?.labels || []).join(", ");
+    const teams = area("c-steams", (s?.teams || []).join("\n"), {placeholder: "@ai-team: search, ranking"});
     const here = s ? s.projects : [], boxes = P.c.projects.map((p) => { const box = el("input", {type: "checkbox", value: p.folder}); box.checked = here.includes(p.folder); return el("label", {title: p.folder}, box, p.name); });
-    const save = () => changeConn("source", {new: !s, name: s?.name, kind: P.app, label: label.value, place: place.value, account: account.value, labels: labels.value.split(","), projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, () => ["list"]);
+    const save = () => changeConn("source", {new: !s, name: s?.name, kind: P.app, label: label.value, place: place.value, account: account.value, labels: labels.value.split(","), teams: teams.value.split("\n"), projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, () => ["list"]);
     sheet(s ? s.label : `${title}: new ${what.toLowerCase()}`, [field("Name", label), accounts.length > 1 ? field("Account", account) : null, field(hint, place),
       P.app === "trello" ? field("Only cards with one of these labels", labels, "Separate them with a comma. Empty: every card.") : null,
+      P.app === "slack" ? field("Your teams here, one on each line", teams, "Empty: the teams of the account.") : null,
       el("div", {class: "field", role: "group", "aria-label": "Projects that use it"}, el("span", {}, "Projects that use it"), el("div", {class: "checks"}, ...boxes)),
       s?.hidden.length ? saying(`${s.hidden.join(", ")} has its own source with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
       [btn("Back", () => openConn()), s ? btn("Remove", () => { if (confirm(`Remove "${s.label}"? No project can use it after that.`)) changeConn("remove", {what: "sources", name: s.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
