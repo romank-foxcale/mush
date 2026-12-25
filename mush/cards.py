@@ -1,4 +1,4 @@
-"""Trello cards that follow the work: `mush cards`, the Cards page, and the moves after a run or a pull request.
+"""Trello cards that follow the work: `mush cards`, the Cards view of the Inbox, and the moves after a run or a pull request.
 
 | When | On the card | Asks first |
 |---|---|---|
@@ -647,7 +647,7 @@ def command(ws: Workspace, args: list[str]) -> int:
         raise CardError("usage: mush cards | mush cards sync | mush cards auto on|off")
     if args:
         found = sync(ws, print)
-        print(f"{len(found['done'])} change(s) done, {found['changes']} left, {found['asks']} question(s): open the Cards page of `mush ui`")
+        print(f"{len(found['done'])} change(s) done, {found['changes']} left, {found['asks']} question(s): open Inbox, Trello, Cards in `mush ui`")
         return 1 if found["problems"] else 0
     seen, changes, asks = look(ws)
     for c in changes:

@@ -124,8 +124,8 @@
 const $ = (s) => document.querySelector(s);
 const TOKEN = new URLSearchParams(location.search).get("t");
 const STATES = {work: "working", ask: "needs you", done: "finished", idle: "idle"};
-const MENU = [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["flow", "Flows", "⇢"], ["models", "Settings", "⚙"]];
-const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Tasks"], ["activity", "Runs"], ["cards", "Cards"], ["inbox", "Inbox"]],   // the pages show them as tabs
+const MENU = [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["inbox", "Inbox", "✉"], ["flow", "Flows", "⇢"], ["models", "Settings", "⚙"]];
+const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Sessions: tasks"], ["activity", "Sessions: runs"]], inbox: [["cards", "Trello cards"]],   // what Ctrl+K finds in an entry; the pages show tabs
   models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["memory", "Memory"], ["calibration", "Calibration"], ["storage", "Storage"]]};
 const MENU_OF = {prompts: "models", ...Object.fromEntries(Object.entries(TABS).flatMap(([menu, tabs]) => tabs.map(([hash]) => [hash, menu])))};
 const THEME = {background: "#161a22", foreground: "#d5dae3", cursor: "#ffffff", selectionBackground: "#3d5488"};
@@ -270,7 +270,7 @@ window.addEventListener("message", (e) => {
   if (e.data.mush === "sleep" && e.data.ok === true && !inView(w)) { w.frame.remove(); w.frame = null; w.back = String(e.data.at); }
   if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
   if (e.data.mush !== "tab") return;
-  if (!(w.tab === "activity" && e.data.tab === "tasks")) w.tab = String(e.data.tab);
+  w.tab = String(e.data.tab);
   if (MENU_OF[w.tab] === "models") (w.last ||= {}).models = w.tab;   // Settings opens where the person was
   side();
 });

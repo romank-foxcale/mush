@@ -1,4 +1,4 @@
-"""The run view of the Tasks tab: the runs of the workspace and the steps of one run, read from `.mush/runs/<id>/`.
+"""The run view of the Sessions page: the runs of the workspace and the steps of one run, read from `.mush/runs/<id>/`.
 
 A new run writes `steps.jsonl` (each mush event and each agent step). An older run has only `events.jsonl`; its
 events are shown as steps. A tool's output arrives as its own line ({"kind": "output", "id": ...}) and is joined

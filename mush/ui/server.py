@@ -286,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(*inbox_api.plan(path, parts[2], payload))
                         return self.reply(*inbox_api.act(path, payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
-            if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the Cards page, and the keys of the Sources page
+            if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the cards, and the keys of the Sources page
                 from mush.ui import cards_api
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*(cards_api.report(path) if parts[1] == "cards" else cards_api.key_report()))
@@ -313,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, {"ok": True, "dry": True})
                     return self.reply(*timeline_api.act(path, parts[2], payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
-            if parts[:2] == ["api", "tasks"]:   # the Tasks page: tasks, their runs, the shared/local switch
+            if parts[:2] == ["api", "tasks"]:   # the Sessions page: tasks, their runs, the shared/local switch
                 from mush.ui import tasks_api
                 from mush.tomledit import LOCK
                 if method == "GET" and len(parts) == 2:

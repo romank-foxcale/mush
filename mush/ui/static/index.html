@@ -502,6 +502,7 @@
   .ib-bar { height:8px; border-radius:4px; background:#e3e8f0; overflow:hidden; } .ib-bar > div { height:100%; background:var(--accent); transition:width .6s; }
   .ib-facts { margin:6px 0; padding:4px 10px; background:var(--bg, #f6f8fb); border-radius:6px; }
   .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; margin-left:-1px; }
+  #ib-sub.hidden { display:none; } #ib-sub .n { margin-left:7px; font-size:12px; color:#fff; background:var(--accent); border-radius:9px; padding:1px 7px; }
   #ib-tabs button { padding:6px 16px; } #ib-tabs button + button { margin-left:-1px; } #ib-tabs .n { margin-left:7px; font-size:12px; color:var(--muted); } #ib-tabs .n.me { color:#fff; background:var(--accent); border-radius:9px; padding:1px 7px; }
   .seg button.on { background:#eef2ff; border-color:var(--accent); color:var(--accent); position:relative; }
   .skbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
@@ -593,7 +594,7 @@
   .md-job { display:flex; flex-direction:column; padding-bottom:10px; border-right:1px solid var(--line); } .md-job:last-child { border-right:0; } .md-job.sel { background:#f8faff; }
   .md-jh { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; text-align:left; padding:11px 12px 8px; } .md-jh b, .md-jh .hint { display:block; } .md-job.sel .md-jh { border-bottom-color:var(--accent); }
   .md-rk { position:relative; display:flex; align-items:center; gap:8px; padding:7px 12px; cursor:grab; } .md-rk:hover { background:#eef2ff; } .md-rk:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  .md-rk > .n { flex:1; min-width:0; } .md-rk > .s { font-weight:600; font-variant-numeric:tabular-nums; } .md-rk .grip { color:#98a2b3; } .md-rk:hover .grip { color:var(--accent); }
+  .md-rk > .n { flex:1; min-width:0; } .md-rk .s { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; } .md-rk .s b, .md-rk.first > .n .s b, .md-rk.skip > .n .s b { color:#1d2433; text-decoration:none; } .md-rk .grip { color:#98a2b3; } .md-rk:hover .grip { color:var(--accent); }
   .md-rk.first > .n b { color:var(--accent); } .md-rk.skip > .n b { text-decoration:line-through; color:var(--muted); } .md-rk.drag { opacity:.35; }
   .md-rk.before::before, .md-rk.after::before { content:""; position:absolute; left:8px; right:8px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none; } .md-rk.before::before { top:-1px; } .md-rk.after::before { bottom:-2px; }
   .md-idea { margin:auto 10px 0; background:#fffaeb; border:1px solid #fedf89; border-radius:6px; padding:8px 10px; font-size:12.5px; color:#7a2e0e; } .md-idea button { margin-top:6px; }
@@ -671,9 +672,10 @@
   <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
   <div class="grp">Work</div>
   <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
-  <a href="#timeline" data-tab="timeline" title="Work: the timeline, your tasks, the Trello cards and the inbox"><span class="ic">☰</span><span class="lbl">Work</span></a>
-  <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
+  <a href="#timeline" data-tab="timeline" title="Work: the timeline, and the sessions: your tasks and their runs"><span class="ic">☰</span><span class="lbl">Work</span></a>
+  <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
+  <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
   <div class="grp">Library</div>
   <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a step type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
@@ -688,10 +690,7 @@
 <main>
   <nav class="worktabs hidden" id="worktabs" aria-label="Work">
     <a href="#timeline" data-tab="timeline" title="Timeline: your tasks and cards by day; drag to plan">Timeline</a>
-    <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues">Tasks</a>
-    <a href="#activity" data-tab="activity" title="Runs: the latest runs, newest first">Runs</a>
-    <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide">Cards</a>
-    <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; put it on the timeline, or keep what your agents must know">Inbox</a>
+    <a href="#tasks" data-tab="tasks" title="Sessions: each piece of work (T042) with its runs, or every run, newest first">Sessions</a>
   </nav>
   <nav class="worktabs hidden" id="settabs" aria-label="Settings">
     <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job">Models</a>
@@ -973,8 +972,13 @@
   <section class="tab hidden" id="tab-inbox">
     <div class="phead"><h2>Inbox</h2><span class="hint">What is new in Slack, Trello and Notion. mush keeps a summary and a link, never the full text, and creates nothing before you click.</span></div>
     <div class="seg" style="margin-bottom:10px" id="ib-tabs" role="group" aria-label="App"></div>
+    <div class="row hidden" style="margin:0 0 10px" id="ib-sub"></div>
     <div class="panel" style="margin-bottom:10px" id="ib-head"></div>
     <div id="ib-list"></div>
+    <div class="hidden" id="ib-cards">
+      <div class="panel" style="margin-bottom:10px" id="cd-head"></div>
+      <div id="cd-list"></div>
+    </div>
   </section>
 
   <section class="tab hidden" id="tab-calibration">
@@ -985,14 +989,8 @@
     <div class="panel" id="cal-findings"></div>
   </section>
 
-  <section class="tab hidden" id="tab-cards">
-    <div class="phead"><h2>Cards</h2><span class="hint">Your Trello cards follow your work: started, pull request open, merged. mush writes a card or a comment only after you confirm the text.</span></div>
-    <div class="panel" style="margin-bottom:10px" id="cd-head"></div>
-    <div id="cd-list"></div>
-  </section>
-
   <section class="tab hidden" id="tab-tasks">
-    <div class="phead"><h2>Tasks</h2><span class="hint">The work you give to mush, and each run that worked on it</span></div>
+    <div class="phead"><h2>Sessions</h2><span class="hint">The work you give to mush, and each run that worked on it</span></div>
     <div class="tk-wrap" id="tk-wrap">
       <div class="act-panel tk-side">
         <div class="row tk-headrow" style="margin:0"><span class="row tk-open" style="margin:0;flex:1;flex-wrap:wrap" id="tk-head"></span><button type="button" class="small" id="act-runs-toggle" title="Hide the list">«</button></div>
@@ -7048,7 +7046,7 @@ for (const d of document.querySelectorAll("details.pv[data-key]")) {  // open or
 }
 
 // Tabs: one <a data-tab="x"> in nav#tabs and one <section id="tab-x"> each. The URL hash keeps the tab on reload.
-const TAB_OF = {activity: "tasks", hooks: "flow", accounts: "models", usage: "models", pool: "models", repos: "sources", gates: "sources", mushers: "team", providers: "models", subs: "models", apis: "models", trello: "sources", slack: "sources", notion: "sources"};
+const TAB_OF = {hooks: "flow", accounts: "models", usage: "models", pool: "models", repos: "sources", gates: "sources", mushers: "team", providers: "models", subs: "models", apis: "models", trello: "sources", slack: "sources", notion: "sources"};
 let CUR_TAB = "";
 // =====================================================================================================
 // Tab: Storage (/api/storage): each stored item with its real size, its rules ([storage.<id>]) and the clean.
@@ -7180,8 +7178,10 @@ $("#st-clean").addEventListener("click", async () => {
 // Models tab: the accounts (login from /api/providers, limits from /api/usage, models from the state), then the order
 // of the models per job. A drag, or the up and down keys on a row, changes the order and saves it at once.
 const US = {data: null, scope: null, sel: "plan", all: false, drag: null, saving: Promise.resolve(), waiting: 0};
-const US_CLASS = {plan: ["Plan", "picked by the judge"], write: ["Write code", "passed the first gate"], review: ["Review", "did the job"],
-  judge: ["Judge", "did the job"], light: ["Light jobs", "triage, notes, digests"]};
+const US_CLASS = {plan: ["Plan", "plans and proposals"], write: ["Write code", "code and tests"], review: ["Review", "reviews and checks"],
+  judge: ["Judge", "picks and decides"], light: ["Light jobs", "triage, notes, digests"]};
+const US_QUALITY = {plan: "Plan picked by the judge", write: "First try passed the checks"};
+const usTokens = (r) => r.per_task ? (r.uncounted ? "≥ " : "") + kTok(r.per_task[0]) : "–";   // ≥: a call that timed out has no count
 const ACCOUNT_NAME = {claude: "Claude", codex: "Codex", cursor: "Cursor", anthropic: "Anthropic", openai: "OpenAI"};
 const usPct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
 async function loadUsage() {
@@ -7283,13 +7283,14 @@ function mdJob(c, accounts) {
     const skip = mdSkip(r, accounts);
     return el("div", {class: "md-rk" + (r === first ? " first" : "") + (skip ? " skip" : ""), draggable: "true", tabindex: "0", role: "group", "data-md-key": c.class + "/" + r.name, "data-class": c.class, "data-model": r.name,
       title: r.label + (skip ? "\nskipped: " + skip[1] : ""), "aria-label": `${r.name}, place ${i + 1} of ${c.rows.length}${skip ? ", skipped: " + skip[0] : ""}. Press the up or down arrow to move it.`},
-      el("span", {class: "hint", text: String(i + 1)}), el("div", {class: "n"}, el("b", {text: r.name}), el("div", {class: "hint", text: skip ? skip[0] : r.calls ? r.calls + " calls" : "no calls yet"})),
-      el("span", {class: "s", text: r.calls ? usPct(r.score) : ""}), el("span", {class: "grip", "aria-hidden": "true", text: "⠿"}));
+      el("span", {class: "hint", text: String(i + 1)}), el("div", {class: "n"}, el("b", {text: r.name}), " ", el("span", {class: "hint", text: r.calls ? r.calls + (r.calls === 1 ? " call" : " calls") : "no calls yet"}),
+        skip ? el("div", {class: "hint", text: skip[0]}) : "",
+        r.calls ? el("div", {class: "s"}, el("b", {text: usPct(r.score)}), " success") : "", r.per_task ? el("div", {class: "s"}, el("b", {text: usTokens(r)}), " tokens per task") : ""), el("span", {class: "grip", "aria-hidden": "true", text: "⠿"}));
   });
   const top = idea && c.rows[0].name === idea.worse;
   return el("div", {class: "md-job" + (c.class === US.sel ? " sel" : "")},
     el("button", {type: "button", class: "md-jh", "data-md-key": "job/" + c.class, "aria-pressed": String(c.class === US.sel), title: own, onclick: () => { US.sel = c.class; drawModels(); }}, el("b", {text: title}), el("span", {class: "hint", text: sub})),
-    ...rows, idea ? el("div", {class: "md-idea"}, el("b", {text: idea.better}), " does this better than ", el("b", {text: idea.worse}), `: ${usPct(idea.score)} against ${usPct(idea.worse_score)}.`, el("br"),
+    ...rows, idea ? el("div", {class: "md-idea"}, el("b", {text: idea.better}), " does this better than ", el("b", {text: idea.worse}), ` (${idea.of}): ${usPct(idea.score)} against ${usPct(idea.worse_score)}.`, el("br"),
       el("button", {type: "button", class: "small", text: top ? `Put ${idea.better} first` : `Put ${idea.better} above ${idea.worse}`, onclick: () => usMove(c, idea.better, idea.worse, false)})) : "");
 }
 function drawModels() {
@@ -7302,15 +7303,17 @@ function drawModels() {
   if (!d) return;
   $("#md-legend").replaceChildren(el("span", {}, el("i", {style: "background:#5cb85c"}), "used"), el("span", {}, el("i", {style: "width:2px;height:12px;background:#1d2433"}), "time gone in this window"),
     el("span", {}, el("i", {class: "md-res", style: "background-color:#eef1f5"}), "your reserve (" + usPct(d.reserve) + "): mush stops here"));
-  $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of the last " + d.days + " days.";
+  $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). Results of this project in the last " + d.days + " days.";
   $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
   const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
   const own = c.workspace.length ? "This project has its own order." : c.person.length ? "Your order for every project." : "The default order.";
   $("#md-det").replaceChildren(el("b", {text: title + ": all numbers"}), el("span", {class: "hint", text: "  " + own + " Click another job above to see its numbers."}),
     c.workspace.length ? el("button", {type: "button", class: "small", style: "margin-left:8px", text: "Use the shared order", title: "Remove the own order of this project for this job", onclick: () => { const was = c.workspace; usSave(c.class, [], "workspace", () => usToast(title + ": this project uses the shared order now.", () => usSave(c.class, was, "workspace", () => usToast(title + ": the old order is back.")))); }}) : "",
-    el("table", {}, el("tr", {}, ...["Model", "Now", "Calls", "Failed", "Switched away", "Escalated", "Average time", "Average tokens", c.class === "light" ? "Did the job" : sub[0].toUpperCase() + sub.slice(1)].map((h) => el("th", {text: h}))),
+    el("table", {}, el("tr", {}, ...["Model", "Now", "Calls", "Failed", "Switched away", "Escalated", "Time per call", "Success", ...(US_QUALITY[c.class] ? [US_QUALITY[c.class]] : []), "Tasks", "New tokens per task", "Cache reads per task"].map((h) => el("th", {text: h}))),
       ...c.rows.map((r) => { const skip = mdSkip(r, accounts); return el("tr", {}, el("td", {title: r.label}, el("b", {text: r.name})), el("td", {class: skip ? "st-bad" : "", text: skip ? "skipped: " + skip[1] : "ready"}),
-        ...[r.calls, r.failed, r.switched, r.escalated, r.seconds == null ? "–" : r.seconds + " s", r.tokens == null ? "–" : r.tokens.toLocaleString(), usPct(r.score)].map((v) => el("td", {text: String(v)}))); })));
+        ...[r.calls, r.failed + (r.outside ? ` (${r.outside} not its fault)` : ""), r.switched, r.escalated, r.seconds == null ? "–" : r.seconds + " s", usPct(r.score),
+          ...(US_QUALITY[c.class] ? [r.quality ? `${r.quality[0]} of ${r.quality[1]}` : "–"] : []), r.tasks, usTokens(r), r.per_task ? kTok(r.per_task[1]) : "–"].map((v) => el("td", {text: String(v)}))); })),
+    el("div", {class: "hint", style: "margin-top:8px", text: "Success: the calls that did the job. A call that a limit, a login or Docker stopped does not count. New tokens: input and output, with retries, for each task the model worked on. Cache reads cost much less, so they are separate. ≥: some calls timed out and have no token count."}));
   const lines = d.switches.slice(0, US.all ? d.switches.length : 4).flatMap((x) => {
     const m = /^\d+\. (\w+): (.*?) -> (.*?)\. REASON: (.*)$/s.exec(x.line), bare = (t) => t.replace(/^\w+: /, "");
     return [el("span", {class: "hint", title: x.run || "", text: day(x.started)}), ...(m ? [el("span", {text: m[1][0] + m[1].slice(1).toLowerCase()}), el("span", {class: "mono", text: bare(m[2]) + " → " + bare(m[3])}), el("span", {class: "hint", text: m[4]})]
@@ -7561,24 +7564,24 @@ async function loadKeys() {
   $("#keys-slack").replaceChildren(row("slack", "Slack key", "A user token (xoxp-) of your Slack app."), el("div", {class: "hint", text: "To read the files in messages, the Slack app also needs the permission files:read. mush only reads Slack with this key."}));
   $("#keys-notion").replaceChildren(row("notion", "Notion key", "The token of your Notion integration."), el("div", {class: "hint", text: "The integration sees only the pages that are shared with it. mush only reads Notion."}));
   $("#keys-trello").replaceChildren(row("trello_key", "API key", "From the Power-Up admin page of Trello."), row("trello", "Token to read", "Used for the inbox and to compare the cards."),
-    row("trello_write", "Token to write", "Only for the Cards page. Without it, mush only shows what it would change."),
+    row("trello_write", "Token to write", "Only for the cards in the Inbox. Without it, mush only shows what it would change."),
     res.keys.trello_write.set ? "" : el("div", {class: "hint"}, "To get it: 1. ", dbButton("Open Trello", "Trello asks you to allow mush to read and write", async () => { const r = await api("POST", "/api/keys/trello", {}); if (!r.ok) banner("bad", "Not opened", (r.errors || []).map((e) => e.message)); }),
       " and click Allow. 2. Copy the token that Trello shows. 3. Click \"Set key\" and paste it in the terminal. The token can change every board that you can open; you can take it back in your Trello settings."), again);
 }
 
-// Cards: what mush would change on Trello, and what the person decides (/api/cards).
+// Cards (Inbox, Trello): what mush would change on Trello, and what the person decides (/api/cards).
 const CD = {data: null, busy: "", open: {}};
 async function loadCards() {
   const res = await api("GET", "/api/cards");
   if (!res.ok) { $("#cd-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
-  CD.data = res; drawCards();
+  CD.data = res; drawCards(); ibView();
 }
 async function cdAct(action, body, busy, done) {
   if (CD.busy) return null;
   CD.busy = busy; drawCards();
   const res = await api("POST", "/api/cards/" + action, body);
   CD.busy = "";
-  if (res.ok) { CD.data = res; if (body.key && action !== "draft") delete CD.open[body.key]; }
+  if (res.ok) { CD.data = res; ibView(); if (body.key && action !== "draft") delete CD.open[body.key]; }
   drawCards();
   if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return null; }
   if ((res.problems || []).length) banner("bad", "Not everything worked", res.problems);
@@ -7652,13 +7655,25 @@ function drawCards() {
 }
 
 // Inbox: one tab per app, each with its own check: slack-inbox, trello-inbox, notion-inbox (/api/inbox).
-const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "slack"};
+const IB = {data: null, done: false, kind: localStorage.getItem("ib-kind") || "slack", view: "new"};   // view: Trello also has "cards"
 if (!Object.hasOwn(IB_APPS, IB.kind)) IB.kind = "slack";
-function ibShow(kind) { IB.kind = kind; localStorage.setItem("ib-kind", kind); if (IB.data) drawInbox(); }
+function ibShow(kind, view = "new") {
+  IB.kind = kind; IB.view = view; localStorage.setItem("ib-kind", kind);
+  if (kind === "trello" && !CD.data) loadCards();
+  if (IB.data) drawInbox(); else ibView();
+}
+function ibView() {   // Trello has two views: the new topics, and the cards that follow the work
+  const trello = IB.kind === "trello", cards = trello && IB.view === "cards", plan = CD.data && CD.data.plan, n = plan ? (plan.changes || []).length + (plan.asks || []).length : 0;
+  for (const [id, on] of [["ib-sub", trello], ["ib-head", !cards], ["ib-list", !cards], ["ib-cards", cards]]) $("#" + id).classList.toggle("hidden", !on);
+  const pick = (view, text, title, count) => el("button", {type: "button", class: IB.view === view ? "on" : "", "aria-pressed": String(IB.view === view), title, onclick: () => ibShow("trello", view)}, text,
+    count ? el("span", {class: "n me", text: String(count), title: count + " to confirm or decide"}) : "");
+  $("#ib-sub").replaceChildren(el("span", {class: "seg", role: "group", "aria-label": "Trello"}, pick("new", "New", "What is new on your boards"), pick("cards", "Cards", "Your cards follow your work: started, pull request open, merged", n)),
+    cards ? el("span", {class: "hint", text: "Your cards follow your work. mush writes a card or a comment only after you confirm the text."}) : "");
+}
 const IB_WHO = {me: "For you", team: "For your team", other: "Other news"};
 async function loadInbox() {
   const res = await api("GET", "/api/inbox");
-  if (!res.ok) { $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
+  if (!res.ok) { $("#ib-head").classList.remove("hidden"); $("#ib-head").replaceChildren(el("span", {class: "err", text: (res.errors || []).map((e) => e.message).join(" ")})); return; }
   IB.data = res; drawInbox();
 }
 async function runInbox(kind) {
@@ -7828,6 +7843,7 @@ function drawInbox() {
       a.running ? el("span", {class: "n", text: "checking…"}) : mine ? el("span", {class: "n me", text: String(mine), title: `${mine} for you, ${now.length} new in all`})
         : now.length ? el("span", {class: "n", text: String(now.length), title: `${now.length} new, none for you`}) : "");
   }));
+  ibView();
   $("#ib-head").replaceChildren(
     el("div", {class: "row", style: "margin:0"},
       el("button", {type: "button", class: "primary", text: d.running ? "Checking…" : `Check ${title} now`, disabled: d.running || !d.places.length || null, onclick: () => runInbox(kind)}),
@@ -8063,7 +8079,8 @@ function drawTasks() {
   };
   const migrate = async () => { const res = await tkPost("migrate", {}); if (res) banner("ok", `Made ${res.made.length} task(s) from old runs.`); };
   markTabs();
-  $("#tk-head").replaceChildren(el("span", {class: "md-sp"}),
+  const view = (name, text, title) => el("button", {type: "button", class: "small" + (TK.view === name ? " on" : ""), "aria-pressed": String(TK.view === name), title, text, onclick: () => { TK.view = name; drawTasks(); }});
+  $("#tk-head").replaceChildren(el("span", {class: "seg", role: "group", "aria-label": "Show"}, view("task", "Tasks", "Each task with its runs"), view("run", "Runs", "Every run, the newest first")), el("span", {class: "md-sp"}),
     mdMenu("More for the tasks", el("button", {type: "button", text: d.settings.share ? "Keep the tasks local" : "Share the tasks with the team", onclick: share}),
       el("button", {type: "button", text: "Make tasks from old runs", title: "One task for each trail (or run) that has no task. A second click makes nothing new.", onclick: migrate}),
       el("div", {class: "hint", text: "Files: " + d.folder + "/"})),
@@ -8221,7 +8238,7 @@ async function memMigrate() {
 // edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
-const WORK = ["timeline", "tasks", "cards", "inbox"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
+const WORK = ["timeline", "tasks"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
 const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", event: "Events", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
@@ -8416,7 +8433,7 @@ async function tlPost(body, made) {
   if (!TL.busy) tlSaved();
   return res.ok;
 }
-function tlSaved() { if (CUR_TAB === "tasks" && TK.sel && !TK.run) tkOpen(TK.sel); if (CUR_TAB === "cards" && CD.data) drawCards(); }   // the page that shows these dates
+function tlSaved() { if (CUR_TAB === "tasks" && TK.sel && !TK.run) tkOpen(TK.sel); if (CUR_TAB === "inbox" && CD.data) drawCards(); }   // the page that shows these dates
 addEventListener("pagehide", () => {
   const w = TL.wait; if (!w) return;
   clearTimeout(w.timer); TL.wait = null;
@@ -8475,7 +8492,7 @@ $("#tl-add").addEventListener("submit", async (e) => {
 });
 setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden && !unseen()) loadTimeline(); }, 30000);
 
-const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "calibration"]);   // pages that show work: no note about saved settings
+const NO_SETTINGS = new Set(["home", "timeline", "tasks", "inbox", "calibration"]);   // pages that show work: no note about saved settings
 const EMBED = new URLSearchParams(location.search).has("embed");
 document.body.classList.toggle("embed", EMBED);
 if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
@@ -8497,20 +8514,16 @@ if (EMBED) window.addEventListener("message", (e) => {
   if (e.data.mush === "seen") inView = e.data.on === true;
   if (e.data.mush === "fresh" && canSleep()) load();   // the shared sources changed in the app
   if (e.data.mush !== "sleep") return;
-  const at = CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
+  const at = CUR_TAB === "inbox" && IB.kind === "trello" && IB.view === "cards" ? "cards" : CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
   parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");
 });
-// The menu entry and the tab that are open. Work and, in the app, Settings are one entry with tabs. Tasks and Runs are
-// two lists of the same page (TK.view).
+// The menu entry and the tab that are open. Work and, in the app, Settings are one entry with tabs.
 function markTabs() {
-  const at = CUR_TAB === "tasks" && TK.view === "run" ? "activity" : CUR_TAB;
   for (const a of document.querySelectorAll("#tabs a, #worktabs a, #settabs a"))
-    a.classList.toggle("active", a.dataset.tab === at || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(CUR_TAB));
+    a.classList.toggle("active", a.dataset.tab === CUR_TAB || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(CUR_TAB));
   $("#worktabs").classList.toggle("hidden", !WORK.includes(CUR_TAB));
   $("#settabs").classList.toggle("hidden", !EMBED || !SETTINGS.includes(CUR_TAB));
 }
-for (const [tab, view] of [["tasks", "task"], ["activity", "run"]])
-  $(`#worktabs a[data-tab=${tab}]`).addEventListener("click", () => { TK.view = view; if (CUR_TAB === "tasks" && TK.data) drawTasks(); });
 function showTab() {
   if (location.hash.startsWith("#run/")) {   // a link to one run
     TK.run = decodeURIComponent(location.hash.slice(5)); TK.view = "run";
@@ -8519,6 +8532,12 @@ function showTab() {
   if (location.hash.startsWith("#task/")) {   // a link to one task
     TK.sel = decodeURIComponent(location.hash.slice(6)); TK.run = null; TK.view = "task"; TK.open.add(TK.sel);
     history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
+  if (location.hash === "#activity") {   // the runs: the other list of the Sessions page
+    TK.view = "run"; history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
+  if (location.hash === "#cards") {   // the cards: a view of Trello in the inbox
+    ibShow("trello", "cards"); history.replaceState(null, "", location.pathname + location.search + "#inbox");
   }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
@@ -8535,13 +8554,11 @@ function showTab() {
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
-  if (hash === "activity") TK.view = "run";
   markTabs();
   if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
   if (tab === "home" && typeof loadHome === "function") loadHome();
-  if (tab === "inbox" && typeof loadInbox === "function") loadInbox();
-  if (tab === "cards" && typeof loadCards === "function") loadCards();
+  if (tab === "inbox") { ibView(); loadInbox(); if (IB.kind === "trello") loadCards(); }
   if (tab === "sources" && typeof loadKeys === "function") loadKeys();
   if (tab === "calibration" && typeof loadCal === "function") loadCal();
   if (tab === "models" && typeof loadUsage === "function") loadUsage();

@@ -2,7 +2,7 @@
 
 | Source, the first one that is there | From |
 |---|---|
-| the file `name` in the run folder | a rename (`mush tasks rename`, the Tasks page). Its own file: the process of a running run writes `state.json` from its memory |
+| the file `name` in the run folder | a rename (`mush tasks rename`, the Sessions page). Its own file: the process of a running run writes `state.json` from its memory |
 | `name` in the run state | `--name "..."` when the run started |
 | the task text | its first sentence, cut at NAME_MAX |
 """

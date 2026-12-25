@@ -106,7 +106,7 @@ ITEMS = [
          "mush status, Activity", '{"id": "20261216-1004-fix", "flow": "fix", "status": "done", "nodes": {...}}',
          unit="run", rules=RULE_KEYS, defaults={"keep_days": 90, "archive": True, "summarize": True}),
     Item("steps", "runs", "Activity steps", [".mush/runs/*/steps.jsonl", ".mush/runs/*/blobs"], "local",
-         "JSONL + gzip JSON", "Every prompt and reply of a run, for the Tasks page. Large, and holds diffs and PR "
+         "JSONL + gzip JSON", "Every prompt and reply of a run, for the Sessions page. Large, and holds diffs and PR "
          "text (secrets masked).", "the engine", "Activity",
          '{"n":12,"kind":"reply","node":"judge","title":"VERDICT: PICK B","blob":12}',
          unit="run", rules=("keep_days",), defaults={"keep_days": 30}, note="Also [clean] steps_days."),
