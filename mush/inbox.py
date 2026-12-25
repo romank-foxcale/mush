@@ -508,6 +508,9 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
         new, updated, errors, titles = 0, 0, [], []
         areas, before = set(Team(ws.config.data).areas), load(ws, kind)
         bar = Progress(ws, kind, before["last"].get("seconds", 0))
+        fresh = list(dict.fromkeys(p for n, s in found.items() for p in places_of(kind, n, s) if f"{n}/{p}" not in before["channels"]))   # never checked
+        bar.write(first=fresh)
+        by_place: dict[str, int] = {}
         gathers: dict[str, Any] = {}   # account -> its clients, or the text of its problem
         for spec in found.values():
             account = str(spec.get("account") or "")
@@ -566,6 +569,7 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
                 with change(ws, kind) as data:   # each group is saved at once: a check that is stopped continues later
                     a, b = merge(data, topics, lambda c: -1.0)
                 new, updated = new + a, updated + b
+                by_place[units[0].place] = by_place.get(units[0].place, 0) + a + b   # a group is of one place
                 titles += [t["title"] for t in topics]
         with change(ws, kind) as data:
             for (name, place), rest in open_ids.items():
@@ -573,7 +577,8 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
                     data["channels"][f"{name}/{place}"] = {**({"id": ids[name, place]} if ids[name, place] else {}), "read": int(now)}
             data.pop("queue", None)
             data["items"] = [x for x in data["items"] if x["status"] == "new" or float(x["latest"]) > now - KEEP_DAYS * DAY]
-            data["last"] = {"when": int(now), "new": new, "updated": updated, "errors": errors, "seconds": round(time.time() - began)}
+            data["last"] = {"when": int(now), "new": new, "updated": updated, "errors": errors, "seconds": round(time.time() - began),
+                            "places": {p: n for p, n in by_place.items() if n}, "first": fresh}
         if new + updated and "memory log" in system.steps(ws.config, flow, "memory"):
             system.remember(ws.root, flow, f"{new} new and {updated} updated {app.title} topic(s): " + "; ".join(titles[:20]))
         return {"new": new, "updated": updated, "errors": errors, "counts": counts(ws, kind)}
