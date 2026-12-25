@@ -7021,7 +7021,10 @@ function renderSources() {
   for (const kind of ["trello", "slack", "notion"]) {
     const box = $("#sources-" + kind);
     const items = (S.sources || []).filter((s) => s.kind === kind);
-    box.replaceChildren(...items.map((s) => sourceCard(kind, s)));
+    box.replaceChildren(...items.filter((s) => s.shared).map((s) => el("div", {class: "panel", style: "margin:8px 0"}, el("b", {text: s.label}), " ", el("span", {class: "tag", text: "shared"}),
+      el("div", {text: s.location.split("\n").join(", ")}), el("div", {class: "hint", text: (s.account ? "Account: " + s.account + ". " : "") + "You share it between projects. Change it in the Mush app, Connections, or in ~/.mush/connections.toml."}))),
+      ...items.filter((s) => !s.shared).map((s) => sourceCard(kind, s)));
+    if (kind === "trello" && S.connections_problem) box.prepend(el("div", {class: "err", text: S.connections_problem}));
     if (kind === "slack" && !items.length) box.append(sourceCard(kind, null));
   }
 }
@@ -8395,6 +8398,7 @@ function canSleep() {
 if (EMBED) window.addEventListener("message", (e) => {
   if (e.source !== parent || !e.data) return;
   if (e.data.mush === "seen") inView = e.data.on === true;
+  if (e.data.mush === "fresh" && canSleep()) load();   // the shared sources changed in the app
   if (e.data.mush !== "sleep") return;
   const at = CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
   parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from mush.app import find, memory, pages, setup
+from mush.app import connect, find, memory, pages, setup
 from mush.app.terms import KINDS, Hub
 
 STATIC = Path(__file__).parent / "static"
@@ -192,6 +192,12 @@ class Handler(BaseHTTPRequestHandler):
             return setup.child("plan", json.dumps(body))
         if path == "/project/create":   # planned again: the page does not decide what is safe
             return app.show("Create the project", "create", json.dumps(setup.child("plan", json.dumps(body))))
+        if path == "/connections":
+            return connect.report(list(app.workspaces.values()))
+        if path.startswith("/connections/"):
+            verbs = {"account": connect.save_account, "source": connect.save_source, "remove": connect.remove, "key": connect.set_key,
+                     "allow": connect.allow, "check": connect.check}
+            return verbs[path.rpartition("/")[2]](body)
         if path == "/setup/check":
             return {"items": setup.child("check")}
         if path == "/setup/step":

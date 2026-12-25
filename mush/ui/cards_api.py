@@ -118,6 +118,13 @@ def set_key(name: str) -> tuple[int, dict[str, Any]]:
     """Open a terminal with `mush key set <NAME>`: the key never passes the page."""
     if name not in {names[0] for names in apps.NAMES.values()}:
         return 404, _err("no such key")
+    return open_key(name)
+
+
+def open_key(name: str) -> tuple[int, dict[str, Any]]:
+    from mush.keys import VAR
+    if not VAR.fullmatch(name):   # it goes into a command line
+        return 422, _err("not the name of a key")
     if sys.platform != "win32":
         return 422, _err(f"open a terminal and run: mush key set {name}")
     import shutil
@@ -126,12 +133,12 @@ def set_key(name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True}
 
 
-def allow_trello() -> tuple[int, dict[str, Any]]:
+def allow_trello(account: str = "") -> tuple[int, dict[str, Any]]:
     """Open the page of Trello where the person allows mush to write. Trello shows the token there; mush does not see it."""
     import webbrowser
-    key = apps.key("trello_key")
+    key = apps.key("trello_key", account)
     if not key or not re.fullmatch(r"[0-9a-f]{32}", key):
-        return 422, _err("no Trello API key is set: add MUSH_TRELLO_KEY first")
+        return 422, _err("no Trello API key is set: add it first")
     webbrowser.open("https://trello.com/1/authorize?" + urllib.parse.urlencode(
         {"expiration": "never", "name": "mush cards", "scope": "read,write", "response_type": "token", "key": key}))
     return 200, {"ok": True}

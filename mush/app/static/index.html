@@ -87,13 +87,17 @@
   .say { border-radius:8px; padding:10px 14px; margin:12px 0; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; } .say .btn { color:var(--ink); background:#fff; margin:8px 8px 0 0; }
   .db ul { margin:8px 0; padding-left:20px; } .setup { background:var(--term); border-radius:8px; margin-top:12px; height:250px; padding:8px 0 4px 10px; } .setup .screen { margin:0; height:100%; }
 
+  dialog textarea, dialog select { font:inherit; width:100%; padding:6px 9px; border:1px solid var(--line); border-radius:6px; color:inherit; background:#fff; resize:vertical; }
+  .db h3 { font-size:14px; margin:0; flex:1; } .sect { display:flex; align-items:center; gap:8px; margin-top:18px; } .sect:first-child { margin-top:0; }
+  .checks { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:2px 12px; } .checks label { display:flex; gap:8px; align-items:center; padding:3px 0; cursor:pointer; }
+
   /* Ctrl+K: find anything; the same window shows what needs you */
   #find { margin-top:9vh; width:min(640px,94vw); } #find input { border:0; border-bottom:1px solid var(--line); border-radius:0; padding:14px 18px; font-size:16px; outline:none; }
   #hits { overflow:auto; max-height:60vh; padding:6px; } #hits .grp { padding:8px 10px 3px; }
   .hit { display:flex; align-items:center; gap:10px; padding:6px 10px; border-radius:6px; cursor:pointer; } .hit[aria-selected=true] { background:var(--soft); }
   .hit .t { flex:1; min-width:0; } .hit .t > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hit .in { font-size:12px; color:var(--muted); white-space:nowrap; }
   #hits .none { padding:14px 12px; color:var(--muted); }
-  #ask, #search { align-self:center; margin-right:8px; border:1px solid var(--line); padding:3px 10px; } #search { color:var(--muted); }
+  #ask, #search, #conn { align-self:center; margin-right:8px; border:1px solid var(--line); padding:3px 10px; } #search { color:var(--muted); }
   #ask.some { background:var(--warnbg); color:var(--warn); border-color:currentColor; font-weight:600; }
 
   #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
@@ -102,7 +106,7 @@
 </style>
 </head>
 <body>
-<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><button id="new" title="New terminal">+ terminal</button></div>
+<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="conn" title="Your accounts of Slack, Trello and Notion, and the projects that use them">Connections</button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><button id="new" title="New terminal">+ terminal</button></div>
 <nav id="side"></nav>
 <div id="body" class="term"><div id="page"><div id="pbar"></div></div><div id="drag" title="Drag to change the size"></div><div id="terms" class="n0"></div><div id="drop"></div></div>
 <div id="status"></div>
@@ -438,6 +442,7 @@ function things() {
   const of = (key, make) => Object.entries(FOUND).filter(([name]) => WS[name]).sort(([a], [b]) => (b === ws) - (a === ws)).flatMap(([name, f]) => f[key].map((x) => make(name, x)));
   const tasks = of("tasks", (name, t) => ({group: "Tasks", key: name + "/task/" + t.id, name: t.id + ": " + t.name, sub: t.status, at: name, icon: "☰", go: () => goPage(name, "task/" + encodeURIComponent(t.id))}));
   const runs = of("runs", (name, r) => ({group: "Runs", key: name + "/run/" + r.id, name: r.name, sub: r.flow + ", " + r.status, also: r.id, at: name, icon: "▷", go: () => goPage(name, "run/" + encodeURIComponent(r.id))}));
+  fresh.push({group: "App", key: "conn", name: "Connections", sub: "Accounts, keys, channels, boards and pages for every project", also: "slack trello notion key account", icon: "⇄", go: () => openConn()});
   if (idlers().length) fresh.push({group: "Memory", key: "idle", name: "Close idle agents", sub: "Shows what each one uses", icon: "◔", go: () => openFind("idle")});
   return {terms, projects, pages, tabbed, fresh, tasks, runs};
 }
@@ -540,7 +545,7 @@ $("#drag").onpointerdown = (e) => {
 // ---- open or create a project. P is what the person chose; each view draws the whole dialog.
 let P = null;
 const dlg = $("#dlg");
-const btn = (text, onclick, props = {}) => el("button", {class: "btn" + (props.main ? " main" : ""), type: "button", onclick, ...(props.off ? {disabled: ""} : {})}, text);
+const btn = (text, onclick, props = {}) => el("button", {class: "btn" + (props.main ? " main" : ""), type: "button", onclick, ...(props.off ? {disabled: ""} : {}), ...(props.label ? {"aria-label": props.label} : {})}, text);
 async function ask(path, body = {}) {   // like call, but the dialog shows the error
   const res = await fetch(path, {method: "POST", headers: {"X-Token": TOKEN}, body: JSON.stringify(body)}), out = await res.json();
   if (!res.ok) throw new Error(out.error || "the call failed");
@@ -664,6 +669,81 @@ function job(info, redraw) {   // a setup program in the terminal of the dialog;
   const t = T.get(info.id) || makeTerm(info); P.job = t; redraw();
   return new Promise((done) => { t.changed = () => { if (t.info.state === "done") { t.changed = null; setTimeout(done, 150); } }; t.changed(); });
 }
+
+// ---- connections: the accounts and the shared sources of the person. A key never comes to this page.
+const APPS = {slack: ["Slack", "Channels", "Channels, one on each line", "#dev-team"], trello: ["Trello", "Board", "Address of the board", "https://trello.com/b/…"], notion: ["Notion", "Page", "Address of the page or the database", "https://www.notion.so/…"]};
+const accountName = (a) => a.default ? "Default account" : a.name.replace(a.app + "-", "");
+$("#conn").onclick = () => openConn();
+async function openConn(view = "list", more = {}) {
+  const now = P = {view: "conn", at: view, error: "", said: "", ...more};
+  now.c = await ask("/connections").catch((e) => ({accounts: [], sources: [], projects: [], problem: e.message}));
+  if (P === now) CONN[P.at]();   // not when the person closed the window in the meantime
+}
+async function changeConn(verb, body, then) {   // save, then show what the file says now
+  if (P.busy) return;
+  P.busy = true;
+  try { const r = await ask("/connections/" + verb, {...body, base: P.c.base}); for (const w of Object.values(WS)) tell(w, {mush: "fresh"}); await openConn(...then(r)); }
+  catch (e) { if (P) { P.busy = false; P.error = e.message; showConnError(); } }
+}
+function showConnError() { const at = dlg.querySelector("#c-say"); at?.replaceChildren(...[saying(P.error)].filter(Boolean)); at?.scrollIntoView({block: "nearest"}); }
+const field = (title, input, hint) => el("label", {class: "field"}, el("span", {}, title), input, hint ? el("div", {class: "hint", style: "font-size:12.5px"}, hint) : null);
+const area = (id, value, props = {}) => { const t = el("textarea", {id, rows: "3", spellcheck: "false", ...props}); t.value = value; return t; };
+const CONN = {
+  list() {
+    const c = P.c, row = (ok, name, hint, go) => el("div", {class: "need"}, el("span", {class: "mark" + (ok ? " ok" : "")}, ok ? "✓" : "–"), el("span", {class: "t"}, name, el("span", {class: "hint"}, hint)), btn("Edit", go, {label: "Edit " + name}));
+    const projects = (s) => s.projects.map((f) => c.projects.find((p) => p.folder === f)?.name || f).join(", ") || "no project uses it";
+    const body = Object.entries(APPS).flatMap(([app, [title, what]]) => {
+      const accounts = c.accounts.filter((a) => a.app === app);
+      return [el("div", {class: "sect"}, el("h3", {}, title), btn("+ Account", () => openConn("newAccount", {app})), btn("+ " + what, () => openConn("source", {app}))),
+        ...accounts.map((a) => { const lost = a.keys.filter((k) => !k.set && k.part !== "trello_write"); return row(!lost.length, accountName(a), (lost.length ? "No key yet" : "Key is set") + (a.me ? " · " + a.me : ""), () => openConn("account", {name: a.name})); }),
+        ...c.sources.filter((s) => s.kind === app).map((s) => row(s.projects.length, s.label, `${s.kind === "slack" ? s.place.split("\n").join(", ") : what} · ${accounts.length > 1 ? accountName(accounts.find((a) => a.name === s.account)) + " · " : ""}${projects(s)}`, () => openConn("source", {app, name: s.name})))];
+    });
+    sheet("Connections", [el("div", {class: "hint"}, "Set an account once. Then add what mush may read there, and choose the projects that use it."), saying(c.problem), ...(c.problem ? [] : body)],
+      [el("span", {class: "grow"}), btn("Close", leave)]);
+  },
+  newAccount() {
+    const name = el("input", {type: "text", id: "c-name", maxlength: "40", placeholder: "For example the name of the company"}), go = () => changeConn("account", {new: true, app: P.app, name: name.value}, (r) => ["account", {name: r.name}]);
+    name.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) go(); };
+    sheet(`New ${APPS[P.app][0]} account`, [field("Name", name, "Use letters a-z and digits. You set the key in the next step."), el("div", {id: "c-say"})], [btn("Back", () => openConn()), el("span", {class: "grow"}), btn("Next", go, {main: true})]);
+    name.focus();
+  },
+  account() {
+    const a = P.c.accounts.find((x) => x.name === P.name); if (!a) return openConn();
+    const me = el("input", {type: "text", id: "c-me"}), teams = area("c-teams", a.teams.join("\n"), {placeholder: "@ai-team: search, ranking"}); me.value = a.me;
+    const quiet = (verb, body, after) => async () => { P.error = ""; try { const r = await ask("/connections/" + verb, {name: a.name, ...body}); if (P?.name === a.name) after?.(r); } catch (e) { if (P) { P.error = e.message; } } if (P) showConnError(); };
+    const mine = () => { const now = P.c.accounts.find((x) => x.name === P.name) || a;
+      return [...now.keys.map((k) => el("div", {class: "need"}, el("span", {class: "mark" + (k.set ? " ok" : "")}, k.set ? "✓" : "–"), el("span", {class: "t"}, k.title, el("span", {class: "hint"}, (k.set ? "Set: " + k.name : k.part === "trello_write" ? "Not set. Without it, mush only shows what it would change." : "Not set") + (k.can_set ? "" : ". It is a variable of Windows; change it there."))),
+          k.part === "trello_write" && !k.set ? btn("Open Trello", quiet("allow", {}, () => { P.said = "Click Allow in Trello, copy the token, then click Set key here."; keys(); })) : null, k.can_set ? btn(k.set ? "Replace" : "Set key", quiet("key", {part: k.part}, () => { P.said = "A terminal opened. Paste the key there and press Enter, then come back."; keys(); }), {label: (k.set ? "Replace " : "Set ") + k.title}) : null)),
+        el("div", {class: "field with", style: "align-items:center"}, btn("Test", quiet("check", {}, (r) => { P.said = "It works: " + r.who; keys(); }), {off: now.keys.some((k) => !k.set && k.part !== "trello_write")}), el("span", {class: "hint", role: "status"}, P.said))]; };
+    const keys = () => dlg.querySelector("#c-keys")?.replaceChildren(...mine());
+    P.fresh = keys;
+    const save = () => changeConn("account", {name: a.name, me: me.value, teams: teams.value.split("\n")}, () => ["list"]);
+    sheet(APPS[a.app][0] + ": " + accountName(a), [el("div", {id: "c-keys"}, ...mine()),
+      ...(a.app === "slack" ? [field("Your name in Slack", me), field("Your teams, one on each line", teams, "mush uses your name and teams to see what is for you.")] : []), el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), a.default ? null : btn("Remove", () => { if (confirm(`Remove the account "${accountName(a)}"? Its keys stay in the password store of Windows.`)) changeConn("remove", {what: "accounts", name: a.name}, () => ["list"]); }), el("span", {class: "grow"}), a.app === "slack" ? btn("Save", save, {main: true}) : null].filter(Boolean));
+  },
+  source() {
+    const s = P.c.sources.find((x) => x.name === P.name), [title, what, hint, sample] = APPS[P.app], accounts = P.c.accounts.filter((a) => a.app === P.app);
+    if (P.name && !s) return openConn();
+    const label = el("input", {type: "text", id: "c-label", maxlength: "80"}); label.value = s?.label || "";
+    const place = P.app === "slack" ? area("c-place", s?.place || "", {rows: "4", placeholder: sample}) : el("input", {type: "text", id: "c-place", placeholder: sample}); if (P.app !== "slack") place.value = s?.place || "";
+    const account = el("select", {id: "c-account"}, ...accounts.map((a) => el("option", {value: a.name}, accountName(a)))); account.value = s?.account || P.app;
+    const labels = el("input", {type: "text", id: "c-labels", placeholder: "AI, Search"}); labels.value = (s?.labels || []).join(", ");
+    const here = s ? s.projects : [], boxes = P.c.projects.map((p) => { const box = el("input", {type: "checkbox", value: p.folder}); box.checked = here.includes(p.folder); return el("label", {title: p.folder}, box, p.name); });
+    const save = () => changeConn("source", {new: !s, name: s?.name, kind: P.app, label: label.value, place: place.value, account: account.value, labels: labels.value.split(","), projects: boxes.map((b) => b.firstChild).filter((b) => b.checked).map((b) => b.value)}, () => ["list"]);
+    sheet(s ? s.label : `${title}: new ${what.toLowerCase()}`, [field("Name", label), accounts.length > 1 ? field("Account", account) : null, field(hint, place),
+      P.app === "trello" ? field("Only cards with one of these labels", labels, "Separate them with a comma. Empty: every card.") : null,
+      el("div", {class: "field", role: "group", "aria-label": "Projects that use it"}, el("span", {}, "Projects that use it"), el("div", {class: "checks"}, ...boxes)),
+      s?.hidden.length ? saying(`${s.hidden.join(", ")} has its own source with this name in mush.toml. That one is used there.`) : null, el("div", {id: "c-say"})],
+      [btn("Back", () => openConn()), s ? btn("Remove", () => { if (confirm(`Remove "${s.label}"? No project can use it after that.`)) changeConn("remove", {what: "sources", name: s.name}, () => ["list"]); }) : null, el("span", {class: "grow"}), btn("Save", save, {main: true})].filter(Boolean));
+    if (!s) label.focus();
+  },
+};
+window.addEventListener("focus", async () => {   // back from the terminal that asked for a key
+  if (P?.view !== "conn" || P.at !== "account") return;
+  const c = await ask("/connections").catch(() => null);
+  if (c && P?.at === "account") { P.c = {...c, base: P.c.base}; P.fresh?.(); }
+});
 
 // ---- the stream from the app
 function names(list) { for (const name of list) WS[name] ||= {panes: [], focus: null, mode: "term", tab: "home", frame: null, note: ""}; if (!WS[ws]) ws = list[0] || ""; }

@@ -42,13 +42,21 @@ def state(path: Path) -> dict[str, Any]:
                            "triggers": TRIGGERS, "events": _events(), "gate_where": [] if parsed.problem else gate_where(parsed.data)}
     defaults = parsed.data.get("defaults") if isinstance(parsed.data.get("defaults"), dict) else {}
     out["default_model"] = defaults.get("model") if isinstance(defaults.get("model"), str) else ""
+    from mush.apps import AppError
+    from mush.config import Config
+    own = parsed.data.get("sources") if isinstance(parsed.data.get("sources"), dict) else {}
+    try:   # the shared ones of the person too (mush.connections); this page cannot change them
+        every, out["connections_problem"] = Config(path, parsed.data).sources, ""
+    except AppError as error:
+        every, out["connections_problem"] = own, str(error)
     out["sources"] = [{"name": name, "label": spec.get("label", name), "kind": spec.get("kind", name), "via": spec.get("via", "auto"),
-                       "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), dict) else "")
+                       "shared": name not in own, "account": str(spec.get("account") or ""),
+                       "location": ("\n".join(spec.get("channels", {})) if isinstance(spec.get("channels"), (dict, list)) else "")
                        if spec.get("kind", name) == "slack" else spec.get("board", "") if spec.get("kind", name) == "trello"
                        else spec.get("meetings", ""), "me": str(spec.get("me") or ""),
                        "teams": [str(t) for t in spec.get("teams") or []] if isinstance(spec.get("teams", []), list) else [],
                        "labels": [str(x) for x in spec.get("labels") or []] if isinstance(spec.get("labels", []), list) else []}
-                      for name, spec in parsed.data.get("sources", {}).items()
+                      for name, spec in every.items()
                       if isinstance(spec, dict) and spec.get("kind", name) in ("trello", "slack", "notion")]
     out["skill_items"] = skill_list(path.parent)
     use = skills_use(parsed.data)
