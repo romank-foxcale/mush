@@ -52,6 +52,8 @@ VERBS = {
     "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
                "memory/index.md, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
                "an agent gets the fact it needs and how many tokens that costs", "memory"),
+    "know": ("what the project knows about a question or a task: decisions, documents, earlier work, problems and code. "
+             "`--job plan|write|debug|review|pr`, `--file <repo>/<path>` (repeat), `--old` (also what was replaced), `--json`", "memory"),
     "eval": ("`flows`: replay real tasks of this hub's history (.mush/eval/flows/tasks.toml) with each flow; hidden "
              "checks on the result; prints done, checks passed, time, tokens and questions per flow", "flows"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
@@ -103,6 +105,13 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "know":
+            sub.add_argument("--job", choices=["plan", "write", "debug", "review", "pr"], default="plan", help="what you want to do")
+            sub.add_argument("--file", action="append", default=[], metavar="REPO/PATH", help="a file that the work touches (repeat)")
+            sub.add_argument("--area", action="append", default=[], help="an area of the work (repeat)")
+            sub.add_argument("--budget", type=int, default=1500, help="how long the answer may be, in tokens (default 1500)")
+            sub.add_argument("--old", action="store_true", help="also show what was replaced")
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
         if verb == "memory":
             sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
                              help="migrate: list what would be done; write nothing")
@@ -1113,6 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
         return storage_command(config, args)
     if args.verb == "memory":
         return memory_command(config, args)
+    if args.verb == "know":
+        return know_command(config, args)
     if args.verb == "eval":
         return eval_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
@@ -1135,6 +1146,29 @@ def human(n: int) -> str:
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
     return str(n)
+
+
+def know_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush know "<question>"`: the same knowledge a run gets, for a person or an agent in a terminal."""
+    from contextlib import closing
+
+    from mush import dictionary, graph, know
+    question = " ".join(args.args).strip()
+    if config.root is None or not question and not args.file:
+        print("mush know needs a workspace (a folder with mush.toml)" if config.root is None else
+              'usage: mush know "<question or task>" [--job plan|write|debug|review|pr] [--file <repo>/<path>]', file=sys.stderr)
+        return 1 if config.root is None else 2
+    space = workspace.Workspace(config.root, config)
+    areas = set(args.area)
+    with closing(graph.refresh(space, lambda text: print(f"… {text}", file=sys.stderr))) as db:
+        query = dictionary.expand(dictionary.load(space.root), question, areas or None)
+        text, hits = know.pack(db, query, job=args.job, budget=args.budget, areas=areas, files=args.file, old=args.old)
+    if args.json:
+        print(json.dumps([{"id": h.id, "kind": h.kind, "title": h.title, "text": h.text, "state": h.state, "check": h.why_state,
+                           "date": h.date, "where": h.where, "why": h.why[:2]} for h in hits], ensure_ascii=False, indent=1))
+    else:
+        print(text or "mush knows nothing about this.")
+    return 0
 
 
 def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:

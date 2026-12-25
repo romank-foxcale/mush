@@ -46,6 +46,8 @@ JOBS = [
     ("Push a branch and open a pull request", "`mush pr [trail]` (ship-check, then the extra-checks question)"),
     ("Bring an open pull request to merge-ready (never merges)", "`mush babysit [trail]`"),
     ("Who leads what", "`mush team --json`"),
+    ("What the project knows: decisions, documents, earlier work, code (ask before you plan, change, debug or review)",
+     "`mush know \"<question or task>\"` (`--job plan|write|debug|review|pr`, `--file <repo>/<path>`)"),
     ("Record a rule, decision or debt", "`mush note \"<text>\"`; list them with `mush notes [area]`"),
     ("Mistakes the team made before (read them before you change code)", "`mush napkin` (`memory/napkin.md`)"),
     ("Progress of a run", "`mush status [run]`"),

@@ -15,6 +15,7 @@ The methods:
 | history  | `all` plus the history source (plans, memory log, archive index of the areas)          |
 | bm25@5   | the summary lines of the 5 best items by BM25 (SQLite FTS5) over note summaries and bodies, lessons, and plan titles and goals; the query gets the meanings of its dictionary words |
 
+| graph    | `recall` plus what the knowledge graph adds for the job (`mush.know`): what a run gets now. A question may name its `job` (plan, write, debug, review, pr) |
 | recall   | what a node gets by default (`mush.recall`, recall = "search"): every rule of the areas, and the decisions, debts and lessons that match, within the budget |
 
 Tokens are an estimate: characters / 4. The result goes to `.mush/eval/memory-<time>.json`.
@@ -29,12 +30,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mush import dictionary, memory, napkin, notes, recall, team
+from mush import dictionary, graph, know, memory, napkin, notes, recall, team
 from mush.workspace import Workspace
 
 DEFAULT_FILE = Path(".mush") / "eval" / "memory.jsonl"
 TOP = 5
-METHODS = ("all", "history", "bm25@5", "recall")
+METHODS = ("all", "history", "bm25@5", "recall", "graph")
 
 
 @dataclass
@@ -123,6 +124,8 @@ def run(ws: Workspace, questions: list[dict[str, Any]]) -> dict[str, Any]:
     words = dictionary.load(ws.root)
     budget = recall.settings(ws.config.data)[1]
     rows = []
+    db = graph.refresh(ws)
+    budgets = know.settings(ws.config.data)["budgets"]
     for q in questions:
         unknown = [e for e in q["expect"] if not any(_same(e, k) for k in known)]
         base = current(ws, the_team, all_notes, q["areas"])
@@ -130,6 +133,9 @@ def run(ws: Workspace, questions: list[dict[str, Any]]) -> dict[str, Any]:
         query = dictionary.expand(words, q["q"], set(q["areas"]) or None)
         found = index.search(query, TOP)
         got = recalled(ws, the_team, all_notes, q["areas"], query, budget)
+        job = q.get("job") if q.get("job") in know.JOBS else "plan"
+        more, hits = know.pack(db, query, job=job, budget=budgets[job], areas=set(q["areas"]))
+        graph_hit = any(_present(e, got) for e in q["expect"]) or any(_same(h.id, e) for h in hits for e in q["expect"])
         bm25_text = "\n".join(f"- {i.line}" for i in found)
         rank = next((n for n, i in enumerate(found, 1) if any(_same(i.id, e) for e in q["expect"])), None)
         rows.append({
@@ -137,8 +143,10 @@ def run(ws: Workspace, questions: list[dict[str, Any]]) -> dict[str, Any]:
             "all": {"hit": any(_present(e, base) for e in q["expect"]), "tokens": tokens(base)},
             "history": {"hit": any(_present(e, hist) for e in q["expect"]), "tokens": tokens(hist)},
             "recall": {"hit": any(_present(e, got) for e in q["expect"]), "tokens": tokens(got)},
+            "graph": {"hit": graph_hit, "tokens": tokens(got) + tokens(more)},
             "bm25@5": {"hit": rank is not None, "rank": rank, "tokens": tokens(bm25_text), "got": [i.id for i in found]},
         })
+    db.close()
     total = {m: {"hit": sum(r[m]["hit"] for r in rows), "tokens_mean": round(sum(r[m]["tokens"] for r in rows) / max(len(rows), 1))}
              for m in METHODS}
     return {"when": time.strftime("%Y-%m-%dT%H:%M:%S"), "questions": len(rows), "items": len(all_items),

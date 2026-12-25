@@ -218,6 +218,24 @@ def default_text(pr: Pr) -> tuple[str, str]:
     return commits[-1][0].strip(), "\n".join(f"- {subject.strip()}" for subject, _ in commits)
 
 
+def known_for(pr: Pr, title: str, body: str) -> str:
+    """The decisions, problems and earlier work about the changed files (mush.know), for the person; '' without them."""
+    from contextlib import closing
+
+    from mush import graph, know
+    config = know.settings(pr.workspace.config.data)
+    if not config["on"]:
+        return ""
+    try:
+        name = pr.repo if pr.workspace.hub else pr.workspace.root.name
+        files = [f"{name}/{f}" for f in git_out(pr.folder, "diff", "--name-only", f"origin/{pr.base}...HEAD").splitlines()][:100]
+        with closing(graph.refresh(pr.workspace)) as db:
+            return know.pack(db, f"{title}\n{body}", job="pr", budget=config["budgets"]["pr"], files=files,
+                             skip={f"code:{f}" for f in files})[0]
+    except Exception:  # noqa: BLE001 - never stops a PR
+        return ""
+
+
 def reviewers(pr: Pr, configured: list[str], me: str | None) -> list[str]:
     """GitHub logins: `[flows.pr] reviewers` (musher ids or logins), else the lead who must approve the diff.
     Never the person who opens the PR: GitHub refuses that request."""
@@ -588,6 +606,9 @@ def open_pr(rt: engine.Runtime, opts: Options, tools: Tools) -> str:
            + ("\nThese parts are left; each becomes a debt of the task:\n" + "\n".join(
                f"- {x['summary']} (why: {x['why']}" + (f"; fix when: {x['fix_when']}" if x.get("fix_when") else "") + ")"
                for x in left) + "\n" if left else ""))
+    known = known_for(pr, title, body)
+    if known:
+        rt.say("What mush knows about this change (not in the PR text; check that the text and the code agree with it):\n" + known)
     if not opts.yes:
         answer = rt.confirm(f"Push {pr.branch} and open the PR?")
         if not answer:

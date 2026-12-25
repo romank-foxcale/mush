@@ -95,11 +95,11 @@ ITEMS = [
     Item("chat", "memory", "Chat", [".mush/runs/*/chat.md"], "local", "Markdown, secrets masked",
          "The chat that led to a run, so no decision is lost between the chat and the flow. Deleted with the run.",
          "mush build/fix/plan --chat <file>", "nodes with memory = [\"chat\"]", "## user\nAdd retry to uploads. Keep the 3 s limit.\n\n## assistant\n..."),
-    Item("codemap", "memory", "Code map", [".mush/codemap/*.jsonl"], "local", "JSONL, one line per function or class",
-         "Each repo's functions and classes at its commit (Python for now), so agents reuse code instead of writing it again.",
-         "the first node with memory = [\"codemap\"] at a new commit", "planner, writer, reuse review",
-         '{"path":"src/time.py","line":41,"kind":"function","name":"parse_date","sig":"(text: str)","doc":"Parse an ISO date."}',
-         note="One map per repo: the map of an older commit is replaced."),
+    Item("graph", "memory", "Knowledge graph and code map", [".mush/graph.db*", ".mush/codemap/*.jsonl"], "local", "SQLite",
+         "The index over the memory, documents, tasks, runs, inbox topics and the code of every repo, with the links "
+         "between them. Only a copy: mush builds it again from the files.",
+         "any run, the Knowledge page, mush know", "agents, mush know, the Knowledge page",
+         "decision 0012 -- evidence --> code:api/src/upload.py"),
 
     Item("runs", "runs", "Runs", [RUN], "local", "one folder per run: state.json (state.json.xz once ended), events.jsonl, plan.md, ...",
          "Each run of a flow: its state (to resume), its events and its outputs.", "the engine",

@@ -149,6 +149,8 @@ def render_related(found: list[tasks.Task]) -> str:
 
 DEBT_TITLE = ("Open debts and issues (answer each one by its id: fixed, with the id in `## Fixes`, or left, with the "
               "reason)")
+KNOWN_TITLE = ("What mush knows about this (decisions, documents, earlier work and code that match the task; follow a "
+               "decision, and look at the code before you rely on an item marked To check)")
 RELATED_TITLE = "Related tasks (earlier work like this one: reuse it, and do not repeat its mistakes)"
 
 

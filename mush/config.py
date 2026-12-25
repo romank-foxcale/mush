@@ -130,7 +130,7 @@ SECTIONS = {
     "data": None,  # checked by _data (the data plugin)
     "sessions": {"quiet_minutes", "max_chars"},
     "napkin": {"max_lines"},
-    "memory": {"recall", "budget", "lint_every", "lint_min"},
+    "memory": {"recall", "budget", "lint_every", "lint_min", "graph", "graph_budget", "update"},
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days", "steps_days"},
