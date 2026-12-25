@@ -36,6 +36,20 @@ def isolated_clean_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: 
     monkeypatch.setattr(engine, "USED", [])
 
 
+@pytest.fixture(autouse=True)
+def isolated_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reads the real keys of this computer: a test must never reach a real Trello board or Slack workspace."""
+    from mush import keys
+
+    def no_store() -> None:
+        raise RuntimeError("no password store in tests")
+
+    monkeypatch.setattr(keys, "_ring", no_store)
+    for name in list(os.environ):
+        if name.startswith("NEWS_") or name.startswith("MUSH_") and name.endswith(("_KEY", "_TOKEN")):
+            monkeypatch.delenv(name)
+
+
 def make_remote(folder: Path, files: dict[str, str] | None = None) -> Path:
     """A bare repo with one commit on main, usable as a clone URL."""
     work = folder.with_name(folder.name + "-work")
