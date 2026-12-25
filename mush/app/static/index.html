@@ -120,10 +120,10 @@
 const $ = (s) => document.querySelector(s);
 const TOKEN = new URLSearchParams(location.search).get("t");
 const STATES = {work: "working", ask: "needs you", done: "finished", idle: "idle"};
-const PAGES = [["", [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["activity", "Runs", "▷"], ["flow", "Flows", "⇢"], ["calibration", "Calibration", "⚖"]]],
-  ["Library", [["skills", "Skills", "★"], ["style", "Reply style", "¶"]]],
-  ["Setup", [["models", "Models", "◔"], ["sources", "Sources", "⇩"], ["team", "Team", "♟"], ["memory", "Memory", "✎"], ["storage", "Storage", "▤"]]]];
-const MENU_OF = {tasks: "timeline", cards: "timeline", inbox: "timeline"};   // Work is one entry with 4 tabs
+const MENU = [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["flow", "Flows", "⇢"], ["models", "Settings", "⚙"]];
+const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Tasks"], ["activity", "Runs"], ["cards", "Cards"], ["inbox", "Inbox"]],   // the pages show them as tabs
+  models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["memory", "Memory"], ["calibration", "Calibration"], ["storage", "Storage"]]};
+const MENU_OF = {prompts: "models", ...Object.fromEntries(Object.entries(TABS).flatMap(([menu, tabs]) => tabs.map(([hash]) => [hash, menu])))};
 const THEME = {background: "#161a22", foreground: "#d5dae3", cursor: "#ffffff", selectionBackground: "#3d5488"};
 let WS = {}, KINDS = {}, BUILD = 0, ws = "", error = "";
 let LAY = {dock: "right", width: 50, height: 50, folded: false};   // the layout of the window; the app keeps it
@@ -266,6 +266,7 @@ window.addEventListener("message", (e) => {
   if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
   if (e.data.mush !== "tab") return;
   if (!(w.tab === "activity" && e.data.tab === "tasks")) w.tab = String(e.data.tab);
+  if (MENU_OF[w.tab] === "models") (w.last ||= {}).models = w.tab;   // Settings opens where the person was
   side();
 });
 const inView = (w) => w === cur() && w.mode !== "term";
@@ -318,8 +319,8 @@ function side() {
       e.addEventListener("keydown", (ev) => { if (ev.key === "F2") rename(t, e.querySelector(".nm")); });
       return e;
     }),
-    ...PAGES.flatMap(([group, pages]) => [el("div", {class: "grp"}, el("span", {}, group || "Pages")),
-      ...pages.map(([hash, name, icon]) => item(w.mode !== "term" && (MENU_OF[w.tab] || w.tab) === hash, () => openPage(hash), el("span", {class: "ic", title: name}, icon), el("span", {class: "nm"}, name)))]));
+    el("div", {class: "grp"}, el("span", {}, "Pages")),
+    ...MENU.map(([hash, name, icon]) => item(w.mode !== "term" && (MENU_OF[w.tab] || w.tab) === hash, () => openPage(w.last?.[hash] || hash), el("span", {class: "ic", title: name}, icon), el("span", {class: "nm"}, name))));
 }
 function tabs() {
   $("#tabs").replaceChildren(...Object.keys(WS).map((name) => { const n = termsOf(name).filter((t) => t.info.state === "ask").length + (FOUND[name]?.waiting.length || 0);
@@ -421,13 +422,14 @@ function nextAsk() {
 function things() {
   const terms = [...T.values()].filter((t) => t.info.workspace).map((t) => ({group: "Terminals", key: "term/" + t.info.id, name: t.info.name, sub: STATES[t.info.state], also: t.info.label, at: t.info.workspace, dot: t.info.state, go: () => goTerm(t)}));
   const projects = Object.keys(WS).map((name) => ({group: "Projects", key: "ws/" + name, name, icon: "▣", go: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}));
-  const pages = ws ? PAGES.flatMap(([, list]) => list).map(([hash, name, icon]) => ({group: "Pages", key: "page/" + hash, name, at: ws, icon, go: () => goPage(ws, hash)})) : [];
+  const page = (hash, name, icon, also = "") => ({group: "Pages", key: "page/" + name, name, also, at: ws, icon, go: () => goPage(ws, hash)});
+  const pages = ws ? MENU.map((m) => page(...m)) : [], tabbed = ws ? MENU.flatMap(([menu, name, icon]) => (TABS[menu] || []).map(([hash, tab]) => page(hash, tab, icon, name))) : [];
   const fresh = ws ? Object.entries(KINDS).map(([kind, name]) => ({group: "New terminal", key: "new/" + kind, name: "New terminal: " + name, at: ws, icon: "+", go: () => newTerm(kind).catch(() => {})})) : [];
   const of = (key, make) => Object.entries(FOUND).filter(([name]) => WS[name]).sort(([a], [b]) => (b === ws) - (a === ws)).flatMap(([name, f]) => f[key].map((x) => make(name, x)));
   const tasks = of("tasks", (name, t) => ({group: "Tasks", key: name + "/task/" + t.id, name: t.id + ": " + t.name, sub: t.status, at: name, icon: "☰", go: () => goPage(name, "task/" + encodeURIComponent(t.id))}));
   const runs = of("runs", (name, r) => ({group: "Runs", key: name + "/run/" + r.id, name: r.name, sub: r.flow + ", " + r.status, also: r.id, at: name, icon: "▷", go: () => goPage(name, "run/" + encodeURIComponent(r.id))}));
   if (idlers().length) fresh.push({group: "Memory", key: "idle", name: "Close idle agents", sub: "Shows what each one uses", icon: "◔", go: () => openFind("idle")});
-  return {terms, projects, pages, fresh, tasks, runs};
+  return {terms, projects, pages, tabbed, fresh, tasks, runs};
 }
 function matching(list, words) {   // each word must be there; a hit at the start of the name, then of a word, comes first
   const rank = (x) => { const name = x.name.toLowerCase(); return words.reduce((sum, w) => sum + (name.startsWith(w) ? 0 : name.includes(" " + w) ? 1 : name.includes(w) ? 2 : 3), 0); };
@@ -440,7 +442,7 @@ function hits(keep = false) {
   else if (F.mode === "idle") F.hits = matching(closable(), words);
   else {
     const x = things(), urgent = needing(), known = new Set(urgent.map((u) => u.key));
-    const parts = words.length ? [urgent, x.terms, x.projects, x.pages, x.tasks, x.runs, x.fresh] : [urgent, x.terms, x.projects, x.pages, x.fresh];
+    const parts = words.length ? [urgent, x.terms, x.projects, [...x.pages, ...x.tabbed], x.tasks, x.runs, x.fresh] : [urgent, x.terms, x.projects, x.pages, x.fresh];
     F.hits = parts.flatMap((part) => matching(part === urgent ? part : part.filter((h) => !known.has(h.key)), words).slice(0, words.length ? 8 : 20));
   }
   F.at = Math.max(0, keep ? F.hits.findIndex((h) => h.key === was) : 0);

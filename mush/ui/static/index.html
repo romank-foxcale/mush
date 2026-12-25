@@ -627,7 +627,7 @@
   .tk-note > span.db-acts { flex:none; } .db-acts button { white-space:nowrap; } .db-acts { margin:0; gap:4px; flex-wrap:nowrap; align-self:flex-start; } .db-h { margin:14px 0 2px; }
   .tk-note { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #eef1f5; font-size:13px; } .tk-note > :nth-child(2) { flex:1; overflow-wrap:anywhere; } .tk-note.closed { opacity:.6; }
   /* Work: the tabs Timeline, Tasks, Cards and Inbox, and the timeline itself. */
-  .worktabs.hidden { display:none !important; } .worktabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .worktabs.hidden { display:none !important; } .worktabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; } .worktabs a { padding:7px 14px; border-bottom:2px solid transparent; margin-bottom:-1px; color:var(--muted); text-decoration:none; } .worktabs a:hover { color:#1d2433; } .worktabs a.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
   .tl-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; } .tl-bar label { margin:0; display:inline-flex; gap:6px; align-items:center; } .tl-bar select { width:auto; } .tl-bar form { margin-left:auto; display:flex; gap:6px; } .tl-bar form input { width:230px; }
   .tl-cols { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:12px; height:calc(100vh - 232px); min-height:340px; }
   .tl { --name:310px; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:auto; position:relative; } .tl-in { width:calc(var(--name) + var(--days) * var(--w)); }
@@ -686,8 +686,19 @@
   <nav class="worktabs hidden" id="worktabs" aria-label="Work">
     <a href="#timeline" data-tab="timeline" title="Timeline: your tasks and cards by day; drag to plan">Timeline</a>
     <a href="#tasks" data-tab="tasks" title="Tasks: each piece of work (T042), its runs with their steps, PRs, debts and issues">Tasks</a>
+    <a href="#activity" data-tab="activity" title="Runs: the latest runs, newest first">Runs</a>
     <a href="#cards" data-tab="cards" title="Cards: the Trello cards of your work, what mush would change on them, and what it needs you to decide">Cards</a>
     <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion; make a task, a lesson, a debt or an issue of it">Inbox</a>
+  </nav>
+  <nav class="worktabs hidden" id="settabs" aria-label="Settings">
+    <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job">Models</a>
+    <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from">Sources</a>
+    <a href="#team" data-tab="team" title="Team: who works on what, and what is risky">Team</a>
+    <a href="#skills" data-tab="skills" title="Skills: how the agents do each job">Skills</a>
+    <a href="#style" data-tab="style" title="Reply style: how the agents write">Reply style</a>
+    <a href="#memory" data-tab="memory" title="Memory: facts, lessons, your words, and the lint">Memory</a>
+    <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no">Calibration</a>
+    <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long">Storage</a>
   </nav>
   <div id="banner"></div>
 
@@ -7965,7 +7976,7 @@ async function tkPost(action, body, done) {
   return res;
 }
 function drawTasks() {
-  const d = TK.data, view = (v, label) => el("button", {type: "button", class: "small" + (TK.view === v ? " on" : ""), "aria-pressed": String(TK.view === v), text: label, onclick: () => { TK.view = v; drawTasks(); }});
+  const d = TK.data;
   const share = () => {
     const on = !d.settings.share;
     if (confirm(on ? "Share the tasks with the team? The files move to memory/tasks/; commit them after it." : "Keep the tasks local? The files move to .mush/tasks/ (not committed)."))
@@ -7978,7 +7989,8 @@ function drawTasks() {
     if (res) { TK.view = "task"; TK.run = null; TK.sel = res.id; drawTasks(); tkOpen(res.id); }
   };
   const migrate = async () => { const res = await tkPost("migrate", {}); if (res) banner("ok", `Made ${res.made.length} task(s) from old runs.`); };
-  $("#tk-head").replaceChildren(view("task", "By task"), view("run", "Latest runs"), el("span", {class: "md-sp"}),
+  markTabs();
+  $("#tk-head").replaceChildren(el("span", {class: "md-sp"}),
     mdMenu("More for the tasks", el("button", {type: "button", text: d.settings.share ? "Keep the tasks local" : "Share the tasks with the team", onclick: share}),
       el("button", {type: "button", text: "Make tasks from old runs", title: "One task for each trail (or run) that has no task. A second click makes nothing new.", onclick: migrate}),
       el("div", {class: "hint", text: "Files: " + d.folder + "/"})),
@@ -8136,7 +8148,7 @@ async function memMigrate() {
 // edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
-const WORK = ["timeline", "tasks", "cards", "inbox"], TL_WAIT = 6000;
+const WORK = ["timeline", "tasks", "cards", "inbox"], SETTINGS = ["models", "sources", "team", "skills", "style", "memory", "calibration", "storage"], TL_WAIT = 6000;
 const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
@@ -8386,6 +8398,17 @@ if (EMBED) window.addEventListener("message", (e) => {
   const at = CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
   parent.postMessage({mush: "sleep", ok: canSleep(), at}, "*");
 });
+// The menu entry and the tab that are open. Work and, in the app, Settings are one entry with tabs. Tasks and Runs are
+// two lists of the same page (TK.view).
+function markTabs() {
+  const at = CUR_TAB === "tasks" && TK.view === "run" ? "activity" : CUR_TAB;
+  for (const a of document.querySelectorAll("#tabs a, #worktabs a, #settabs a"))
+    a.classList.toggle("active", a.dataset.tab === at || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(CUR_TAB));
+  $("#worktabs").classList.toggle("hidden", !WORK.includes(CUR_TAB));
+  $("#settabs").classList.toggle("hidden", !EMBED || !SETTINGS.includes(CUR_TAB));
+}
+for (const [tab, view] of [["tasks", "task"], ["activity", "run"]])
+  $(`#worktabs a[data-tab=${tab}]`).addEventListener("click", () => { TK.view = view; if (CUR_TAB === "tasks" && TK.data) drawTasks(); });
 function showTab() {
   if (location.hash.startsWith("#run/")) {   // a link to one run
     TK.run = decodeURIComponent(location.hash.slice(5)); TK.view = "run";
@@ -8403,8 +8426,6 @@ function showTab() {
   CUR_TAB = tab;
   if (EMBED) parent.postMessage({mush: "tab", tab}, "*");   // the app marks the page in its menu
   if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
-  links.forEach(a => a.classList.toggle("active", a.dataset.tab === tab || a.dataset.tab === "timeline" && a.closest("#tabs") !== null && WORK.includes(tab)));   // Work is one menu entry with 4 tabs
-  $("#worktabs").classList.toggle("hidden", !WORK.includes(tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
@@ -8412,7 +8433,8 @@ function showTab() {
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
   if (tab === "memory" && typeof loadMemory === "function") loadMemory();
-  if (hash === "activity") TK.view = "run";   // the old Activity tab: its flat list of runs
+  if (hash === "activity") TK.view = "run";
+  markTabs();
   if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
   if (tab === "home" && typeof loadHome === "function") loadHome();
