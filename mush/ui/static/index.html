@@ -7014,7 +7014,8 @@ function renderSources() {
 for (const kind of ["trello", "notion"])
   $("#source-add-" + kind).addEventListener("click", () => $("#sources-" + kind).append(sourceCard(kind, null)));
 
-load().then(loadProviders);
+const firstState = load();   // the work pages do not wait for it; a run does: its map and its task need the flows
+firstState.then(loadProviders);
 for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
   const saved = localStorage.getItem("sec-" + d.dataset.key);
   if (saved !== null) d.open = saved === "1";
@@ -8363,12 +8364,17 @@ const NO_SETTINGS = new Set(["home", "timeline", "tasks", "cards", "inbox", "cal
 const EMBED = new URLSearchParams(location.search).has("embed");
 document.body.classList.toggle("embed", EMBED);
 if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
-  if (!e.altKey || e.ctrlKey || !(e.shiftKey ? /^Arrow/ : /^[0-3]$/).test(e.key)) return;
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); parent.postMessage({mush: "find"}, "*"); return; }
+  if (!e.altKey || e.ctrlKey || !(e.shiftKey ? /^Arrow/ : /^[0-4]$/).test(e.key)) return;
   e.preventDefault(); parent.postMessage({mush: "key", key: e.key, shift: e.shiftKey}, "*");
 });
 function showTab() {
   if (location.hash.startsWith("#run/")) {   // a link to one run
     TK.run = decodeURIComponent(location.hash.slice(5)); TK.view = "run";
+    history.replaceState(null, "", location.pathname + location.search + "#tasks");
+  }
+  if (location.hash.startsWith("#task/")) {   // a link to one task
+    TK.sel = decodeURIComponent(location.hash.slice(6)); TK.run = null; TK.view = "task"; TK.open.add(TK.sel);
     history.replaceState(null, "", location.pathname + location.search + "#tasks");
   }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
@@ -8452,6 +8458,7 @@ async function pollCaller(id) {
 async function pollRun() {
   const id = ACT.open;
   const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "?since=" + ACT.last);
+  if (!S) await firstState;
   if (id !== ACT.open) return;   // another run was opened meanwhile
   if (!res.ok) { $("#act-feed").replaceChildren(el("div", {class: "err", text: (res.errors || []).map(message).join(" ")})); return; }
   const wasStatus = ACT.run && ACT.run.status;

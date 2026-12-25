@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from mush.app import pages, setup
+from mush.app import find, pages, setup
 from mush.app.terms import KINDS, Hub
 
 STATIC = Path(__file__).parent / "static"
@@ -170,6 +170,8 @@ class Handler(BaseHTTPRequestHandler):
             return app.hub.open(body["workspace"], app.folder(body["workspace"]), body["kind"])
         if path == "/ui":
             return {"port": app.ui(body["workspace"])}
+        if path == "/find":
+            return find.everything(app.workspaces)
         if path == "/layout":
             return setup.remember(layout=setup.layout(body))
         if path == "/project/found":

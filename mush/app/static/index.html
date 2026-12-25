@@ -88,16 +88,26 @@
   .say { border-radius:8px; padding:10px 14px; margin:12px 0; background:var(--warnbg); color:var(--warn); border:1px solid currentColor; } .say .btn { color:var(--ink); background:#fff; margin:8px 8px 0 0; }
   .db ul { margin:8px 0; padding-left:20px; } .setup { background:var(--term); border-radius:8px; margin-top:12px; height:250px; padding:8px 0 4px 10px; } .setup .screen { margin:0; height:100%; }
 
+  /* Ctrl+K: find anything; the same window shows what needs you */
+  #find { margin-top:9vh; width:min(640px,94vw); } #find input { border:0; border-bottom:1px solid var(--line); border-radius:0; padding:14px 18px; font-size:16px; outline:none; }
+  #hits { overflow:auto; max-height:60vh; padding:6px; } #hits .grp { padding:8px 10px 3px; }
+  .hit { display:flex; align-items:center; gap:10px; padding:6px 10px; border-radius:6px; cursor:pointer; } .hit[aria-selected=true] { background:var(--soft); }
+  .hit .t { flex:1; min-width:0; } .hit .t > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .hit .in { font-size:12px; color:var(--muted); white-space:nowrap; }
+  #hits .none { padding:14px 12px; color:var(--muted); }
+  #ask, #search { align-self:center; margin-right:8px; border:1px solid var(--line); padding:3px 10px; } #search { color:var(--muted); }
+  #ask.some { background:var(--warnbg); color:var(--warn); border-color:currentColor; font-weight:600; }
+
   #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
   #status .bad { color:var(--bad); font-weight:600; }
 </style>
 </head>
 <body>
-<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><div class="seg" id="modes"></div><button id="new" title="New terminal">+ terminal</button></div>
+<div id="top"><button id="fold"></button><b>Mush</b><div id="tabs"></div><span class="grow"></span><button id="ask"></button><button id="search" title="Find a project, a terminal, a page, a task or a run">Search <kbd>Ctrl+K</kbd></button><div class="seg" id="modes"></div><button id="new" title="New terminal">+ terminal</button></div>
 <nav id="side"></nav>
 <div id="body" class="term"><div id="page"></div><div id="drag" title="Drag to change the size"></div><div id="terms" class="n0"></div><div id="drop"></div></div>
 <div id="status"></div>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<dialog id="find"><input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-autocomplete="list" autocomplete="off" spellcheck="false"><div id="hits" role="listbox" aria-label="Results"></div></dialog>
 
 <script src="/vendor/xterm.js"></script>
 <script src="/vendor/addon-fit.js"></script>
@@ -144,7 +154,8 @@ function makeTerm(info) {
   term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.ctrlKey) window.open(uri, "_blank"); }));
   term.onData((data) => { if (t.muted) return; t.typed += data; send(t); });
   term.attachCustomKeyEventHandler((e) => {
-    if (e.altKey && !e.ctrlKey && (e.shiftKey ? /^Arrow/ : /^[0-3]$/).test(e.key)) return false;                      // the view keys of the app
+    if (e.altKey && !e.ctrlKey && (e.shiftKey ? /^Arrow/ : /^[0-4]$/).test(e.key)) return false;                      // the view keys of the app
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") return false; // find
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "v") return false;                // the browser pastes
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "c" && term.hasSelection()) {     // copy; without a selection it is Ctrl+C
       if (e.type === "keydown") { document.execCommand("copy"); term.clearSelection(); e.preventDefault(); }
@@ -216,7 +227,7 @@ function gone(id) {
 // ---- the pages of mush, one frame for each workspace
 async function openPage(hash, mode) {
   const name = ws, w = cur();
-  w.mode = mode || (w.mode === "term" ? "page" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash; draw();
+  w.mode = mode || (w.mode === "term" ? "page" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash.startsWith("task/") ? "tasks" : hash; draw();
   if (!w.frame) { w.frame = el("iframe", {title: "The pages of " + name}); w.note = "Starting the pages of " + name + "…"; }
   frames();
   try { w.port = (await call("/ui", {workspace: name})).port; w.note = ""; }
@@ -236,6 +247,7 @@ function frames() {   // a frame that leaves the page loads again, so all frames
 window.addEventListener("message", (e) => {
   const w = Object.values(WS).find((x) => x.frame && x.frame.contentWindow === e.source);
   if (!w || !e.data) return;
+  if (e.data.mush === "find") openFind();
   if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
   if (e.data.mush !== "tab") return;
   if (!(w.tab === "activity" && e.data.tab === "tasks")) w.tab = String(e.data.tab);
@@ -284,14 +296,15 @@ function side() {
       ...pages.map(([hash, name, icon]) => item(w.mode !== "term" && (MENU_OF[w.tab] || w.tab) === hash, () => openPage(hash), el("span", {class: "ic", title: name}, icon), el("span", {class: "nm"}, name)))]));
 }
 function tabs() {
-  $("#tabs").replaceChildren(...Object.keys(WS).map((name) => { const n = termsOf(name).filter((t) => t.info.state === "ask").length;
-    return el("button", {class: "ws" + (name === ws ? " on" : ""), onclick: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}, name, n ? el("span", {class: "badge", title: "Terminals that need you"}, String(n)) : null); }),
+  $("#tabs").replaceChildren(...Object.keys(WS).map((name) => { const n = termsOf(name).filter((t) => t.info.state === "ask").length + (FOUND[name]?.waiting.length || 0);
+    return el("button", {class: "ws" + (name === ws ? " on" : ""), onclick: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}, name, n ? el("span", {class: "badge", title: "Terminals and runs that need you"}, String(n)) : null); }),
     el("button", {title: "Open or create a project", "aria-label": "Open or create a project", onclick: () => project("start")}, "+"));
 }
 function status() {
-  const n = (s) => [...T.values()].filter((t) => t.info.workspace && t.info.state === s).length;
-  $("#status").replaceChildren(el("span", {}, n("work") + " working"), el("span", {}, n("ask") + " need you"), error ? el("span", {class: "bad"}, error) : "", el("span", {class: "grow"}),
-    el("span", {}, "Alt+1 terminals · Alt+2 side by side · Alt+3 page · Alt+Shift+arrows move · Alt+0 menu"));
+  const n = [...T.values()].filter((t) => t.info.workspace && t.info.state === "work").length, need = needing().length, b = $("#ask");
+  b.textContent = need ? "Needs you: " + need : "Nothing needs you"; b.className = need ? "some" : ""; b.title = "What waits for you in every project. Alt+4 goes to the next terminal that waits.";
+  $("#status").replaceChildren(el("span", {}, n + " working"), error ? el("span", {class: "bad"}, error) : "", el("span", {class: "grow"}),
+    el("span", {}, "Alt+1 terminals · Alt+2 side by side · Alt+3 page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
 }
 function draw() {
   const w = cur(); tabs(); $("#new").hidden = !w; if (!w) return;
@@ -317,11 +330,13 @@ document.addEventListener("click", closeMenu);
 window.addEventListener("blur", closeMenu);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeMenu(); drop_ = null; }
-  if (e.altKey && !e.ctrlKey && !dlg.open && viewKey(e.key, e.shiftKey)) e.preventDefault();
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); openFind(); return; }
+  if (e.altKey && !e.ctrlKey && !dlg.open && !finder.open && viewKey(e.key, e.shiftKey)) e.preventDefault();
 });
 function viewKey(key, shift) {   // true when the key is one of the app
   const w = cur(), mode = {1: "term", 2: "both", 3: "page"}[key];
   if (!w) return false;
+  if (!shift && key === "4") { nextAsk(); return true; }
   if (!shift && key === "0") { fold(!LAY.folded); return true; }
   if (!shift && mode) { setMode(mode); return true; }
   const side_ = shift && {ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom"}[key];
@@ -333,6 +348,91 @@ function viewKey(key, shift) {   // true when the key is one of the app
   }
   return true;
 }
+
+// ---- find: everything of every project in one list, and what needs the person
+let FOUND = {};   // project -> {tasks, runs, waiting, answers}, from the app
+const finder = $("#find"), box_ = finder.querySelector("input");
+const F = {needs: false, hits: [], at: 0};
+async function look() {
+  if (look.busy) return;
+  look.busy = true;
+  try {
+    const found = (await ask("/find")).projects, sign = JSON.stringify(found);
+    if (sign !== look.sign) { look.sign = sign; FOUND = found; tabs(); status(); if (finder.open) hits(true); }
+  } catch { /* the next look tries again */ } finally { look.busy = false; }
+}
+setInterval(() => { if (!document.hidden && Object.keys(WS).length) look(); }, 30000);
+function goTerm(t) { ws = t.info.workspace; show(t.info.id); }
+function goPage(name, hash) { ws = name; const w = cur(); openPage(hash, w.mode === "term" && w.panes.length ? "both" : undefined); }
+function needing() {   // the terminals first: an agent stands still there
+  const out = [...T.values()].filter((t) => t.info.workspace && t.info.state === "ask").map((t) => ({group: "Needs you", key: "term/" + t.info.id, name: t.info.name, sub: "The agent waits in its terminal", at: t.info.workspace, dot: "ask", go: () => goTerm(t)}));
+  for (const [name, f] of Object.entries(FOUND)) if (WS[name]) out.push(...f.waiting.map((r) => ({group: "Needs you", key: name + "/run/" + r.run, name: r.name, sub: r.text, at: name, dot: "ask", go: () => goPage(name, "run/" + encodeURIComponent(r.run))})));
+  return out;
+}
+function later() {   // it can wait, so it is not in the count
+  return Object.entries(FOUND).filter(([name, f]) => WS[name] && f.answers).map(([name, f]) => ({group: "When you have time", key: name + "/answers", name: f.answers + (f.answers === 1 ? " proposed lesson or debt" : " proposed lessons and debts"), sub: "Keep or refuse them on Home", at: name, icon: "⌂", go: () => goPage(name, "home")}));
+}
+function nextAsk() {
+  const all = [...T.values()].filter((t) => t.info.workspace), at = all.findIndex((t) => t.info.id === cur()?.focus);
+  const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find((t) => t.info.state === "ask");
+  next ? goTerm(next) : openFind(true);
+}
+function things() {
+  const terms = [...T.values()].filter((t) => t.info.workspace).map((t) => ({group: "Terminals", key: "term/" + t.info.id, name: t.info.name, sub: STATES[t.info.state], also: t.info.label, at: t.info.workspace, dot: t.info.state, go: () => goTerm(t)}));
+  const projects = Object.keys(WS).map((name) => ({group: "Projects", key: "ws/" + name, name, icon: "▣", go: () => { ws = name; draw(); if (cur().mode !== "page") T.get(cur().focus)?.term.focus(); }}));
+  const pages = ws ? PAGES.flatMap(([, list]) => list).map(([hash, name, icon]) => ({group: "Pages", key: "page/" + hash, name, at: ws, icon, go: () => goPage(ws, hash)})) : [];
+  const fresh = ws ? Object.entries(KINDS).map(([kind, name]) => ({group: "New terminal", key: "new/" + kind, name: "New terminal: " + name, at: ws, icon: "+", go: () => newTerm(kind).catch(() => {})})) : [];
+  const of = (key, make) => Object.entries(FOUND).filter(([name]) => WS[name]).sort(([a], [b]) => (b === ws) - (a === ws)).flatMap(([name, f]) => f[key].map((x) => make(name, x)));
+  const tasks = of("tasks", (name, t) => ({group: "Tasks", key: name + "/task/" + t.id, name: t.id + ": " + t.name, sub: t.status, at: name, icon: "☰", go: () => goPage(name, "task/" + encodeURIComponent(t.id))}));
+  const runs = of("runs", (name, r) => ({group: "Runs", key: name + "/run/" + r.id, name: r.name, sub: r.flow + ", " + r.status, also: r.id, at: name, icon: "▷", go: () => goPage(name, "run/" + encodeURIComponent(r.id))}));
+  return {terms, projects, pages, fresh, tasks, runs};
+}
+function matching(list, words) {   // each word must be there; a hit at the start of the name, then of a word, comes first
+  const rank = (x) => { const name = x.name.toLowerCase(); return words.reduce((sum, w) => sum + (name.startsWith(w) ? 0 : name.includes(" " + w) ? 1 : name.includes(w) ? 2 : 3), 0); };
+  return list.filter((x) => { const all = [x.name, x.sub, x.also, x.at, x.group].join(" ").toLowerCase(); return words.every((w) => all.includes(w)); })
+    .map((x) => [rank(x), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+}
+function hits(keep = false) {
+  const words = box_.value.toLowerCase().split(/\s+/).filter(Boolean), was = F.hits[F.at]?.key;
+  if (F.needs) F.hits = matching([...needing(), ...later()], words);
+  else {
+    const x = things(), urgent = needing(), known = new Set(urgent.map((u) => u.key));
+    const parts = words.length ? [urgent, x.terms, x.projects, x.pages, x.tasks, x.runs, x.fresh] : [urgent, x.terms, x.projects, x.pages, x.fresh];
+    F.hits = parts.flatMap((part) => matching(part === urgent ? part : part.filter((h) => !known.has(h.key)), words).slice(0, words.length ? 8 : 20));
+  }
+  F.at = Math.max(0, keep ? F.hits.findIndex((h) => h.key === was) : 0);
+  let group = "";
+  $("#hits").replaceChildren(...F.hits.flatMap((h, i) => {
+    const row = el("div", {class: "hit", role: "option", id: "hit-" + i, onclick: () => pick(i), onpointermove: () => { if (F.at !== i) { F.at = i; mark(); } }},
+      h.dot ? el("span", {class: "dot " + h.dot}) : el("span", {class: "ic", "aria-hidden": "true"}, h.icon), el("span", {class: "t"}, el("span", {}, h.name), h.sub ? el("span", {class: "hint"}, h.sub) : null), h.at ? el("span", {class: "in"}, h.at) : null);
+    const out = h.group === group ? [row] : [el("div", {class: "grp", role: "presentation"}, h.group), row];
+    group = h.group; return out;
+  }));
+  if (!F.hits.length) $("#hits").append(el("div", {class: "none"}, words.length ? "Nothing found." : "Nothing needs you now."));
+  mark();
+}
+function mark() {
+  document.querySelectorAll(".hit").forEach((e, i) => e.setAttribute("aria-selected", String(i === F.at)));
+  if (F.hits.length) box_.setAttribute("aria-activedescendant", "hit-" + F.at); else box_.removeAttribute("aria-activedescendant");
+}
+function pick(i) { const h = F.hits[i]; if (!h) return; F.went = true; finder.close(); h.go(); }
+function openFind(needs = false) {
+  if (dlg.open) return;
+  if (finder.open && F.needs === needs) { finder.close(); return; }
+  F.needs = needs; F.went = false; box_.value = ""; box_.placeholder = needs ? "What needs you, in every project" : "Find a project, terminal, page, task or run"; box_.setAttribute("aria-label", box_.placeholder);
+  closeMenu(); hits(); if (!finder.open) finder.showModal(); window.focus(); box_.focus(); look();
+}
+box_.oninput = () => hits();
+box_.onkeydown = (e) => {
+  if (e.isComposing) return;   // Enter and the arrows belong to the Japanese input now
+  const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (step && F.hits.length) { e.preventDefault(); F.at = (F.at + step + F.hits.length) % F.hits.length; mark(); $("#hit-" + F.at).scrollIntoView({block: "nearest"}); }
+  if (e.key === "Enter") { e.preventDefault(); pick(F.at); }
+};
+finder.addEventListener("click", (e) => { if (e.target === finder) finder.close(); });
+finder.addEventListener("close", () => { if (!F.went && cur() && cur().mode !== "page") T.get(cur().focus)?.term.focus(); });
+$("#ask").onclick = () => openFind(true);
+$("#search").onclick = () => openFind();
 
 // ---- the layout of the window
 function lay(save = true) {
@@ -406,7 +506,7 @@ function endJob() { const t = P?.job; if (t) { P.job = null; t.changed = null; c
 function project(view, more = {}) { P = {kind: "empty", name: "", parent: "", folder: "", urls: [], ...P, error: "", ...more, view}; VIEW[view](); }
 async function choose() { return (await ask("/project/choose")).folder; }
 async function openProject(folder) {
-  try { const r = await ask("/project/add", {folder}); names(r.workspaces); ws = r.name; endJob(); P = null; dlg.close(); draw(); return true; }
+  try { const r = await ask("/project/add", {folder}); names(r.workspaces); ws = r.name; look(); endJob(); P = null; dlg.close(); draw(); return true; }
   catch (e) { P.error = e.message; return false; }
 }
 const VIEW = {
@@ -515,7 +615,7 @@ function names(list) { for (const name of list) WS[name] ||= {panes: [], focus: 
 function handle(m) {
   if (m.type === "out") T.get(m.id)?.term.write(m.data);
   else if (m.type === "hello") { names(m.workspaces); KINDS = m.kinds; BUILD = m.build; LAY = m.layout; lay(false); draw();
-    if (!m.workspaces.length) project("start"); else ask("/ui", {workspace: ws}).catch(() => {}); }   // start the pages of the first project now; an error shows when a page opens
+    if (!m.workspaces.length) project("start"); else { ask("/ui", {workspace: ws}).catch(() => {}); look(); } }   // start the pages of the first project now; an error shows when a page opens
   else if (m.type === "all") {
     for (const id of [...T.keys()]) gone(id);
     for (const {text, ...info} of m.terms) { const t = makeTerm(info); t.muted = true; t.term.write(text, () => { t.muted = false; }); const w = WS[info.workspace]; if (!w) { call("/close", {id: info.id}).catch(() => {}); continue; } if (w.panes.length < 4) w.panes.push(info.id); w.focus ||= info.id; }
