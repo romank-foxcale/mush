@@ -921,6 +921,7 @@ class Flow:
 
     def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
+        items = [x for x in items if napkin.is_lesson(x)]
         if not items:
             return
         reached = napkin.add(self.ws, items, source)
@@ -1619,6 +1620,7 @@ class Flow:
         """Free mode: the built-in yes-on-memory (it cannot be turned off). The person keeps the agent's lessons, or
         not; `--yes` keeps them; with nobody to ask they stay in the run (`proposed_lessons`), not in the napkin."""
         from mush import triggers
+        lessons = [x for x in lessons if napkin.is_lesson(x)]
         if not lessons:
             return
 
@@ -1657,7 +1659,8 @@ class Flow:
             return
         area = (self.data.get("areas") or [""])[0]
         seen = self.data.setdefault("debt_texts", [])   # a free agent may repeat a section in a later turn
-        found_issues = [i for i in found_issues if i.summary not in seen]
+        known = {napkin.normal(str(n.get("summary"))) for n in debts.all_items(self.ws, "issue", open_only=True)}
+        found_issues = [i for i in found_issues if i.summary not in seen and napkin.normal(i.summary) not in known]
         found_debts = [d for d in found_debts if d.summary not in seen]
         for item in found_issues:
             try:
