@@ -214,7 +214,32 @@ class Handler(BaseHTTPRequestHandler):
                 q = lambda key: query.get(key, [""])[0]  # noqa: E731
                 return self.reply(*skillfiles.route(method, parts[3] if len(parts) == 4 else "", q("ref"), q("file") or "SKILL.md",
                                                     payload, path.parent))
-            if parts[:2] == ["api", "memory"]:   # the Memory page: facts, lessons, dictionary, lint
+            if parts[:2] == ["api", "knowledge"]:   # the Knowledge page: what mush knows, the graph, the code-map
+                from mush.ui import knowledge_api
+                q = lambda key: query.get(key, [""])[0]  # noqa: E731
+                if method == "GET":
+                    answer = {(): lambda: knowledge_api.report(path), ("find",): lambda: knowledge_api.find(path, q("q")),
+                              ("item",): lambda: knowledge_api.item(path, q("id")), ("graph",): lambda: knowledge_api.whole(path),
+                              ("codemap",): lambda: knowledge_api.codemap(path), ("flow",): lambda: knowledge_api.flow(path, q("start"), q("small") == "1"),
+                              ("functions",): lambda: knowledge_api.functions(path, q("q")), ("source",): lambda: knowledge_api.source(path, q("id")),
+                              ("talk",): lambda: knowledge_api.talked(q("id")), ("run",): lambda: knowledge_api.run(path, q("id")),
+                              ("job",): lambda: (200, {"ok": True, "job": knowledge_api.job(), "history": knowledge_api.past(knowledge_api._workspace(path))})}.get(tuple(parts[2:]))
+                    if answer:
+                        return self.reply(*answer())
+                if method == "POST" and len(parts) == 3:
+                    payload = self.body(method)
+                    if payload is None:
+                        return
+                    if dry:
+                        return self.reply(200, {"ok": True, "dry": True})
+                    answer = {"act": lambda: knowledge_api.act(path, payload), "answer": lambda: knowledge_api.answer(path, payload),
+                              "update": lambda: knowledge_api.start(path, "update"), "rebuild": lambda: knowledge_api.start(path, "rebuild"),
+                              "history": lambda: knowledge_api.collect(path, payload.get("force") is not False), "stop": lambda: knowledge_api.talked(str(payload.get("id") or ""), True),
+                              **{w: lambda w=w: knowledge_api.talk(path, w, payload) for w in ("ask", "summary", "summaries", "explain")}}.get(parts[2])
+                    if answer:
+                        return self.reply(*answer())
+                return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
+            if parts[:2] == ["api", "memory"]:   # part of the Knowledge page: facts, lessons, dictionary, lint
                 from mush.ui import memory_api
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*memory_api.report(path))
@@ -286,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(*inbox_api.plan(path, parts[2], payload))
                         return self.reply(*inbox_api.act(path, payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
-            if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the Cards page, and the keys of the Sources page
+            if parts[:2] in (["api", "cards"], ["api", "keys"]):   # the cards, and the keys of the Sources page
                 from mush.ui import cards_api
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*(cards_api.report(path) if parts[1] == "cards" else cards_api.key_report()))
@@ -313,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, {"ok": True, "dry": True})
                     return self.reply(*timeline_api.act(path, parts[2], payload))
                 return self.reply(405, {"ok": False, "errors": [_err("request", "method not allowed")]})
-            if parts[:2] == ["api", "tasks"]:   # the Tasks page: tasks, their runs, the shared/local switch
+            if parts[:2] == ["api", "tasks"]:   # the Sessions page: tasks, their runs, the shared/local switch
                 from mush.ui import tasks_api
                 from mush.tomledit import LOCK
                 if method == "GET" and len(parts) == 2:

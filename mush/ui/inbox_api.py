@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from mush import inbox, knowledge, tasks
+from mush import inbox, keep, knowledge, tasks
 
 JOBS: dict[str, dict[str, Any]] = {kind: {"thread": None, "say": "", "error": ""} for kind in inbox.APPS}
 LEARN: dict[str, Any] = {"thread": None, "say": "", "error": "", "kind": "", "done": 0, "total": 0, "started": 0.0}   # one at a time, for all apps
@@ -86,7 +86,9 @@ def start(path: Path, payload: dict[str, Any], call=None) -> tuple[int, dict[str
             try:
                 from mush.flows import real_runtime
                 say = lambda text: job.update(say=str(text))  # noqa: E731
-                inbox.run(ws, kind, call or real_runtime(ws, say=say).call, say)
+                ask, before = call or real_runtime(ws, say=say).call, {x["id"]: x["latest"] for x in inbox.load(ws, kind)["items"]}
+                inbox.run(ws, kind, ask, say)
+                keep.after_inbox(ws, kind, before, ask, say)
             except Exception as error:   # the page shows it
                 job["error"] = f"{type(error).__name__}: {error}"[:400] if not isinstance(error, inbox.InboxError) else str(error)
 

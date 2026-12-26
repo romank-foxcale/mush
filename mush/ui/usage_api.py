@@ -54,8 +54,9 @@ def report(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]
                          "calls": stats.calls if stats else 0, "failed": stats.failed if stats else 0,
                          "switched": stats.switched if stats else 0, "escalated": stats.escalated if stats else 0,
                          "seconds": round(stats.seconds / stats.calls) if stats and stats.calls else None,
-                         "tokens": round(stats.tokens / stats.calls) if stats and stats.calls else None,
-                         "score": stats.score(cls) if stats else None})
+                         "score": stats.score(cls) if stats else None, "outside": stats.outside if stats else 0,
+                         "quality": stats.quality(cls) if stats else None, "per_task": stats.per_task() if stats else None,
+                         "tasks": len(stats.tasks) if stats else 0, "uncounted": stats.uncounted if stats else 0})
         hand = (config.data.get("rank") or {}).get(cls) if isinstance(config.data.get("rank"), dict) else None
         classes.append({"class": cls, "rows": rows, "workspace": list(hand or []), "person": pick.user_rank().get(cls, [])})
     switches = []

@@ -45,6 +45,7 @@ def isolated_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         raise RuntimeError("no password store in tests")
 
     monkeypatch.setattr(keys, "_ring", no_store)
+    monkeypatch.setenv("MUSH_NO_BACKGROUND", "1")   # no test starts a model call in the background
     for name in list(os.environ):
         if name.startswith("NEWS_") or name.startswith("MUSH_") and name.endswith(("_KEY", "_TOKEN")):
             monkeypatch.delenv(name)

@@ -32,18 +32,15 @@ def test_history_lists_plans_and_kept_results_of_the_areas_newest_first(tmp_path
     assert memory.history(tmp_path / "empty", set()) == "None yet."
 
 
-def test_the_code_map_lists_functions_and_classes_and_is_kept_per_repo(tmp_path):
-    repo = tmp_path / "app"
-    (repo / "src").mkdir(parents=True)
-    (repo / "src" / "time.py").write_text('def parse_date(text: str) -> str:\n    """Parse an ISO date."""\n    return text\n\n'
-                                         'class Clock:\n    def now(self):\n        return 1\n', encoding="utf-8")
-    (repo / ".venv").mkdir()
-    (repo / ".venv" / "skip.py").write_text("def hidden(): pass\n", encoding="utf-8")
-    text = memory.codemap(tmp_path, {"app": repo})
-    assert "app src/time.py:1 parse_date(text: str) — Parse an ISO date." in text
-    assert "app src/time.py:5 Clock" in text and "app src/time.py:6 Clock.now(self)" in text and "hidden" not in text
-    assert len(list((tmp_path / ".mush" / "codemap").glob("app-*.jsonl"))) == 1
-    assert memory.codemap(tmp_path, {"app": repo}, ["lib/"]).startswith("No Python code found")
+def test_the_code_map_lists_functions_and_classes_of_what_is_committed(tmp_path):
+    from helpers_graph import project
+    ws = project(tmp_path, {"src/clock.py": 'def parse_date(text: str) -> str:\n    """Parse an ISO date."""\n    return text\n\n'
+                            "class Clock:\n    def now(self):\n        return 1\n",
+                            "node_modules/x.js": "function hidden() {}\n", "tests/test_clock.py": "def test_now(): pass\n"})
+    text, name = memory.codemap(ws), ws.root.name
+    assert f"{name}/src/clock.py:1 parse_date(text: str) — Parse an ISO date." in text
+    assert "clock.py:5 Clock" in text and "clock.py:6 Clock.now(self)" in text and "hidden" not in text and "test_now" not in text
+    assert memory.codemap(ws, ["lib/"]) == "No code found."
 
 
 def test_the_chat_is_kept_masked_and_the_agents_read_the_brief_not_the_chat(tmp_path):

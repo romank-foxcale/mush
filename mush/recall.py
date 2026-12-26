@@ -63,7 +63,11 @@ def problems(config_data: dict[str, Any]) -> list[tuple[str, str]]:
     out = []
     if "recall" in table and table["recall"] not in MODES:
         out.append(("memory.recall", f"one of {', '.join(MODES)}"))
-    for key in ("budget", "lint_every", "lint_min"):
+    if "graph" in table and not isinstance(table["graph"], bool):
+        out.append(("memory.graph", "true or false"))
+    if "update" in table and table["update"] not in ("auto", "ask", "off"):
+        out.append(("memory.update", "one of auto, ask, off"))
+    for key in ("budget", "lint_every", "lint_min", "graph_budget"):
         if key in table and not (isinstance(table[key], int) and not isinstance(table[key], bool) and table[key] > 0):
             out.append((f"memory.{key}", "a whole number above 0"))
     return out

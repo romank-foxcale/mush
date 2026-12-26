@@ -1,4 +1,4 @@
-"""The Cards page (mush/cards.py) and the keys of Slack, Trello and Notion on the Sources page (mush/apps).
+"""The Cards view of the Inbox (mush/cards.py) and the keys of Slack, Trello and Notion on the Sources page (mush/apps).
 
 | Request | What it does |
 |---|---|

@@ -50,8 +50,10 @@ VERBS = {
     "storage": ("what mush keeps, where and how big; `clean` archives or deletes old data by the [storage] rules "
                 "(asks first); `find <words>` searches the archive index", "storage"),
     "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
-               "memory/index.md, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
+               "memory/index.md, `update` compares merged code and finished runs with what mush knows and proposes changes, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
                "an agent gets the fact it needs and how many tokens that costs", "memory"),
+    "know": ("what the project knows about a question or a task: decisions, documents, earlier work, problems and code. "
+             "`--job plan|write|debug|review|pr`, `--file <repo>/<path>` (repeat), `--old` (also what was replaced), `--json`", "memory"),
     "eval": ("`flows`: replay real tasks of this hub's history (.mush/eval/flows/tasks.toml) with each flow; hidden "
              "checks on the result; prints done, checks passed, time, tokens and questions per flow", "flows"),
     "migrate": ("rewrite an old mush.toml in the new shape; shows the diff, asks, keeps mush.toml.pre-migrate.bak", "ui"),
@@ -103,6 +105,13 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
             sub.add_argument("--codeowners", action="store_true", help="show the CODEOWNERS diff; write it after you confirm")
             sub.add_argument("--yes", action="store_true", help="with --codeowners: write without asking")
+        if verb == "know":
+            sub.add_argument("--job", choices=["plan", "write", "debug", "review", "pr"], default="plan", help="what you want to do")
+            sub.add_argument("--file", action="append", default=[], metavar="REPO/PATH", help="a file that the work touches (repeat)")
+            sub.add_argument("--area", action="append", default=[], help="an area of the work (repeat)")
+            sub.add_argument("--budget", type=int, default=1500, help="how long the answer may be, in tokens (default 1500)")
+            sub.add_argument("--old", action="store_true", help="also show what was replaced")
+            sub.add_argument("--json", action="store_true", help="machine-readable, for agents")
         if verb == "memory":
             sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
                              help="migrate: list what would be done; write nothing")
@@ -1113,6 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
         return storage_command(config, args)
     if args.verb == "memory":
         return memory_command(config, args)
+    if args.verb == "know":
+        return know_command(config, args)
     if args.verb == "eval":
         return eval_command(config, args)
     if config.root is not None and args.verb not in ("doctor", "sessions"):
@@ -1120,6 +1131,9 @@ def main(argv: list[str] | None = None) -> int:
     code = run_verb(config, args)
     if not args.dry_run:
         clean_after(config)
+        if config.root is not None and args.verb in ("do", "build", "plan", "fix", "pr", "babysit", "run", "poll"):
+            from mush import keep
+            keep.start_auto(workspace.Workspace(config.root, config))   # compare what changed with what mush knows
     return code
 
 
@@ -1135,6 +1149,29 @@ def human(n: int) -> str:
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024
     return str(n)
+
+
+def know_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush know "<question>"`: the same knowledge a run gets, for a person or an agent in a terminal."""
+    from contextlib import closing
+
+    from mush import dictionary, graph, know
+    question = " ".join(args.args).strip()
+    if config.root is None or not question and not args.file:
+        print("mush know needs a workspace (a folder with mush.toml)" if config.root is None else
+              'usage: mush know "<question or task>" [--job plan|write|debug|review|pr] [--file <repo>/<path>]', file=sys.stderr)
+        return 1 if config.root is None else 2
+    space = workspace.Workspace(config.root, config)
+    areas = set(args.area)
+    with closing(graph.refresh(space, lambda text: print(f"… {text}", file=sys.stderr))) as db:
+        query = dictionary.expand(dictionary.load(space.root), question, areas or None)
+        text, hits = know.pack(db, query, job=args.job, budget=args.budget, areas=areas, files=args.file, old=args.old)
+    if args.json:
+        print(json.dumps([{"id": h.id, "kind": h.kind, "title": h.title, "text": h.text, "state": h.state, "check": h.why_state,
+                           "date": h.date, "where": h.where, "why": h.why[:2]} for h in hits], ensure_ascii=False, indent=1))
+    else:
+        print(text or "mush knows nothing about this.")
+    return 0
 
 
 def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -1160,6 +1197,8 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 1 if result.errors or result.lost else 0
     if what == "lint":
         return memory_lint_command(config, space, args)
+    if what == "update":
+        return memory_update_command(config, space)
     if what == "index":
         from mush import memory_files
         path = memory_files.write_index(space)
@@ -1167,7 +1206,7 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
               "no memory/ folder: run `mush memory migrate` first")
         return 0 if path else 1
     if what != "eval":
-        print("usage: mush memory eval [questions.jsonl] | migrate [--dry-run] | index | lint [--last] [--script]",
+        print("usage: mush memory update | eval [questions.jsonl] | migrate [--dry-run] | index | lint [--last] [--script]",
               file=sys.stderr)
         return 2
     path = Path(args.args[1]) if len(args.args) > 1 else config.root / memory_eval.DEFAULT_FILE
@@ -1184,6 +1223,22 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
     for line in memory_eval.report(result):
         print(line)
     print(f"Saved: {memory_eval.save(space, result).relative_to(config.root).as_posix()}")
+    return 0
+
+
+def memory_update_command(config: cfg.Config, space: workspace.Workspace) -> int:
+    """`mush memory update`: propose new, changed and outdated knowledge. The person answers on the Knowledge page."""
+    from mush import inbox, keep
+    from mush.flows import real_runtime
+    say = lambda text: print(f"… {text}", file=sys.stderr)   # noqa: E731
+    try:
+        done = keep.look(space, real_runtime(space, say=say).call, say)
+    except (keep.KeepError, inbox.InboxError, OSError) as error:
+        print(f"not done: {error}", file=sys.stderr)
+        return 1
+    waiting = len(keep.open_proposals(space))
+    print(f"{done['changes']} change(s) read, {done['proposals']} new proposal(s); {waiting} wait for your answer on the Knowledge page"
+          + (f"; {done['failed']} part(s) failed" if done["failed"] else ""))
     return 0
 
 
@@ -1350,7 +1405,7 @@ def cards_command(config: cfg.Config, args: argparse.Namespace) -> int:
 
 def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
     """`mush run slack-inbox` (also trello-inbox, notion-inbox), and `mush poll ...` for a timer: one check, reads only."""
-    from mush import apps, inbox
+    from mush import apps, inbox, keep
     from mush.sandbox import SandboxError
     space = workspace.Workspace(config.root, config)
     try:
@@ -1358,7 +1413,9 @@ def inbox_command(config: cfg.Config, kind: str, dry_run: bool) -> int:
             names = [p for n, s in inbox.sources_of(space, kind).items() for p in inbox.places_of(kind, n, s)]
             print(f"would read {', '.join(names) or 'nothing'}; code reads it, a model writes the summaries; no writes to {inbox.APPS[kind].title}")
             return 0
-        result = inbox.run(space, kind, flows.real_runtime(space).call)
+        call, before = flows.real_runtime(space).call, {x["id"]: x["latest"] for x in inbox.load(space, kind)["items"]}
+        result = inbox.run(space, kind, call)
+        keep.after_inbox(space, kind, before, call, lambda text: print(text, file=sys.stderr))
     except (inbox.InboxError, SandboxError, apps.AppError) as error:
         print(error, file=sys.stderr)
         return 1

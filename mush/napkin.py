@@ -38,6 +38,10 @@ HEAD = ("# Napkin\n\nShort lessons mush learned from review findings, gate failu
 LINE = re.compile(r"^- \[(?P<id>[0-9a-f]{6})\] (?P<text>.+?) \(seen (?P<seen>\d+), last (?P<last>\d{4}-\d\d-\d\d)"
                   r"(?:, from (?P<source>[^)]*))?\)\s*$")
 ID = re.compile(r"\[([0-9a-f]{6})\]")
+FINDING = re.compile(r"^[*`\s]*F\d+\s*(?:[:·.)-]|\*\*)+\s*")   # "F2: ...": the number means nothing after its review
+# what agents write below their lessons: the next step, what they skipped, the answers about open items. Not lessons.
+REPORT = re.compile(r"^[*`_\s]*(?:next(?: steps?)?|skipped|not (?:run|done|checked|tested|verified)|to ?do|blocked|status|"
+                    r"open (?:debts?|issues?|items?|questions?)[\w ]*|left(?: open| as is)?|done|handoff|verdict|summary)[*`_\s]*:", re.I)
 _lock = threading.Lock()
 
 
@@ -63,8 +67,15 @@ def lesson_id(text: str) -> str:
 
 def clean(text: str) -> str:
     """One line, no list marker, no id, at most MAX_CHARS."""
-    text = re.sub(r"\s+", " ", ID.sub("", text)).strip().lstrip("-*• ").strip()
+    text = FINDING.sub("", re.sub(r"\s+", " ", ID.sub("", text)).strip().lstrip("-*• ")).strip()
     return text if len(text) <= MAX_CHARS else text[:MAX_CHARS - 3].rstrip() + "..."
+
+
+def is_lesson(text: str) -> bool:
+    """False for a line about this one run (the next step, what was skipped, an answer about an open item)."""
+    from mush import debts
+    text = FINDING.sub("", text.strip().lstrip("-*• ").strip())
+    return not REPORT.match(text) and not debts.repeats(text)
 
 
 def load(workspace: Workspace) -> list[Lesson]:
@@ -102,6 +113,7 @@ def add(workspace: Workspace, items: list[str], source: str) -> list[Lesson]:
     with _lock:
         lessons = load(workspace)
         by_id = {x.id: x for x in lessons}
+        by_text = {normal(clean(x.text)): x.id for x in lessons}   # an older line may still start with "F2:"
         for item in items:
             named = ID.search(item)
             text = clean(item)
@@ -110,7 +122,7 @@ def add(workspace: Workspace, items: list[str], source: str) -> list[Lesson]:
             elif normal(text) in ("", "none"):  # an unknown id alone, or no lesson
                 continue
             else:
-                key = lesson_id(text)
+                key = by_text.get(normal(text)) or lesson_id(text)
             if key in by_id:
                 lesson = by_id[key]
                 lesson.seen += 1

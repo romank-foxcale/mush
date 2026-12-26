@@ -171,7 +171,12 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
         slack = inbox.counts(ws)
     except inbox.InboxError:   # the Inbox page shows the problem
         slack = {}
-    return 200, {"ok": True, "inbox": slack, "needs": asked, "by_task": by_task(asked, found, everything, groups), "tasks": open_tasks[:50], "open_tasks": len(open_tasks), "review_tasks": review,
+    from mush.ui import knowledge_api
+    try:
+        proposed = len(knowledge_api.waiting(ws))
+    except ValueError:   # the Knowledge page shows the problem
+        proposed = 0
+    return 200, {"ok": True, "inbox": slack, "knowledge": proposed, "needs": asked, "by_task": by_task(asked, found, everything, groups), "tasks": open_tasks[:50], "open_tasks": len(open_tasks), "review_tasks": review,
                  "items": found, "health": health(logs), "parts": parts(logs), "calibration": cal,
                  "counts": {"debts": sum(1 for x in found if x["kind"] == "debt"),
                             "issues": sum(1 for x in found if x["kind"] == "issue")}}

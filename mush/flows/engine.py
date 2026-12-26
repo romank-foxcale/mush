@@ -92,6 +92,9 @@ NO_DONE_WHEN = ("The task has no \"Done when\". In your first reply, add a secti
 TAIL = 6000
 
 
+KNOW_LOCK = threading.Lock()   # one knowledge search at a time (mush.know)
+
+
 class FlowError(Exception):
     """A flow that cannot start or resume."""
 
@@ -494,7 +497,40 @@ class Flow:
                 found = []
             if found:
                 out.append((context.RELATED_TITLE, context.render_related(found)))
+        known = self.graph_pack(role)
+        if known:
+            out.append((context.KNOWN_TITLE, known))
         return out
+
+    def graph_pack(self, role: str) -> str:
+        """What the knowledge graph has for this job (mush.know), without what the prompt has already."""
+        from mush import context, graph, know, recall
+        settings, job = know.settings(self.config.data), know.job_of(role, self.data.get("flow") or "")
+        if not job or not settings["on"]:
+            return ""
+        diff = (self.latest("diff") or self.data.get("diff")) if job == "review" else None
+        memo = self.__dict__.setdefault("_graph", {})
+        with KNOW_LOCK:   # the nodes of a run work at the same time: one search for all of them
+            if (job, diff) not in memo:
+                task = self.data.get("task_id") or ""
+                skip = {n.path for n in self.recalled(diff)[0]} | {f"napkin:{x.id}" for x in self.recalled(diff)[1]} | \
+                    {n.path for n in self.pack_items(diff)} | {f"run:{self.run.id}", f"task:{task}", f"pr:{self.data.get('pr_ref')}"}
+                skip |= {f"task:{t.id}" for t in context.related(self.ws, task, self.data["task"], context.profile(self.config.data, role)[1])}
+                files = ["/".join(x for x in self.split(f) if x) for f in scan.files(diff)] if diff else []
+                if not self.ws.hub:
+                    files = [f"{self.ws.root.name}/{f}" for f in files]
+                try:
+                    from contextlib import closing
+                    with closing(graph.refresh(self.ws)) as db:
+                        text, hits = know.pack(db, self.query_text(diff) + "\n" + str(self.data.get("pr") or "")[:2000], job=job,
+                                               budget=settings["budgets"][job], areas=set(self.data.get("areas") or []), files=files, skip=skip)
+                    if hits:
+                        recall.record(self.ws.root, self.run.id, str((getattr(self, "node", None) or {}).get("id") or role), [h.id for h in hits])
+                except Exception as error:  # noqa: BLE001 - knowledge helps a run, it must never stop one
+                    self.event("knowledge", f"not read: {type(error).__name__}: {str(error)[:200]}")
+                    text = ""
+                memo[(job, diff)] = text
+            return memo[(job, diff)]
 
     def find_job(self, ref: str, prompt: str) -> str:
         """The full reference of a job the node names, among the skills of the prompt (its skills marker)."""
@@ -896,7 +932,7 @@ class Flow:
         if "codemap" in chosen:
             paths = [p for a in self.data["areas"] for p in self.config.data.get("areas", {}).get(a, {}).get("paths", [])]
             out.append(("Code map (existing functions and classes: reuse them)",
-                        prompts.block("CODEMAP", "", memory.codemap(self.ws.root, self.ws.repos(), paths or None))))
+                        prompts.block("CODEMAP", "", memory.codemap(self.ws, paths or None))))
         if "chat" in chosen:
             out.append(("Chat (what was decided before the run)", prompts.block("CHAT", "", memory.chat(self.run.folder))))
         return out
@@ -921,6 +957,7 @@ class Flow:
 
     def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
+        items = [x for x in items if napkin.is_lesson(x)]
         if not items:
             return
         reached = napkin.add(self.ws, items, source)
@@ -1619,6 +1656,7 @@ class Flow:
         """Free mode: the built-in yes-on-memory (it cannot be turned off). The person keeps the agent's lessons, or
         not; `--yes` keeps them; with nobody to ask they stay in the run (`proposed_lessons`), not in the napkin."""
         from mush import triggers
+        lessons = [x for x in lessons if napkin.is_lesson(x)]
         if not lessons:
             return
 
@@ -1657,7 +1695,8 @@ class Flow:
             return
         area = (self.data.get("areas") or [""])[0]
         seen = self.data.setdefault("debt_texts", [])   # a free agent may repeat a section in a later turn
-        found_issues = [i for i in found_issues if i.summary not in seen]
+        known = {napkin.normal(str(n.get("summary"))) for n in debts.all_items(self.ws, "issue", open_only=True)}
+        found_issues = [i for i in found_issues if i.summary not in seen and napkin.normal(i.summary) not in known]
         found_debts = [d for d in found_debts if d.summary not in seen]
         for item in found_issues:
             try:

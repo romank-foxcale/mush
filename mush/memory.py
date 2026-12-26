@@ -5,7 +5,7 @@
 | rules   | the rules, decisions and debts of the task's areas (`notes/`)                        |
 | lessons | the napkin (`notes/napkin.md`)                                                       |
 | history | past plans (`plans/`), the memory log and the archive index, filtered by the areas  |
-| codemap | each repo's functions and classes (`.mush/codemap/<repo>-<commit>.jsonl`)            |
+| codemap | each repo's functions and classes (the knowledge graph, `.mush/graph.db`)               |
 | chat    | the chat that led to the run (`.mush/runs/<id>/chat.md`, saved with `--chat`)        |
 
 A node without `memory` gets rules and lessons, as before. Run memory is the node's inputs, not a source here.
@@ -13,10 +13,8 @@ A node without `memory` gets rules and lessons, as before. Run memory is the nod
 
 from __future__ import annotations
 
-import ast
 import json
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +23,6 @@ DEFAULT = ("rules", "lessons")
 HISTORY_MAX = 6000
 CODEMAP_MAX = 12000
 CHAT_MAX = 20000
-SKIP = {".git", ".mush", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox"}
 
 
 def chosen(node: dict[str, Any]) -> tuple[str, ...]:
@@ -81,70 +78,29 @@ def history(root: Path, areas: set[str], words: str = "") -> str:
 
 # ------------------------------------------------------------------ code map
 
-def _head(repo: Path) -> str:
-    try:
-        return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=repo, capture_output=True, text=True,
-                              check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "nogit"
+def codemap(ws, paths: list[str] | None = None) -> str:
+    """The code map as text, one line per class or function: `repo/path:line name(sig) — doc` (mush.graph). A run
+    with a task gets the part that matches it from `mush.know`; this is the whole map of the areas, for a node that asks."""
+    from contextlib import closing
 
-
-def _python(path: Path, rel: str) -> list[dict[str, Any]]:
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except (SyntaxError, ValueError):
-        return []
-    out = []
-
-    def walk(body, prefix=""):
-        for node in body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                doc = (ast.get_docstring(node) or "").strip().splitlines()
-                sig = f"({ast.unparse(node.args)})" if not isinstance(node, ast.ClassDef) else ""
-                out.append({"path": rel, "line": node.lineno, "kind": "class" if isinstance(node, ast.ClassDef) else "function",
-                            "name": prefix + node.name, "sig": sig, "doc": doc[0][:160] if doc else ""})
-                if isinstance(node, ast.ClassDef):
-                    walk(node.body, prefix + node.name + ".")
-    walk(tree.body)
-    return out
-
-
-def build_codemap(root: Path, name: str, repo: Path) -> Path:
-    """The code map of one repo at its commit: built once, then read from `.mush/codemap/`. Python only, for now."""
-    target = root / ".mush" / "codemap" / f"{name}-{_head(repo)}.jsonl"
-    if target.is_file():
-        return target
-    target.parent.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for f in sorted(repo.rglob("*.py")):
-        if any(part in SKIP for part in f.relative_to(repo).parts):
-            continue
-        rows += _python(f, f.relative_to(repo).as_posix())
-    for old in target.parent.glob(f"{name}-*.jsonl"):   # one map per repo: the old commit's map goes
-        old.unlink(missing_ok=True)
-    target.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
-    return target
-
-
-def codemap(root: Path, repos: dict[str, Path], paths: list[str] | None = None) -> str:
-    """The code map as text, one line per function or class: `repo path:line name(sig) — doc`."""
+    from mush import graph
+    with closing(graph.refresh(ws)) as db:
+        rows = db.execute("""SELECT n.path, n.extra, s.* FROM symbol s JOIN node n ON n.id=s.file
+                             WHERE s.kind != 'const' ORDER BY n.path, s.line""").fetchall()
     lines = []
-    for name, repo in repos.items():
-        if not repo.is_dir():
+    for r in rows:
+        extra = json.loads(r["extra"])
+        if extra.get("test") or paths and not any(extra["file"].startswith(p.rstrip("/")) for p in paths):
             continue
-        for raw in build_codemap(root, name, repo).read_text(encoding="utf-8").splitlines():
-            r = json.loads(raw)
-            if paths and not any(r["path"].startswith(p.rstrip("/")) for p in paths):
-                continue
-            lines.append(f"{name} {r['path']}:{r['line']} {r['name']}{r['sig']}" + (f" — {r['doc']}" if r["doc"] else ""))
-    text, out = 0, []
+        lines.append(f"{r['path']}:{r['line']} {r['name']}{r['sig']}" + (f" — {r['doc']}" if r["doc"] else ""))
+    size, out = 0, []
     for line in lines:
-        if text + len(line) > CODEMAP_MAX:
+        if size + len(line) > CODEMAP_MAX:
             out.append(f"… {len(lines) - len(out)} more; search the code for the rest")
             break
         out.append(line)
-        text += len(line)
-    return "\n".join(out) or "No Python code found (the code map reads Python only, for now)."
+        size += len(line)
+    return "\n".join(out) or "No code found."
 
 
 # ------------------------------------------------------------------ chat

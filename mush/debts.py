@@ -109,7 +109,7 @@ def items(section: str) -> list[Item]:
             elif key in ("why", "reason"):
                 item.why = value.strip()
             elif key == "files":
-                item.files = [f.strip().strip("`") for f in value.split(",") if f.strip()]
+                item.files = [name for f in value.split(",") if (name := f.strip().lstrip("`[").rstrip("`]. "))]
             else:
                 item.summary += f" -- {part}"
         out.append(item)

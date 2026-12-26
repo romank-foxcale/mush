@@ -1,4 +1,4 @@
-"""The Tasks page: every task (T042), its runs, PRs, debts and issues, and the shared/local switch (plans/core.md, A).
+"""The Sessions page: every task (T042), its runs, PRs, debts and issues, and the shared/local switch (plans/core.md, A).
 
 | Request                                   | What it does                                                    |
 |-------------------------------------------|-----------------------------------------------------------------|
