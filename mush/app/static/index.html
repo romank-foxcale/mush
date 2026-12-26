@@ -125,8 +125,8 @@ const $ = (s) => document.querySelector(s);
 const TOKEN = new URLSearchParams(location.search).get("t");
 const STATES = {work: "working", ask: "needs you", done: "finished", idle: "idle"};
 const MENU = [["home", "Home", "⌂"], ["timeline", "Work", "☰"], ["inbox", "Inbox", "✉"], ["knowledge", "Knowledge", "❖"], ["flow", "Flows", "⇢"], ["models", "Settings", "⚙"]];
-const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Sessions: tasks"], ["activity", "Sessions: runs"]], inbox: [["cards", "Trello cards"]], knowledge: [["waiting", "Needs your answer"], ["problems", "Problems"], ["map", "Knowledge map"], ["code", "Code map"], ["words", "Your words"]],   // what Ctrl+K finds in an entry; the pages show tabs
-  models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["calibration", "Calibration"], ["storage", "Storage"]]};
+const TABS = {timeline: [["timeline", "Timeline"], ["tasks", "Sessions: tasks"], ["activity", "Sessions: runs"]], inbox: [["cards", "Trello cards"]], knowledge: [["waiting", "Needs your answer"], ["graph", "Knowledge graph"], ["problems", "Problems"], ["codemap", "Code-map"], ["entries", "All entries"]],   // what Ctrl+K finds in an entry; the pages show tabs
+  models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["words", "Your words"], ["calibration", "Calibration"], ["storage", "Storage"]]};
 const MENU_OF = {prompts: "models", ...Object.fromEntries(Object.entries(TABS).flatMap(([menu, tabs]) => tabs.map(([hash]) => [hash, menu])))};
 const THEME = {background: "#161a22", foreground: "#d5dae3", cursor: "#ffffff", selectionBackground: "#3d5488"};
 let WS = {}, KINDS = {}, BUILD = 0, ws = "", error = "";

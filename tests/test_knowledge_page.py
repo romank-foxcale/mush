@@ -96,18 +96,33 @@ def test_one_list_for_the_proposals_of_the_update_and_of_the_inbox(ws, config, m
     assert page.answer(config, {"ids": ["p1"], "action": "accept"})[0] == 422 and page.answer(config, {"ids": [], "action": "accept"})[0] == 422
 
 
-def test_the_map_and_the_code_map(ws, config):
-    areas = page.map_of(config)[1]
-    assert {"api", "web", "whole project"} <= {n["title"] for n in areas["nodes"]} and areas["center"] == ""
-    near = page.map_of(config, "code:api/src/up.py")[1]
-    assert {"memory/queue.md", "code:api/src/store.py"} <= {n["id"] for n in near["nodes"]}
-    assert "memory/queue.md" in {e[k] for e in near["edges"] for k in ("a", "b")} and page.map_of(config, "none")[0] == 404
-    assert "code:api/src/up.py" not in {n["id"] for n in page.map_of(config, "area:api")[1]["nodes"]}
-    assert [(f["name"], f["files"]) for f in page.code(config)[1]["folders"]] == [("api", 2), ("web", 1)]
-    files = {f["name"]: f for f in page.code(config, "api/src")[1]["files"]}
-    assert files["up.py"]["known"] == 1 and files["store.py"]["users"] == 1 and page.code(config, "api/none")[0] == 404
+def test_the_graph_and_the_code_map(ws, config):
+    whole = page.whole(config)[1]
+    at = {n[0]: i for i, n in enumerate(whole["nodes"])}
+    assert [at["memory/queue.md"], at["code:api/src/up.py"], whole["hows"].index("evidence")] in whole["edges"]
+    assert whole["states"][whole["nodes"][at["memory/queue.md"]][3]] == "check" and not whole["history"]["running"]
+    code = page.codemap(config)[1]
+    paths = [f[0] for f in code["files"]]
+    assert paths == ["api/src/store.py", "api/src/up.py", "web/app.ts"] and code["uses"] == [[1, 0]] and code["files"][1][4] == 1
+    made = page.flow(config, "api/src/up.py#send")[1]
+    assert [n["name"] for n in made["nodes"]] == ["send", "put"] or made["nodes"][0]["helpers"] == ["put"]
+    assert page.flow(config, "api/none.py#x")[0] == 404 and page.source(config, "api/none.py#x")[0] == 404
+    assert "store.put" in page.source(config, "api/src/up.py#send")[1]["code"] and page.functions(config, "send")[1]["found"][0]["name"] == "send"
     assert [s["name"] for s in page.item(config, "code:api/src/up.py")[1]["symbols"]] == ["send"]
     assert page.find(config, "queue in postgres")[1]["hits"][0]["id"] == "memory/queue.md" and page.find(config, " ")[0] == 422
+
+
+def test_a_question_is_answered_in_the_background(ws, config):
+    (ws.root / "mush.toml").write_text(REPOS + '[models.m]\ncli = "claude"\nmodel = "x"\n', encoding="utf-8")
+    call = lambda name, request: SimpleNamespace(ok=True, text=json.dumps({"answer": "In Postgres [1].", "sources": [1], "enough": True, "summaries": []}), error="")   # noqa: E731
+    id = page.talk(config, "ask", {"question": "Where is the queue in Postgres?"}, call)[1]["id"]
+    for _ in range(200):
+        got = page.talked(id)[1]
+        if not got["running"]:
+            break
+        time.sleep(.05)
+    assert got["error"] == "" and got["result"]["answer"] == "In Postgres [1]." and got["result"]["sources"][0]["id"] == "memory/queue.md"
+    assert page.talk(config, "ask", {"question": " "}, call)[0] == 422 and page.talked("none")[0] == 404
 
 
 def wait():

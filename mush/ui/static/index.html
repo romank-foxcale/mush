@@ -249,7 +249,13 @@
   .kn-ask { padding:9px 12px; border-bottom:1px solid var(--line); } .kn-ask > * { margin-bottom:3px; } .kn-ask textarea, .kn-form textarea, .kn-form input, .kn-form select { width:100%; } .kn-was { text-decoration:line-through; color:var(--muted); font-size:13px; } .kn-body { font-size:13px; white-space:pre-wrap; }
   .kn-title { font-size:15px !important; overflow-wrap:anywhere; } .kn-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; max-height:46vh; overflow:auto; border-top:1px solid #eef0f3; border-bottom:1px solid #eef0f3; padding:8px 0; margin:8px 0; } .kn-link { display:flex; gap:4px; width:100%; text-align:left; border:0; padding:3px 0; background:none; font-size:13px; } .kn-link:hover { color:var(--accent); } .kn-link > span:nth-child(2) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .kn-syms { max-height:260px; overflow:auto; font-size:12.5px; } .kn-syms > div { display:grid; grid-template-columns:38px minmax(0,1fr); padding:2px 0; } .kn-syms code { overflow-wrap:anywhere; } .kn-syms .hint:nth-child(3) { grid-column:2; } .kn-form { display:grid; gap:6px; margin:8px 0; padding:8px; background:#f8f9fb; border-radius:6px; } .kn-where { margin-top:10px; overflow-wrap:anywhere; }
-  #kn-main .st-legend { padding:4px 10px 10px; } .kn-map { width:100%; height:auto; display:block; } .kn-map line { stroke:#e4e7ec; } .kn-map line.on { stroke:#98a2b3; } .kn-node { cursor:pointer; } .kn-node text { text-anchor:middle; font-size:14.5px; fill:#1d2433; paint-order:stroke; stroke:#fff; stroke-width:3px; } .kn-node .k { font-size:12px; fill:var(--muted); } .kn-node.mid text:first-of-type { font-weight:700; font-size:15px; } .kn-node.old { opacity:.45; } .kn-node .ring { fill:none; stroke:#f79009; stroke-width:2.5; } .kn-node:hover circle:first-child, .kn-node:focus-visible circle:first-child { stroke:var(--accent); stroke-width:3; } .kn-node:focus { outline:none; }
+  .kn-cols:has(.kn-wide) { grid-template-columns:minmax(0,2.6fr) minmax(300px,1fr) !important; } #kn-main.kn-wide { display:flex; flex-direction:column; height:calc(100vh - 170px); max-height:none; overflow:hidden; } .kn-wide ~ #kn-dock { max-height:calc(100vh - 170px); } #kn-dock { display:flex; flex-direction:column; gap:10px; } #kn-dock > .panel { flex:none; }
+  .kn-bar { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; padding:7px 10px; border-bottom:1px solid var(--line); font-size:12.5px; } .kn-chip { display:inline-flex; gap:5px; align-items:center; padding:1px 8px; border-radius:12px; font-size:12px; } .kn-chip i { width:9px; height:9px; border-radius:50%; border:1px solid #0002; } .kn-chip[aria-pressed=false] { opacity:.5; background:#f2f4f7; text-decoration:line-through; } .kn-bar input[type=range] { width:110px; } .kn-past { display:flex; flex-wrap:wrap; gap:2px 14px; padding:4px 10px; border-top:1px solid var(--line); }
+  .kn-stage { position:relative; flex:1; min-height:320px; overflow:hidden; } #kn-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; } #kn-canvas:focus-visible, .cm-stage:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; } .kn-zoom { position:absolute; right:10px; bottom:10px; display:flex; gap:4px; }
+  .kn-askbox textarea { width:100%; height:54px; min-height:0; resize:vertical; } .kn-turn { border-bottom:1px solid #eef0f3; padding-bottom:8px; margin-bottom:8px; } .kn-q { font-weight:600; font-size:13px; } .kn-answer { font-size:13.5px; line-height:1.5; overflow-wrap:anywhere; } .kn-answer p { margin:5px 0; } .kn-answer ul { margin:4px 0; padding-left:18px; } .kn-ref { border:0; background:#eef2ff; color:var(--accent); border-radius:8px; padding:0 6px; font-size:11px; margin:0 1px; vertical-align:1px; } .kn-srcs { margin-top:4px; } .kn-sum { background:#f5f7ff; border-radius:6px; padding:8px 10px; margin:8px 0; font-size:13.5px; line-height:1.5; }
+  .cm-stage { position:absolute; inset:0; overflow:hidden; cursor:grab; background:#fbfcfe; touch-action:none; } .cm-plane { position:absolute; left:0; top:0; transform-origin:0 0; } .cm-lines { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; } .cm-line { fill:none; stroke:#aab4c5; } .cm-line.faint { opacity:.35; } .cm-line.api { stroke:#9333ea; opacity:.8; } .cm-line.back { stroke-dasharray:5 4; } .cm-lines.some .cm-line { opacity:.06; } .cm-lines.some .cm-line.on { opacity:1; stroke:var(--accent); } .cm-lines.some .cm-line.api.on { stroke:#9333ea; } .cm-n { font-size:11px; fill:#667085; }
+  .cm-frame { position:absolute; border:1px solid; border-radius:8px; } .cm-frame > button { border:0; background:none; font-weight:600; font-size:12.5px; padding:5px 10px; } .cm-box { position:absolute; text-align:left; background:#fff; border:1px solid var(--line); border-left:4px solid; border-radius:6px; padding:4px 8px; overflow:hidden; line-height:1.25; } .cm-box b, .cm-box .hint { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .cm-box b { font-size:12.5px; } .cm-box .hint { font-size:11px; } .cm-box:hover, .cm-step:hover { border-color:var(--accent); } .cm-frame > button, .cm-lines { z-index:1; } .cm-box { z-index:2; }
+  .cm-step { position:absolute; width:240px; text-align:left; background:#fff; border:1px solid var(--line); border-top:4px solid; border-radius:8px; padding:7px 10px; white-space:normal; line-height:1.35; z-index:2; } .cm-step > * { display:block; overflow-wrap:anywhere; } .cm-step .hint { font-size:11px; } .cm-step .say { font-size:12.5px; margin-top:3px; } .cm-step.sel { box-shadow:0 0 0 2px var(--accent); } .cm-step.api { background:#faf5ff; } .fx { font-family:"Cambria Math",Cambria,Georgia,serif; font-size:14px; background:#f5f7ff; border-radius:5px; padding:4px 8px; margin:5px 0; } .cm-starts { overflow:auto; flex:1; } .cm-src { max-height:420px; overflow:auto; font-size:12px; }
   @media (max-width:900px) { .kn-cols, .kn-cols:has(.kn-wide) { grid-template-columns:minmax(0,1fr); } #kn-main, #kn-dock { max-height:none; } }
   .st-gh { position:sticky; top:0; background:#fafbfc; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:5px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
   .st-row { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:6px 10px; border-bottom:1px solid #eef0f3; cursor:pointer; }
@@ -684,13 +690,14 @@
   <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
   <a href="#timeline" data-tab="timeline" title="Work: the timeline, and the sessions: your tasks and their runs"><span class="ic">☰</span><span class="lbl">Work</span></a>
   <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
-  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, what needs your answer, problems, a map and the code map"><span class="ic">❖</span><span class="lbl">Knowledge</span></a>
+  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, the knowledge graph, what needs your answer, problems and the code-map"><span class="ic">❖</span><span class="lbl">Knowledge</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
   <div class="grp">Library</div>
   <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a step type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
   <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
   <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
+  <a href="#words" data-tab="words" title="Your words: words you use, and the exact terms that agents need"><span class="ic">✎</span><span class="lbl">Your words</span></a>
   <div class="grp">Setup</div>
   <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job"><span class="ic">◔</span><span class="lbl">Models</span></a>
   <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
@@ -708,6 +715,7 @@
     <a href="#team" data-tab="team" title="Team: who works on what, and what is risky">Team</a>
     <a href="#skills" data-tab="skills" title="Skills: how the agents do each job">Skills</a>
     <a href="#style" data-tab="style" title="Reply style: how the agents write">Reply style</a>
+    <a href="#words" data-tab="words" title="Your words: words you use, and the exact terms that agents need">Your words</a>
     <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no">Calibration</a>
     <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long">Storage</a>
   </nav>
@@ -1038,12 +1046,16 @@
     <div class="phead"><h2>Knowledge</h2><span class="hint">What mush knows about this project now. Agents get the parts that match their task.</span></div>
     <div class="kn-top">
       <div class="seg" id="kn-tabs" role="group" aria-label="View"></div>
-      <form id="kn-find" role="search"><input type="search" id="kn-q" placeholder="Ask or find…" aria-label="Find in what mush knows"><button type="submit" class="small">Find</button></form>
+      <form id="kn-find" role="search"><input type="search" id="kn-q" placeholder="Find…" aria-label="Find in what mush knows"><button type="submit" class="small">Find</button></form>
       <button type="button" class="small primary" id="kn-add">Add a fact</button>
       <div id="kn-update"></div>
     </div>
     <div class="kn-cols" id="kn-cols"><div class="panel" id="kn-main"></div><div id="kn-dock"></div></div>
-    <div class="panel hidden" id="mem-dict"></div>
+  </section>
+
+  <section class="tab hidden" id="tab-words">
+    <div class="phead"><h2>Your words</h2><span class="hint">Words that you use, and the exact terms that agents need.</span></div>
+    <div class="panel" id="mem-dict"></div>
   </section>
 
   <section class="tab hidden" id="tab-storage">
@@ -7410,14 +7422,14 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.q
 // Knowledge (/api/knowledge): what mush knows now, what needs the person's answer, the problems, a map, the code map and the
 // person's words. Agents get their context from the same graph. Nothing is written before the person says yes.
 // =====================================================================================================
-const KN = {data: null, view: "knowledge", kind: "all", area: "all", old: false, q: "", hits: null, sel: null, item: null, map: null, back: [], code: null, at: "", form: null, all: new Set(), timer: null, busy: false};
-const KN_VIEWS = [["knowledge", "What mush knows"], ["waiting", "Needs your answer"], ["problems", "Problems"], ["map", "Map"], ["code", "Code"], ["words", "Your words"]];
+const KN = {data: null, view: "graph", kind: "all", area: "all", old: false, q: "", hits: null, sel: null, item: null, form: null, draft: "", sumOf: "", all: new Set(), timer: null, busy: false};
+const KN_VIEWS = [["graph", "Knowledge graph"], ["waiting", "Needs your answer"], ["problems", "Problems"], ["codemap", "Code-map"], ["knowledge", "All entries"]];
 const KN_KIND = {rule: ["Rule", "#b42318"], decision: ["Decision", "#7c3aed"], fact: ["Fact", "#2457d6"], lesson: ["Lesson", "#b54708"], doc: ["Document", "#0e7490"], issue: ["Undecided", "#c11574"], debt: ["Fix later", "#93370d"],
-  task: ["Task", "#067647"], run: ["Run", "#475467"], pr: ["Pull request", "#475467"], topic: ["Message", "#475467"], plan: ["Plan", "#0e7490"], code: ["Code", "#344054"], api: ["API", "#344054"], area: ["Area", "#1d2433"], word: ["Word", "#475467"]};
+  task: ["Task", "#067647"], run: ["Run", "#475467"], pr: ["Pull request", "#475467"], topic: ["Message", "#475467"], plan: ["Plan", "#0e7490"], code: ["Code", "#344054"], api: ["API", "#344054"], area: ["Area", "#1d2433"], word: ["Word", "#475467"], talk: ["PR comment", "#475467"], fix: ["Fix", "#067647"], meeting: ["Meeting", "#a15c07"]};
 const KN_GROUPS = [["rule", "Rules: agents must follow them"], ["decision", "Decisions"], ["fact", "Facts"], ["lesson", "Lessons: what went wrong before"], ["doc", "Documents"]];
 const KN_ASK = {new: "New", changed: "Changed", gone: "No longer true", true: "Still true"};
 const KN_HOW = {uses: ["uses", "used by"], calls: ["calls", "called by"], serves: ["serves", "served by"], evidence: ["relies on", "is the evidence of"], replaces: ["replaced", "replaced by"], describes: ["describes", "described in"], names: ["names", "named in"],
-  related: ["related to", "related to"], about: ["about", "about it"], changed: ["changed", "changed by"], "has run": ["has the run", "a run of"], "has PR": ["has the pull request", "the pull request of"], "comes from": ["comes from", "led to"], "fixed by": ["fixed by", "fixes"]};
+  related: ["related to", "related to"], about: ["about", "about it"], changed: ["changed", "changed by"], "has run": ["has the run", "a run of"], "has PR": ["has the pull request", "the pull request of"], "comes from": ["comes from", "led to"], "fixed by": ["fixed by", "fixes"], "said in": ["said in", "comments"], similar: ["similar to", "similar to"], wrote: ["wrote", "written by"]};
 const knKind = (k) => el("span", {class: "sbadge", style: `color:${(KN_KIND[k] || KN_KIND.word)[1]}`, text: (KN_KIND[k] || [k])[0]});
 const knState = (i) => i.state === "check" ? el("span", {class: "sbadge forever", text: "to check", title: i.why || ""}) : i.state === "replaced" ? el("span", {class: "sbadge", text: "old", title: i.why || ""}) : "";
 const knBtn = (text, onclick, cls = "small", title) => el("button", {type: "button", class: cls, text, onclick, title});
@@ -7428,7 +7440,7 @@ async function loadKnowledge() {
   if (!res.ok) { $("#kn-main").replaceChildren(el("div", {class: "err", text: tkErrors(res).join("; ") || "Could not read the knowledge."})); return; }
   knTake(res);
 }
-function knTake(res) { KN.data = res; drawKnowledge(); knWatch(); }
+function knTake(res) { KN.data = res; drawKnowledge(); if (CUR_TAB === "words") drawMemDict(); knWatch(); }
 function knWatch() {   // an update or a rebuild that runs
   clearTimeout(KN.timer);
   if (!KN.data.job.running) return;
@@ -7438,7 +7450,7 @@ function knWatch() {   // an update or a rebuild that runs
     KN.data.job = res.job; if (CUR_TAB === "knowledge") knHead(); if (CUR_TAB === "storage") drawStGraph();
     if (res.job.running) return knWatch();
     banner(res.job.error ? "bad" : "ok", res.job.error ? "Not finished" : res.job.done, res.job.error ? [res.job.error] : []);
-    KN.map = KN.code = null; if (CUR_TAB === "storage") loadStorage(); await loadKnowledge();
+    GR.d = CM.d = null; $("#kn-canvas")?.remove(); if (CUR_TAB === "storage") loadStorage(); await loadKnowledge();
   }, 1500);
 }
 async function knStart(what) {
@@ -7453,7 +7465,7 @@ async function knAct(payload, done) {
   KN.busy = true;
   let res; try { res = await api("POST", "/api/knowledge/act", payload); } finally { KN.busy = false; }
   if (!res.ok) { knErr("Not saved", res); return null; }
-  KN.form = null; KN.map = null; knTake(res);
+  KN.form = null; KN.draft = ""; GR.d && grLoad(true); knTake(res);
   if (done) banner("ok", typeof done === "function" ? done(res) : done);
   return res;
 }
@@ -7462,7 +7474,7 @@ async function knAnswer(ids, action, own = {}) {
   KN.busy = true;
   let res; try { res = await api("POST", "/api/knowledge/answer", {ids, action, ...own}); } finally { KN.busy = false; }
   if (!res.ok) return knErr("Not saved", res);
-  KN.form = null; knTake(res);
+  KN.form = null; GR.d && grLoad(true); knTake(res);
   if (res.failed.length) banner("warn", `${res.answered} done, ${res.failed.length} not`, res.failed);
   else if (action === "accept") banner("ok", `Saved ${res.answered}. The next agent gets ${res.answered > 1 ? "them" : "it"} when a task needs it.`);
 }
@@ -7480,10 +7492,9 @@ function drawKnowledge() {
   knHead();
   const search = $("#kn-q"); if (document.activeElement !== search) search.value = KN.q;
   const main = $("#kn-main"), top = main.scrollTop;
-  main.classList.toggle("kn-wide", ["map", "code"].includes(KN.view) && !KN.hits);
-  $("#mem-dict").classList.toggle("hidden", KN.view !== "words" || !!KN.hits); $("#kn-cols").classList.toggle("hidden", KN.view === "words" && !KN.hits);
+  main.classList.toggle("kn-wide", ["graph", "codemap"].includes(KN.view) && !KN.hits);
   if (KN.hits) knList(KN.hits, `${KN.hits.length} result(s) for “${KN.q}”, the best first`);
-  else ({knowledge: knNow, waiting: knWaiting, problems: knProblems, map: knMap, code: knCode, words: drawMemDict})[KN.view]();
+  else ({knowledge: knNow, waiting: knWaiting, problems: knProblems, graph: knGraph, codemap: knCodemap})[KN.view]();
   main.scrollTop = top;
   knDock();
 }
@@ -7547,17 +7558,17 @@ function knProblems() {
   $("#kn-main").replaceChildren(knFilters(), ...(knShown(["issue", "debt"]).length ? knGroups([["issue", "Undecided: decide what to do"], ["debt", "Fix later: you decided to carry them"]]) : [el("div", {class: "hint kn-empty", text: "No open problems."})]));
 }
 // ---- one item
-async function knOpen(id, center = false) {
+async function knOpen(id) {
   KN.sel = id; KN.form = null;
   const res = await api("GET", "/api/knowledge/item?id=" + encodeURIComponent(id));
   if (KN.sel !== id) return;
   KN.item = res.ok ? res : null; if (!res.ok) knErr("Not found", res);
-  if (center && res.ok) { KN.view = "map"; KN.hits = null; await knCenter(id); return; }
   document.querySelectorAll("#kn-main .kn-row").forEach((r) => r.classList.toggle("sel", r.dataset.id === id));
-  knDock(); $("#kn-dock").scrollTop = 0;
+  knDock(); if (KN.view === "graph") grDraw(); const item = $("#kn-item"); if (item && KN.view === "graph" && ASK.turns.length) item.scrollIntoView({block: "nearest"}); else $("#kn-dock").scrollTop = 0;
+  if (res.ok && res.can_sum) knSummary(id);
 }
 function knLinkRow(x) {
-  return el("button", {type: "button", class: "kn-link", onclick: () => KN.view === "map" && !KN.hits ? knOpen(x.id, true) : knOpen(x.id)}, knKind(x.kind), el("span", {text: x.title || x.path || x.id}), knState(x));
+  return el("button", {type: "button", class: "kn-link", onclick: () => knShow(x.id)}, knKind(x.kind), el("span", {text: x.title || x.path || x.id}), knState(x));
 }
 function knForm(kind, i) {
   const f = {}, field = (key, label, input) => { f[key] = input; return el("label", {}, label, input); };
@@ -7578,8 +7589,10 @@ function knForm(kind, i) {
 }
 function knDock() {
   const dock = $("#kn-dock"), i = KN.item;
-  if (KN.form === "new") { dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Add a fact"}), knForm("write", null))); dock.querySelector("textarea").focus(); return; }
-  if (!i || i.id !== KN.sel) { dock.replaceChildren(el("div", {class: "panel hint kn-empty", text: "Select something to see what it says, where it comes from, and what it is linked to."})); return; }
+  if (KN.form === "new") { dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Add a fact"}), knForm("write", null))); if (KN.draft) dock.querySelector("textarea").value = KN.draft; dock.querySelector("textarea").focus(); return; }
+  if (KN.view === "codemap" && !KN.hits && CM.mode === "flow" && CM.flow) { dock.replaceChildren(cmDock()); return; }
+  const lead = KN.view === "graph" && !KN.hits ? [askPanel()] : [];
+  if (!i || i.id !== KN.sel) { dock.replaceChildren(...lead, el("div", {class: "panel hint kn-empty", text: KN.view === "graph" ? "Click a circle to read it. Double-click it to see only what is near. Drag to move, turn the wheel to zoom." : KN.view === "codemap" ? "Click a file to see what is in it, who uses it and what mush knows about it." : "Select something to see what it says, where it comes from, and what it is linked to."})); return; }
   const set = (form) => { KN.form = KN.form === form ? null : form; knDock(); }, problem = ["debt", "issue"].includes(i.kind), known = ["rule", "decision", "fact", "lesson", "doc"].includes(i.kind), old = i.state === "replaced";
   const ask = (question, payload, done) => () => { if (confirm(question)) knAct(payload, done).then((r) => r && (i.kind === "lesson" ? (KN.sel = KN.item = null, knDock()) : knOpen(i.id))); };
   const acts = known && !old ? [i.state === "check" ? knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed.").then((r) => r && knOpen(i.id)), "small primary") : "", knBtn("Change…", () => set("write")),
@@ -7590,71 +7603,333 @@ function knDock() {
   const groups = {};
   for (const x of i.links) { const names = KN_HOW[x.how] || [x.how, x.how]; (groups[names[x.back ? 1 : 0]] ||= []).push(x); }
   const url = /^https?:/.test(i.source) ? i.source : "";
-  dock.replaceChildren(el("div", {class: "panel"},
+  dock.replaceChildren(...lead, el("div", {class: "panel", id: "kn-item"},
     el("div", {class: "meta"}, knKind(i.kind), knState(i), el("span", {class: "hint", text: [i.area || "whole project", i.date].filter(Boolean).join(" · ")})),
     el("h3", {class: "kn-title", text: i.title}), i.why ? el("div", {class: i.state === "check" ? "warn" : "hint", style: "padding:4px 8px;margin:4px 0", text: (i.state === "check" ? "To check: " : "Old: ") + i.why}) : "",
-    el("div", {class: "row", style: "flex-wrap:wrap"}, ...acts, KN.view !== "map" ? knBtn("Show on the map", () => knOpen(i.id, true)) : "", i.kind === "task" ? el("a", {href: "#task/" + encodeURIComponent(i.id.replace(/^task:/, "")), text: "Open in Work"}) : i.kind === "run" ? el("a", {href: "#run/" + encodeURIComponent(i.id.slice(4)), text: "Open the run"}) : ""),
+    el("div", {class: "row", style: "flex-wrap:wrap"}, ...acts, KN.view !== "graph" || KN.hits ? knBtn("Show in the graph", () => { knGo("graph"); grLoadThen(() => grGo(i.id)); }) : knBtn("Only what is near", () => grNear(i.id)), url ? el("a", {href: url, target: "_blank", rel: "noopener", text: "Open the original"}) : "", i.kind === "task" ? el("a", {href: "#task/" + encodeURIComponent(i.id.replace(/^task:/, "")), text: "Open in Work"}) : i.kind === "run" ? el("a", {href: "#run/" + encodeURIComponent(i.id.slice(4)), text: "Open the run"}) : ""),
     ["write", "task", "raw"].includes(KN.form) ? knForm(KN.form, i) : "",
-    i.text && i.text.trim() !== i.title ? el("div", {class: "kn-text", text: i.text}) : "",
-    i.symbols.length ? el("div", {}, el("h4", {text: `In this file (${i.symbols.length})`}), el("div", {class: "kn-syms"}, ...i.symbols.map((s) => el("div", {title: s.doc}, el("span", {class: "hint", text: String(s.line)}), el("code", {text: s.name + (s.sig || "")}), s.doc ? el("span", {class: "hint", text: s.doc}) : "")))) : "",
+    i.summary ? el("div", {class: "kn-sum"}, el("b", {text: "Summary "}), i.summary) : i.can_sum && KN.sumOf === i.id ? el("div", {class: "kn-sum hint", text: "A model writes the summary…"}) : "",
+    i.text && i.text.trim() !== i.title && i.text !== i.summary ? i.summary || i.can_sum ? el("details", {}, el("summary", {text: "The whole text"}), el("div", {class: "kn-text", text: i.text})) : el("div", {class: "kn-text", text: i.text}) : "",
+    i.symbols.length ? el("div", {}, el("h4", {text: `In this file (${i.symbols.length})`}), el("div", {class: "kn-syms"}, ...i.symbols.map((s) => el("div", {title: s.doc}, el("span", {class: "hint", text: String(s.line)}), ["function", "method"].includes(s.kind) && i.kind === "code" ? el("button", {type: "button", class: "tk-link", title: "Follow this function step by step", onclick: () => cmStart(i.path + "#" + s.name)}, el("code", {text: s.name + (s.sig || "")})) : el("code", {text: s.name + (s.sig || "")}), s.doc ? el("span", {class: "hint", text: s.doc}) : "")))) : "",
     ...Object.entries(groups).map(([name, xs]) => el("details", {open: xs.length <= 8}, el("summary", {text: `${name[0].toUpperCase() + name.slice(1)} (${xs.length})`}), ...xs.map(knLinkRow))),
     i.more ? el("div", {class: "hint", text: `and ${i.more} more links`}) : "",
     i.runs.length ? el("details", {}, el("summary", {text: `Agents that got it (${i.runs.length})`}), ...i.runs.map((r) => el("div", {}, el("a", {href: "#run/" + encodeURIComponent(r.run), text: r.run}), el("span", {class: "hint", text: ` ${r.node} · ${day(r.when)}`})))) : "",
-    el("div", {class: "hint kn-where"}, i.path ? el("span", {class: "mono", text: i.path + " "}) : "", url ? el("a", {href: url, target: "_blank", rel: "noopener", text: " Open the source"}) : "", i.note && i.raw ? knBtn("Edit the file", () => set("raw"), "tk-link") : "")));
+    el("div", {class: "hint kn-where"}, i.path ? el("span", {class: "mono", text: i.path + " "}) : "", i.note && i.raw ? knBtn("Edit the file", () => set("raw"), "tk-link") : "")));
 }
-// ---- the map: one item in the middle with its neighbours, or the areas
-async function knCenter(id, back = false) {
-  const res = await api("GET", "/api/knowledge/map" + (id ? "?id=" + encodeURIComponent(id) : ""));
-  if (!res.ok) return knErr("No map", res);
-  if (!back && KN.map && KN.map.center !== id) KN.back.push(KN.map.center);
-  KN.map = res; drawKnowledge();
+// ---- the knowledge graph: everything mush collected, as one moving picture (canvas; the forces are a Barnes-Hut tree)
+const GK = {   // kind: [name, color on the dark ground, shown at the start]
+  decision: ["Decisions", "#a78bfa", 1], rule: ["Rules", "#f87171", 1], fact: ["Facts", "#60a5fa", 1], lesson: ["Lessons", "#fb923c", 1], doc: ["Documents", "#2dd4bf", 1], plan: ["Plans", "#0ea5a5", 1], meeting: ["Meetings", "#facc15", 1],
+  topic: ["Messages", "#f9a8d4", 1], pr: ["Pull requests", "#94a3b8", 1], fix: ["Fixes", "#4ade80", 1], talk: ["PR comments", "#64748b", 1], task: ["Tasks", "#a3e635", 1], run: ["Runs", "#7c8aa5", 1], issue: ["Undecided", "#f43f5e", 1], debt: ["Fix later", "#ea7a35", 1],
+  area: ["Areas", "#ffffff", 1], code: ["Code", "#4b6a92", 0], api: ["APIs", "#c084fc", 0], word: ["Words", "#cbd5e1", 0]};
+const GR = {d: null, n: 0, off: new Set(Object.keys(GK).filter((k) => !GK[k][2])), area: "all", old: false, until: 1, near: null, hits: null, cited: null, hover: -1, z: 1, px: 0, py: 0, alpha: 0, raf: 0, moved: false, fit: true, loading: false};
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+async function grLoad(keep = false) {
+  if (GR.loading) return; GR.loading = true;
+  const res = await api("GET", "/api/knowledge/graph"); GR.loading = false;
+  if (!res.ok) return knErr("The graph was not read", res);
+  const old = GR.d, was = new Map(old ? old.nodes.map((x, i) => [x[0], i]) : []), n = res.nodes.length, d = res;
+  const x = new Float64Array(n), y = new Float64Array(n), deg = new Float64Array(n), vx = new Float64Array(n), vy = new Float64Array(n);
+  for (const [a, b] of d.edges) { deg[a]++; deg[b]++; }
+  d.nodes.forEach((v, i) => {
+    const k = was.get(v[0]);
+    if (k !== undefined) { x[i] = GR.x[k]; y[i] = GR.y[k]; return; }
+    const turn = v[4] / Math.max(1, d.areas.length) * 6.283, r = 60 + 16 * Math.sqrt(i % 997), a = i * 2.39996;   // each area starts in its own direction
+    x[i] = Math.cos(turn) * 420 + Math.cos(a) * r; y[i] = Math.sin(turn) * 420 + Math.sin(a) * r;
+  });
+  const days = [...new Set(d.nodes.map((v) => v[5]).filter(Boolean))].sort(), near = d.nodes.map(() => []);
+  d.edges.forEach(([a, b], e) => { near[a].push([b, e]); near[b].push([a, e]); });
+  Object.assign(GR, {d, n, x, y, vx, vy, deg, days, nb: near, at: new Map(d.nodes.map((v, i) => [v[0], i])), r: Float64Array.from(deg, (c, i) => (d.kinds[d.nodes[i][1]] === "area" ? 9 : 2.6) + Math.min(9, Math.sqrt(c) * 1.05))});
+  if (!keep) GR.fit = true;
+  grPick(keep ? .15 : 1); if (KN.view === "graph" && !KN.hits) knGraph();
 }
-function knMap() {
-  const main = $("#kn-main"), m = KN.map;
-  if (!m) { main.replaceChildren(el("div", {class: "hint", text: "Drawing the map…"})); knCenter(""); return; }
-  const W = 960, H = 640, svg = sv("svg", {viewBox: `0 0 ${W} ${H}`, class: "kn-map", role: "group", "aria-label": m.center ? "The item and what it is linked to" : "The areas of the project"});
-  const at = {}, others = m.nodes.filter((n) => n.id !== m.center || !m.center), cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
-  if (m.center) at[m.center] = [W / 2, H / 2];
-  const rings = !m.center ? [others.length] : others.length <= 12 ? [others.length] : [Math.min(8, Math.round(others.length * .3)), 0], key = (n) => n.id || n.title;
-  if (rings.length === 2) rings[1] = others.length - rings[0];
-  let k = 0; rings.forEach((size, r) => { const rx = rings.length === 1 ? 320 : r ? 400 : 190, ry = rings.length === 1 ? 225 : r ? 272 : 130; for (let n = 0; n < size; n++, k++) { const a = (n + (r ? .5 : 0)) / size * 2 * Math.PI - Math.PI / 2; at[key(others[k])] = [W / 2 + rx * Math.cos(a), H / 2 + ry * Math.sin(a)]; } });
-  if (!m.center) for (const n of others) if (n.area) at[n.area] = at[key(n)];
-  const most = Math.max(1, ...m.edges.map((e) => e.n || 1));
-  for (const e of m.edges) { const a = at[e.a], b = at[e.b]; if (!a || !b) continue;
-    const line = sv("line", {x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: e.a === m.center || e.b === m.center || !m.center ? "on" : "", "stroke-width": e.n ? 1 + 6 * Math.sqrt(e.n / most) : 1.3}); line.append(sv("title")); line.firstChild.textContent = (KN_HOW[e.how] || [e.how])[0]; svg.append(line); }
-  for (const n of m.nodes) {
-    const [x, y] = at[key(n)], mid = m.center && n.id === m.center, [name, color] = KN_KIND[n.kind] || KN_KIND.word, total = n.counts ? Object.entries(n.counts).filter(([t]) => ["rule", "decision", "fact", "doc"].includes(t)).reduce((t, [, c]) => t + c, 0) : 0;
-    const g = sv("g", {class: "kn-node" + (mid ? " mid" : "") + (n.state === "replaced" ? " old" : ""), transform: `translate(${x} ${y})`, tabindex: n.id ? 0 : -1, role: "button", "data-node": n.id});
-    const r = n.counts ? 20 + 14 * Math.min(1, total / 100) : mid ? 17 : 10, t1 = sv("text", {y: r + 16}), t2 = sv("text", {y: r + 31, class: "k"}), tip = sv("title");
-    t1.textContent = cut(n.title || n.id, mid ? 60 : others.length > 14 ? 20 : 32); t2.textContent = n.counts ? `${n.counts.code || 0} code · ${total} known` + ((n.counts.debt || 0) + (n.counts.issue || 0) ? ` · ${(n.counts.debt || 0) + (n.counts.issue || 0)} problem(s)` : "") : name + (n.state === "check" ? ", to check" : ""); tip.textContent = `${name}: ${n.title}`;
-    g.append(sv("circle", {r, fill: color}), t1, t2, tip); if (n.state === "check") g.append(sv("circle", {r: r + 3, class: "ring"}));
-    const go = () => n.id && !mid && knOpen(n.id, true); g.addEventListener("click", go); g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }); svg.append(g);
+function grPick(alpha = .5) {   // the nodes that the filters leave
+  const d = GR.d; if (!d) return;
+  const last = GR.until >= 1 ? "9999" : GR.days[Math.floor(GR.until * (GR.days.length - 1))] || "", rep = d.states.indexOf("replaced"), on = new Uint8Array(GR.n);
+  d.nodes.forEach((v, i) => { on[i] = !GR.off.has(d.kinds[v[1]]) && (GR.old || v[3] !== rep) && (GR.area === "all" || d.areas[v[4]] === GR.area) && (!v[5] || v[5] <= last) ? 1 : 0; });
+  if (GR.near !== null) { const keep = new Set([GR.near]); for (let hop = 0, edge = [GR.near]; hop < 2; hop++) { const next = []; for (const i of edge) if (hop === 0 || GR.nb[i].length < 40) for (const [j] of GR.nb[i]) if (!keep.has(j) && (on[j] || hop === 0)) { keep.add(j); next.push(j); } edge = next; } for (let i = 0; i < GR.n; i++) on[i] = keep.has(i) ? 1 : 0; }
+  GR.on = on; GR.ids = Int32Array.from([...on.keys()].filter((i) => on[i])); GR.es = d.edges.filter(([a, b]) => on[a] && on[b]);
+  GR.alpha = Math.max(GR.alpha, alpha); grRun();
+}
+function grTick() {
+  const {x, y, vx, vy, ids, es, deg} = GR, n = ids.length, a = GR.alpha; if (!n) return;
+  // the tree: cells in flat arrays, 4 children each
+  let lo = 1e9, hi = -1e9; for (const i of ids) { lo = Math.min(lo, x[i], y[i]); hi = Math.max(hi, x[i], y[i]); }
+  const size = hi - lo + 1, max = n * 8 + 64; if (!GR.kid || GR.kid.length < max * 4) { GR.kid = new Int32Array(max * 4); GR.m = new Float64Array(max); GR.cx = new Float64Array(max); GR.cy = new Float64Array(max); }
+  const {kid, m, cx, cy} = GR; let cells = 1; kid.fill(0, 0, 4); m[0] = cx[0] = cy[0] = 0;
+  for (const i of ids) {
+    let c = 0, s = size, ox = lo, oy = lo;
+    for (let deep = 0; ; deep++) {
+      m[c]++; cx[c] += x[i]; cy[c] += y[i]; s /= 2; const q = (x[i] >= ox + s ? 1 : 0) + (y[i] >= oy + s ? 2 : 0), k = c * 4 + q; if (q & 1) ox += s; if (q & 2) oy += s;
+      if (!kid[k]) { kid[k] = -i - 1; break; }
+      if (kid[k] < 0) { if (deep > 22 || cells >= max - 1) break; const j = -kid[k] - 1, fresh = cells++; kid.fill(0, fresh * 4, fresh * 4 + 4); m[fresh] = 1; cx[fresh] = x[j]; cy[fresh] = y[j]; kid[fresh * 4 + (x[j] >= ox + s / 2 ? 1 : 0) + (y[j] >= oy + s / 2 ? 2 : 0)] = -j - 1; kid[k] = fresh; }
+      c = kid[k];
+    }
   }
-  const kinds = [...new Set(m.nodes.map((n) => n.kind))];
-  main.replaceChildren(el("div", {class: "row kn-filters"}, m.center ? knBtn("← Back", () => knCenter(KN.back.pop() || "", true)) : "", m.center ? knBtn("All areas", () => { KN.back = []; knCenter("", true); }) : "",
-    el("span", {class: "hint", text: m.center ? `Click a circle to go there.${m.more ? ` ${m.more} more links are in the list on the right.` : ""}` : "Each circle is an area. A thicker line means more links. Click one to see what mush knows about it."})),
-    svg, el("div", {class: "st-legend"}, ...kinds.map((t) => el("span", {}, el("i", {style: "background:" + KN_KIND[t][1]}), KN_KIND[t][0]))));
+  const stack = [], sizes = [], push = 260 * a;
+  for (const i of ids) {
+    let fx = 0, fy = 0; stack.length = sizes.length = 0; stack.push(0); sizes.push(size);
+    while (stack.length) {
+      const c = stack.pop(), s = sizes.pop();
+      if (c < 0) { const j = -c - 1; if (j === i) continue; let dx = x[i] - x[j], dy = y[i] - y[j], q = dx * dx + dy * dy; if (q > 360000) continue; if (q < 1) { dx = (i % 7) - 3.1; dy = (j % 5) - 2.1; q = 12; } fx += dx / q; fy += dy / q; continue; }
+      const dx = x[i] - cx[c] / m[c], dy = y[i] - cy[c] / m[c], q = dx * dx + dy * dy;
+      if (s * s < q * .9) { if (q < 1.4e6) { fx += dx / q * m[c]; fy += dy / q * m[c]; } continue; }
+      for (let k = c * 4; k < c * 4 + 4; k++) if (kid[k]) { stack.push(kid[k] > 0 ? kid[k] : kid[k]); sizes.push(s / 2); }
+    }
+    vx[i] += fx * push - x[i] * .012 * a; vy[i] += fy * push - y[i] * .012 * a;
+  }
+  for (const [p, q] of es) { const dx = x[q] - x[p], dy = y[q] - y[p], l = Math.sqrt(dx * dx + dy * dy) || 1, f = (l - 46) / l * a * .55 / Math.min(Math.max(1, Math.min(deg[p], deg[q])), 14), w = deg[p] / (deg[p] + deg[q]); vx[p] += dx * f * (1 - w) * 2; vy[p] += dy * f * (1 - w) * 2; vx[q] -= dx * f * w * 2; vy[q] -= dy * f * w * 2; }
+  for (const i of ids) { if (i === GR.held) { vx[i] = vy[i] = 0; continue; } vx[i] *= .58; vy[i] *= .58; const v = Math.hypot(vx[i], vy[i]), c = v > 60 ? 60 / v : 1; x[i] += vx[i] * c; y[i] += vy[i] * c; }
+  GR.alpha *= .982; if (GR.alpha < .012) GR.alpha = 0;
 }
-// ---- the code map
-async function knCodeAt(at) {
-  const res = await api("GET", "/api/knowledge/code?at=" + encodeURIComponent(at));
-  if (!res.ok) return knErr("Not read", res);
-  KN.code = res; KN.at = at; drawKnowledge();
+function grFit(only = GR.ids) {
+  const c = $("#kn-canvas"); if (!c || !only?.length) return;
+  const q = (v) => { const s = Float64Array.from(only, (i) => v[i]).sort(); return [s[Math.floor(s.length * .01)], s[Math.ceil(s.length * .99) - 1] ?? s[s.length - 1]]; }, [x0, x1] = q(GR.x), [y0, y1] = q(GR.y);
+  GR.z = Math.min(3, .9 * Math.min(c.clientWidth / (x1 - x0 + 60), c.clientHeight / (y1 - y0 + 60))); GR.px = c.clientWidth / 2 - (x0 + x1) / 2 * GR.z; GR.py = c.clientHeight / 2 - (y0 + y1) / 2 * GR.z;
 }
-function knCode() {
-  const c = KN.code, main = $("#kn-main"); if (!c) { main.replaceChildren(el("div", {class: "hint", text: "Reading the code map…"})); knCodeAt(KN.at); return; }
-  const parts = c.at ? c.at.split("/") : [];
-  main.replaceChildren(el("div", {class: "row kn-path"}, knBtn("All repos", () => knCodeAt(""), "tk-link"), ...parts.flatMap((p, n) => ["/", knBtn(p, () => knCodeAt(parts.slice(0, n + 1).join("/")), "tk-link")])),
-    ...c.folders.map((f) => el("button", {type: "button", class: "kn-row", "data-at": f.at, onclick: () => knCodeAt(f.at)}, el("span", {class: "nm", text: f.name + "/"}), el("span", {class: "hint", text: [`${f.files} file(s)`, f.lines && `${f.lines.toLocaleString("en")} lines`, f.known && `${f.known} link(s) from knowledge`, f.date && `changed ${f.date}`].filter(Boolean).join(" · ")}))),
-    ...c.files.map((f) => el("button", {type: "button", class: "kn-row" + (f.id === KN.sel ? " sel" : ""), "data-id": f.id, onclick: () => knOpen(f.id)}, el("span", {class: "nm", text: f.name}),
-      el("span", {class: "hint", text: [f.test ? "test" : f.lang, f.lines && f.lines + " lines", f.users && `used by ${f.users}`, f.known && `${f.known} link(s) from knowledge`, f.date].filter(Boolean).join(" · ")}), f.text ? el("span", {class: "hint kn-two", text: f.text}) : "")));
+function grRun() {
+  if (GR.raf || !$("#kn-canvas")) return;
+  const step = () => {
+    GR.raf = 0; const c = $("#kn-canvas"); if (!c || !c.clientWidth) return;
+    const t = performance.now(); if (GR.alpha) do grTick(); while (GR.alpha && performance.now() - t < (still() ? 60 : 11));
+    if (GR.fit) grFit();
+    if (!still() || !GR.alpha) grDraw();
+    if (GR.alpha) GR.raf = requestAnimationFrame(step); else GR.fit = false;
+  };
+  GR.raf = requestAnimationFrame(step);
+}
+function grDraw() {
+  const c = $("#kn-canvas"), d = GR.d; if (!c || !d) return;
+  const w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1; if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext("2d"), {x, y, z, px, py, r, on} = GR, sel = GR.at.get(KN.sel) ?? -1, mid = GR.hover >= 0 ? GR.hover : sel;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#141821"; g.fillRect(0, 0, w, h);
+  const lit = GR.hits || GR.cited ? new Set([...(GR.hits || []), ...(GR.cited || [])]) : mid >= 0 && on[mid] ? new Set([mid, ...GR.nb[mid].map(([j]) => j)]) : null, X = (i) => x[i] * z + px, Y = (i) => y[i] * z + py;
+  g.lineWidth = Math.min(1.2, .5 + z * .3); g.strokeStyle = lit ? "rgba(130,146,175,.07)" : GR.es.length > 6000 ? "rgba(130,146,175,.13)" : "rgba(130,146,175,.24)"; g.beginPath();
+  for (const [a, b] of GR.es) { const ax = X(a), ay = Y(a), bx = X(b), by = Y(b); if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > w || Math.max(ay, by) < 0 || Math.min(ay, by) > h) continue; g.moveTo(ax, ay); g.lineTo(bx, by); } g.stroke();
+  if (mid >= 0 && on[mid]) { g.strokeStyle = "rgba(190,205,235,.75)"; g.lineWidth = 1.2; g.beginPath(); for (const [j] of GR.nb[mid]) if (on[j]) { g.moveTo(X(mid), Y(mid)); g.lineTo(X(j), Y(j)); } g.stroke(); }
+  const zr = Math.max(.55, Math.min(2.2, Math.sqrt(z) * 1.15)), by = new Map(), rep = d.states.indexOf("replaced"), chk = d.states.indexOf("check"), marks = [];
+  for (const i of GR.ids) { const X0 = X(i), Y0 = Y(i); if (X0 < -20 || Y0 < -20 || X0 > w + 20 || Y0 > h + 20) continue; const dim = lit && !lit.has(i), key = d.nodes[i][1] * 4 + (dim ? 2 : 0) + (d.nodes[i][3] === rep ? 1 : 0); if (!by.has(key)) by.set(key, []); by.get(key).push(i); if (d.nodes[i][3] === chk && !dim) marks.push(i); }
+  for (const [key, list] of [...by].sort((a, b) => (b[0] & 2) - (a[0] & 2))) { g.fillStyle = (GK[d.kinds[key >> 2]] || GK.word)[1]; g.globalAlpha = (key & 2 ? .13 : 1) * (key & 1 ? .4 : 1); g.beginPath(); for (const i of list) { const R = r[i] * zr; g.moveTo(X(i) + R, Y(i)); g.arc(X(i), Y(i), R, 0, 6.2832); } g.fill(); }
+  g.globalAlpha = 1; g.strokeStyle = "#f79009"; g.lineWidth = 1.6; for (const i of marks) { g.beginPath(); g.arc(X(i), Y(i), r[i] * zr + 2.5, 0, 6.2832); g.stroke(); }
+  g.strokeStyle = "#fff"; g.lineWidth = 2; for (const i of new Set([sel, GR.hover])) if (i >= 0 && on[i]) { g.beginPath(); g.arc(X(i), Y(i), r[i] * zr + 3, 0, 6.2832); g.stroke(); }
+  // names: the marked ones first, then the biggest; a name never covers another one
+  const used = [], text = (i, bold) => { const X0 = X(i), Y0 = Y(i); if (X0 < 0 || X0 > w || Y0 < 0 || Y0 > h) return; const t = d.nodes[i][2], s = t.length > 46 && !bold ? t.slice(0, 44) + "…" : t.slice(0, 90); g.font = `${bold ? "600 12.5" : "11.5"}px system-ui, sans-serif`; const W = g.measureText(s).width, box = [X0 - W / 2 - 3, Y0 + r[i] * zr + 2, X0 + W / 2 + 3, Y0 + r[i] * zr + 17]; if (!bold && used.some((u) => u[0] < box[2] && u[2] > box[0] && u[1] < box[3] && u[3] > box[1])) return; used.push(box); g.lineWidth = 3.5; g.strokeStyle = "#141821"; g.strokeText(s, X0 - W / 2, box[1] + 11.5); g.fillStyle = bold ? "#fff" : "#c9d2e3"; g.fillText(s, X0 - W / 2, box[1] + 11.5); };
+  if (GR.hover >= 0 && on[GR.hover]) text(GR.hover, true); if (sel >= 0 && on[sel]) text(sel, true);
+  if (GR.alpha > .35 && !still()) return;
+  const rank = (lit ? [...lit].filter((i) => on[i]) : [...GR.ids]).sort((a, b) => r[b] - r[a]); let left = lit ? 60 : Math.min(140, 26 + z * 55); for (const i of rank) { if (left-- <= 0) break; if (i !== sel && i !== GR.hover) text(i, false); }
+}
+const grAt = (ev) => { const c = $("#kn-canvas").getBoundingClientRect(), mx = ev.clientX - c.left, my = ev.clientY - c.top, zr = Math.max(.55, Math.min(2.2, Math.sqrt(GR.z) * 1.15)); let best = -1, near = 1e9; for (const i of GR.ids || []) { const q = Math.hypot(GR.x[i] * GR.z + GR.px - mx, GR.y[i] * GR.z + GR.py - my) - GR.r[i] * zr; if (q < 5 && q < near) { near = q; best = i; } } return best; };
+function grZoom(f, mx, my) { const c = $("#kn-canvas"); mx ??= c.clientWidth / 2; my ??= c.clientHeight / 2; const z = Math.max(.04, Math.min(6, GR.z * f)); GR.px = mx - (mx - GR.px) * z / GR.z; GR.py = my - (my - GR.py) * z / GR.z; GR.z = z; GR.fit = false; grDraw(); }
+function grGo(id) {   // bring one node to the middle
+  const i = GR.at?.get(id); if (i === undefined) return;
+  const kind = GR.d.kinds[GR.d.nodes[i][1]]; if (!GR.on[i]) { GR.off.delete(kind); GR.near = null; GR.area = "all"; GR.until = 1; if (GR.d.states[GR.d.nodes[i][3]] === "replaced") GR.old = true; grPick(.2); grBar(); }
+  const c = $("#kn-canvas"); if (!c) return; GR.fit = false; if (GR.z < .9) GR.z = 1.1; GR.px = c.clientWidth / 2 - GR.x[i] * GR.z; GR.py = c.clientHeight / 2 - GR.y[i] * GR.z; grDraw();
+}
+function grBar() {
+  const bar = $("#kn-bar"), d = GR.d; if (!bar || !d) return;
+  const count = {}; for (const v of d.nodes) if (GR.old || d.states[v[3]] !== "replaced") count[d.kinds[v[1]]] = (count[d.kinds[v[1]]] || 0) + 1;
+  const old = el("input", {type: "checkbox", onchange: (e) => { GR.old = e.target.checked; grPick(); grBar(); }}); old.checked = GR.old;
+  const until = el("input", {type: "range", min: 0, max: 1, step: .005, "aria-label": "Show the project until this day", oninput: (e) => { GR.until = +e.target.value; $("#kn-day").textContent = GR.until >= 1 ? "today" : GR.days[Math.floor(GR.until * (GR.days.length - 1))]; grPick(.25); }}); until.value = GR.until;
+  bar.replaceChildren(...Object.keys(GK).filter((k) => count[k]).map((k) => el("button", {type: "button", class: "kn-chip", "aria-pressed": String(!GR.off.has(k)), "data-k": k, title: "Click: show or hide. Double-click: only these.", onclick: () => { GR.off.has(k) ? GR.off.delete(k) : GR.off.add(k); grPick(); grBar(); }, ondblclick: () => { GR.off = new Set(Object.keys(GK).filter((x) => x !== k)); grPick(); grBar(); }},
+      el("i", {style: `background:${GK[k][1]}`}), GK[k][0], el("span", {class: "hint", text: String(count[k])}))),
+    el("select", {"aria-label": "Area", style: "width:auto", onchange: (e) => { GR.area = e.target.value; GR.fit = true; grPick(); }}, el("option", {value: "all", text: "Every area"}), ...d.areas.map((a) => el("option", {value: a, text: a || "No area", selected: GR.area === a}))),
+    el("label", {class: "inline"}, old, "Old ones too"), el("label", {class: "inline", title: "Go back in time: only what was there on this day"}, "Until", until, el("span", {id: "kn-day", class: "hint", text: GR.until >= 1 ? "today" : GR.days[Math.floor(GR.until * (GR.days.length - 1))]})),
+    GR.near !== null ? knBtn("Show everything again", () => { GR.near = null; GR.fit = true; grPick(); grBar(); }, "small primary") : "");
+  const p = d.history, bad = Object.entries(p.errors);
+  $("#kn-past").replaceChildren(p.running ? el("span", {text: `Collecting the history: ${p.say}…`}) : bad.length ? el("span", {class: "err", title: bad.map(([k, v]) => `${k}: ${v}`).join("\n"), text: `Not read: ${bad.map(([k]) => k).join(", ")}`}) : el("span", {text: p.when ? `GitHub and Notion read ${day(p.when * 1000)}` : p.on ? "GitHub and Notion were not read yet" : "The history is off ([memory] history = false)"}),
+    p.on && !p.running ? knBtn("Read again", () => grCollect(true), "tk-link", "Reads new pull requests, comments and Notion pages. No model.") : "",
+    d.unsummarized ? GR.sum ? el("span", {}, `${GR.sum}… `, knBtn("Stop", () => api("POST", "/api/knowledge/stop", {id: GR.sumId}), "tk-link")) : knBtn(`Summarize ${d.unsummarized} long texts`, grSummaries, "tk-link", "A model reads each long document, meeting and pull request once. Without this, each gets its summary when you first open it.") : "");
+}
+async function grCollect(force) {
+  const res = await api("POST", "/api/knowledge/history", {force}); if (!res.ok) return knErr("Not started", res);
+  const poll = async (h) => { if (GR.d) { GR.d.history = h; grBar(); } if (h.running) { lastJob = Date.now(); setTimeout(async () => { const r = await api("GET", "/api/knowledge/job"); poll(r.ok ? r.history : h); }, 2000); } else if (res.history.running) { await grLoad(true); grBar(); } }; poll(res.history);
+}
+async function grSummaries() {
+  const calls = Math.ceil(GR.d.unsummarized / 6); if (!confirm(`A model reads ${GR.d.unsummarized} long texts in about ${calls} calls. You can stop at any time, and what is written stays. Start?`)) return;
+  GR.sum = "Starting"; grBar();
+  const r = await knTalk("summaries", {}, (say, id) => { GR.sum = say; GR.sumId = id; grBar(); }); GR.sum = ""; if (r) banner("ok", `${r.made} summaries are written.`); await grLoad(true); grBar();
+}
+async function knTalk(what, payload, say = () => {}) {   // start what a model writes, and wait for it
+  const res = await api("POST", "/api/knowledge/" + what, payload); if (!res.ok) { knErr("Not started", res); return null; }
+  for (;;) { await new Promise((r) => setTimeout(r, 900)); lastJob = Date.now(); const t = await api("GET", "/api/knowledge/talk?id=" + res.id); if (!t.ok) { knErr("No answer", t); return null; } if (t.error) { banner("bad", "The model did not finish", [t.error]); return null; } if (!t.running) return t.result; say(t.say, res.id); }
+}
+function knGraph() {
+  const main = $("#kn-main");
+  if (!GR.d) { main.replaceChildren(el("div", {class: "hint kn-empty", text: "Drawing the graph. The first time reads the whole project and can take 20 seconds."})); grLoad().then(() => GR.d && GR.d.history.due && KN.data.update.mode !== "off" && grCollect(false)); return; }
+  if (!$("#kn-canvas")) {
+    const c = el("canvas", {id: "kn-canvas", tabindex: 0, role: "application", "aria-label": "The knowledge graph. Arrow keys move it, plus and minus zoom. The search and All entries show the same as text."});
+    main.replaceChildren(el("div", {id: "kn-bar", class: "kn-bar"}), el("div", {class: "kn-stage"}, c, el("div", {class: "kn-zoom"}, knBtn("+", () => grZoom(1.35), "small", "Closer"), knBtn("−", () => grZoom(1 / 1.35), "small", "Further away"), knBtn("Fit", () => { grFit(); grDraw(); }, "small", "Show everything"))), el("div", {id: "kn-past", class: "hint kn-past"}));
+    let drag = null;
+    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); const i = grAt(e); drag = {i, x: e.clientX, y: e.clientY, far: false}; if (i >= 0) GR.held = i; });
+    c.addEventListener("pointermove", (e) => {
+      if (!drag) { const i = grAt(e); if (i !== GR.hover) { GR.hover = i; c.style.cursor = i >= 0 ? "pointer" : "grab"; if (!GR.alpha) grDraw(); } return; }
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.far && Math.hypot(dx, dy) < 4) return; drag.far = true; drag.x = e.clientX; drag.y = e.clientY; GR.fit = false;
+      if (drag.i >= 0) { GR.x[drag.i] += dx / GR.z; GR.y[drag.i] += dy / GR.z; GR.alpha = Math.max(GR.alpha, .12); grRun(); } else { GR.px += dx; GR.py += dy; if (!GR.alpha) grDraw(); }
+    });
+    const up = () => { const was = drag; drag = null; GR.held = -1; if (was && !was.far) { if (was.i >= 0) knOpen(GR.d.nodes[was.i][0]); else { GR.hits = GR.cited = null; KN.sel = KN.item = null; knDock(); } grDraw(); } };
+    c.addEventListener("pointerup", up); c.addEventListener("pointercancel", () => { drag = null; GR.held = -1; }); c.addEventListener("pointerleave", () => { if (GR.hover >= 0) { GR.hover = -1; grDraw(); } });
+    c.addEventListener("dblclick", (e) => { const i = grAt(e); if (i >= 0) grNear(GR.d.nodes[i][0]); });
+    c.addEventListener("wheel", (e) => { e.preventDefault(); const b = c.getBoundingClientRect(); grZoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX - b.left, e.clientY - b.top); }, {passive: false});
+    c.addEventListener("keydown", (e) => { const m = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key]; if (m) { GR.px += m[0]; GR.py += m[1]; GR.fit = false; grDraw(); } else if (e.key === "+" || e.key === "=") grZoom(1.25); else if (e.key === "-") grZoom(.8); else return; e.preventDefault(); });
+    new ResizeObserver(() => { if (c.isConnected && c.clientWidth) { if (GR.fit) grFit(); grDraw(); } }).observe(c);
+    grBar(); grPick(GR.alpha || .02);
+  }
+  grDraw();
+}
+function grNear(id) { const i = GR.at.get(id); if (i === undefined) return; GR.near = i; GR.fit = true; GR.hits = GR.cited = null; grPick(.6); grBar(); if (KN.sel !== id) knOpen(id); }
+function grLoadThen(f) { let n = 0; const t = setInterval(() => { if (GR.d && $("#kn-canvas")) { clearInterval(t); f(); } else if (++n > 300) clearInterval(t); }, 100); }
+// ---- a question to the graph
+const ASK = {turns: [], busy: "", about: false};
+function askPanel() {
+  const i = KN.item && KN.item.id === KN.sel ? KN.item : null, q = el("textarea", {rows: 2, id: "kn-question", placeholder: "Ask about this project, for example: why did we choose the database?", "aria-label": "Your question"}), about = el("input", {type: "checkbox"});
+  q.value = ASK.text || ""; q.addEventListener("input", () => { ASK.text = q.value; }); q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }); about.checked = ASK.about; about.addEventListener("change", () => { ASK.about = about.checked; });
+  const send = () => askSend(q.value, i && about.checked ? i : null);
+  return el("div", {class: "panel kn-askbox"}, el("h3", {text: "Ask"}),
+    ...ASK.turns.map((t, n) => el("div", {class: "kn-turn"}, el("div", {class: "kn-q"}, t.question, t.about ? el("span", {class: "hint", text: ` (about ${t.about})`}) : ""), t.answer === undefined ? el("div", {class: "hint", id: "kn-say", text: ASK.busy + "…"}) : askText(t),
+      t.answer !== undefined && t.sources.length ? el("div", {class: "kn-srcs"}, ...t.sources.map((s) => el("button", {type: "button", class: "kn-link", onclick: () => knShow(s.id)}, knKind(s.kind), el("span", {text: `[${s.n}] ${s.title}`}), knState(s)))) : "",
+      t.answer ? el("div", {class: "row", style: "margin:4px 0 0"}, KN.view === "graph" && t.sources.length ? knBtn("Show the sources in the graph", () => askLight(t), "tk-link") : "", knBtn("Remember this…", () => { KN.form = "new"; KN.draft = t.answer.replace(/\s*\[[\d, ]+\]/g, ""); knDock(); }, "tk-link", "Save it as a fact for the agents")) : "")),
+    el("form", {onsubmit: (e) => { e.preventDefault(); send(); }}, q, el("div", {class: "row", style: "margin:4px 0 0;flex-wrap:wrap"}, el("button", {type: "submit", class: "small primary", disabled: !!ASK.busy, text: ASK.busy ? "Reading…" : "Ask"}), i ? el("label", {class: "inline"}, about, "About the selected item") : "", ASK.turns.length && !ASK.busy ? knBtn("New talk", () => { ASK.turns = []; GR.cited = null; knDock(); grDraw(); }, "tk-link") : "", KN.data.update.can ? "" : el("span", {class: "hint", text: "Add a model first (Settings, Models)."}))));
+}
+function askText(t) {   // the numbers of the sources are links
+  const box = el("div", {class: "kn-answer"}); let list = null;
+  for (const line of (t.answer || "mush knows nothing about this.").split("\n")) {
+    const item = /^\s*[-*]\s+/.test(line), row = el(item ? "li" : "p", {}), text = line.replace(/^\s*[-*]\s+/, ""); if (!text.trim()) { list = null; continue; }
+    for (const part of text.split(/(\[[\d,\s]+\]|`[^`]+`|\*\*[^*]+\*\*)/)) { const nums = /^\[([\d,\s]+)\]$/.exec(part); if (nums) for (const n of nums[1].split(",").map(Number)) { const s = t.sources.find((x) => x.n === n); row.append(s ? el("button", {type: "button", class: "kn-ref", title: s.title, text: String(n), onclick: () => knShow(s.id)}) : `[${n}]`); } else row.append(/^`/.test(part) ? el("code", {text: part.slice(1, -1)}) : /^\*\*/.test(part) ? el("b", {text: part.slice(2, -2)}) : part); }
+    if (item) { if (!list) { list = el("ul"); box.append(list); } list.append(row); } else { list = null; box.append(row); }
+  }
+  if (t.answer && !t.enough) box.append(el("p", {class: "hint", text: "mush does not know enough for a full answer."})); return box;
+}
+function askLight(t) { GR.hits = null; GR.cited = t.sources.map((s) => GR.at.get(s.id)).filter((i) => i !== undefined); let more = false; for (const i of GR.cited) { const k = GR.d.kinds[GR.d.nodes[i][1]]; if (!GR.on[i]) { more = true; GR.off.delete(k); if (GR.d.states[GR.d.nodes[i][3]] === "replaced") GR.old = true; } } if (more) { GR.near = null; GR.area = "all"; GR.until = 1; grPick(.2); } GR.fit = false; grFit(GR.cited); GR.z > 1.6 && grZoom(1.6 / GR.z); grBar(); grDraw(); }
+async function askSend(question, about) {
+  question = question.trim(); if (!question || ASK.busy) return;
+  const before = ASK.turns.filter((t) => t.answer).map((t) => ({question: t.question, answer: t.answer})), turn = {question, about: about ? about.title : "", sources: []};
+  ASK.turns.push(turn); ASK.busy = "Searching the graph"; ASK.text = ""; knDock();
+  const r = await knTalk("ask", {question, about: about ? about.id : "", before}, (say) => { ASK.busy = say[0].toUpperCase() + say.slice(1); if ($("#kn-say")) $("#kn-say").textContent = ASK.busy + "…"; });
+  ASK.busy = ""; if (r) { Object.assign(turn, r); if (KN.view === "graph" && GR.d) askLight(turn); } else { ASK.turns.pop(); ASK.text = question; } knDock();
+}
+async function knShow(id) { await knOpen(id); if (KN.view === "graph" && !KN.hits) grLoadThen(() => grGo(id)); }
+async function knSummary(id) {   // a long text gets its summary when it is opened the first time
+  if (KN.sumOf === id || !KN.data.update.can || KN.sumFail === id) return; KN.sumOf = id; const r = await knTalk("summary", {id}); KN.sumOf = ""; if (!r) KN.sumFail = id;
+  if (r && KN.sel === id && KN.form === null) { const res = await api("GET", "/api/knowledge/item?id=" + encodeURIComponent(id)); if (res.ok && KN.sel === id) { KN.item = res; knDock(); } } else if (KN.sel === id && KN.form === null) knDock();
+}
+// ---- the code-map: the whole code as boxes in boxes, and one process as steps
+const CM = {d: null, mode: "code", open: new Set(), tests: false, z: 1, px: 20, py: 20, flow: null, start: "", q: "", found: null, small: false, busy: ""};
+const CM_TONE = ["#2457d6", "#0e7490", "#7c3aed", "#b54708", "#067647", "#c11574", "#475467"];
+async function cmLoad() { const res = await api("GET", "/api/knowledge/codemap"); if (!res.ok) return knErr("The code was not read", res); cmTree(res); if (KN.view === "codemap") knCodemap(); }
+function cmTree(d) {
+  const root = {id: "", name: "", kids: new Map(), files: 0, lines: 0};
+  d.files.forEach((f, n) => { let at = root; const parts = f[0].split("/"); parts.forEach((p, k) => { const id = parts.slice(0, k + 1).join("/"); if (!at.kids.has(p)) at.kids.set(p, {id, name: p, kids: new Map(), up: at, file: k === parts.length - 1 ? n : -1}); at = at.kids.get(p); }); });
+  const slim = (v) => { for (const [k, c] of v.kids) { let x = c; while (x.file < 0 && x.kids.size === 1 && [...x.kids.values()][0].file < 0) { const only = [...x.kids.values()][0]; only.name = x.name + "/" + only.name; only.up = v; x = only; } if (x !== c) v.kids.set(k, x); slim(x); } };   // a folder with one folder in it is one box
+  slim(root); Object.assign(CM, {d, root, repos: [...root.kids.values()].map((r) => r.id.split("/")[0])});
+}
+const cmTone = (repo) => CM_TONE[Math.max(0, CM.repos.indexOf(repo)) % CM_TONE.length];
+function cmLayers(ids, edges) {   // left to right: a box stands right of what uses it. Returns columns of ids.
+  const out = new Map(ids.map((i) => [i, []])), into = new Map(ids.map((i) => [i, []])); for (const [a, b] of edges) if (a !== b && out.has(a) && out.has(b)) { out.get(a).push(b); into.get(b).push(a); }
+  const rank = new Map(), state = new Map(), order = []; const visit = (i) => { state.set(i, 1); for (const j of out.get(i)) if (!state.has(j)) visit(j); state.set(i, 2); order.unshift(i); }; for (const i of [...ids].sort((a, b) => into.get(a).length - into.get(b).length)) if (!state.has(i)) visit(i);
+  const pos = new Map(order.map((i, n) => [i, n])); for (const i of order) rank.set(i, Math.max(0, ...into.get(i).filter((j) => pos.get(j) < pos.get(i)).map((j) => rank.get(j) + 1)));
+  const cols = []; for (const i of order) (cols[rank.get(i)] ||= []).push(i);
+  const given = new Map(ids.map((i, n) => [i, n])); for (const c of cols) c?.sort((a, b) => given.get(a) - given.get(b));
+  for (let turn = 0; turn < 4; turn++) for (let k = 1; k < cols.length; k++) { const y = new Map(cols[k - 1].map((i, n) => [i, n])), mid = (i) => { const p = into.get(i).filter((j) => y.has(j)); return p.length ? p.reduce((s, j) => s + y.get(j), 0) / p.length : 1e3; }; cols[k] = cols[k].map((i, n) => [mid(i), n, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]); }
+  return cols.filter(Boolean);
+}
+function cmStage(main, bar) {   // a plane that moves and zooms
+  const plane = el("div", {class: "cm-plane"}), stage = el("div", {class: "cm-stage", tabindex: 0, role: "group", "aria-label": "Drag to move, turn the wheel to zoom. Arrow keys, plus and minus work too."}, plane), put = () => { plane.style.transform = `translate(${CM.px}px,${CM.py}px) scale(${CM.z})`; };
+  const zoom = (f, mx = stage.clientWidth / 2, my = stage.clientHeight / 2) => { const z = Math.max(.01, Math.min(2.5, CM.z * f)); CM.px = mx - (mx - CM.px) * z / CM.z; CM.py = my - (my - CM.py) * z / CM.z; CM.z = z; put(); };
+  const fit = () => { const w = plane.offsetWidth, h = plane.offsetHeight; CM.z = Math.max(.01, Math.min(1.1, Math.min((stage.clientWidth - 30) / w, (stage.clientHeight - 30) / h))); CM.px = Math.max(15, (stage.clientWidth - w * CM.z) / 2); CM.py = Math.max(15, (stage.clientHeight - h * CM.z) / 2); put(); };
+  let drag = null; stage.addEventListener("pointerdown", (e) => { if (e.button) return; drag = {x: e.clientX, y: e.clientY, far: false}; });
+  stage.addEventListener("pointermove", (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.far && Math.hypot(dx, dy) < 5) return; if (!drag.far) stage.setPointerCapture(e.pointerId); drag.far = true; CM.px += dx; CM.py += dy; drag.x = e.clientX; drag.y = e.clientY; put(); });
+  const end = () => { if (drag?.far) { CM.dragged = Date.now(); } drag = null; }; stage.addEventListener("pointerup", end); stage.addEventListener("pointercancel", end);
+  stage.addEventListener("click", (e) => { if (Date.now() - (CM.dragged || 0) < 80) { e.stopPropagation(); e.preventDefault(); } }, true);
+  stage.addEventListener("wheel", (e) => { e.preventDefault(); const b = stage.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX - b.left, e.clientY - b.top); }, {passive: false});
+  stage.addEventListener("keydown", (e) => { if (e.target !== stage) return; const m = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key]; if (m) { CM.px += m[0]; CM.py += m[1]; put(); } else if (e.key === "+" || e.key === "=") zoom(1.25); else if (e.key === "-") zoom(.8); else return; e.preventDefault(); });
+  main.replaceChildren(bar, el("div", {class: "kn-stage"}, stage, el("div", {class: "kn-zoom"}, knBtn("+", () => zoom(1.3), "small", "Closer"), knBtn("−", () => zoom(1 / 1.3), "small", "Further away"), knBtn("Fit", fit, "small", "Show everything"))));
+  return {plane, stage, fit, put};
+}
+const cmPath = (x1, y1, x2, y2) => { const b = Math.max(24, Math.abs(x2 - x1) * .45); return `M${x1} ${y1}C${x1 + b} ${y1} ${x2 - b} ${y2} ${x2} ${y2}`; };
+function cmModes() { return el("div", {class: "seg"}, ...[["code", "The whole code"], ["flow", "One process, step by step"]].map(([m, t]) => el("button", {type: "button", class: CM.mode === m ? "on" : "", "aria-pressed": String(CM.mode === m), onclick: () => { CM.mode = m; knCodemap(); knDock(); }, text: t}))); }
+function knCodemap() {
+  const main = $("#kn-main"); if (!CM.d) { main.replaceChildren(el("div", {class: "hint kn-empty", text: "Reading the code…"})); cmLoad(); return; }
+  CM.mode === "flow" ? cmFlow(main) : cmWhole(main);
+}
+function cmWhole(main, keep = false) {
+  const d = CM.d, shown = (v) => v.file >= 0 ? CM.tests || !d.files[v.file][2] : [...v.kids.values()].some(shown), kids = (v) => [...v.kids.values()].filter(shown), all = (v, f) => { f(v); for (const c of kids(v)) all(c, f); };
+  const tests = el("input", {type: "checkbox", onchange: (e) => { CM.tests = e.target.checked; cmWhole(main); }}); tests.checked = CM.tests;
+  const at = cmStage(main, el("div", {class: "kn-bar"}, cmModes(), knBtn("Open all folders", () => { all(CM.root, (v) => v.file < 0 && CM.open.add(v.id)); cmWhole(main); }), knBtn("Close all", () => { CM.open.clear(); cmWhole(main); }), el("label", {class: "inline"}, tests, "Tests too"), el("span", {class: "hint", text: "Click a box to open it. An arrow goes from the code that uses to the code that is used. A purple arrow is an API call."})));
+  const vis = new Map();   // file number -> the box that shows it
+  const place = (v, box) => { if (v.file >= 0) vis.set(v.file, box); else for (const c of v.kids.values()) place(c, box); };
+  const walk = (v) => { v.isOpen = v === CM.root || v.file < 0 && CM.open.has(v.id); if (v.isOpen) kids(v).forEach(walk); else place(v, v); }; walk(CM.root);
+  const link = new Map(), add = (a, b, kind) => { const x = vis.get(a), y = vis.get(b); if (!x || !y || x === y) return; const key = `${x.id}|${y.id}|${kind}`, e = link.get(key); if (e) e.n++; else link.set(key, {a: x, b: y, kind, n: 1}); };
+  for (const [a, b] of d.uses) add(a, b, "uses"); for (const x of d.apis) for (const a of x.calls) for (const b of x.serves) add(a, b, "api");
+  const edges = [...link.values()], chain = (v) => { const out = []; for (let x = v; x && x !== CM.root; x = x.up) out.unshift(x); return out; };
+  const size = (v) => {   // [w, h] of a box and the places of what is in it
+    if (!v.isOpen) { v.w = Math.max(120, Math.min(230, 34 + v.name.length * 7.3)); v.h = v.file >= 0 ? 38 : 50; return; }
+    const cs = kids(v); cs.forEach(size); const own = []; for (const e of edges) { const p = chain(e.a), q = chain(e.b), k = v === CM.root ? 0 : chain(v).length; if (p[k] && q[k] && p[k] !== q[k] && (k === 0 || p[k - 1] === v && q[k - 1] === v)) own.push([p[k].id, q[k].id]); }
+    const by = new Map(cs.map((c) => [c.id, c])), linked = new Set(own.flat()), cols = cmLayers(cs.filter((c) => linked.has(c.id)).map((c) => c.id), own), alone = cs.filter((c) => !linked.has(c.id)); const top = v === CM.root ? 0 : 30; let x = v === CM.root ? 0 : 14, high = 0;
+    const area = cs.reduce((s, c) => s + (c.w + 30) * (c.h + 14), 0), tall = Math.max(420, Math.sqrt(area) * .7, ...cs.map((c) => c.h));
+    const left = x, most = Math.max(900, tall * 1.9, ...cs.map((c) => c.w)); let base = top, end = 0;   // a long row goes on below, like text
+    const put = (list, gap) => { const need = Math.max(0, ...list.map((c) => c.w)); if (x > left && x + need > left + most) { end = Math.max(end, x); x = left; base = high + 26; } let y = base, wide = 0; for (const c of list) { if (y > base && y + c.h > base + tall) { x += wide + 24; y = base; wide = 0; if (x + c.w > left + most) { end = Math.max(end, x); x = left; y = base = high + 26; } } c.x = x; c.y = y; y += c.h + 14; wide = Math.max(wide, c.w); high = Math.max(high, y); } if (list.length) x += wide + gap; };
+    for (const col of cols) put(col.map((i) => by.get(i)), v === CM.root ? 110 : 56); put(alone, 14); x = Math.max(x, end); v.w = Math.max(x - (cols.length && !alone.length ? 42 : 0), 34 + v.name.length * 7.3 + 30); v.h = high + 2;
+  };
+  size(CM.root); const {plane} = at; plane.style.width = CM.root.w + "px"; plane.style.height = CM.root.h + "px";
+  const svg = sv("svg", {class: "cm-lines", width: CM.root.w, height: CM.root.h, "aria-hidden": "true"}), boxes = [], draw = (v, x, y, depth) => {
+    v.X = x; v.Y = y; const repo = v.id.split("/")[0], f = v.file >= 0 ? d.files[v.file] : null; let files = 0, lines = 0; if (!f) all(v, (c) => { if (c.file >= 0) { files++; lines += d.files[c.file][1]; } });
+    if (v !== CM.root) {
+      const toggle = () => { if (f) { cmSel(v); knOpen("code:" + v.id); return; } if (CM.open.has(v.id)) CM.open.delete(v.id); else for (let x = v; x && x.file < 0; x = kids(x).length === 1 ? kids(x)[0] : null) CM.open.add(x.id); cmWhole(main, v.id); };
+      boxes.push(v.isOpen ? el("div", {class: "cm-frame", "data-id": v.id, style: `left:${x}px;top:${y}px;width:${v.w}px;height:${v.h}px;border-color:${cmTone(repo)}55;background:${cmTone(repo)}0a`}, el("button", {type: "button", title: "Close this box", "aria-expanded": "true", onclick: toggle, text: "− " + v.name}))
+        : el("button", {type: "button", class: "cm-box" + (f ? " file" : ""), "data-id": v.id, ...(f ? {} : {"aria-expanded": "false"}), title: f ? f[3] || v.id : v.id, style: `left:${x}px;top:${y}px;width:${v.w}px;height:${v.h}px;border-left-color:${cmTone(repo)}`, onclick: toggle, onmouseenter: () => cmSel(v), onmouseleave: () => cmSel(null)}, el("b", {text: (f ? "" : "+ ") + v.name}), el("span", {class: "hint", text: f ? [`${f[1]} lines`, f[4] && `${f[4]} known`].filter(Boolean).join(" · ") : `${files} files · ${lines.toLocaleString()} lines`})));
+    }
+    if (v.isOpen) for (const c of kids(v)) draw(c, x + c.x, y + c.y, depth + 1);
+  }; draw(CM.root, 0, 0, 0);
+  const most = Math.max(1, ...edges.map((e) => e.n)), faint = edges.length > 150;
+  for (const e of edges.sort((a, b) => (a.kind === "api") - (b.kind === "api"))) { const back = e.b.X < e.a.X + e.a.w, x1 = back && e.b.X + e.b.w < e.a.X ? e.a.X : e.a.X + e.a.w, x2 = back && e.b.X + e.b.w < e.a.X ? e.b.X + e.b.w : e.b.X, y1 = e.a.Y + e.a.h / 2, y2 = e.b.Y + e.b.h / 2;
+    e.line = sv("path", {d: x1 > x2 ? `M${x1} ${y1}C${x1 - 30} ${y1} ${x2 + 30} ${y2} ${x2} ${y2}` : cmPath(x1, y1, x2, y2), class: `cm-line ${e.kind}${faint ? " faint" : ""}`, "stroke-width": (e.kind === "api" ? 1.6 : 1) + 3 * Math.sqrt(e.n / most) * (faint ? .5 : 1), "marker-end": `url(#cm-tip-${e.kind})`}); svg.append(e.line); }
+  svg.prepend(cmTips()); plane.replaceChildren(svg, ...boxes); CM.edges = edges; CM.picked = CM.picked && boxes.some((b) => b.dataset.id === CM.picked) ? CM.picked : ""; cmSel(null);
+  if (keep) { at.put(); const v = plane.querySelector(`[data-id="${CSS.escape(keep)}"]`); (v?.matches("button") ? v : v?.querySelector("button"))?.focus({preventScroll: true}); const b = v?.getBoundingClientRect(), s = at.stage.getBoundingClientRect(); if (b && (b.right > s.right || b.bottom > s.bottom || b.left < s.left || b.top < s.top)) at.fit(); } else at.fit();
+}
+const cmTips = () => sv("defs", {}, ...[["uses", "#8592a8"], ["api", "#9333ea"]].map(([k, c]) => sv("marker", {id: "cm-tip-" + k, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: "userSpaceOnUse", orient: "auto"}, sv("path", {d: "M0 0L8 4L0 8z", fill: c}))));
+function cmSel(v) {   // the arrows of one box stand out
+  for (const e of CM.edges || []) e.line.classList.toggle("on", !!v && (e.a === v || e.b === v)); document.querySelector(".cm-lines")?.classList.toggle("some", !!v);
+}
+// one process
+async function cmStart(id) { CM.mode = "flow"; CM.start = id; CM.flow = null; if (KN.view !== "codemap") { KN.view = "codemap"; KN.hits = null; drawKnowledge(); } const res = await api("GET", `/api/knowledge/flow?start=${encodeURIComponent(id)}${CM.small ? "&small=1" : ""}`); if (CM.start !== id) return; if (!res.ok) { CM.start = ""; knErr("No process", res); } else { CM.flow = res; CM.step = res.nodes[0].id; CM.src = null; } if (KN.view === "codemap") { knCodemap(); knDock(); } }
+function cmFlow(main) {
+  if (!CM.start) {
+    const q = el("input", {type: "search", placeholder: "Find a route or a function…", "aria-label": "Find a start"}), list = el("div", {class: "cm-starts"});
+    const draw = () => { const w = CM.q.toLowerCase().split(/\s+/).filter(Boolean), hit = CM.d.starts.filter((s) => w.every((x) => s.name.toLowerCase().includes(x) || s.repo.includes(x))), row = (s, sub) => el("button", {type: "button", class: "kn-row", onclick: () => cmStart(s.id)}, el("span", {class: "nm", text: [s.methods?.join(" "), s.name].filter(Boolean).join(" ")}), el("span", {class: "hint", text: sub})), groups = {};
+      for (const s of hit) (groups[s.repo] ||= []).push(s);
+      list.replaceChildren(...Object.entries(groups).flatMap(([repo, xs]) => [el("div", {class: "st-gh"}, el("span", {text: repo}), el("span", {text: String(xs.length)})), ...xs.map((s) => row(s, s.kind === "api" ? "API route" : "program"))]), ...(w.length && CM.found?.length ? [el("div", {class: "st-gh"}, el("span", {text: "Functions"})), ...CM.found.map((s) => row(s, [s.file, s.doc].filter(Boolean).join(" · ")))] : []), ...(!hit.length && !CM.found?.length ? [el("div", {class: "hint kn-empty", text: "Nothing found."})] : [])); };
+    let timer; q.value = CM.q; q.addEventListener("input", () => { CM.q = q.value; CM.found = null; draw(); clearTimeout(timer); if (CM.q.trim().length > 1) timer = setTimeout(async () => { const was = CM.q, r = await api("GET", "/api/knowledge/functions?q=" + encodeURIComponent(was)); if (r.ok && was === CM.q) { CM.found = r.found; draw(); } }, 250); });
+    main.replaceChildren(el("div", {class: "kn-bar"}, cmModes(), el("span", {class: "hint", text: "Where does the process start?"})), el("div", {style: "padding:8px 10px"}, q), list); draw(); return;
+  }
+  if (!CM.flow) { main.replaceChildren(el("div", {class: "kn-bar"}, cmModes()), el("div", {class: "hint kn-empty", text: "Following the calls…"})); return; }
+  const f = CM.flow, small = el("input", {type: "checkbox", onchange: (e) => { CM.small = e.target.checked; cmStart(CM.start); }}); small.checked = CM.small; const open = f.nodes.filter((n) => n.kind === "code" && !f.steps[n.id]).length;
+  const at = cmStage(main, el("div", {class: "kn-bar"}, cmModes(), knBtn("← Another start", () => { CM.start = ""; CM.flow = null; knCodemap(); knDock(); }), open ? el("button", {type: "button", class: "small primary", disabled: !!CM.busy || !KN.data.update.can, id: "cm-explain", text: CM.busy || "Explain in plain words", title: "One model reads the code of these steps. The text stays until the code changes.", onclick: cmExplain}) : "", el("label", {class: "inline"}, small, "Small helpers too"), el("span", {class: "hint", text: `${f.nodes.length} steps. mush reads the calls in the code; it does not run it.` + (f.more ? ` ${f.more} more calls are not drawn; click a box and start there.` : "")})));
+  const {plane} = at, svg = sv("svg", {class: "cm-lines", "aria-hidden": "true"}), box = new Map();
+  for (const n of f.nodes) { const s = f.steps[n.id], short = n.name.split(".").pop(), whole = n.kind === "api" ? n.methods.join(" ") + " " + n.name : n.name; box.set(n.id, el("button", {type: "button", class: "cm-step" + (n.kind === "api" ? " api" : "") + (n.id === CM.step ? " sel" : ""), "data-id": n.id, style: `border-top-color:${cmTone(n.repo)}`, title: whole, onclick: () => { CM.step = n.id; CM.src = null; plane.querySelectorAll(".cm-step").forEach((b) => b.classList.toggle("sel", b.dataset.id === n.id)); knDock(); }}, el("span", {class: "hint", text: n.kind === "api" ? n.repo + " · API route" : `${n.repo} · ${n.name.includes(".") ? n.name.slice(0, n.name.lastIndexOf(".")) : n.file.split("/").pop()}`}), el("b", {text: n.kind === "api" ? whole : short}), s || n.doc ? el("span", {class: "say", text: s ? s.say : n.doc}) : "", s?.formula ? el("span", {class: "fx", text: s.formula}) : "", s?.gives ? el("span", {class: "hint", text: "→ " + s.gives}) : n.more ? el("span", {class: "hint", text: `+ ${n.more} more calls`}) : "")); }
+  plane.replaceChildren(svg, ...box.values());
+  const cols = cmLayers(f.nodes.map((n) => n.id), f.edges.map((e) => [e.a, e.b])), place = new Map(); let high = 0; const tall = cols.map((c) => c.reduce((s, i) => s + box.get(i).offsetHeight + 22, -22)); const H = Math.max(...tall);
+  cols.forEach((c, k) => { let y = (H - tall[k]) / 2; for (const i of c) { const b = box.get(i); place.set(i, [k * 316, y]); b.style.left = k * 316 + "px"; b.style.top = y + "px"; y += b.offsetHeight + 22; high = Math.max(high, y); } });
+  const W = cols.length * 316 - 76; plane.style.width = W + "px"; plane.style.height = high + "px"; svg.setAttribute("width", W); svg.setAttribute("height", high); svg.append(cmTips());
+  for (const e of f.edges) { const [ax, ay] = place.get(e.a), [bx, by] = place.get(e.b), y1 = ay + box.get(e.a).offsetHeight / 2, y2 = by + box.get(e.b).offsetHeight / 2, back = bx <= ax, d = back ? `M${ax + 120} ${ay + box.get(e.a).offsetHeight}C${ax + 120} ${high + 10} ${bx + 120} ${high + 10} ${bx + 120} ${by + box.get(e.b).offsetHeight}` : cmPath(ax + 240, y1, bx, y2), kind = e.b.startsWith("api:") ? "api" : "uses"; svg.append(sv("path", {d, class: `cm-line ${kind}${back ? " back" : ""}`, "stroke-width": 1.6, "marker-end": `url(#cm-tip-${kind})`}));
+    if (!back && f.edges.filter((x) => x.a === e.a).length > 1) { const t = sv("text", {x: ax + 252, y: y1 + (y2 - y1) * .06 - 4, class: "cm-n"}); t.textContent = e.label || e.n; if (y2 !== y1) { t.setAttribute("x", bx - 20); t.setAttribute("y", y2 - 5); } svg.append(t); } }
+  at.fit(); if (CM.z < .45) { CM.z = .62; CM.px = 20; const [, y] = place.get(f.start); CM.py = at.stage.clientHeight / 2 - (y + box.get(f.start).offsetHeight / 2) * CM.z; at.put(); }
+}
+async function cmExplain() { const id = CM.start; CM.busy = "Reading…"; knCodemap(); const r = await knTalk("explain", {start: id}, (say) => { CM.busy = say + "…"; if ($("#cm-explain")) $("#cm-explain").textContent = CM.busy; }); CM.busy = ""; if (r && CM.flow && CM.start === id) CM.flow.steps = {...CM.flow.steps, ...r.steps}; if (KN.view === "codemap") { knCodemap(); knDock(); } }
+function cmDock() {   // one step of the process
+  const f = CM.flow, n = f.nodes.find((x) => x.id === CM.step), s = f.steps[n.id]; if (n.kind === "code" && (!CM.src || CM.src.id !== n.id)) api("GET", "/api/knowledge/source?id=" + encodeURIComponent(n.id)).then((r) => { if (CM.step === n.id && r.ok) { CM.src = r; if (KN.view === "codemap" && CM.mode === "flow") $("#kn-dock").replaceChildren(cmDock()); } });
+  const go = (list, title) => list.length ? el("div", {}, el("h4", {text: title}), ...list.map((x) => el("button", {type: "button", class: "kn-link", onclick: () => document.querySelector(`.cm-step[data-id="${CSS.escape(x.id)}"]`)?.click()}, el("span", {text: x.name})))) : "", of = (i) => f.nodes.find((x) => x.id === i), src = CM.src && CM.src.id === n.id ? CM.src : null;
+  return el("div", {class: "panel"}, el("div", {class: "meta"}, el("span", {class: "hint", text: n.kind === "api" ? `${n.repo} · API route` : `${n.file}:${n.line}`})), el("h3", {class: "kn-title", text: n.kind === "api" ? `${n.methods.join(" ")} ${n.name}` : n.name}),
+    s ? el("p", {style: "margin:6px 0", text: s.say}) : n.doc ? el("p", {style: "margin:6px 0", text: n.doc}) : "", s?.formula ? el("div", {class: "fx", text: s.formula}) : "", s?.takes ? el("div", {class: "hint", text: "Takes: " + s.takes}) : "", s?.gives ? el("div", {class: "hint", text: "Gives: " + s.gives}) : "",
+    n.kind === "code" ? el("div", {class: "row", style: "flex-wrap:wrap"}, n.id !== CM.start ? knBtn("Start here", () => cmStart(n.id)) : "", knBtn("What mush knows about this file", () => { knGo("graph"); knShow("code:" + n.file); }), src?.url ? el("a", {href: src.url, target: "_blank", rel: "noopener", text: "Open on GitHub"}) : "") : "",
+    go(f.edges.filter((e) => e.b === n.id).map((e) => of(e.a)), "Called by"), go(f.edges.filter((e) => e.a === n.id).map((e) => of(e.b)), "Then"), n.helpers?.length ? el("div", {class: "hint", text: "Small helpers: " + n.helpers.join(", ")}) : "", n.outside?.length ? el("div", {class: "hint", text: "Outside this project: " + n.outside.join(", ")}) : "",
+    src ? el("details", {}, el("summary", {text: "The code"}), el("pre", {class: "cm-src", text: src.code})) : "");
 }
 $("#kn-find").addEventListener("submit", async (e) => {
-  e.preventDefault(); const q = $("#kn-q").value.trim(); if (!q) { KN.hits = null; KN.q = ""; drawKnowledge(); return; }
+  e.preventDefault(); const q = $("#kn-q").value.trim(); if (!q) { KN.hits = GR.hits = null; KN.q = ""; drawKnowledge(); return; }
   const res = await api("GET", "/api/knowledge/find?q=" + encodeURIComponent(q)); if (!res.ok) return knErr("No search", res);
-  KN.q = q; KN.hits = res.hits; drawKnowledge();
+  KN.q = q; if (KN.view === "graph" && GR.d) { GR.cited = null; GR.hits = res.hits.map((h) => GR.at.get(h.id)).filter((i) => i !== undefined && GR.on[i]); grDraw(); $("#kn-dock").replaceChildren(askPanel(), el("div", {class: "panel", style: "padding:0"}, el("div", {class: "st-gh"}, el("span", {text: `${res.hits.length} result(s) for “${q}”`}), knBtn("Close", () => { GR.hits = null; KN.q = ""; $("#kn-q").value = ""; knDock(); grDraw(); }, "tk-link")), ...res.hits.map((h) => { const row = knRow(h); row.onclick = null; row.replaceWith(row); const b = row.cloneNode(true); b.addEventListener("click", () => { GR.hits = null; knShow(h.id); }); return b; }))); return; }
+  KN.hits = res.hits; drawKnowledge();
 });
-$("#kn-add").addEventListener("click", () => { KN.form = "new"; if (KN.view === "words" && !KN.hits) KN.view = "knowledge"; drawKnowledge(); });
+$("#kn-add").addEventListener("click", () => { KN.form = "new"; KN.draft = ""; drawKnowledge(); });
 function drawMemLint() {
   const l = KN.data.memory.lint, st = l.state || {};
   const script = el("input", {type: "checkbox"});
@@ -8393,7 +8668,7 @@ async function memMigrate() {
 // edge to change its start or its deadline. Days are whole numbers from today (0). A change of a Trello card, and a topic
 // that becomes a task, is sent after TL_WAIT, so it can be undone first; a change of a task alone is saved at once.
 // =====================================================================================================
-const WORK = ["timeline", "tasks"], SETTINGS = ["models", "sources", "team", "skills", "style", "calibration", "storage"], TL_WAIT = 6000;
+const WORK = ["timeline", "tasks"], SETTINGS = ["models", "sources", "team", "skills", "style", "words", "calibration", "storage"], TL_WAIT = 6000;
 const TL_W = {"2 weeks": 62, Month: 32, Quarter: 13}, TL_STATE = {needs: "Needs you", event: "Events", doing: "In progress", review: "Review", planned: "Planned", done: "Done"};
 const TL_SRC = {trello: ["T", "Trello"], slack: ["S", "Slack"], notion: ["N", "Notion"], you: ["Y", "You told mush"]};
 const TL = {data: null, zoom: localStorage.getItem("tl-zoom") || "Month", by: localStorage.getItem("tl-by") || "state", done: localStorage.getItem("tl-done") !== "0", folded: new Set(), drag: null, wait: null, busy: 0, first: 0, days: 0, now: null, shown: false, looking: false};
@@ -8647,7 +8922,7 @@ $("#tl-add").addEventListener("submit", async (e) => {
 });
 setInterval(() => { if (CUR_TAB === "timeline" && !document.hidden && !unseen()) loadTimeline(); }, 30000);
 
-const NO_SETTINGS = new Set(["home", "timeline", "tasks", "inbox", "knowledge", "calibration"]);   // pages that show work: no note about saved settings
+const NO_SETTINGS = new Set(["home", "timeline", "tasks", "inbox", "knowledge", "words", "calibration"]);   // pages that show work: no note about saved settings
 const EMBED = new URLSearchParams(location.search).has("embed");
 document.body.classList.toggle("embed", EMBED);
 if (EMBED) document.addEventListener("keydown", (e) => {   // the view keys of the app also work when a page has the focus
@@ -8697,9 +8972,8 @@ function showTab() {
   if (location.hash.startsWith("#know/")) {   // a link to one thing that mush knows
     const id = decodeURIComponent(location.hash.slice(6)); history.replaceState(null, "", location.pathname + location.search + "#knowledge"); knOpen(id);
   }
-  const knView = location.hash === "#memory" ? "knowledge" : location.hash.slice(1);
-  if (knView !== "knowledge" && KN_VIEWS.some(([v]) => v === knView)) KN.view = knView;
-  if (location.hash === "#memory" || KN.view === knView) history.replaceState(null, "", location.pathname + location.search + "#knowledge");
+  const knView = {"#memory": "knowledge", "#entries": "knowledge", "#map": "graph", "#code": "codemap"}[location.hash] || (location.hash === "#knowledge" ? "" : location.hash.slice(1));
+  if (KN_VIEWS.some(([v]) => v === knView)) { KN.view = knView; KN.hits = null; history.replaceState(null, "", location.pathname + location.search + "#knowledge"); }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
@@ -8717,7 +8991,7 @@ function showTab() {
   markTabs();
   if (tab === "timeline") TL.data && !tlIdle() ? drawTimeline() : loadTimeline();
   if (tab === "tasks" && typeof loadTasks === "function") loadTasks();
-  if (tab === "knowledge") loadKnowledge();
+  if (tab === "knowledge" || tab === "words") loadKnowledge();
   if (tab === "home" && typeof loadHome === "function") loadHome();
   if (tab === "inbox") { ibView(); loadInbox(); if (IB.kind === "trello") loadCards(); }
   if (tab === "sources" && typeof loadKeys === "function") loadKeys();

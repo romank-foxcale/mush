@@ -1,17 +1,23 @@
-"""The Knowledge page: what mush knows now, what waits for the person, the problems, the map and the code map.
+"""The Knowledge page: the knowledge graph, what waits for the person, the problems, the code-map and every entry.
 
 | Request                                         | What it does                                                          |
 |-------------------------------------------------|-----------------------------------------------------------------------|
 | GET /api/knowledge                              | every item with its state and use, what waits, your words, the lint   |
 | GET /api/knowledge/find?q=                      | the search that the agents use, over everything                       |
 | GET /api/knowledge/item?id=                     | the text of one item, what it is linked to, and the runs that got it  |
-| GET /api/knowledge/map[?id=]                    | the neighbours of one item; without an id: the areas and their links  |
-| GET /api/knowledge/code?at=<repo>/<folder>      | one folder of the code map                                            |
+| GET /api/knowledge/graph                        | the whole graph: every node and every link                            |
+| GET /api/knowledge/codemap                      | every code file with its links, the routes, where a process starts    |
+| GET /api/knowledge/flow?start=[&small=1]        | the process from a route or a function, as boxes                      |
+| GET /api/knowledge/functions?q=, /source?id=    | find a function to start from; the code of one box                    |
+| GET /api/knowledge/talk?id=                     | the state or the result of what a model writes                        |
 | GET /api/knowledge/run?id=                      | what the steps of one run got                                         |
 | GET /api/knowledge/job                          | the state of the update or the rebuild that runs                      |
 | POST /api/knowledge/act {action, id, ...}       | confirm, retire, restore, write, task, close, debt                    |
 | POST /api/knowledge/answer {ids, action, ...}   | accept or skip proposals                                              |
 | POST /api/knowledge/update, /rebuild            | start one in the background                                           |
+| POST /api/knowledge/history                     | read GitHub and Notion now, in the background                         |
+| POST /api/knowledge/ask {question, about, before} | a model answers from the graph and names its sources                |
+| POST /api/knowledge/summary {id}, /summaries, /explain {start}, /stop {id} | short texts for people and agents          |
 """
 
 from __future__ import annotations
@@ -19,17 +25,20 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections import Counter
+import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from mush import debts, graph, inbox, keep, know, knowledge, notes, recall, tasks
+from mush import debts, explain, flowmap, graph, history, inbox, keep, know, knowledge, notes, recall, tasks
 
 SHOWN = ("rule", "decision", "fact", "lesson", "doc", "debt", "issue")
-NEAR = 40   # nodes around one item of the map
 JOB: dict[str, Any] = {"thread": None, "what": "", "say": "", "error": "", "done": "", "started": 0.0}
 START = threading.Lock()
+PAST: dict[str, Any] = {"thread": None, "say": ""}
+TALKS: dict[str, dict[str, Any]] = {}
+CODE: dict[str, Any] = {"stamp": "", "code": None}
+CODE_LOCK = threading.Lock()
 
 
 def _workspace(path: Path):
@@ -126,86 +135,183 @@ def item(path: Path, id: str) -> tuple[int, dict[str, Any]]:
             return 404, _err(f"mush does not know {id}")
         links = _links(db, id)
         symbols = [dict(r) for r in db.execute("SELECT name, kind, line, sig, doc FROM symbol WHERE file=? ORDER BY line", (id,))]
-    text, raw = row["text"], ""
+        whole = "" if id.startswith("code:") and row["kind"] == "code" else explain.full(db, id)
+    text, raw, extra = row["text"], "", json.loads(row["extra"])
+    summary = text if extra.get("summary") else ""
+    if whole and extra.get("digest"):
+        text = whole
     file = ws.root / row["path"] if row["path"] else None
     if row["kind"] not in ("code", "lesson") and not id.startswith("code:") and file and file.suffix == ".md" and file.is_file():
         raw = file.read_text(encoding="utf-8-sig", errors="replace")
         text = raw.split("\n---", 1)[1].lstrip("-\n") if raw.startswith("---") and "\n---" in raw else raw
     runs = [{"run": x.get("run", ""), "node": x.get("node", ""), "when": x.get("when", "")} for x in _uses(ws.root, lambda x: id in (x.get("ids") or []))[:10]]
     return 200, {"ok": True, **_brief(row), "why": row["why"].removeprefix("[mark] "), "marked": row["why"].startswith("[mark] "), "text": text[:20000], "source": row["source"],
-                 "extra": json.loads(row["extra"]), "links": links[:120], "more": max(0, len(links) - 120), "symbols": symbols, "runs": runs,
+                 "extra": extra, "summary": summary, "can_sum": bool(extra.get("digest")) and not summary and row["state"] != "replaced", "links": links[:120], "more": max(0, len(links) - 120), "symbols": symbols, "runs": runs,
                  "note": any(n.path == id for n in notes.load(ws)), "raw": raw if len(raw) < 60000 else ""}
 
 
-def map_of(path: Path, id: str = "") -> tuple[int, dict[str, Any]]:
+def whole(path: Path) -> tuple[int, dict[str, Any]]:
+    """The whole graph, compact: a node is a list, an edge names its nodes by their place in the list."""
     ws = _workspace(path)
     with closing(graph.refresh(ws)) as db:
-        if id:
-            row = db.execute("SELECT * FROM node WHERE id=?", (id,)).fetchone()
-            if row is None:
-                return 404, _err(f"mush does not know {id}")
-            links, seen = [], set()
-            for x in _links(db, id):
-                if x["id"] not in seen:
-                    seen.add(x["id"])
-                    links.append(x)
-            if row["kind"] == "area":   # an area says little with its files: show what is known about it
-                have = {x["id"] for x in links}
-                links = [x for x in links if x["kind"] != "code"] + [
-                    {**_brief(r), "how": "about", "back": True} for r in db.execute(
-                        "SELECT * FROM node WHERE area=? AND state!='replaced' AND kind IN ('rule','decision','fact','debt','issue','doc','task') ORDER BY kind='doc', date DESC LIMIT 60",
-                        (id[5:],)) if r["id"] not in have]
-            shown = links[:NEAR]
-            nodes = [_brief(row), *({k: x[k] for k in ("id", "kind", "title", "state", "area", "date", "path")} for x in shown)]
-            ids = [n["id"] for n in nodes]
-            marks = ",".join("?" * len(ids))
-            between = db.execute(f"SELECT src, kind, dst FROM edge WHERE src IN ({marks}) AND dst IN ({marks})", ids + ids).fetchall()
-            edges = [{"a": r[0], "how": r[1], "b": r[2]} for r in between]
-            linked = {frozenset((e["a"], e["b"])) for e in edges}
-            edges += [{"a": x["id"], "how": x["how"], "b": id} for x in shown if frozenset((x["id"], id)) not in linked]
-            return 200, {"ok": True, "center": id, "nodes": nodes, "edges": edges, "more": len(links) - len(shown)}
-        counts: dict[str, Counter] = {}
-        for r in db.execute("SELECT area, kind, COUNT(*) AS n FROM node WHERE state!='replaced' AND kind!='area' GROUP BY area, kind"):
-            counts.setdefault(r["area"] or "", Counter())[r["kind"]] += r["n"]
-        titles = {r["id"][5:]: r["title"] for r in db.execute("SELECT id, title FROM node WHERE kind='area'")}
-        for area in titles:
-            counts.setdefault(area, Counter())
-        nodes = [{"id": f"area:{a}" if a in titles else "", "kind": "area", "title": a or "whole project", "state": "current", "area": a, "date": "", "path": "",
-                  "counts": dict(c)} for a, c in sorted(counts.items(), key=lambda x: -sum(x[1].values()))]
-        edges = [{"a": r["a"] or "whole project", "b": r["b"] or "whole project", "how": f"{r['n']} link(s)", "n": r["n"]} for r in db.execute(
-            """SELECT MIN(x.area, y.area) AS a, MAX(x.area, y.area) AS b, COUNT(*) AS n FROM edge e JOIN node x ON x.id=e.src JOIN node y ON y.id=e.dst
-               WHERE x.area!=y.area AND x.area!='' AND y.area!='' AND x.kind!='area' AND y.kind!='area' GROUP BY 1, 2 ORDER BY n DESC LIMIT 40""")]
-    return 200, {"ok": True, "center": "", "nodes": nodes, "edges": edges, "more": 0}
+        rows = db.execute("SELECT id, kind, title, state, area, date, extra FROM node ORDER BY id").fetchall()
+        edges = db.execute("SELECT src, kind, dst FROM edge").fetchall()
+        long = len(explain.missing(db))
+    at = {r["id"]: n for n, r in enumerate(rows)}
+    kinds, hows, states = [list(dict.fromkeys(x)) for x in ((_shown(r) for r in rows), (e["kind"] for e in edges), (r["state"] for r in rows))]
+    areas = sorted({r["area"] for r in rows})
+    return 200, {"ok": True, "kinds": kinds, "hows": hows, "states": states, "areas": areas,
+                 "nodes": [[r["id"], kinds.index(_shown(r)), r["title"][:120], states.index(r["state"]), areas.index(r["area"]), r["date"]] for r in rows],
+                 "edges": [[at[e["src"]], at[e["dst"]], hows.index(e["kind"])] for e in edges if e["src"] in at and e["dst"] in at],
+                 "unsummarized": long, "history": past(ws)}
 
 
-def code(path: Path, at: str = "") -> tuple[int, dict[str, Any]]:
-    """One folder: its folders with counts, its files with what they are for."""
-    ws, at = _workspace(path), at.strip("/")
+def _shown(row: Any) -> str:
+    """A pull request that repairs something is shown as a fix."""
+    return "fix" if row["kind"] == "pr" and '"fix": true' in row["extra"] else row["kind"]
+
+
+# ------------------------------------------------------------------ the history from GitHub and Notion
+
+def past(ws) -> dict[str, Any]:
+    now = history.state(ws)
+    return {"on": history.on(ws), "when": now.get("when") or 0, "errors": now.get("errors") or {}, "running": bool(PAST["thread"] and PAST["thread"].is_alive()), "say": PAST["say"],
+            "due": history.due(ws)}
+
+
+def collect(path: Path, force: bool = True) -> tuple[int, dict[str, Any]]:
+    """Read GitHub and Notion in the background. It uses no model."""
+    ws = _workspace(path)
+    with START:
+        if not past(ws)["running"] and (force or history.due(ws)):
+            def work() -> None:
+                try:
+                    history.update(ws, lambda text: PAST.update(say=str(text)))
+                    graph.refresh(ws).close()
+                except Exception as error:  # noqa: BLE001 - the page shows it
+                    PAST["say"] = str(error)[:300]
+            PAST.update(say="starting", thread=threading.Thread(target=work, daemon=True))
+            PAST["thread"].start()
+    return 200, {"ok": True, "history": past(ws)}
+
+
+# ------------------------------------------------------------------ the code-map
+
+def _code_of(ws, db: Any) -> flowmap.Code:
+    """The code of the project, read once for each commit of its repos."""
+    stamp = json.dumps([str(ws.root), *(tuple(r) for r in db.execute("SELECT name, stamp FROM part WHERE name LIKE 'code:%' ORDER BY name"))])
+    with CODE_LOCK:
+        if CODE["stamp"] != stamp:
+            CODE.update(stamp=stamp, code=flowmap.Code(ws, db))
+        return CODE["code"]
+
+
+def codemap(path: Path) -> tuple[int, dict[str, Any]]:
+    """Every file with its links, the routes, and where a process can start. The page opens and closes the folders."""
+    ws = _workspace(path)
     with closing(graph.refresh(ws)) as db:
-        rows = db.execute("SELECT id, title, text, path, date, area, extra FROM node WHERE kind='code' ORDER BY path").fetchall()
+        rows = db.execute("SELECT id, text, path, date, area, extra FROM node WHERE kind='code' ORDER BY path").fetchall()
         known = dict(db.execute("""SELECT e.dst, COUNT(DISTINCT e.src) FROM edge e JOIN node n ON n.id=e.src
                                    WHERE n.kind IN ('rule','decision','fact','lesson','debt','issue','doc') AND n.state!='replaced' GROUP BY e.dst""").fetchall())
-        users = dict(db.execute("SELECT dst, COUNT(DISTINCT src) FROM edge WHERE kind='uses' GROUP BY dst").fetchall())
-    folders: dict[str, dict[str, Any]] = {}
-    files = []
-    for r in rows:
-        if at and not r["path"].startswith(at + "/"):
-            continue
-        rest = r["path"][len(at) + 1 if at else 0:]
-        head, sep, _ = rest.partition("/")
-        extra = json.loads(r["extra"])
-        if sep:
-            f = folders.setdefault(head, {"name": head, "at": f"{at}/{head}".strip("/"), "files": 0, "lines": 0, "known": 0, "date": ""})
-            f["files"] += 1
-            f["lines"] += extra.get("lines") or 0
-            f["known"] += known.get(r["id"], 0)
-            f["date"] = max(f["date"], r["date"])
-        else:
-            files.append({"id": r["id"], "name": rest, "text": r["text"][:200], "lang": extra.get("lang", ""), "lines": extra.get("lines", 0), "date": r["date"],
-                          "test": bool(extra.get("test")), "known": known.get(r["id"], 0), "users": users.get(r["id"], 0)})
-    if at and not folders and not files:
-        return 404, _err(f"no code in {at}")
-    return 200, {"ok": True, "at": at, "folders": list(folders.values()), "files": files}
+        edges = db.execute("SELECT src, kind, dst FROM edge WHERE kind IN ('uses','serves','calls')").fetchall()
+        begin = flowmap.starts(_code_of(ws, db))
+    files = [r for r in rows if json.loads(r["extra"]).get("lang")]
+    at = {r["id"]: n for n, r in enumerate(files)}
+    extra = [json.loads(r["extra"]) for r in files]
+    apis: dict[str, dict[str, list[int]]] = {}
+    for e in edges:
+        if e["kind"] != "uses" and e["src"] in at:
+            apis.setdefault(e["dst"], {"serves": [], "calls": []})[e["kind"]].append(at[e["src"]])
+    return 200, {"ok": True, "files": [[r["path"], x.get("lines") or 0, int(bool(x.get("test"))), r["text"][:140], known.get(r["id"], 0), r["date"]] for r, x in zip(files, extra)],
+                 "uses": [[at[e["src"]], at[e["dst"]]] for e in edges if e["kind"] == "uses" and e["src"] in at and e["dst"] in at],
+                 "apis": [{"id": k, **v} for k, v in sorted(apis.items()) if v["serves"]], "starts": begin}
+
+
+def flow(path: Path, start: str, small: bool = False) -> tuple[int, dict[str, Any]]:
+    """The process from one start: its boxes, their order, and what a model wrote about them before."""
+    ws = _workspace(path)
+    with closing(graph.refresh(ws)) as db:
+        code = _code_of(ws, db)
+    try:
+        made = flowmap.flow(code, start, small)
+    except KeyError as error:
+        return 404, _err(str(error.args[0]))
+    return 200, {"ok": True, **made, "steps": explain.known_steps(ws, code, made)}
+
+
+def functions(path: Path, text: str) -> tuple[int, dict[str, Any]]:
+    ws = _workspace(path)
+    with closing(graph.refresh(ws)) as db:
+        return 200, {"ok": True, "found": flowmap.find(_code_of(ws, db), text[:200])}
+
+
+def source(path: Path, id: str) -> tuple[int, dict[str, Any]]:
+    """The code of one box."""
+    ws = _workspace(path)
+    with closing(graph.refresh(ws)) as db:
+        code = _code_of(ws, db)
+    if code.symbol(id) is None:
+        return 404, _err(f"no code found for {id}")
+    box = code.box(id)
+    repo, _, file = box["file"].partition("/")
+    url = history.slugs(ws).get(repo, "")
+    ref = graph.ref_of(ws, repo, ws.repos()[repo])[1]
+    return 200, {"ok": True, **box, "code": explain._code(ws, [box])[id], "url": f"https://github.com/{url}/blob/{ref}/{file}#L{box['line']}-L{box['end']}" if url else ""}
+
+
+# ------------------------------------------------------------------ what a model writes
+
+def talk(path: Path, what: str, payload: dict[str, Any], call: Any = None) -> tuple[int, dict[str, Any]]:
+    """Start an answer, a summary, all summaries or the steps of a flow. The page asks for it by its id."""
+    ws = _workspace(path)
+    if call is None and not ws.config.data.get("models"):
+        return 422, _err("add a model first (Settings, Models)")
+    if what == "summaries" and any(t["what"] == what and t["running"] and t["root"] == str(ws.root) for t in TALKS.values()):
+        return 409, _err("mush writes the summaries already")
+    if what == "ask" and not str(payload.get("question") or "").strip():
+        return 422, _err("write a question first", "question")
+    id = uuid.uuid4().hex[:12]
+    mine: dict[str, Any] = {"what": what, "root": str(ws.root), "running": True, "say": "starting", "error": "", "result": None, "stop": False}
+    with START:
+        for old in [k for k, t in TALKS.items() if not t["running"]][:-30]:
+            del TALKS[old]
+        TALKS[id] = mine
+
+    def work() -> None:
+        from mush.flows import real_runtime
+        say = lambda text: mine.update(say=str(text))   # noqa: E731
+        try:
+            ask = call or real_runtime(ws, say=say).call
+            if what == "ask":
+                mine["result"] = found = explain.answer(ws, str(payload["question"])[:4000], ask, str(payload.get("about") or ""), payload.get("before") if isinstance(payload.get("before"), list) else None, say)
+                mine["running"] = False   # the answer is there; the summaries of its sources can come later
+                explain.summarize(ws, [s["id"] for s in found["sources"]], ask)
+            elif what == "summary":
+                explain.summarize(ws, [str(payload.get("id") or "")], ask, say)
+                mine["result"] = {"id": payload.get("id")}
+            elif what == "summaries":
+                mine["result"] = {"made": explain.summarize(ws, None, ask, say, lambda: mine["stop"])}
+            else:
+                with closing(graph.refresh(ws)) as db:
+                    code = _code_of(ws, db)
+                mine["result"] = {"steps": explain.steps(ws, code, flowmap.flow(code, str(payload.get("start") or "")), ask, say)}
+        except Exception as error:  # noqa: BLE001 - the page shows it
+            if mine["running"]:
+                mine["error"] = str(error)[:400] if isinstance(error, ValueError) else f"{type(error).__name__}: {error}"[:400]
+        finally:
+            mine["running"] = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return 200, {"ok": True, "id": id}
+
+
+def talked(id: str, stop: bool = False) -> tuple[int, dict[str, Any]]:
+    mine = TALKS.get(id)
+    if mine is None:
+        return 404, _err("this answer is gone; ask again")
+    if stop:
+        mine["stop"] = True
+    return 200, {"ok": True, **{k: mine[k] for k in ("running", "say", "error", "result")}}
 
 
 def run(path: Path, id: str) -> tuple[int, dict[str, Any]]:
