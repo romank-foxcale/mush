@@ -30,20 +30,25 @@ from mush.workspace import Workspace
 
 JOBS = ("plan", "write", "debug", "review", "pr")
 WEIGHT = {   # how much a kind counts for a job; 1 when it is not named
-    "plan": {"decision": 1.5, "fact": 1.4, "plan": 1.1, "task": 1.0, "debt": 1.3, "issue": 1.2, "code": .45, "api": .5, "run": .6, "topic": .8},
-    "write": {"decision": 1.4, "fact": 1.3, "debt": 1.3, "code": .8, "api": .9, "plan": .7, "task": .7, "run": .5, "topic": .7},
-    "debug": {"debt": 1.4, "issue": 1.5, "decision": 1.2, "code": .8, "run": .7, "plan": .6, "topic": .9},
-    "review": {"decision": 1.6, "fact": 1.4, "debt": 1.5, "issue": 1.4, "code": .5, "plan": .6, "task": .6, "run": .5, "topic": .7},
-    "pr": {"decision": 1.4, "pr": 1.2, "task": 1.3, "code": .3, "run": .8, "topic": .7}}
+    "plan": {"decision": 1.5, "fact": 1.4, "plan": 1.1, "task": 1.0, "debt": 1.3, "issue": 1.2, "code": .45, "api": .5, "run": .6, "topic": .8,
+             "pr": .7, "talk": .6, "meeting": .8},
+    "write": {"decision": 1.4, "fact": 1.3, "debt": 1.3, "code": .8, "api": .9, "plan": .7, "task": .7, "run": .5, "topic": .7,
+              "pr": .6, "talk": .6, "meeting": .6},
+    "debug": {"debt": 1.4, "issue": 1.5, "decision": 1.2, "code": .8, "run": .7, "plan": .6, "topic": .9,
+              "pr": .9, "talk": .8, "meeting": .6},
+    "review": {"decision": 1.6, "fact": 1.4, "debt": 1.5, "issue": 1.4, "code": .5, "plan": .6, "task": .6, "run": .5, "topic": .7,
+               "pr": .6, "talk": .9, "meeting": .6},
+    "pr": {"decision": 1.4, "pr": 1.0, "task": 1.3, "code": .3, "run": .8, "topic": .7,
+           "talk": .6, "meeting": .6}}
 SPREAD = {"replaces": .9, "evidence": .5, "about": .45, "changed": .3, "comes from": .5, "names": .25, "related": .3, "uses": .25,
-          "serves": .5, "calls": .4, "describes": .4, "has PR": .4, "has run": .2, "fixed by": .4, "wrote": .4}
+          "serves": .5, "calls": .4, "describes": .4, "has PR": .4, "has run": .2, "fixed by": .4, "wrote": .4, "said in": .3, "similar": .15}
 BUDGETS = {"plan": 900, "write": 700, "debug": 700, "review": 700, "pr": 300}
 ROLE_JOB = {**{r: "plan" for r in ("planner", "propose", "draft", "assess", "critique", "sceptic", "goals")},
             **{r: "write" for r in ("write", "test-first", "free")}, "investigate": "debug",
             **{r: "review" for r in ("check", "review", "security")}}
 FLOW_JOB = {"plan": "plan", "build": "write", "do": "write", "fix": "debug", "review": "review"}
 SMALL = 400   # below this many entries BM25 has no rare words to go by: the number of matching words counts too
-LABEL = {"fact": "fact", "doc": "document", "pr": "PR", "api": "API"}
+LABEL = {"fact": "fact", "doc": "document", "pr": "PR", "api": "API", "talk": "PR comment", "meeting": "meeting"}
 SNIPPET = 320
 PROBLEM_DOC = {"debt": "debt", "hacks": "debt"}   # docs/debt/x.md says what is wrong: it counts like a debt
 
@@ -202,7 +207,7 @@ def pack(db: sqlite3.Connection, text: str, *, job: str, budget: int, **kw: Any)
     for h in found:
         if h.score < floor:
             break
-        if kinds.get(h.kind, 0) >= (3 if h.kind in ("code", "run", "topic", "pr") else 5):
+        if kinds.get(h.kind, 0) >= (3 if h.kind in ("code", "run", "topic", "pr", "talk", "meeting") else 5):
             continue
         entry = line(h, _symbols(db, h, text) if h.kind == "code" else None)
         cost = recall.tokens(entry) + 1

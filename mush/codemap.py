@@ -19,7 +19,7 @@ import posixpath
 import re
 from typing import Any
 
-VERSION = 1   # change it when `read` gives other data: every cached file is read again
+VERSION = 2   # change it when `read` gives other data: every cached file is read again
 LANGS = {".py": "python", ".java": "java", ".cs": "c_sharp", ".ts": "typescript", ".tsx": "tsx", ".js": "javascript",
          ".mjs": "javascript", ".jsx": "javascript", ".vue": "vue"}
 MAX_BYTES = 400_000   # a larger file is generated or data
@@ -80,6 +80,32 @@ def _comment(text: str) -> str:
     return ""
 
 
+CALLS = {"call": "function", "call_expression": "function", "invocation_expression": "function", "method_invocation": "name"}
+CALLED = re.compile(r"(?:([\w$]+)\s*(?:\(\s*\))?\s*(?:\?\.|::|!?\.|\.)\s*)?([\w$]+)\s*(?:<[^()]*>)?$")
+
+
+def _calls(node, src: bytes, shift: int) -> list[list[Any]]:
+    """[name, what it is called on, line] of each call inside a function, in order."""
+    out, todo = [], [node]
+    while todo:
+        n = todo.pop()
+        todo += reversed(n.named_children)
+        if n.type not in CALLS:
+            continue
+        name = n.child_by_field_name(CALLS[n.type])
+        if name is None:
+            continue
+        text = src[name.start_byte:name.end_byte].decode("utf-8", "replace")
+        if n.type == "method_invocation" and (on := n.child_by_field_name("object")) is not None:
+            text = src[on.start_byte:on.end_byte].decode("utf-8", "replace") + "." + text
+        if m := CALLED.search(text[-200:]):
+            out.append([m[2], m[1] or "", name.end_point[0] + 1 + shift])
+    seen: dict[tuple, list] = {}
+    for c in sorted(out, key=lambda c: c[2]):
+        seen.setdefault((c[0], c[1]), c)
+    return list(seen.values())[:80]
+
+
 def _symbols(root, src: bytes, lang: str, shift: int) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     text = lambda n: src[n.start_byte:n.end_byte].decode("utf-8", "replace")   # noqa: E731
@@ -101,6 +127,7 @@ def _symbols(root, src: bytes, lang: str, shift: int) -> list[dict[str, Any]]:
     def walk(node, prefix: str, depth: int) -> None:
         for child in node.named_children:
             kind, name_node, params = "", child.child_by_field_name("name"), child.child_by_field_name("parameters")
+            inside = child if child.type in FUNCS else None
             if child.type in TYPES:
                 kind = TYPES[child.type]
             elif child.type in FUNCS:
@@ -108,14 +135,15 @@ def _symbols(root, src: bytes, lang: str, shift: int) -> list[dict[str, Any]]:
             elif child.type == "variable_declarator" and depth <= 3 and not prefix:
                 value = child.child_by_field_name("value")
                 if value is not None and value.type in ("arrow_function", "function_expression", "function"):
-                    kind, params = "function", value.child_by_field_name("parameters")
+                    kind, params, inside = "function", value.child_by_field_name("parameters"), value
                 elif node.parent is not None and node.parent.type == "export_statement":
                     kind = "const"
             if kind and name_node is not None:
                 name = prefix + text(name_node)
                 out.append({"name": name, "kind": kind, "line": child.start_point[0] + 1 + shift,
                             "end": child.end_point[0] + 1 + shift,
-                            "sig": _one(text(params), 140) if params is not None else "", "doc": doc_of(child)})
+                            "sig": _one(text(params), 140) if params is not None else "", "doc": doc_of(child),
+                            **({"calls": _calls(inside, src, shift)} if inside is not None else {})})
                 if kind in ("class", "interface", "enum"):
                     walk(child, name + ".", depth + 1)
             elif child.type not in FUNCS and depth < 12:   # a function's inside is not on the map
@@ -182,10 +210,13 @@ def read(path: str, data: bytes) -> dict[str, Any]:
     out["imports"] = sorted(set(out["imports"]))
     if not is_test(path):
         for pattern, lookup in ((ANNOTATION, (2, 3)), (MAPPED, (1, 2)), *([(JAVALIN, (1, 2))] if lang == "java" else [])):
-            out["serves"] += [{"method": m[lookup[0]].upper(), "path": m[lookup[1]], "line": source[:m.start()].count("\n") + 1 + shift}
+            out["serves"] += [{"method": m[lookup[0]].upper(), "path": m[lookup[1]], "line": source[:m.start()].count("\n") + 1 + shift,
+                               **({"to": _one(source[m.end():m.end() + 160], 120)} if pattern is not ANNOTATION else {})}
                               for m in pattern.finditer(source)]
         out["mounts"] = [[m[1], m[2]] for m in MOUNT.finditer(source)] if lang == "java" else []
-        out["strings"] = sorted({m[1] for m in STRING.finditer(re.sub(r"\$\{[^}]*\}", "{}", source)) if m[1].count("/") > 1})[:80]
+        plain = re.sub(r"\$\{[^}]*\}", "{}", source)   # keeps the lines
+        out["asks"] = [[m[1], plain[:m.start()].count("\n") + 1 + shift] for m in STRING.finditer(plain) if m[1].count("/") > 1][:80]
+        out["strings"] = sorted({m[1] for m in STRING.finditer(plain) if m[1].count("/") > 1})[:80]
     return out
 
 

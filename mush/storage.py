@@ -100,6 +100,13 @@ ITEMS = [
          "between them. Only a copy: mush builds it again from the files.",
          "any run, the Knowledge page, mush know", "agents, mush know, the Knowledge page",
          "decision 0012 -- evidence --> code:api/src/upload.py"),
+    Item("history", "memory", "History from GitHub and Notion", [".mush/history/*"], "local", "JSON, secrets masked",
+         "Pull requests, comments and reviews of the project's repos, and the pages of its Notion sources. If it is "
+         "deleted, mush reads all of it again.",
+         "the Knowledge page, mush memory update", "the knowledge graph", "api#7 Fix the lost upload: 2 comments"),
+    Item("summaries", "memory", "Summaries and explained steps", [".mush/summaries.json", ".mush/steps.json"], "local", "JSON",
+         "What a model wrote: the summary of a long text, and the steps of the code in plain words. Deleting it costs new model calls.",
+         "the Knowledge page", "the knowledge graph, agents, the code-map", "docs/limit.md: An upload is at most 100 MB, because ..."),
 
     Item("runs", "runs", "Runs", [RUN], "local", "one folder per run: state.json (state.json.xz once ended), events.jsonl, plan.md, ...",
          "Each run of a flow: its state (to resume), its events and its outputs.", "the engine",

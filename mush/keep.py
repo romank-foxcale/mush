@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from mush import company, graph, know, notes
+from mush import company, graph, history, know, notes
 from mush.agents import Reply, Request
 from mush.workspace import Workspace
 
@@ -221,6 +221,10 @@ def look(ws: Workspace, call: Callable[[str, Request], Reply], say: Callable[[st
     if online:
         say("getting the newest code")
         fetch(ws, say)
+        try:
+            history.update(ws, say)
+        except Exception as error:  # noqa: BLE001 - the look goes on with the history that is here
+            say(f"the history was not read: {str(error)[:200]}")
     say("reading what changed")
     changes, seen = happened(ws)
     areas, made, failed = sorted(Team(ws.config.data).areas), 0, []

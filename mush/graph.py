@@ -12,6 +12,8 @@ only the parts whose stamp changed, and of the code only the files whose git blo
 | doc, plan, decision (a decision record) | its path, `code:<repo>/<path>` for a repo's document | the workspace, the repos |
 | task, run, pr   | `task:T042`, `run:<id>`, `pr:<repo>#<n>` | `.mush/tasks`, `.mush/runs`, `.mush/prs`      |
 | topic           | `topic:<inbox id>`          | `.mush/inbox` (our summary, never the message)             |
+| pr, talk        | `pr:<repo>#<n>`, `talk:<repo>#<n>/<id>` | `.mush/history`: GitHub, a comment or a thread |
+| meeting, doc    | `notion:<page id>`          | `.mush/history`: the Notion places of the project         |
 | code            | `code:<repo>/<path>`        | the repo at `origin/<branch>` (mush.codemap)               |
 | api             | `api:<path>`                | routes and OpenAPI files                                   |
 | area            | `area:<name>`               | `mush.toml`                                                |
@@ -34,16 +36,20 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from mush import codemap, debts, dictionary, napkin, notes, tasks
+from mush import codemap, debts, dictionary, history, napkin, notes, tasks
 from mush.workspace import Workspace
 
 FILE = "graph.db"
-VERSION = 1
+SUMMARIES = "summaries.json"
+VERSION = 2
 KNOWLEDGE = ("rule", "decision", "fact", "lesson", "word")
 PROBLEMS = ("debt", "issue")
 DOCS = ("docs", "plans", "research")
 DOC_MAX = 300_000
 CHUNK = 1800
+LONG = ("doc", "plan", "decision", "meeting", "pr")   # a text of these kinds can get a summary
+LONG_FROM = 700
+NEAR = ("decision", "fact", "doc", "plan", "task", "pr", "meeting", "debt", "issue")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS part(name TEXT PRIMARY KEY, stamp TEXT, built TEXT, seconds REAL);
@@ -56,6 +62,7 @@ CREATE TABLE IF NOT EXISTS edge(src TEXT, kind TEXT, dst TEXT, UNIQUE(src, kind,
 CREATE INDEX IF NOT EXISTS edge_dst ON edge(dst);
 CREATE TABLE IF NOT EXISTS symbol(file TEXT, name TEXT, kind TEXT, line INT, end INT, sig TEXT, doc TEXT);
 CREATE INDEX IF NOT EXISTS symbol_file ON symbol(file);
+CREATE TABLE IF NOT EXISTS near(src TEXT PRIMARY KEY, sig TEXT, dst TEXT);
 CREATE TABLE IF NOT EXISTS blob(sha TEXT PRIMARY KEY, data TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS find USING fts5(node UNINDEXED, part UNINDEXED, head UNINDEXED, raw UNINDEXED, title, body, tokenize='porter unicode61');
 """
@@ -93,7 +100,7 @@ def connect(ws: Workspace) -> sqlite3.Connection:
             db.executescript(SCHEMA)
             row = db.execute("SELECT value FROM meta WHERE key='version'").fetchone()
             if row and row[0] != str(VERSION):
-                for table in ("part", "node", "mention", "edge", "symbol", "find"):
+                for table in ("part", "node", "mention", "edge", "symbol", "find", "near"):
                     db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(VERSION),))
             db.row_factory = sqlite3.Row
@@ -113,6 +120,7 @@ class Part:
     def __init__(self, db: sqlite3.Connection, name: str):
         self.db, self.name = db, name
         self.seen: set[str] = set()
+        self.summaries: dict[str, dict] = {}   # what a model wrote about a long text (mush.explain)
 
     def clear(self) -> None:
         self.db.execute("DELETE FROM symbol WHERE file IN (SELECT id FROM node WHERE part=?)", (self.name,))
@@ -126,12 +134,23 @@ class Part:
         if id in self.seen:
             return
         self.seen.add(id)
+        if chunks and kind in LONG and (full := "".join(body[:CHUNK] for _, body in chunks)) and len(full) > LONG_FROM:
+            digest = hashlib.sha256(full.encode()).hexdigest()[:12]
+            extra = {**(extra or {}), "digest": digest}
+            if (made := self.summaries.get(id)) and made.get("digest") == digest:
+                text, extra["summary"] = made["text"], True
+                chunks = [("", text), *chunks]
         self.db.execute("INSERT OR REPLACE INTO node VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (id, self.name, kind, " ".join(title.split())[:300], text[:4000], state, why, area or "", date, source,
                          path, json.dumps(extra or {}, ensure_ascii=False)))
         for head, body in chunks if chunks is not None else [("", text)]:
             self.db.execute("INSERT INTO find VALUES (?,?,?,?,?,?)", (id, self.name, head, body[:CHUNK] if chunks else "",
                                                                      words(f"{title} {head}"), words(body)))
+
+    def more(self, id: str, title: str, chunks: list[tuple[str, str]]) -> None:
+        """Text of this part for the search of a node that another part made."""
+        for head, body in chunks:
+            self.db.execute("INSERT INTO find VALUES (?,?,?,?,?,?)", (id, self.name, head, body[:CHUNK], words(f"{title} {head}"), words(body)))
 
     def link(self, src: str, kind: str, dst: str) -> None:
         if dst and src != dst:
@@ -333,6 +352,7 @@ def _runs(ws: Workspace, part: Part) -> None:
             rounds[f"{data['repo']}#{data['number']}"] = data
         except (ValueError, KeyError, TypeError):
             continue
+    read = {f"{f.stem[7:]}#{n}" for f in history.files(ws, "github") for n in history._read(f).get("prs") or {}}
     for folder in _run_files(ws):
         data = runs.read_state(folder)
         if not data or data.get("flow") in tasks.NOT_WORK:
@@ -370,9 +390,12 @@ def _runs(ws: Workspace, part: Part) -> None:
             link = re.search(r"^URL: (\S+)", pr_text, re.M)
             body = pr_text.partition("\n\n")[2] or pr_text
             asked = [f for r in rounds.get(ref, {}).get("rounds", []) for f in r.get("findings", []) if isinstance(f, dict)]
-            part.node(f"pr:{ref}", "pr", f"{ref} {title}", " ".join(body.split())[:600], area=area, date=_day(data.get("started")),
-                      source=link[1] if link else "", extra={"status": rounds.get(ref, {}).get("status", "")},
-                      chunks=[*_sections(body[:12_000]), *(("decided", f"{f.get('decision', '')} {f.get('reason', '')} {f.get('text', '')}"[:CHUNK]) for f in asked)])
+            decided = [("decided", f"{f.get('decision', '')} {f.get('reason', '')} {f.get('text', '')}"[:CHUNK]) for f in asked]
+            if ref in read:   # GitHub says more: the history part made this node
+                part.more(f"pr:{ref}", title, decided)
+            else:
+                part.node(f"pr:{ref}", "pr", f"{ref} {title}", " ".join(body.split())[:600], area=area, date=_day(data.get("started")),
+                          source=link[1] if link else "", extra={"status": rounds.get(ref, {}).get("status", "")}, chunks=[*_sections(body[:12_000]), *decided])
             for repo in repos if len(repos) == 1 else []:
                 for name in changed:
                     part.link(f"pr:{ref}", "changed", f"code:{repo}/{name}")
@@ -396,6 +419,20 @@ def _inbox(ws: Workspace, part: Part) -> None:
                 part.link(f"task:{target}" if made.get("kind") == "task" else f"item?{target}" if made.get("kind") in PROBLEMS else target,
                           "comes from", id)
             _names(part, id, x["summary"])
+            if x["id"].startswith("notion:"):
+                part.link(id, "about", x["id"].split("#")[0])
+
+
+def _history(ws: Workspace, part: Part, file: Path) -> None:
+    data = history._read(file)
+    name = file.stem.partition("-")[2]
+    if file.stem.startswith("github-"):
+        area_of = _areas(ws)
+        for number, pr in (data.get("prs") or {}).items():
+            history.pr_node(part, name, number, pr, area_of, _sections, _names)
+    else:
+        for id, page in (data.get("pages") or {}).items():
+            history.page_node(part, id, page, name, _sections, _names)
 
 
 # ------------------------------------------------------------------ the code
@@ -510,19 +547,21 @@ def _parts(ws: Workspace) -> dict[str, tuple[str, Callable[[Part], Any]]]:
     states = [f for d in sorted(runs.glob("*")) for f in (d / "state.json", d / "state.json.xz") if f.exists()] if runs.is_dir() else []
     prs = sorted((ws.state / "prs").glob("*.json")) if (ws.state / "prs").is_dir() else []
     inbox = sorted(f for f in (ws.state / "inbox").glob("*.json") if "progress" not in f.name) if (ws.state / "inbox").is_dir() else []
+    past = history.files(ws)
+    areas = hashlib.sha256(json.dumps(ws.config.data.get("areas") or {}, sort_keys=True, default=str).encode()).hexdigest()[:8]
     out: dict[str, tuple[str, Callable[[Part], Any]]] = {
+        **{f"history:{f.stem}": (f"{_stamp([f])}:{areas}", lambda p, f=f: _history(ws, p, f)) for f in past},   # before the runs
         "memory": (_stamp([ws.root / "mush.toml", ws.state / "knowledge.json", *sorted(folder.rglob("*.md"))]) if folder.is_dir() else _stamp([ws.root / "mush.toml"]),
                    lambda p: _memory(ws, p)),
         "docs": (_stamp(_doc_files(ws)), lambda p: _docs(ws, p)),
         "tasks": (_stamp(sorted(tasks.folder(ws).glob("*.md"))) if tasks.folder(ws).is_dir() else "", lambda p: _tasks(ws, p)),
-        "runs": (_stamp([*states, *prs]), lambda p: _runs(ws, p)),
+        "runs": (_stamp([*states, *prs, *(f for f in past if f.stem.startswith("github-"))]), lambda p: _runs(ws, p)),
         "inbox": (_stamp(inbox), lambda p: _inbox(ws, p))}
     for name, repo in ws.repos().items():
         if repo.is_dir():
             ref, commit = ref_of(ws, name, repo)
             if commit:
-                areas = json.dumps(ws.config.data.get("areas") or {}, sort_keys=True, default=str)
-                out[f"code:{name}"] = (f"{commit}:{codemap.VERSION}:{hashlib.sha256(areas.encode()).hexdigest()[:8]}",
+                out[f"code:{name}"] = (f"{commit}:{codemap.VERSION}:{areas}",
                                        lambda p, name=name, repo=repo, ref=ref: _code(ws, p, name, repo, ref))
     return out
 
@@ -543,12 +582,14 @@ def refresh(ws: Workspace, say: Callable[[str], None] = lambda text: None, force
             Part(db, name).clear()
             db.execute("DELETE FROM part WHERE name=?", (name,))
         did = bool(gone)
+        summaries = history._read(ws.state / SUMMARIES)
         for name in old:
             stamp, build = parts[name]
             if not force and have.get(name) == stamp:
                 continue
-            say(f"reading {name.replace('code:', 'the code of ')}")
+            say(f"reading {name.replace('code:', 'the code of ').replace('history:github-', 'the pull requests of ').replace('history:notion-', '')}")
             begun, part = time.monotonic(), Part(db, name)
+            part.summaries = summaries
             part.clear()
             build(part)
             did = True
@@ -648,7 +689,32 @@ def _link(ws: Workspace, db: sqlite3.Connection) -> None:
     strong = {(a, b) for a, kind, b in rows if kind != "names"}
     rows = {r for r in rows if r[1] != "names" or (r[0], r[2]) not in strong}
     db.executemany("INSERT OR IGNORE INTO edge VALUES (?,?,?)", sorted(rows))
+    _near(db)
     _check(ws, db)
+
+
+def _near(db: sqlite3.Connection) -> None:
+    """A meeting, a message or a Notion page that names nothing gets a link `similar` to the two texts with the most
+    words in common, so it is not alone. A text that did not change keeps its answer."""
+    from mush import know
+    linked = {r[0] for r in db.execute("SELECT src FROM edge WHERE kind!='about' OR dst NOT LIKE 'area:%' UNION SELECT dst FROM edge")}
+    alone = [r for r in db.execute("SELECT id, title, text FROM node WHERE kind IN ('meeting','topic') OR id LIKE 'notion:%'").fetchall() if r["id"] not in linked]
+    have = {r["src"]: (r["sig"], r["dst"]) for r in db.execute("SELECT src, sig, dst FROM near")}
+    kinds = {r["id"]: r["kind"] for r in db.execute("SELECT id, kind FROM node")}
+    for r in alone:
+        sig = hashlib.sha256(f"{r['title']}\n{r['text']}".encode()).hexdigest()[:12]
+        old = have.get(r["id"])
+        if old and old[0] == sig and all(d in kinds for d in json.loads(old[1])):
+            found = json.loads(old[1])
+        else:
+            match, found = know._query(f"{r['title']} {r['text'][:500]}"), []
+            for hit in db.execute("SELECT node FROM find WHERE find MATCH ? ORDER BY bm25(find, 0, 0, 0, 0, 3.0, 1.0) LIMIT 60", (match,)) if match else []:
+                if hit["node"] != r["id"] and hit["node"] not in found and kinds.get(hit["node"]) in NEAR:
+                    found.append(hit["node"])
+                    if len(found) == 2:
+                        break
+            db.execute("INSERT OR REPLACE INTO near VALUES (?,?,?)", (r["id"], sig, json.dumps(found)))
+        db.executemany("INSERT OR IGNORE INTO edge VALUES (?,'similar',?)", [(r["id"], d) for d in found])
 
 
 def _code_data(ws: Workspace, db: sqlite3.Connection, files: dict[str, dict]) -> dict[str, dict[str, dict]]:

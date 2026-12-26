@@ -84,6 +84,7 @@ ROLE_AGENT = {
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
     "skill-compare": "judge", "memory-lint": "helper", "calibrate": "helper", "slack-inbox": "helper",
     "trello-inbox": "helper", "notion-inbox": "helper", "inbox-knowledge": "helper", "knowledge-update": "helper",
+    "knowledge-ask": "helper", "knowledge-summary": "helper", "code-explain": "helper",
     "card-draft": "helper", "card-comment": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",
@@ -130,7 +131,7 @@ SECTIONS = {
     "data": None,  # checked by _data (the data plugin)
     "sessions": {"quiet_minutes", "max_chars"},
     "napkin": {"max_lines"},
-    "memory": {"recall", "budget", "lint_every", "lint_min", "graph", "graph_budget", "update"},
+    "memory": {"recall", "budget", "lint_every", "lint_min", "graph", "graph_budget", "update", "history"},
     "notes": {"max_summary_chars", "max_body_bytes"},
     "style": {"to_agents", "to_user"},
     "clean": {"after_run", "cache_days", "image_days", "steps_days"},
