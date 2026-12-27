@@ -267,22 +267,30 @@ def run(config, ref: str, steps: list[dict], v: Versions, call: Callable[[str, s
     rng = rng or random.SystemRandom()
     judge = judge_model(config)
     results, olds = [], {}
-    for step in steps:
+    from mush.eval_metrics import digest, tools
+    for index, step in enumerate(steps):
         name = model_for(config, step, model)
+        # Freeze both input variants before the first call. Keep the same model for every paired trial.
+        inputs = {key: rebuild(step["prompt"], ref, folder, config.root) for key, folder in (("old", v.old), ("new", v.new))}
+        if not index:
+            control_prompt = inputs["old"]
+        fingerprint = digest([step["id"], inputs, config.models[name], config.models[judge]])
         for k in range(1, runs + 1):
             tag = f"{step['id']}" + (f" run {k}" if runs > 1 else "")
-            say(f"{tag}: old version")
-            old = call(name, rebuild(step["prompt"], ref, v.old, config.root))
+            order = ("old", "new") if (index + k) % 2 else ("new", "old")
+            responses = {}
+            for version in order:
+                say(f"{tag}: {version} version")
+                responses[version] = call(name, inputs[version])
+            old, new = responses["old"], responses["new"]
             olds.setdefault(step["id"], []).append(old)
-            say(f"{tag}: new version")
-            new = call(name, rebuild(step["prompt"], ref, v.new, config.root))
             new_label = rng.choice("AB")
             labels = {new_label: "new", ("B" if new_label == "A" else "A"): "old"}
             outputs = {label: (new if who == "new" else old) for label, who in labels.items()}
             say(f"{tag}: judge")
             pair = _judge(config, call, judge, step, ref, v, labels, outputs)
             winner = pair["winner"]
-            results.append({"id": step["id"], "run": k, "model": name, **pair,
+            results.append({"id": step["id"], "run": k, "model": name, "order": list(order), "pair": fingerprint, **pair,
                             "new_won": {"TIE": "tie", "": "unknown"}.get(winner) or ("yes" if labels[winner] == "new" else "no")})
     control = None
     if steps:   # the negative control: two outputs of the old version; a judge that picks one is not reliable
@@ -291,12 +299,13 @@ def run(config, ref: str, steps: list[dict], v: Versions, call: Callable[[str, s
         two = olds[step["id"]][:2]
         if len(two) < 2:
             say(f"{step['id']}: old version again (negative control)")
-            two.append(call(name, rebuild(step["prompt"], ref, v.old, config.root)))
+            two.append(call(name, control_prompt))
         say(f"{step['id']}: judge (negative control)")
         pair = _judge(config, call, judge, step, ref, v, {"A": "old", "B": "old"}, {"A": two[0], "B": two[1]})
         control = {"id": step["id"], "model": name, **pair, "tie": pair["winner"] == "TIE"}
     reliable = control is None or control["tie"]
-    return {"skill": ref, "folder": v.rel, "head": v.head, "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    return {"tools": tools(), "model_settings": digest(config.models),
+            "skill": ref, "folder": v.rel, "head": v.head, "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "judge": judge, "rubric": "judge#compare", "runs_per_input": runs, "inputs": results, "control": control,
             "judge_reliable": reliable, "summary": {**summary(results), "judge_reliable": reliable},
             "decision": "undecided"}
@@ -322,9 +331,9 @@ def save(root: Path, record: dict) -> Path:
     while path.exists():
         n += 1
         path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}.json"
-    kept = {**record, "inputs": [{k: v for k, v in r.items() if k != "outputs"} for r in record["inputs"]]}
+    kept = {**record, "inputs": [{k: v for k, v in r.items() if k not in ("outputs", "judge_text")} for r in record["inputs"]]}
     if isinstance(record.get("control"), dict):
-        kept["control"] = {k: v for k, v in record["control"].items() if k != "outputs"}
+        kept["control"] = {k: v for k, v in record["control"].items() if k not in ("outputs", "judge_text")}
     path.write_text(json.dumps(redact.deep(kept), indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
     return path
 

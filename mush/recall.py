@@ -20,7 +20,11 @@ import json
 import re
 import sqlite3
 import time
+from collections import deque
+from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +84,7 @@ class Index:
         self.items = {i.id: i for i in items}
         self.db = sqlite3.connect(":memory:")
         self.db.execute("CREATE VIRTUAL TABLE m USING fts5(id UNINDEXED, text, tokenize='porter unicode61')")
-        self.db.executemany("INSERT INTO m VALUES (?, ?)", [(i.id, i.text) for i in items])
+        self.db.executemany("INSERT INTO m VALUES (?, ?)", ((i.id, i.text) for i in items))
 
     def search(self, query: str, top: int | None = None) -> list[Item]:
         words = {w.lower() for w in re.findall(r"\w{2,}", query)} - STOP
@@ -117,7 +121,11 @@ def pick(rules: list, others: list, lessons: list, query: str, budget: int) -> t
     (decisions and debts of the areas, and any note of another area: a task may name no area or the wrong one) and
     the lessons that match the query, best first, within the budget together."""
     candidates = [note_item(n) for n in others] + [lesson_item(x) for x in lessons]
-    chosen = {i.id for i in within(Index(candidates).search(query), budget)} if candidates else set()
+    chosen = set()
+    if candidates:
+        index = Index(candidates)
+        with closing(index.db):
+            chosen = {i.id for i in within(index.search(query), budget)}
     picked = [*rules, *(n for n in others if n.path in chosen)]
     picked.sort(key=lambda n: (n.area is not None, n.area or "", n.get("kind") != "rule", n.path))
     return picked, [x for x in lessons if f"napkin:{x.id}" in chosen]
@@ -144,19 +152,45 @@ def record(root: Path, run_id: str, node: str, ids: list[str]) -> None:
         pass
 
 
-def uses(root: Path) -> dict[str, dict[str, Any]]:
-    """id -> {"count": n, "last": when} from the use log."""
+def usage_lines(root: Path) -> Iterator[dict[str, Any]]:
+    """Read one line at a time. Ignore incomplete writes and damaged records."""
+    try:
+        with (root / USE_LOG).open(encoding="utf-8", errors="replace") as lines:
+            for raw in lines:
+                try:
+                    line = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(line, dict) and isinstance(line.get("ids"), list) and all(isinstance(i, str) for i in line["ids"]):
+                    yield line
+    except OSError:
+        return
+
+
+def recent(root: Path, item: str) -> list[dict[str, str]]:
+    found = deque(maxlen=10)
+    for line in usage_lines(root):
+        if item in line["ids"]:
+            found.append({key: line.get(key, "") for key in ("run", "node", "when")})
+    return list(reversed(found))
+
+
+@lru_cache(maxsize=1)
+def _counts(root: Path, stamp: tuple) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
-    path = root / USE_LOG
-    if not path.is_file():
-        return out
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            line = json.loads(raw)
-        except ValueError:
-            continue
-        for item in line.get("ids") or []:
+    for line in usage_lines(root):
+        for item in line["ids"]:
             entry = out.setdefault(item, {"count": 0, "last": ""})
             entry["count"] += 1
             entry["last"] = max(entry["last"], str(line.get("when", "")))
     return out
+
+
+def uses(root: Path) -> dict[str, dict[str, Any]]:
+    """Reuse only the last log's counts. Neither the raw log nor caller mutations are retained."""
+    try:
+        st = (root / USE_LOG).stat()
+    except OSError:
+        return {}
+    counts = _counts(root, (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return {k: v.copy() for k, v in counts.items()}

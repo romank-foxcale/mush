@@ -40,7 +40,7 @@ def _key(data: dict) -> str:
     return f"trail:{data['trail']}" if data.get("trail") else f"pr:{pr}" if pr else ""
 
 
-def _replaces(new: runs.Run, old: runs.Run) -> bool:
+def _replaces(new: runs.RunInfo, old: runs.RunInfo) -> bool:
     """A later run on the same work, that is done, did the work of the old one. A fix is one small thing: it replaces
     only a fix with the same name, so it never hides a run that still needs the person."""
     flow = new.data.get("flow")
@@ -51,10 +51,10 @@ def _replaces(new: runs.Run, old: runs.Run) -> bool:
     return flow in ("build", "do") or flow == "review" == old.data.get("flow")
 
 
-def links(all_runs: list[runs.Run]) -> dict[str, dict]:
+def links(all_runs: list[runs.RunInfo]) -> dict[str, dict]:
     """{run id: {to, flow, started, replaced}} for each run that did not end as done and has a later run on the same
     work: the run that did the work (replaced = True), else the next one."""
-    later: dict[str, list[runs.Run]] = {}
+    later: dict[str, list[runs.RunInfo]] = {}
     out = {}
     for run in sorted(all_runs, key=lambda r: r.id, reverse=True):
         key = _key(run.data)
@@ -70,7 +70,7 @@ def links(all_runs: list[runs.Run]) -> dict[str, dict]:
     return out
 
 
-def group(task, by_id: dict[str, runs.Run], linked: dict[str, dict]) -> tuple[str, str]:
+def group(task, by_id: dict[str, runs.RunInfo], linked: dict[str, dict]) -> tuple[str, str]:
     """(open | review | closed, why) of a task, from its runs. The person's own close or drop always wins.
 
     open: a run works or needs the person, or no run started. review: the work ended, but a run did not end well.
@@ -94,13 +94,13 @@ def group(task, by_id: dict[str, runs.Run], linked: dict[str, dict]) -> tuple[st
     return "closed", "Its newest run is done, and nothing waits."
 
 
-def overview(workspace: Workspace, everything: list[runs.Run] | None = None) -> dict:
+def overview(workspace: Workspace, everything: list[runs.RunInfo] | None = None, *, task_list: list | None = None) -> dict:
     """{links, groups: {task id: {group, why}}} for the pages. `everything`: the runs, when the caller has them."""
     from mush import tasks
-    everything = runs.all_runs(workspace) if everything is None else everything
+    everything = runs.summaries(workspace) if everything is None else everything
     by_id, linked = {r.id: r for r in everything}, links(everything)
     return {"links": linked, "groups": {t.id: dict(zip(("group", "why"), group(t, by_id, linked), strict=True))
-                                        for t in tasks.load_all(workspace)}}
+                                        for t in (task_list if task_list is not None else tasks.load_all(workspace))}}
 
 
 def _latest(data: dict, key: str) -> str:
@@ -117,12 +117,12 @@ def _files(data: dict) -> list[str]:
     return sorted({str(f) for t in turns if isinstance(t, dict) for f in t.get("files") or []})
 
 
-def _later(workspace: Workspace, run_id: str, data: dict) -> list[dict]:
+def _later(workspace: Workspace, run_id: str, data: dict, everything: list[runs.RunInfo]) -> list[dict]:
     from mush import tasks
     task = tasks.task_of_run(workspace, run_id)
     mine, trail = set(task.get("runs")) if task else set(), data.get("trail")
     out = []
-    for run in runs.all_runs(workspace):   # newest first
+    for run in everything:   # newest first
         if run.id <= run_id:
             break
         if run.data.get("trigger_of") or not (run.id in mine or trail and run.data.get("trail") == trail):
@@ -157,8 +157,9 @@ def of(workspace: Workspace, run_id: str) -> dict:
         stopped = "mush ended in the middle of the run" + (f", at the step \"{steps[-1]}\"." if steps else ".")
     else:
         stopped = reason
-    later = _later(workspace, run_id, data)
-    link = links(runs.all_runs(workspace)).get(run_id) or {}
+    everything = runs.summaries(workspace)
+    later = _later(workspace, run_id, data, everything)
+    link = links(everything).get(run_id) or {}
     done = next((r for r in later if link.get("replaced") and r["id"] == link["to"]), None)
     return {"id": run_id, "flow": data.get("flow", ""), "status": status, "started": data.get("started", ""),
             "name": names.of_run(run.folder, data), "goal": clip(goal or data.get("task", "")), "so_far": so_far,

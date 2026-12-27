@@ -91,7 +91,7 @@ NOTE_SECTIONS = ("Instructions for the writer", "Decisions", "Handoff", "Finding
 NOTE_MAX = 3000
 
 
-def note(text: str) -> str:
+def legacy_note(text: str) -> str:
     """The short handoff of a long output: its first line and the first of its handoff or decision sections."""
     import re
     lines = [ln for ln in text.splitlines() if ln.strip()]
@@ -148,3 +148,9 @@ def sections(node: dict[str, Any], resolve, shown=lambda source: None) -> list[t
             continue
         out.append((f"Input: {name}", block(label(name), "", resolve(source) or "(empty)")))
     return out
+
+
+def note(text: str) -> str:
+    """The version 1 preview, also used by the offline diagnostic."""
+    from mush.flows import handoffs
+    return handoffs.note(text)

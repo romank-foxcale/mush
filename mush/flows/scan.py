@@ -38,7 +38,7 @@ class Change:
     removed: list[str] = field(default_factory=list)
 
 
-def changes(diff: str) -> list[Change]:
+def changes(diff: str, *, paths_only: bool = False) -> list[Change]:
     """The files of a unified git diff with their added and removed lines. A binary or mode-only change has no
     lines but is still listed."""
     found: list[Change] = []
@@ -46,7 +46,9 @@ def changes(diff: str) -> list[Change]:
     old_path = ""
     line_no = 0
     in_hunk = False
-    for line in diff.splitlines():
+    # Path-only callers need just the headers, even for a multi-megabyte patch.
+    lines = (m[0].rstrip("\r") for m in re.finditer(r"^(?:diff --git |--- |\+\+\+ |@@).*", diff, re.M)) if paths_only else diff.splitlines()
+    for line in lines:
         if line.startswith("diff --git "):
             current = Change(line.rsplit(" b/", 1)[-1])
             found.append(current)
@@ -62,6 +64,8 @@ def changes(diff: str) -> list[Change]:
             match = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line)
             line_no = int(match.group(1)) if match else 0
             in_hunk = True
+        elif paths_only:
+            continue
         elif line.startswith("+"):
             current.added.append((line_no, line[1:]))
             line_no += 1
@@ -73,7 +77,7 @@ def changes(diff: str) -> list[Change]:
 
 
 def files(diff: str) -> list[str]:
-    return sorted({change.path for change in changes(diff)})
+    return sorted({change.path for change in changes(diff, paths_only=True)})
 
 
 def secrets(diff: str) -> list[str]:

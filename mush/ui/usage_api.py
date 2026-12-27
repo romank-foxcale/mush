@@ -4,6 +4,7 @@ numbers, and the order the person sets (`[rank]` of the workspace, or of `~/.mus
 from __future__ import annotations
 
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,7 @@ def report(path: Path, now: datetime | None = None) -> tuple[int, dict[str, Any]
         classes.append({"class": cls, "rows": rows, "workspace": list(hand or []), "person": pick.user_rank().get(cls, [])})
     switches = []
     from mush.flows import runs
-    for run in runs.all_runs(space)[:50]:
+    for run in islice(runs.iter_runs(space), 50):
         for line in run.data.get("switches", []) or []:
             switches.append({"run": run.data.get("id"), "started": run.data.get("started"), "line": line})
     return 200, {"ok": True, "subscriptions": subscriptions(config, now), "classes": classes,

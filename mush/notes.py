@@ -161,6 +161,7 @@ def evidence_path(workspace: Workspace, item: str) -> Path | None:
     `state.json` that was packed is its `state.json.xz`."""
     if URL.match(item) or REF.match(item):
         return None
+    item = item.partition("::")[0]
     head, _, rest = item.replace("\\", "/").partition("/")
     repos = workspace.repos()
     if workspace.hub and head in repos and rest:

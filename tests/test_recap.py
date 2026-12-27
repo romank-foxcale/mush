@@ -23,9 +23,11 @@ def test_a_waiting_run_says_its_goal_and_what_it_needs(tmp_path):
     assert "your yes to the plan" in found["stopped"] and found["later"] == [] and found["done_later"] is None
 
 
-def test_a_later_run_on_the_same_trail_that_is_done(tmp_path, monkeypatch):
+def test_a_later_run_on_the_same_trail_that_is_done(tmp_path):
     ws, run = waiting(tmp_path)
-    monkeypatch.setattr(runs, "all_runs", lambda _: [runs.Run(run.folder, {**run.data, "id": "99999999-000000-do-ffff", "flow": "do", "status": "done"}), run])
+    folder = run.folder.parent / "99999999-000000-do-ffff"
+    folder.mkdir()
+    runs.Run(folder, {**run.data, "id": folder.name, "flow": "do", "status": "done"}).save()
     assert recap.of(ws, run.id)["done_later"]["id"] == "99999999-000000-do-ffff"
 
 

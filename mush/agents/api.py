@@ -48,7 +48,7 @@ def script(kind: str, url: str, key_env: str | None) -> str:
     return (f"curl -sS --fail-with-body -X POST {' '.join(headers)} --data-binary @- '{url}'")
 
 
-def parse(kind: str, text: str) -> tuple[str, Usage | None, str]:
+def parse(kind: str, text: str, observation=None) -> tuple[str, Usage | None, str]:
     """(reply, tokens, error) from the response body."""
     try:
         data = json.loads(text)
@@ -69,6 +69,8 @@ def parse(kind: str, text: str) -> tuple[str, Usage | None, str]:
         reply = "".join(b.get("text", "") for b in data.get("content", []) if isinstance(b, dict) and b.get("type") == "text")
         tokens = Usage(used.get("input_tokens", 0) + used.get("cache_creation_input_tokens", 0),
                        used.get("cache_read_input_tokens", 0), used.get("output_tokens", 0)) if used else None
+    if observation:
+        observation.measured(kind, data, tokens)
     return reply.strip(), tokens, ""
 
 
@@ -80,11 +82,14 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: "
     net = sandbox.network_for(config, eng, sandbox.Kind.READER, agent)
     url = endpoint(kind, net.base_url or "")
     with tempfile.TemporaryDirectory(prefix="mush-text-") as empty:
+        payload = body(kind, spec["model"], request.prompt)
+        if request.observation:
+            request.observation.api_payload(payload)
         result = sandbox.run(sandbox.Call(
             sandbox.Kind.READER, ["sh", "-c", script(kind, url, key_env)], image, trail=Path(empty), hosts=net.hosts,
             ports=net.ports, env={**({key_env: None} if key_env else {}), **request.env}, timeout=request.timeout,
-            stdin=body(kind, spec["model"], request.prompt)), eng)
-    reply, tokens, error = parse(kind, result.stdout)
+            stdin=payload), eng)
+    reply, tokens, error = parse(kind, result.stdout, request.observation)
     if result.killed:
         error = f"timed out after {request.timeout:.0f} s"
     elif result.returncode != 0 and not error:

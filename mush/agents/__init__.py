@@ -20,11 +20,12 @@ import enum
 import os
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from mush import sandbox
+from mush import observe, sandbox
 from mush.agents import api, events, skills
 from mush.agents.events import Transcript, Usage, strip_fence
 from mush.config import WRITING_CLIS, Config
@@ -68,6 +69,10 @@ class Request:
     # model's CLI is that CLI (a fallback of another CLI starts fresh)
     session: dict | None = None
     gate: Path | None = None  # the staged gate files of the run's repos: mounted read-only at /mush/gate
+    observation: observe.Observation | None = field(default=None, repr=False, compare=False)
+    planned_digest: str = ""
+    planned_skills: dict[str, str] = field(default_factory=dict, repr=False)
+    handoffs: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -133,7 +138,7 @@ def linked(cli: str, script: str) -> str:
 
 def command(cli: str, model: str, access: Access, base_url: str | None, allowed_tools: list[str],
             effort: str | None = None, session: str | None = None, resume: bool = False,
-            skills: bool = False, gate: bool = False, kept: bool = False) -> list[str]:
+            skills: bool = False, gate: bool = False, kept: bool = False, handoffs: bool = False) -> list[str]:
     """The CLI command in the container. The prompt goes on stdin. The container is the access limit (D1), so
     the provider sandboxes are off; Claude's tool set still keeps a reader to reading. `effort` is the agent's
     reasoning effort (`effort` of the model); none: the CLI's default. `kept`: free mode mounts a session folder; a new
@@ -148,8 +153,8 @@ def command(cli: str, model: str, access: Access, base_url: str | None, allowed_
         mode = "bypassPermissions" if access is Access.WRITE else "dontAsk"   # a writer's Bash runs with no prompt
         # the skills are outside the working folder: without --add-dir, Claude refuses to read them (seen in the
         # flows eval, 2026-12-21: "permission denied" on /mush/skills/*/SKILL.md)
-        from mush.sandbox.call import GATE_MOUNT, SKILLS_MOUNT
-        dirs = [d for d, on in ((SKILLS_MOUNT, skills), (GATE_MOUNT, gate)) if on]
+        from mush.sandbox.call import GATE_MOUNT, HANDOFF_MOUNT, SKILLS_MOUNT
+        dirs = [d for d, on in ((SKILLS_MOUNT, skills), (GATE_MOUNT, gate), (HANDOFF_MOUNT, handoffs)) if on]
         argv = [*argv, "--strict-mcp-config", "--permission-mode", mode, *[a for d in dirs for a in ("--add-dir", d)],
                 "--tools", *CLAUDE_TOOLS["write" if access is Access.WRITE else "read"]]
         return ["sh", "-c", linked("claude", 'exec claude "$@"'), *argv] if session else argv
@@ -279,18 +284,47 @@ def with_skills(config: Config, agent: str, request: Request) -> tuple[Request, 
 
 def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
     """The one way to a model: every prompt leaves here, with its skills filled in and the style added."""
+    if request.observation is None and observe.enabled():
+        request = replace(request, observation=observe.standalone(config, agent, request.prompt))
+    observation = request.observation
+    if observation is None:
+        return _dispatch(config, eng, image, agent, request)
+    reply = None
+    try:
+        reply = _dispatch(config, eng, image, agent, request)
+        return reply
+    finally:
+        observation.finish(reply)
+
+
+def _dispatch(config: Config, eng: sandbox.Engine, image: str, agent: str, request: Request) -> Reply:
     check_access(config, agent, request.access)
+    if request.handoffs and request.access not in (Access.READ, Access.WRITE):
+        raise AgentError("a text or collect call cannot mount handoffs")
+    observation = request.observation
+    if observation:
+        original, started = request.prompt, time.perf_counter()
     request, mounted = with_skills(config, agent, request)
+    if observation:
+        expanded = request.prompt
     request = styled(config, request)
+    if request.planned_digest:
+        from mush.intelligence import digest
+        if digest(request.prompt) != request.planned_digest:
+            raise AgentError("Context changed after planning. Refresh the snapshot before retrying.")
     assert not skills.pending(request.prompt), "a skills marker reached a model"
     spec = config.models[agent]
     if "timeout" in spec:  # the model's own timeout; an agent's longer timeout ([agents.<name>] timeout) wins
         request = replace(request, timeout=max(spec["timeout"], request.timeout) if request.agent_limits else spec["timeout"])
+    if observation:
+        observation.rendered(agent, spec, original, expanded, request, (time.perf_counter() - started) * 1000)
+        del original, expanded
     if "api" in spec:
         return api.call(config, eng, image, agent, request)
     cli, kind = spec["cli"], KINDS[request.access]
     net = sandbox.network_for(config, eng, kind, agent)
     transcript = Transcript(cli)
+    transcript.observation = observation
     session = request.session if request.session and request.session.get("cli") == cli else None
     if session:
         Path(session["dir"]).mkdir(parents=True, exist_ok=True)
@@ -306,19 +340,34 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: R
         return transcript.tool_calls <= request.tool_cap
 
     with tempfile.TemporaryDirectory(prefix="mush-text-") as empty,             tempfile.TemporaryDirectory(prefix="mush-skills-") as staged:
+        handoffs = None
+        if request.handoffs:
+            import re
+            handoffs = Path(empty) / "handoffs"
+            handoffs.mkdir()
+            for name, body in request.handoffs.items():
+                if not re.fullmatch(r"[0-9a-f]{64}\.md", name):
+                    raise AgentError("invalid handoff filename")
+                (handoffs / name).write_bytes(body.encode())
         if mounted:
             skills.stage(mounted, config.root, Path(staged))
+            if request.planned_skills:
+                from mush.intelligence import catalog
+                for name in mounted:
+                    if catalog.revision(Path(staged)/skills.slug(name)) != request.planned_skills.get(name):
+                        raise AgentError(f"Mounted skill {name} changed after planning")
         trail = {Access.TEXT: Path(empty), Access.COLLECT: None}.get(request.access, request.trail)
         if request.access in (Access.READ, Access.WRITE) and trail is None:
             raise AgentError(f"a {request.access.value} call needs a trail")
         result = sandbox.run(sandbox.Call(
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
                           session["id"] if session else None, bool(session and session.get("resume")),
-                          skills=bool(mounted), gate=request.gate is not None, kept=session is not None), image,
+                          skills=bool(mounted), gate=request.gate is not None, kept=session is not None,
+                          handoffs=bool(request.handoffs)), image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
             login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
             skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None,
-            gate=request.gate), eng)
+            gate=request.gate, handoffs=handoffs), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:

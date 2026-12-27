@@ -10,6 +10,7 @@ Notes, task and repo commits are hashed. Settings and call assets are kept in th
 from __future__ import annotations
 
 import calendar
+import copy
 import hashlib
 import gzip
 import json
@@ -20,7 +21,9 @@ import secrets
 import time
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from mush import names, redact
@@ -41,13 +44,35 @@ def has_state(path: Path) -> bool:
 def read_state(path: Path) -> dict | None:
     """The state of the run in folder `path`, plain or packed; None when there is none or it is broken."""
     try:
-        if (path / "state.json").is_file():
-            return json.loads((path / "state.json").read_text(encoding="utf-8"))
-        if (path / PACKED).is_file():
-            return json.loads(lzma.decompress((path / PACKED).read_bytes()).decode("utf-8"))
-    except (OSError, ValueError, lzma.LZMAError):
+        try:
+            data = json.loads((path / "state.json").read_bytes())
+        except FileNotFoundError:
+            with lzma.open(path / PACKED, "rt", encoding="utf-8") as file:
+                data = json.load(file)
+        return data if isinstance(data, dict) else None
+    except (OSError, EOFError, ValueError, lzma.LZMAError):
         return None
     return None
+
+
+@contextmanager
+def _state_lock(path: Path, wait=True):
+    """Serialize only the publish step with saves. The OS releases the lock on process exit."""
+    from mush.sandbox import clean
+    with (path / ".state.lock").open("a+b") as handle:
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                clean._lock(handle)
+                break
+            except OSError:
+                if not wait or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.025)
+        try:
+            yield
+        finally:
+            clean._unlock(handle)
 
 
 def pack(path: Path, age: float = PACK_AFTER) -> int:
@@ -59,17 +84,29 @@ def pack(path: Path, age: float = PACK_AFTER) -> int:
         if time.time() - before.st_mtime < age:
             return 0
         raw = plain.read_bytes()
-        if json.loads(raw.decode("utf-8")).get("status") not in PACKABLE:
+        state = json.loads(raw)
+        if not isinstance(state, dict) or state.get("status") not in PACKABLE:
             return 0
-        packed = lzma.compress(raw, preset=9)
-        tmp = path / (PACKED + ".tmp")
-        tmp.write_bytes(packed)
-        tmp.replace(path / PACKED)
-        now_stat = plain.stat()
-        if (now_stat.st_mtime_ns, now_stat.st_size) != (before.st_mtime_ns, before.st_size):
-            (path / PACKED).unlink(missing_ok=True)   # a save came in between: keep the newer plain file
+        del state
+        # Preset 9 allocates hundreds of MiB even for tiny states. Keep the standard XZ format.
+        packed = lzma.compress(raw, preset=1)
+        if len(packed) >= len(raw):
             return 0
-        plain.unlink()
+        with _state_lock(path, wait=False):
+            # A resume can keep both mtime and length unchanged. Compare exact contents
+            # while concurrent saves are excluded, without a second full copy in RAM.
+            with plain.open("rb") as current:
+                view = memoryview(raw)
+                for start in range(0, len(raw), 65536):
+                    chunk = view[start:start+65536]
+                    if current.read(len(chunk)) != chunk:
+                        return 0
+                if current.read(1):
+                    return 0
+            tmp = path / (PACKED + ".tmp")
+            tmp.write_bytes(packed)
+            tmp.replace(path / PACKED)
+            plain.unlink()
         return len(raw) - len(packed)
     except (OSError, ValueError, lzma.LZMAError):
         return 0
@@ -132,18 +169,55 @@ def shown_status(path: Path, data: dict) -> tuple[str, str]:
 
 
 @dataclass
-class Run:
+class RunInfo:
+    """A run list entry. Saving is only available on a complete Run."""
     folder: Path
     data: dict
-    lock: object = field(default_factory=threading.RLock, repr=False)
 
     @property
     def id(self) -> str:
         return self.data["id"]
 
+
+@lru_cache(maxsize=2048)
+def _summary(path: Path, stamp: tuple) -> dict | None:
+    # Only keep fields used by the lists. In particular, drop diffs, node results, tools and call history.
+    state = read_state(path)
+    if not state:
+        return None
+    keys = ("id", "flow", "task", "task_id", "name", "status", "reason", "started", "updated", "owner", "trigger_of",
+            "pr_ref", "trail", "proposed_lessons", "proposed_debts")
+    data = {k: state[k] for k in keys if k in state}
+    data.setdefault("id", path.name)
+    for key, field_name in (("branch_of", "run"), ("event", "event")):
+        if isinstance(state.get(key), dict):
+            data[key] = {field_name: state[key].get(field_name)}
+    return data
+
+
+def summary(path: Path) -> dict | None:
+    """A save, resume or pack invalidates the cached entry. Renames and liveness are checked separately."""
+    for name in ("state.json", PACKED):
+        try:
+            st = (path / name).stat()
+        except OSError:
+            continue
+        return copy.deepcopy(_summary(path, (name, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)))
+    return None
+
+
+def summaries(workspace: Workspace) -> list[RunInfo]:
+    base = folder(workspace)
+    return [RunInfo(p, data) for p in sorted(base.glob("*"), reverse=True) if (data := summary(p))]
+
+
+@dataclass
+class Run(RunInfo):
+    lock: object = field(default_factory=threading.RLock, repr=False)
+
     def save(self, touch: bool = True) -> None:
         """touch=False keeps `updated` (a label added later, such as the task id, is not a change of the run)."""
-        with self.lock:
+        with self.lock, _state_lock(self.folder):
             self._save(touch)
 
     def _save(self, touch: bool = True) -> None:
@@ -153,10 +227,13 @@ class Run:
         if touch or not self.data.get("updated"):
             self.data["updated"] = now()
         tmp = self.folder / "state.json.tmp"
-        tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+        tmp.write_text(json.dumps(self.data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="\n")
+        published = False
         for attempt in range(40):  # Windows refuses the replace while a reader (a scanner, `mush status`) has it open
             try:
-                tmp.replace(self.folder / "state.json")
+                if not published:
+                    tmp.replace(self.folder / "state.json")
+                    published = True
                 (self.folder / PACKED).unlink(missing_ok=True)   # a resumed packed run is plain again
                 return
             except PermissionError:
@@ -217,7 +294,11 @@ class Run:
     def complete(self, node: str, result: dict, status: str = 'done') -> None:
         with self.lock:
             self.data['seq'] = self.data.get('seq', 0) + 1
-            self.data['nodes'][node] = {'status': status, 'seq': self.data['seq'], 'result': result}
+            state = {'status': status, 'seq': self.data['seq'], 'result': result}
+            if status == 'done' and node in self.data.get('handoff_sources', ()):
+                from mush.flows import handoffs
+                state['handoff'] = handoffs.capture(self, node, result)
+            self.data['nodes'][node] = state
             self.save()
 
     def latest(self, key: str, default=None):
@@ -296,6 +377,22 @@ def new(workspace: Workspace, flow: str, task: str, trail: str | None, extra: di
         extra = {"caller": session, **extra}
     run = Run(path, {"id": run_id, "flow": flow, "task": task, "trail": trail, "status": "running", "reason": "",
                      "started": now(), "nodes": {}, "seq": 0, "calls": [], **extra})
+    # Freeze this contract once. Resuming a legacy run never opts it into a new format.
+    from mush.intelligence import policy
+    options = policy(workspace.root)
+    if options:
+        from mush.intelligence import dependencies
+        options["denied_dependencies"] = dependencies.read(workspace.root)
+        if options.get("sharing"):
+            from mush.intelligence import sharing
+            options["shared_checks"] = sharing.checks(workspace.root, extra.get("areas", []))
+        run.data["intelligence"] = options
+        from mush.intelligence import overrides
+        preferences = overrides.claim(workspace, task, extra.get("areas", []), flow)
+        if preferences:
+            run.data["context_preferences"] = preferences
+    if options or os.environ.get("MUSH_HANDOFFS") == "1":
+        run.data["handoff_version"] = 1
     run.save()
     return run
 
@@ -304,24 +401,27 @@ def load(workspace: Workspace, run_id: str) -> Run:
     path = folder(workspace) / run_id
     data = read_state(path) if has_state(path) else None
     if data is None:
-        known = [r.id for r in all_runs(workspace)][:5]
+        known = [r.id for r in summaries(workspace)[:5]]
         raise KeyError(f"no run '{run_id}'" + (f"; recent runs: {', '.join(known)}" if known else ""))
     return Run(path, data)
 
 
-def all_runs(workspace: Workspace) -> list[Run]:
+def iter_runs(workspace: Workspace):
     """Newest first."""
     base = folder(workspace)
-    if not base.is_dir():
-        return []
-    found = ((p, read_state(p)) for p in sorted(base.iterdir(), reverse=True) if has_state(p))
-    return [Run(p, data) for p, data in found if data is not None]
+    for path in sorted(base.glob("*"), reverse=True):
+        if has_state(path) and (data := read_state(path)) is not None:
+            yield Run(path, data)
+
+
+def all_runs(workspace: Workspace) -> list[Run]:
+    return list(iter_runs(workspace))
 
 
 def writes_per_agent(workspace: Workspace) -> dict[str, int]:
     """How often each agent wrote, over all runs: the least-used writer gets the next write."""
     counts: dict[str, int] = {}
-    for run in all_runs(workspace):
+    for run in iter_runs(workspace):
         for call in run.data.get("calls", []):
             if call.get("role") in ("write", "test-first"):
                 counts[call["agent"]] = counts.get(call["agent"], 0) + 1

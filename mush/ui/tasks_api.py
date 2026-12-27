@@ -35,7 +35,7 @@ def _err(message: str, where: str = "tasks") -> dict[str, Any]:
 def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     found = tasks.load_all(ws)
-    seen = recap.overview(ws)   # which runs a later run replaced, and the group of each task: open, review, closed
+    seen = recap.overview(ws, task_list=found)   # which runs a later run replaced, and the group of each task: open, review, closed
     where = tasks.folder(ws)
     rel = where.relative_to(ws.root).as_posix() if where.is_relative_to(ws.root) else str(where)
     return 200, {"ok": True, "tasks": [{**t.as_dict(), **seen["groups"].get(t.id, {})} for t in found], "links": seen["links"],

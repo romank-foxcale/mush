@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from typing import Any
@@ -31,23 +30,24 @@ def _err(message: str, where: str = "memory") -> dict[str, Any]:
     return {"ok": False, "errors": [{"where": where, "message": message}]}
 
 
-def report(path: Path) -> tuple[int, dict[str, Any]]:
+def report(path: Path, *, details: bool = True) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     root = ws.root
-    used = recall.uses(root)
+    used = recall.uses(root) if details else {}
     all_notes = notes.load(ws)
     facts = [{"path": n.path, "kind": n.get("kind"), "area": n.area, "status": n.get("status"),
               "summary": n.get("summary"), "evidence": n.get("evidence") or [], "links": n.links,
               "uses": used.get(n.path, {}).get("count", 0), "last_used": used.get(n.path, {}).get("last", "")}
-             for n in all_notes]
+             for n in all_notes] if details else []
     lessons = [{"id": x.id, "text": x.text, "seen": x.seen, "last": x.last, "source": x.source,
                 "uses": used.get(f"napkin:{x.id}", {}).get("count", 0),
-                "last_used": used.get(f"napkin:{x.id}", {}).get("last", "")} for x in napkin.load(ws)]
+                "last_used": used.get(f"napkin:{x.id}", {}).get("last", "")} for x in napkin.load(ws)] if details else []
     words_path = dictionary.location(root)
     entries, problems = dictionary.parse(words_path.read_text(encoding="utf-8-sig")) if words_path.is_file() else ([], [])
     problems += dictionary.check(entries, set(ws.config.data.get("areas", {}) or {}))
     state, text = memorylint.latest(root)
-    can, why = memorylint.can_start(ws)
+    done = memorylint.runs_since(ws)
+    can, why = memorylint.can_start(ws, done)
     every, least = memorylint.settings(ws.config.data)
     mode, budget = recall.settings(ws.config.data)
     folder = notes.folder_name(root)
@@ -58,7 +58,7 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
                                             for e in entries], "problems": problems, "exists": words_path.is_file()},
                  "problems": notes.validate(ws, all_notes),
                  "recall": {"mode": mode, "budget": budget},
-                 "lint": {"state": state, "report": text, "runs_since": memorylint.runs_since(ws), "can": can,
+                 "lint": {"state": state, "report": text, "runs_since": done, "can": can,
                           "why": why, "every": every, "min": least}}
 
 
@@ -86,18 +86,8 @@ def fact(path: Path, rel: str) -> tuple[int, dict[str, Any]]:
         for block in log.read_text(encoding="utf-8").split("\n## ")[1:]:
             if f"`{rel}`" in block:
                 entries.append(block.splitlines()[0])
-    runs: list[dict[str, str]] = []
-    use_log = ws.root / recall.USE_LOG
-    if use_log.is_file():
-        for raw in use_log.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                line = json.loads(raw)
-            except ValueError:
-                continue
-            if rel in (line.get("ids") or []):
-                runs.append({"run": line.get("run", ""), "node": line.get("node", ""), "when": line.get("when", "")})
     return 200, {"ok": True, "path": rel, "text": target.read_text(encoding="utf-8-sig"), "log": entries[-10:],
-                 "runs": runs[-10:][::-1]}
+                 "runs": recall.recent(ws.root, rel)}
 
 
 def save_fact(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:

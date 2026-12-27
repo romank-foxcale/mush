@@ -144,7 +144,7 @@ def missing(db: Any, ids: list[str] | None = None) -> list[str]:
     return [r["id"] for r in rows if not json.loads(r["extra"]).get("summary") and (ids is None or r["id"] in ids)]
 
 
-def summarize(ws: Workspace, ids: list[str], call: Call, say: Say = lambda text: None, stop: Callable[[], bool] = lambda: False) -> int:
+def summarize(ws: Workspace, ids: list[str] | None, call: Call, say: Say = lambda text: None, stop: Callable[[], bool] = lambda: False) -> int:
     """Write the summaries that are missing. Each batch is saved, so a stop loses nothing."""
     from mush import inbox
     from mush.flows import prompts
@@ -156,8 +156,14 @@ def summarize(ws: Workspace, ids: list[str], call: Call, say: Say = lambda text:
                 break
             batch = todo[at:at + BATCH]
             say(f"summary {at + 1} of {len(todo)}" if len(todo) > 1 else "writing the summary")
-            rows = [db.execute("SELECT * FROM node WHERE id=?", (i,)).fetchone() for i in batch]
-            texts = [f"[{n}] {know.LABEL.get(r['kind'], r['kind'])}, {r['date']}\nTitle: {r['title']}\n{full(db, r['id'], EACH)}" for n, r in enumerate(rows, 1)]
+            # Never hold the read transaction during a model call.
+            with db:
+                db.execute("BEGIN")
+                rows = [r for i in batch if (r := db.execute("""SELECT * FROM node WHERE id=? AND state!='replaced'
+                                    AND json_extract(extra,'$.digest') IS NOT NULL AND json_extract(extra,'$.summary') IS NULL""", (i,)).fetchone())]
+                texts = [f"[{n}] {know.LABEL.get(r['kind'], r['kind'])}, {r['date']}\nTitle: {r['title']}\n{full(db, r['id'], EACH)}" for n, r in enumerate(rows, 1)]
+            if not rows:
+                continue
             try:
                 body = inbox.ask(ws, "knowledge-summary", "light", call, prompts.build("knowledge-summary", [("Texts", prompts.block("TEXTS", "", "\n\n".join(texts)))], heading="#", config=ws.config), say=say)
             except ValueError as error:
@@ -170,12 +176,25 @@ def summarize(ws: Workspace, ids: list[str], call: Call, say: Say = lambda text:
                 if isinstance(x, dict) and isinstance(x.get("n"), int) and 0 < x["n"] <= len(rows) and str(x.get("summary") or "").strip():
                     r = rows[x["n"] - 1]
                     new[r["id"]] = {"digest": json.loads(r["extra"])["digest"], "text": " ".join(str(x["summary"]).split())[:900]}
-            _save(ws, graph.SUMMARIES, new)
-            for id, x in new.items():   # the graph has it at once; a rebuild reads the file
-                title = db.execute("SELECT title, part FROM node WHERE id=?", (id,)).fetchone()
-                db.execute("UPDATE node SET text=?, extra=json_set(extra, '$.summary', json('true')) WHERE id=?", (x["text"], id))
-                db.execute("INSERT INTO find VALUES (?,?,?,?,?,?)", (id, title["part"], "", "", graph.words(title["title"]), graph.words(x["text"])))
-            made += len(new)
+            if not new:
+                continue
+            # The document may have changed, been retired or acquired another summary in the meantime.
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                accepted = {}
+                for id, x in new.items():
+                    row = db.execute("""UPDATE node SET text=?, extra=json_set(extra, '$.summary', json('true'))
+                                        WHERE id=? AND state!='replaced' AND json_extract(extra,'$.digest')=?
+                                        AND json_extract(extra,'$.summary') IS NULL RETURNING title, part""",
+                                     (x["text"], id, x["digest"])).fetchone()
+                    if row:
+                        db.execute("INSERT INTO find VALUES (?,?,?,?,?,?)",
+                                   (id, row["part"], "", "", graph.words(row["title"]), graph.words(x["text"])))
+                        accepted[id] = x
+                if accepted:
+                    _save(ws, graph.SUMMARIES, accepted)
+                    graph.changed(db)
+                    made += len(accepted)
     if problems and not made:
         raise ExplainError(problems[0])
     return made

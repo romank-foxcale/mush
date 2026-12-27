@@ -14,7 +14,7 @@ from mush.flows.engine import Options
 from mush.workspace import WorkspaceError, git, git_out
 from test_flows import CONFIG, Agents, runtime
 
-JUDGE = ("VERDICT: 1 finding(s)\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\nFound by: Review A, Review B, Review C\n\n"
+JUDGE = ("VERDICT: 1 finding(s)\n\n## Findings\n\n[BREAK] db/m.sql:1 · drops the table.\nFound by: Review A\n\n"
          "## Refuted\n\nReview B · style nit · db/m.sql:1 shows it is fine\n")
 # what `gh api .../pulls/<n>/comments --paginate --jq ...` prints: one object per line, over every page
 REVIEW_COMMENTS = [{"login": "erin", "path": "db/m.sql", "line": 1, "original_line": 1, "body": "This loses data."},
@@ -138,6 +138,7 @@ def test_a_solo_review_runs_each_focus_and_the_judge_merges_them(tmp_path):
 def test_a_risky_pr_gets_the_security_focus(tmp_path):
     space, fake_gh, _ = make_pr(tmp_path)
     team = agents()
+    team.scripts["review-judge"] = JUDGE.replace("Found by: Review A", "Found by: Review A, Review C")
     run = review.review(runtime(space, team), "7", Options(council=False, model="a", group="C"), run_gh=fake_gh)
     assert run.data["status"] == "done" and team.roles().count("review") == 3
 

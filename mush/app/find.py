@@ -43,7 +43,7 @@ def _read(ws: Any) -> dict[str, Any]:
     from mush import names, tasks
     from mush.flows import runs
     from mush.ui.dashboard_api import needs
-    everything = runs.all_runs(ws)
+    everything = runs.summaries(ws)
     asked = needs(ws, everything)
     return {"tasks": [{"id": t.id, "name": t.name, "status": t.status} for t in tasks.load_all(ws)],
             "runs": [{"id": r.id, "name": names.of_run(r.folder, r.data)[:120], "flow": str(r.data.get("flow") or ""),

@@ -19,6 +19,7 @@ import shutil
 import time
 import zipfile
 from dataclasses import asdict, dataclass, field
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -264,7 +265,7 @@ def plan(workspace: Workspace) -> list[Action]:
     """What a clean would do now, by the rules. Nothing changes."""
     data, root, out = workspace.config.data, workspace.root, []
     runs = sorted((p for p in (root / ".mush" / "runs").glob("*") if p.is_dir()), key=lambda p: p.name)
-    idle = [p for p in runs if _run_data(p).get("status") not in ACTIVE]
+    idle = [p for p in runs if (status := _run_data(p).get("status")) and status not in ACTIVE]
 
     r = rules(BY_ID["runs"], data)
     gone = set()
@@ -309,8 +310,8 @@ def summary(item: str, path: Path) -> dict[str, Any]:
         for name in ("plan.md", "review.md", "register.md"):
             f = path / name
             if f.is_file():
-                text = [ln.strip() for ln in f.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
-                line["summary"] = " ".join(text[:6])[:600]
+                with f.open(encoding="utf-8", errors="replace") as lines:
+                    line["summary"] = " ".join(islice((ln.strip() for ln in lines if ln.strip()), 6))[:600]
                 break
     elif path.suffix == ".json":
         try:
@@ -330,6 +331,12 @@ def apply(workspace: Workspace, actions: list[Action]) -> dict[str, Any]:
         path = root / a.path
         if not path.exists():
             continue
+        if a.item in ("runs", "steps", "snapshots"):
+            # An approval or resume can happen after the cleanup preview.
+            folder = path if a.item == "runs" else path.parent
+            status = _run_data(folder).get("status")
+            if not status or status in ACTIVE:
+                continue
         if a.what == "archive":
             target = archive / a.item / (path.name + ".zip")
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -351,11 +358,17 @@ def search(workspace: Workspace, words: str) -> list[dict[str, Any]]:
     want = [w.lower() for w in words.split() if w]
     out = []
     logs = [workspace.root / ".mush" / INDEX, *sorted((workspace.root / ".mush" / "memory").glob("*.jsonl"))]
-    lines = [ln for f in logs if f.is_file() for ln in f.read_text(encoding="utf-8").splitlines()]
-    for line in lines:
-        if line.strip() and all(w in line.lower() for w in want):
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                continue
+    for file in logs:
+        if not file.is_file():
+            continue
+        with file.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                lower = line.lower()
+                if line.strip() and all(w in lower for w in want):
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(entry, dict):
+                        out.append(entry)
     return out

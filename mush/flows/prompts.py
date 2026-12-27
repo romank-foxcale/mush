@@ -169,7 +169,8 @@ def role_jobs(role: str, config: Config | None = None) -> tuple[str, ...]:
 
 
 def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", heading: str = "##",
-          config: Config | None = None, skills_extra: tuple[str, ...] = (), jobs: tuple[str, ...] | None = None) -> str:
+          config: Config | None = None, skills_extra: tuple[str, ...] = (), jobs: tuple[str, ...] | None = None,
+          observer=None) -> str:
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
     inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line. The jobs (default: those of the
     role) come last under `## Your job`, unless a section has that title; their skills join the skills marker."""
@@ -186,7 +187,10 @@ def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", he
     lines = [role_text(role, config, skills_extra), "", limits, "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:
         lines += ["", f"{heading} {title}", "", body.rstrip()]
-    return "\n".join(lines) + "\n"
+    prompt = "\n".join(lines) + "\n"
+    if observer:
+        observer.plan(prompt, sections, role, config)
+    return prompt
 
 
 def block(kind: str, label: str, text: str) -> str:
@@ -300,3 +304,75 @@ def with_skipped(result: dict) -> dict:
 
 def lines_with(text: str, prefix: str) -> list[str]:
     return [line[len(prefix):].strip() for line in clean(text).splitlines() if line.startswith(prefix)]
+
+
+def finding_index(labelled):
+    """Assign an ID to each original finding, keeping the original reviews intact and anonymous."""
+    from mush.flows.handoffs import Invalid
+
+    index = {}
+    for letter, reply in labelled:
+        text = reply["text"]
+        head = header("review", text) or header("check", text)
+        if not head:
+            raise Invalid(f"review {letter} has no valid status")
+        count = 0 if head.endswith("LGTM") else int(head.split()[-1])
+        body = section(text, "Findings")
+        entries = [s.strip() for s in body.splitlines() if s.startswith("### ")]
+        if not entries:
+            entries = [s.strip() for s in body.splitlines() if re.match(r"^\s*(?:[-*] )?\[[A-Z-]+\]", s)]
+        if not entries and body.strip(" .\n").casefold() not in ("", "none"):
+            entries = [body.splitlines()[0]]
+        if count != len(entries) or len(re.findall(r"^## Findings[ \t]*$", text, re.M)) > 1:
+            raise Invalid(f"review {letter} declares {count} findings but its blocks are inconsistent")
+        for number, title in enumerate(entries, 1):
+            index[f"{letter}.{number}"] = title
+    return index
+
+
+def finding_contract(index, kind):
+    if not index:
+        return []
+    ids = ", ".join(index)
+    return [("Finding IDs", f"Match IDs by position within each {kind}, in order: {ids}. "
+             f"Give every ID one disposition. For kept findings list the IDs on Found by: {kind} A.1, "
+             f"{kind} B.2. Start each dropped or downgraded line in Refuted or Nits with its ID, "
+             f"for example {kind} A.2 · reason and evidence. Never count one decision for a whole review.")]
+
+
+def dispositions(text, index, kind):
+    """Return per-source dispositions and any unmet obligations. Mentions elsewhere never count."""
+    counts = {}
+    for key in index:
+        counts[key[0]] = counts.get(key[0], 0) + 1
+    decisions, errors = {}, []
+    head = header("check-judge" if kind == "Check" else "review-judge", text) or ""
+    number = re.search(r"\d+", head)
+    expected = int(number[0]) if number else 0
+    body = section(text, "Findings")
+    blocks = re.findall(r"^### .+", body, re.M) or re.findall(r"^(?:[-*] )?\[[A-Z-]+\].*", body, re.M)
+    if (not head or len(blocks) != expected
+            or (not expected and body.strip(" .\n").casefold() not in ("", "none"))
+            or (expected and kind == "Check" and not body.startswith("### "))):
+        errors.append("verdict count")
+    for title, disposition in (("Findings", "kept"), ("Refuted", "refuted"), ("Nits", "nit")):
+        if len(re.findall(rf"^## {title}[ \t]*$", text, re.M)) > 1:
+            errors.append("duplicate " + title)
+        for line in section(text, title).splitlines():
+            line = line.strip(" -*\t")
+            if title == "Findings":
+                if not line.startswith("Found by:"):
+                    continue
+                line = line.removeprefix("Found by:").strip()
+            else:
+                line = line.partition("·")[0]
+            for letter, num in re.findall(rf"\b{kind} ([A-Z])(?:\.(\d+))?(?![\w.])", line):
+                if not num and counts.get(letter) == 1:
+                    num = "1"  # unambiguous legacy output
+                key = f"{letter}.{num}"
+                if key not in index or key in decisions or (disposition == "kept" and not expected):
+                    errors.append(key)
+                else:
+                    decisions[key] = disposition
+    errors.extend(key for key in index if key not in decisions)
+    return decisions, errors

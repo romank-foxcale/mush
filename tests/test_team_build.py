@@ -188,10 +188,13 @@ def test_a_finding_goes_to_the_writer_and_the_finder_rechecks(space):
 
 
 def test_open_findings_after_the_last_round_stop_the_run(space):
+    def judge(agent, request, n):
+        label = re.search(r"BEGIN CHECK ([A-Z])\nJob: [\w#-]+\n\nCHECK: CHANGES", request.prompt).group(1)
+        return ("VERDICT: CHANGES 1\n\n## Findings\n\n### F1 [BREAK] feature.txt:1 · still broken\n"
+                f"Found by: Check {label}\n\n## Lessons\n\n- Same lesson.\n")
+
     agents = team(check=lambda agent, request, n: BUG if job(request) in ("review#break", "review#recheck") else LGTM,
-                  check_judge=lambda agent, request, n: (
-                      "VERDICT: CHANGES 1\n\n## Findings\n\n### F1 [BREAK] feature.txt:1 · still broken\n"
-                      "Found by: Check A\n\n## Lessons\n\n- Same lesson.\n"),
+                  check_judge=judge,
                   write=writer(["done", "done1", "done2", "done3"]))
     gate = gate_on(lambda folder: (True, "ok"))
     said = []
@@ -210,6 +213,9 @@ def test_a_judge_that_says_changes_without_readable_findings_is_not_lgtm(space):
                   write=writer(["done", "done!"]))
     run = engine.start(runtime(space, agents, gate_on(lambda f: (True, "ok"))), "build", "x",
                        Options(yes=True, group="NC"))
+    if run.data.get("handoff_version"):
+        assert run.data["status"] == "failed" and "verdict count" in run.data["reason"]
+        return
     first = next(iter(run.data['loops'].values()))['rounds'][0]
     assert not first["lgtm"] and "something is wrong" in first["findings"][0]["text"]
 

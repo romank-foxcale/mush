@@ -5,7 +5,7 @@ hidden checks (the tests the real PR added or changed) run on its result. The ag
 
 The set lives in the hub (`.mush/eval/flows/tasks.toml`), never in the mush repo. Each task runs in a copy of the
 hub: the task's repo only, cloned from a local bare copy at the base commit, so a push can never reach the real
-remote. The memory is the hub's memory as it was at the PR's merge date, so the agent cannot read the answer.
+remote. Workspace inputs are frozen before task start. Hidden checks are materialized only by the grader.
 """
 
 from __future__ import annotations
@@ -14,15 +14,17 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from mush import config as cfg
-from mush.workspace import git, git_out
+from mush import eval_metrics as metrics, eval_replay as replay
+from mush.workspace import git
 
 FOLDER = Path(".mush/eval/flows")
 FILE = FOLDER / "tasks.toml"
@@ -30,7 +32,6 @@ KINDS = ("feature", "bug", "review", "unclear")
 BRANCH = "eval-base"
 NO_MORE = "I have nothing to add. Use your best judgment and say what you assumed."
 REFERENCE = "reference"  # no model: the hidden checks on the real PR's result, to prove each check can pass
-COPY = ("AGENTS.md", "CLAUDE.md", "gates", "docs")
 
 
 @dataclass
@@ -49,13 +50,20 @@ class Task:
     findings: list[dict] = field(default_factory=list)  # review: {file, line, what} the real reviewers found
     title: str = ""
     body: str = ""
+    started: str = ""
+    family: str = ""
+    profile: str = ""
+    split: str = "smoke"
 
 
 def load(path: Path) -> list[Task]:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     tasks, seen = [], set()
     for raw in data.get("task") or []:
-        task = Task(**{k: v for k, v in raw.items() if k in Task.__dataclass_fields__})
+        try:
+            task = Task(**{k: v for k, v in raw.items() if k in Task.__dataclass_fields__})
+        except TypeError as error:
+            raise ValueError("missing required task fields") from error
         problems = check_task(task)
         if task.id in seen:
             problems.append("the id is used twice")
@@ -63,11 +71,31 @@ def load(path: Path) -> list[Task]:
             raise ValueError(f"{path}: task {task.id or '?'}: " + "; ".join(problems))
         seen.add(task.id)
         tasks.append(task)
+    validate_split(tasks)
     return tasks
+
+
+def validate_split(tasks):
+    seen = {}
+    for task in tasks:
+        for key in (("family", task.family), ("solution", task.repo, task.head or task.merge),
+                    ("text", " ".join(task.text.casefold().split()))):
+            if key[-1] and seen.setdefault(key, task.split) != task.split:
+                raise ValueError("related tasks must stay in one split")
+    train = [replay.parse_time(t.started) for t in tasks if t.started and t.split == "smoke"]
+    holdout = [t for t in tasks if t.split == "holdout"]
+    if holdout and any(not t.started or not t.family for t in tasks):
+        raise ValueError("time and family are required for a holdout split")
+    if train and holdout and max(train) >= min(replay.parse_time(t.started) for t in holdout):
+        raise ValueError("holdout must be later than the smoke set")
 
 
 def check_task(task: Task) -> list[str]:
     problems = []
+    if not all(isinstance(x, str) for x in (task.id, task.repo, task.base, task.merge, task.head, task.text, task.family)):
+        raise ValueError("task identifiers and revisions must be strings")
+    if not isinstance(task.hidden, list) or not all(isinstance(path, str) for path in task.hidden):
+        raise ValueError("hidden must be a list of relative files")
     if not task.id:
         problems.append("no id")
     if task.kind not in KINDS:
@@ -79,23 +107,22 @@ def check_task(task: Task) -> list[str]:
             problems.append("a review task needs head and findings")
     elif not task.hidden or not task.check or not task.merge:
         problems.append("a task needs merge, hidden and check")
+    if task.profile and task.profile not in metrics.PROFILES:
+        problems.append("unknown profile")
+    if task.split not in ("smoke", "holdout"):
+        problems.append("invalid split")
+    if task.started:
+        replay.parse_time(task.started)
+    if task.kind == "review" and not all(isinstance(f, dict) and f.get("file") for f in task.findings):
+        problems.append("each review finding needs a file")
+    if not all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", x) for x in (task.id, task.repo)):
+        problems.append("invalid task or repository name")
+    if any(not replay.safe_file(name) for name in task.hidden):
+        problems.append("hidden files must be relative paths")
     return problems
 
 
 # --- the copy of the hub -------------------------------------------------------------------------------------
-
-def memory_at(hub: Path, when: str, target: Path) -> bool:
-    """The hub's memory/ folder as it was at `when` (git history of the hub). False: no history to use."""
-    commit = git(hub, "rev-list", "-1", f"--before={when}", "HEAD", check=False).stdout.strip()
-    if not commit:
-        return False
-    tracked = git(hub, "ls-tree", "-d", "--name-only", commit, "memory", check=False).stdout.strip()
-    if not tracked:
-        return False
-    archive = subprocess.run(["git", "-C", str(hub), "archive", commit, "memory"], capture_output=True, check=True)
-    subprocess.run(["tar", "-x", "-C", str(target)], input=archive.stdout, check=True)
-    return True
-
 
 def repos_block(name: str, origin: Path) -> str:
     return f"[repos]\n{name} = {{ url = {json.dumps(origin.as_posix())}, branch = \"{BRANCH}\" }}\n"
@@ -132,71 +159,39 @@ def config_text(hub_text: str, name: str, origin: Path) -> str:
 
 
 def prepare(hub: Path, task: Task, out: Path) -> Path:
-    """A copy of the hub in out/hub with the task's repo at its base commit. Returns the hub copy."""
-    clone = hub / ".mush" / "repos" / task.repo
-    if not (clone / ".git").exists():
-        raise ValueError(f"no clone of {task.repo} in {hub}")
-    out.mkdir(parents=True, exist_ok=True)
+    """The controller keeps the source path. No remote or alternate points the sandbox back to it."""
+    from mush import workspace as ws
+    problems = check_task(task)
+    if problems:
+        raise ValueError("; ".join(problems))
+    task._source = hub / ".mush" / "repos" / task.repo
+    snapshot = replay.cutoff(hub, task)
+    out = replay.trial_folder(out)
     origin = out / "origin.git"
-    if not origin.exists():
-        git(out, "clone", "--quiet", "--bare", "--shared", str(clone), str(origin))
-    for commit in {task.base, task.merge, task.head} - {""}:
-        git(origin, "cat-file", "-e", f"{commit}^{{commit}}")
-    git(origin, "branch", "--force", BRANCH, task.base)
+    replay.isolated_origin(task._source, origin, snapshot["base"], BRANCH)
     copy = out / "hub"
-    if copy.exists():
-        unlink_env(copy)
-        try:
-            shutil.rmtree(copy, onerror=_writable)
-        except OSError:   # Windows still holds a file of a stopped run: leave it, use a new folder
-            copy = out / f"hub-{time.strftime('%H%M%S')}"
     copy.mkdir()
-    for name in COPY:
-        source = hub / name
-        if source.is_dir():
-            shutil.copytree(source, copy / name)
-        elif source.is_file():
-            shutil.copy2(source, copy / name)
-    when = git_out(origin, "show", "-s", "--format=%cI", task.merge or task.head)
-    if not memory_at(hub, when, copy) and (hub / "memory").is_dir():
-        (copy / "memory").mkdir()
-    snapshot = copy / "gates" / task.repo / "src.tar"
-    if snapshot.is_file():  # a gate image warmed from a repo snapshot: warm it from the base, not from today's code
-        git(origin, "-c", "core.autocrlf=false", "archive", "-o", str(snapshot), task.base)
-    link_env(hub, copy)
-    text = config_text((hub / cfg.FILE).read_text(encoding="utf-8"), task.repo, origin)
+    replay.frozen_hub(hub, snapshot, copy)
+    gate = copy / "gates" / task.repo / "src.tar"
+    if gate.parent.exists() or (not task.started and (hub / "gates" / task.repo / "src.tar").is_file()):
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        git(origin, "-c", "core.autocrlf=false", "archive", "-o", str(gate), snapshot["base"])
+    text = config_text((copy / cfg.FILE).read_text(encoding="utf-8-sig"), task.repo, origin)
     (copy / cfg.FILE).write_text(text, encoding="utf-8", newline="\n")
     git(copy, "init", "--quiet")
-    from mush import workspace as ws
-
-    actions: list[str] = []
-    ws.clone_missing(ws.load(copy), actions)
+    space = replay.workspace(copy)
+    if space.repos() != {task.repo: copy / ".mush/repos" / task.repo} or space.config.data["repos"][task.repo]["url"] != origin.as_posix():
+        raise ValueError("unisolated replay configuration")
+    ws.clone_missing(space, [])
+    if task.merge and not git(origin, "cat-file", "-e", task.merge + "^{commit}", check=False).returncode:
+        raise ValueError("solution reachable from replay origin")
+    if (copy / "mush.lock").is_file():
+        from mush.gates import lock
+        pinned = lock.load(space).get("repos", {}).get(task.repo, {}).get("commit")
+        if pinned != snapshot["base"]:
+            snapshot["exclusions"].append("unverified_dependency_lock")
+    task._snapshot = snapshot
     return copy
-
-
-def link_env(hub: Path, copy: Path) -> None:
-    """The hub's host environments (`.mush/env`, e.g. the Windows venv of a host gate), linked, not copied."""
-    source = hub / ".mush" / "env"
-    if not source.is_dir():
-        return
-    target = copy / ".mush" / "env"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(target), str(source)], capture_output=True, check=True)
-    else:
-        target.symlink_to(source, target_is_directory=True)
-
-
-def unlink_env(copy: Path) -> None:
-    """Remove the link first, so that deleting the copy never deletes the hub's environments."""
-    target = copy / ".mush" / "env"
-    if target.is_symlink() or (os.name == "nt" and target.is_junction()):
-        os.unlink(target) if target.is_symlink() else os.rmdir(target)
-
-
-def _writable(func, path, _info) -> None:
-    os.chmod(path, 0o700)
-    func(path)
 
 
 # --- one run -------------------------------------------------------------------------------------------------
@@ -232,9 +227,9 @@ def seat(rt, person: Person) -> None:
 
 def run_one(copy: Path, task: Task, flow: str, say=print, runtime=None) -> dict:
     """Run the flow on the task in the hub copy. Returns the run's numbers and where its result is."""
-    from mush import flows, workspace as ws
+    from mush import flows
 
-    space = ws.load(copy)
+    space = replay.workspace(copy)
     rt = runtime(space) if runtime else flows.real_runtime(space, say=say)
     person = Person(task.answers)
     seat(rt, person)
@@ -250,6 +245,7 @@ def run_one(copy: Path, task: Task, flow: str, say=print, runtime=None) -> dict:
     return {"task": task.id, "kind": task.kind, "flow": "review" if task.kind == "review" else flow,
             "run": run.id, "status": run.data.get("status"), "reason": str(run.data.get("reason") or "")[:300],
             "seconds": round(time.monotonic() - started, 1), "calls": numbers["calls"],
+            "models": sorted({metrics.digest(space.config.models.get(c.get("agent"), {})) for c in run.data["calls"]}),
             "tokens": numbers["tokens"], "gate_fails": numbers["gate_fails"],
             "asks": len(person.asked), "questions": person.asked, "confirms": person.confirms,
             "folder": folder, "run_folder": str(run.folder)}
@@ -264,9 +260,8 @@ def start_review(rt, space, task: Task):
     target = trails.path(space, f"review-{task.id.lower()}", task.repo)
     if not (target / ".git").exists():
         target.parent.mkdir(parents=True, exist_ok=True)
-        git(clone, "fetch", "--quiet", "origin", task.head)
-        git(clone, "worktree", "add", "--quiet", "--detach", str(target), task.head)
-    diff = git_out(clone, "diff", f"{task.base}...{task.head}")
+        git(clone, "worktree", "add", "--quiet", "--detach", str(target), task.base)
+    diff = replay.apply_review(task, target)
     text = f"Title: {task.title or task.text}\nBase: {BRANCH}\n\n{task.body or task.text}"
     return engine.start(rt, "review", f"Review PR {task.id} of {task.repo}: {task.title or task.text}",
                         engine.Options(yes=True),
@@ -278,25 +273,35 @@ def start_review(rt, space, task: Task):
 # --- the hidden checks ----------------------------------------------------------------------------------------
 
 def hidden_check(copy: Path, task: Task, folder: Path, timeout: int = 1800) -> dict:
-    """Put the hidden test files of the real PR into the result, then run the setup and the check on the host."""
-    if not folder.is_dir():
+    """Run the trusted host check on a disposable copy. Never change the agent workspace."""
+    if folder == Path(".") or not folder.is_dir():
         return {"passed": False, "output": f"no result folder {folder}"}
-    origin = copy.parent / "origin.git"
+    with tempfile.TemporaryDirectory(prefix="mush-grade-") as temp:
+        scratch = Path(temp) / "candidate"
+        shutil.copytree(folder, scratch, ignore=shutil.ignore_patterns(".git", ".mush", ".mush-context"), symlinks=True)
+        return _grade(task, scratch, timeout)
+
+
+def _grade(task, folder, timeout):
+    origin = task._source
     for name in task.hidden:
         target = folder / name
+        if not replay.safe_file(name) or not target.resolve().is_relative_to(folder.resolve()) or target.is_symlink():
+            raise ValueError("invalid hidden file destination")
         target.parent.mkdir(parents=True, exist_ok=True)
         blob = subprocess.run(["git", "-C", str(origin), "show", f"{task.merge}:{name}"], capture_output=True)
         if blob.returncode != 0:
             return {"passed": False, "output": f"the hidden file {name} is not in {task.merge[:12]}"}
         target.write_bytes(blob.stdout)
-    script = " && ".join(c for c in (task.setup, task.check) if c)
+    # Distinguish a broken setup from a genuine failing assertion. Keep shell variables in scope.
+    script = (f"{{ {task.setup}\n}} || exit 125\n" if task.setup else "") + task.check
     try:
         done = subprocess.run([bash(), "-c", script], cwd=folder, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"passed": False, "output": f"timed out after {timeout} s"}
     output = (done.stdout + done.stderr)[-3000:]
-    return {"passed": done.returncode == 0, "output": output}
+    return {"passed": done.returncode == 0, "output": output, "exit": done.returncode}
 
 
 def bash() -> str:
@@ -311,13 +316,16 @@ def bash() -> str:
 
 def reference(copy: Path, task: Task) -> dict:
     """The hidden checks on the merge commit itself. Each must pass, or the task's check is broken."""
-    folder = copy.parent / "reference"
-    if not folder.exists():
-        git(copy.parent / "origin.git", "worktree", "add", "--quiet", "--detach", str(folder), task.merge)
     started = time.monotonic()
-    result = hidden_check(copy, task, folder)
+    with tempfile.TemporaryDirectory(prefix="mush-reference-") as temp:
+        folder = Path(temp)
+        replay.archive(task._source, replay.resolve(task._source, task.merge), folder)
+        result = _grade(task, folder, 1800)
+    base = hidden_check(copy, task, copy / ".mush/repos" / task.repo)
+    valid = result["passed"] and base.get("exit") == 1
     return {"task": task.id, "kind": task.kind, "flow": REFERENCE, "status": "done",
-            "seconds": round(time.monotonic() - started, 1), **result}
+            "seconds": round(time.monotonic() - started, 1), "base_failed": base.get("exit") == 1,
+            "reference_passed": result["passed"], "passed": valid}
 
 
 def review_score(task: Task, run_folder: Path, near: int = 15) -> dict:
@@ -333,12 +341,13 @@ def review_score(task: Task, run_folder: Path, near: int = 15) -> dict:
         file = str(finding.get("file", ""))
         line = int(finding.get("line", 0) or 0)
         hit = False
-        for match in re.finditer(re.escape(Path(file).name) + r"[^\n]{0,40}?:(\d+)", text):
+        pattern = r"(?<![\w.-])" + re.escape(file) + r"(?![\w./-])"
+        for match in re.finditer(pattern + r"[^\n:]{0,40}?:(\d+)", text):
             if not line or abs(int(match.group(1)) - line) <= near:
                 hit = True
                 break
         if not hit and file and not line:
-            hit = Path(file).name in text
+            hit = bool(re.search(pattern, text))
         caught.append(hit)
     return {"caught": sum(caught), "of": len(caught), "drafted": len(re.findall(r"(?m)^#{2,4} |^- \*\*", text))}
 
@@ -356,42 +365,114 @@ def load_partial(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def trials(tasks, flows, repeats=1):
+    """Adjacent pairs, with execution order reversed on successive tasks and repetitions."""
+    if repeats < 1 or not flows:
+        raise ValueError("at least one flow and one trial are required")
+    for index, task in enumerate(tasks):
+        choices = list(dict.fromkeys(flows))
+        if task.kind == "review":
+            choices = ["review"] if any(f != REFERENCE for f in flows) else []
+        for trial in range(1, repeats + 1):
+            order = choices[::-1] if (index + trial - 1) % 2 else choices
+            for place, flow in enumerate(order, 1):
+                yield task, flow, trial, place
+
+
+def _record(result):
+    """The persistent score contains neither the conversation nor raw tool output or host paths."""
+    allowed = ("schema", "task", "kind", "flow", "trial", "order", "pair", "profile", "split", "tools",
+               "base", "hub_revision", "cutoff", "model_settings", "models", "status", "passed", "caught",
+               "of", "drafted", "calls", "tokens", "gate_fails", "asks", "confirms", "seconds", "base_failed",
+               "reference_passed", "partial", "exclusions", "eligible", "error_type", "estimate_usd")
+    return {key: result[key] for key in allowed if key in result}
+
+
 def run_set(hub: Path, tasks: list[Task], flows: list[str], out: Path, say=print, runtime=None,
-            sink: Path | None = None) -> list[dict]:
-    """Each task with each flow. With `sink`, each result is saved when it ends, and a task already in it is skipped
-    (an error is run again)."""
-    earlier = [r for r in load_partial(sink) if r.get("status") != "error"] if sink else []
-    done = {(r.get("task"), r.get("flow")) for r in earlier}
-    results = list(earlier)
-    for flow in flows:
-        for task in tasks:
-            if task.kind == "review" and (flow != flows[0] or flow == REFERENCE):
-                continue  # a review task runs the review flow once, whatever the work flows are
-            if (task.id, "review" if task.kind == "review" else flow) in done:
+            sink: Path | None = None, repeats: int = 1, estimate_usd: float | None = None) -> list[dict]:
+    """Pair only identical frozen inputs. A stale partial file cannot complete a different experiment."""
+    validate_split(tasks)
+    earlier = {(r.get("pair"), r.get("flow")): r for r in load_partial(sink) if r.get("status") != "error"} if sink else {}
+    results = []
+    versions = metrics.tools()
+    for task, flow, trial, order in trials(tasks, flows, repeats):
+        result = {"schema": 2, "task": task.id, "kind": task.kind, "flow": flow, "profile": task.profile,
+                  "trial": trial, "order": order, "split": task.split, "tools": versions,
+                  "estimate_usd": 0 if flow == REFERENCE else estimate_usd}
+        try:
+            if check_task(task) or not re.fullmatch(r"[\w.-]+", flow):
+                raise ValueError("invalid task or flow")
+            snapshot = replay.cutoff(hub, task)
+            pair = metrics.digest([asdict(task), snapshot, trial, flows, versions])
+            if (pair, flow) in earlier:
                 say(f"{task.id} with {flow}: already done in {sink.name}")
+                results.append(earlier[pair, flow])
                 continue
-            place = out / f"{task.id}-{flow}"
-            say(f"{task.id} ({task.kind}) with {flow}: preparing")
-            try:
-                copy = prepare(hub, task, place)
+            result.update(pair=pair, **snapshot)
+            say(f"{task.id} ({task.kind}) with {flow}, trial {trial}: preparing")
+            copy = prepare(hub, task, out / f"{task.id}-{flow}-{trial}")
+            if snapshot["hub_revision"] != task._snapshot["hub_revision"]:
+                raise ValueError("hub snapshot changed during preparation")
+            result.update(task._snapshot)
+            models = replay.workspace(copy).config.models
+            result["model_settings"] = metrics.digest(models)
+            exclusions = result["exclusions"]
+            if task.kind != "review":
+                control = reference(copy, task)
+                result.update(base_failed=control["base_failed"], reference_passed=control["reference_passed"])
+                if not control["passed"]:
+                    exclusions.append("invalid_hidden_control")
                 if flow == REFERENCE:
-                    result = reference(copy, task)
+                    result.update(control)
+                elif not control["passed"]:
+                    result.update(status="invalid", passed=False)
+            if "status" not in result:
+                result.update(run_one(copy, task, flow, say=say, runtime=runtime))
+                if task.kind == "review":
+                    result.update(review_score(task, Path(result["run_folder"])))
+                elif result.get("folder") and result["status"] == "done":
+                    result.update(hidden_check(copy, task, Path(result["folder"])))
                 else:
-                    result = run_one(copy, task, flow, say=say, runtime=runtime)
-                    if task.kind == "review":
-                        result.update(review_score(task, Path(result["run_folder"])))
-                    else:
-                        result.update(hidden_check(copy, task, Path(result["folder"])))
-            except Exception as error:  # one broken task must not stop the set
-                result = {"task": task.id, "kind": task.kind, "flow": flow, "status": "error",
-                          "reason": f"{type(error).__name__}: {error}"[:300]}
-            say(f"{task.id} with {flow}: {line(result)}")
-            results.append(result)
-            if sink:
-                sink.parent.mkdir(parents=True, exist_ok=True)
-                with sink.open("a", encoding="utf-8", newline="\n") as file:
-                    file.write(json.dumps({k: v for k, v in result.items() if k != "output"}, ensure_ascii=False) + "\n")
+                    result["passed"] = False
+        except Exception as error:
+            result.update(status="error", error_type=type(error).__name__, exclusions=["reconstruction_or_run_error"])
+            say(f"{task.id}: {type(error).__name__}: {str(error)[:200]}")
+        result["partial"] = bool(result["exclusions"])
+        result["eligible"] = False  # a journal entry alone cannot prove that a pair completed
+        if task.kind == "review" and result.get("status") == "done":
+            result["passed"] = result["caught"] == result["of"]
+        say(f"{task.id} with {flow}: {line(result)}")
+        result = _record(result)
+        results.append(result)
+        if sink:
+            sink.parent.mkdir(parents=True, exist_ok=True)
+            with sink.open("a", encoding="utf-8", newline="\n") as file:
+                file.write(json.dumps(result, ensure_ascii=False) + "\n")
+    _verify_pairs(results, flows)
     return results
+
+
+def _verify_pairs(results, flows):
+    """A stopped or mismatched comparison cannot contribute a winning arm by itself."""
+    expected = set(flows) - {REFERENCE}
+    groups = {}
+    for row in results:
+        if row["flow"] != REFERENCE and row["kind"] != "review":
+            groups.setdefault((row["task"], row["trial"]), []).append(row)
+    for rows in groups.values():
+        if len(expected) < 2:
+            continue
+        fingerprints = {(r.get("pair"), r.get("model_settings"), tuple(r.get("models", ()))) for r in rows}
+        reason = None
+        if {r["flow"] for r in rows} != expected or any(r["partial"] or r["status"] != "done" for r in rows):
+            reason = "incomplete_pair"
+        elif len(fingerprints) != 1:
+            reason = "different_inputs_or_models"
+        for row in rows:
+            if reason:
+                row["partial"] = True
+                row["exclusions"].append(reason)
+            row["eligible"] = not row["partial"] and row["split"] == "holdout"
 
 
 def line(result: dict) -> str:
@@ -402,7 +483,8 @@ def line(result: dict) -> str:
     else:
         check = "hidden pass" if result.get("passed") else "hidden FAIL"
     return (f"{result.get('status')}, {check}, {result.get('seconds', 0)} s, {result.get('calls', 0)} calls, "
-            f"{total:,} tokens, {result.get('asks', 0)} asks")
+            f"{total:,} tokens, {result.get('asks', 0)} asks" +
+            (" [partial: " + ", ".join(result["exclusions"]) + "]" if result.get("partial") else ""))
 
 
 def save(hub: Path, results: list[dict], label: str = "") -> Path:
@@ -412,7 +494,7 @@ def save(hub: Path, results: list[dict], label: str = "") -> Path:
     path = folder / f"{stamp}{'-' + label if label else ''}.jsonl"
     with path.open("w", encoding="utf-8", newline="\n") as file:
         for result in results:
-            file.write(json.dumps({k: v for k, v in result.items() if k != "output"}, ensure_ascii=False) + "\n")
+            file.write(json.dumps(_record(result), ensure_ascii=False) + "\n")
     return path
 
 
@@ -432,4 +514,7 @@ def table(results: list[dict]) -> list[str]:
                     f"| {sum(r.get('seconds', 0) for r in group) / n:.0f} "
                     f"| {sum(r.get('calls', 0) for r in group) / n:.1f} | {tokens / n:,.0f} "
                     f"| {sum(r.get('asks', 0) for r in group)} |")
+    if results and results[0].get("schema") == 2:
+        rows.append(f"Partial trials excluded from promotion: {sum(r['partial'] for r in results)}. "
+                    f"Eligible holdout trials: {sum(r['eligible'] for r in results)}.")
     return rows

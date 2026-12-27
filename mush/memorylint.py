@@ -73,7 +73,7 @@ def runs_since(workspace: Workspace) -> int:
     count = 0
     if base.is_dir():
         for path in base.iterdir():
-            data = runs.read_state(path) if runs.has_state(path) else None
+            data = runs.summary(path)
             if not data or data.get("flow") in NOT_WORK or data.get("trigger_of") or data.get("status") not in ENDED:
                 continue
             if str(data.get("updated") or data.get("started") or "") > since:
@@ -81,10 +81,11 @@ def runs_since(workspace: Workspace) -> int:
     return count
 
 
-def can_start(workspace: Workspace) -> tuple[bool, str]:
+def can_start(workspace: Workspace, done: int | None = None) -> tuple[bool, str]:
     """On demand: only when more than `lint_min` work runs ended since the last lint."""
     _, least = settings(workspace.config.data)
-    done = runs_since(workspace)
+    if done is None:
+        done = runs_since(workspace)
     if done > least:
         return True, f"{done} work run(s) ended since the last lint"
     return False, (f"only {done} work run(s) ended since the last lint; the lint runs after more than {least} "

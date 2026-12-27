@@ -293,8 +293,11 @@ def prove(run, trail: Path, repos: dict[str, str], runner, say=lambda text: None
     asked = [g for g in data["goal"] if g["check"] == "judge"]
     if asked and judge is not None:
         say(f"goal judge: {len(asked)} goal(s)")
+        from mush.flows.handoffs import Invalid
         try:
             found = judge(asked)
+        except Invalid:
+            raise
         except Exception as error:
             found = {g["id"]: ("failed", f"the goal judge could not run: {type(error).__name__}: {error}") for g in asked}
         for entry in results:

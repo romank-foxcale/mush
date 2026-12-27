@@ -126,6 +126,7 @@ class Transcript:
         self.parse = PARSERS[cli]
         self.activity: list[str] = []
         self.tool_calls = 0
+        self.observation = None
         self.used: Usage | None = None
         self.result = ""  # claude and cursor: the result event; codex: the last agent message
         self.closing: list[str] = []  # cursor: what it said after its last tool call
@@ -139,6 +140,8 @@ class Transcript:
         if (limits := subscription_usage.windows(self.cli, event)) is not None:
             self.limits = limits
         if (reported := usage(self.cli, event)) is not None:
+            if self.observation:
+                self.observation.measured(self.cli, event, reported)
             self.used = reported if self.used is None else self.used.add(reported)
         kind = event.get("type")
         if kind == "thread.started" and event.get("thread_id"):

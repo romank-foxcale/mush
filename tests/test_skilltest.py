@@ -141,6 +141,8 @@ def test_the_outputs_get_shuffled_labels_and_the_judge_never_sees_which_is_new(w
 
 def test_each_input_runs_k_times_and_a_negative_control_checks_the_judge(ws, tmp_path_factory):
     record, calls = run_test(ws, tmp_path_factory, 1, runs=3, control="TIE")
+    assert [r["order"] for r in record["inputs"]] == [["old", "new"], ["new", "old"], ["old", "new"]]
+    assert len({r["pair"] for r in record["inputs"]}) == 1
     assert [(r["id"], r["run"]) for r in record["inputs"]] == [("20261201-fix-aaaa/1", k) for k in (1, 2, 3)]
     assert len(calls) == 3 * 3 + 1   # old, new and judge per run; the control reuses two old outputs: one judge call
     control = record["control"]
