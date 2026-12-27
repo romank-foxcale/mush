@@ -33,7 +33,7 @@ class Code:
 
     def __init__(self, ws: Workspace, db: sqlite3.Connection):
         files: dict[str, dict] = {}
-        for repo, known in graph._code_data(ws, db, {r[0]: {} for r in db.execute("SELECT DISTINCT json_extract(extra,'$.repo') FROM node WHERE kind='code'") if r[0]}).items():
+        for repo, known in graph._code_data(db).items():
             files.update({f"{repo}/{path}": data for path, data in known.items()})
         self.files = files
         self.uses: dict[str, list[str]] = {}

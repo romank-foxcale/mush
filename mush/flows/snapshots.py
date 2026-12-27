@@ -60,6 +60,33 @@ def create(workspace: Workspace, run: runs.Run, graph: dict) -> Workspace:
             node['skills'] = frozen_refs(node['skills'])
         if isinstance(node.get('jobs'), list):
             node['jobs'] = [frozen_job(j) if isinstance(j, str) else j for j in node['jobs']]
+    options = run.data.get("intelligence", {})
+    if options.get("skills"):
+        from mush.intelligence import catalog
+        names = set(refs) | set(options.get("optional_skills", []))
+        for item in [*graph["nodes"], *(data["agents"][a] for a in used if a in data["agents"])]:
+            names.update(n for n in item.get("skills", []) if ":" not in n)
+        for node in graph["nodes"]:
+            if node.get("type"):
+                names.update(prompts.type_skills(node["type"],node.get("judges")))
+        versions = options["versions"] = {}
+        while names:
+            name = min(names)
+            names.remove(name)
+            if name in versions:
+                continue
+            _, _, _, meta = catalog.resolve([name], [], workspace.root, "", "", policy=options)
+            versions[name] = catalog.revision(catalog.folder(name, workspace.root))
+            names.update(meta[name].get("requires", []))
+            names.update(meta[name].get("recommends", []))
+            frozen_refs([name])
+        # Snapshot aliases for global skills. Original sidecars stay byte-for-byte portable.
+        aliases = {n: "project:" + t for n, t in refs.items() if n.startswith("global:")}
+        options["aliases"] = aliases
+        options["versions"] = {aliases.get(n,n): v for n,v in versions.items()}
+        for key in ("allow_skills", "optional_skills"):
+            if key in options:
+                options[key] = [aliases.get(n,n) for n in options[key]]
     for ref, target in refs.items():
         shutil.copytree(skills.folder_of(ref, workspace.root), folder / 'skills' / target)
     data['style'] = {}

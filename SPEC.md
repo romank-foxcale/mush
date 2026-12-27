@@ -618,6 +618,74 @@ The prompt is built in this order: the type's contract, the input sections, the 
 - **Keeping it current** (`mush/keep.py`, role `knowledge-update`, `mush memory update`): the merged commits and the finished runs since the last look are compared, in text calls, with the knowledge that they can touch. The proposals are new, changed, no longer true or still true, each with its source. Nothing is written before the person's yes. A changed fact becomes a company fact that replaces the old one. A document in `docs/`, `plans/` or `research/` is never edited: `.mush/knowledge.json` (local) marks it as checked or replaced. `[memory] update = "auto"` (default) also looks after a work run, at most once in 30 minutes, and asks for facts from the new topics after an inbox check; `"ask"` only on a click; `"off"` never. A terminal chat outside a flow reaches the knowledge through `mush sessions`.
 - **The Knowledge page** (`mush ui`, menu entry Knowledge; `mush/ui/knowledge_api.py`; the links `#knowledge`, `#graph`, `#waiting`, `#problems`, `#codemap`, `#entries` and `#know/<id>`). **Knowledge graph** (first): every node and link as one moving picture, with filters by kind, area and day, a search that lights up its hits, a view of only what is near one node, and Ask. **Needs your answer**: the proposals of the update and of the inbox in one list, the items to check, and the lint. **Problems**: issues and debts. **Code-map**, a picture for the person: the whole code as boxes in boxes (repos, folders, files) with an arrow for each use and API call; or one process (`mush/flowmap.py`), from a route or a function through the functions it calls, also into another repo. mush reads the calls in the text and does not run the code; a call that it cannot place is named in its box. **All entries**: the same knowledge as a list. The dictionary is in Settings, Your words (`#words`). An item shows its text, its source, its links and the runs that got it. The person can confirm, change (the old text stays as history), retire, use again, or make a task of it. A run shows which knowledge each step got. The page warns when a run waits, because a changed memory stops it from continuing. A workspace with only `notes/` gets a Move button.
 
+### Evaluating retrieval and agent workflows
+
+Run `uv run python -m mush.eval_baseline` from this checkout. Add `--output baseline.json` to save a new
+report. This runs in temporary Git repositories using Python and Git Bash on Windows. It makes no model
+calls. The report contains these independent measurements.
+
+- Sixty synthetic questions cover direct lookups, dependencies, Japanese queries over English sources,
+  long versions of the same short tasks, superseded facts and questions without evidence. Each group has
+  ten questions. Neighboring project notes are intentional distractors. Two terms lack dictionary entries.
+- Four smoke controls and one later holdout per profile exercise the grader. Each coding control must fail
+  on its base and pass on the solution. Research controls check for a required claim, a citation and the
+  absence of a contradictory claim. These small controls measure grading behavior. They cannot establish
+  model quality, throughput or production readiness.
+- Two diagnostic probes report whether a handoff warning and a late filename survive their respective
+  length limits. A false result describes the current behavior. A grading control failure exits nonzero.
+
+For a workspace, use `mush memory eval` with one question per line in `.mush/eval/memory.jsonl`.
+
+```json
+{"id":"retry","q":"How many retries?","required":["memory/queue.md"],"optional":["code:app/src/queue.py"],"forbidden":["memory/old-queue.md"],"grades":{"memory/queue.md":3},"job":"review","language":"en","access":"read","areas":["app"],"files":["app/src/queue.py"],"constraints":["retry three times"]}
+{"id":"none","q":"Where is the lunar base?","required":[],"no_answer":true}
+```
+
+Legacy `expect` and the any-hit table still work. Use repository-prefixed paths for changed files.
+Each stage lists unique sources in order. Candidates combine graph ranking and recall candidates before
+budgeting. Selected sources follow the order of the context sections. Rendered sources must survive in
+the offline request after prompt assembly, skill expansion and styling. This uses standard roles and
+text or read access, and stops before any provider adapter. Only evidence sections count toward exact
+constraint matches. Saved workspace reports hash question and source IDs and omit raw text.
+
+Coverage divides required hits by required sources, so one of five scores 20%. Recall at five and ten
+uses the same denominator. Precision at k divides relevant hits by k. Optional hits improve rank metrics
+but cannot replace a required source. Grades run from 1 to 3 for normalized discounted cumulative gain.
+The report averages over questions with defined values. Unanswerable questions contribute only to noise
+measures such as the false-positive rate. Forbidden cases count questions with at least one forbidden hit.
+
+#### Replaying trusted historical tasks
+
+Keep the existing task fields in `.mush/eval/flows/tasks.toml`. Pin revisions by commit ID. Add a timestamp
+such as `started = "2026-10-02T09:00:00+09:00"`, a `family` shared by similar tasks, a `profile` and
+`split = "smoke"` or `"holdout"`. Keep all holdouts later than the smoke set. Use only task descriptions
+and answers available at start. Choose the pre-fix review head for reviews.
+
+```sh
+mush eval flows --flow reference
+mush eval flows --flow do --flow fix --trials 3 --estimate-usd 0.40 --budget-usd 12 --dry-run
+```
+
+The first command executes trusted setup and grading scripts on the host, even without a model. Use only
+repositories and checks you trust. Hidden assertions must exit 1 on the base and 0 on the known solution.
+The second command previews the schedule. Removing `--dry-run` can make paid calls. Supply an estimate per
+model-backed trial, using zero for free models. The optional budget checks the planned total before launch.
+It cannot enforce a provider billing cap. The default split is smoke. Select `--split holdout` explicitly.
+
+Replay takes the last first-parent hub snapshot strictly before task start and a fresh local Git origin
+containing only the base and its ancestry. It uses tracked hub inputs, including memory, dictionary,
+prompts, skills and lockfile, plus this installed version of Mush for built-ins. It disables live integrations
+and avoids linking the current environment. Reviews receive the permitted diff and use a file and line
+rubric. The grader writes hidden files only to disposable copies. Missing start times fall back to the
+base date and make the run partial. Missing inputs, unavailable dependencies and invalid controls are
+reported as exclusions or reconstruction errors. A complete paired holdout with matching model settings
+is required for eligibility. Inspect partial and excluded rows before interpreting the descriptive table.
+
+Trials alternate execution order. The local journal resumes only matching task, snapshot, trial, flow set
+and tool fingerprints. Score files omit answers, transcripts and command output. Work directories remain
+local and may contain private data. Skill comparisons also alternate old and new execution while keeping
+judge labels randomized and retaining the old-versus-old control.
+
 ### The task template
 
 One task has 5 parts (S10). mush uses it for the task of a run, the chat brief and the `task` of a step.
@@ -668,6 +736,94 @@ Every call starts empty; state lives on disk. No summary is made at a token thre
 - **Loops keep a ledger (C17).** A write retry gets the last attempt in full and one line per earlier attempt; a recheck gets one line per finding of the earlier rounds.
 - **Chat = the brief (C18).** See Memory.
 - **Real limits (C19).** Every prompt states the tool-call cap and the timeout of its agent (by default 100 and 900 s; 250 and 1800 s for a writer).
+
+### Versioned handoffs (Phase 1, A3)
+
+Set `MUSH_HANDOFFS=1` before starting Mush to opt new runs into version 1 of the handoff format.
+The default is the original C16 behavior. To enable it for the desktop app from PowerShell, close any
+running instance first and launch the app from the same shell.
+
+```powershell
+$env:MUSH_HANDOFFS = "1"
+uv run --group app python -m mush.app
+```
+
+Use `Remove-Item Env:MUSH_HANDOFFS` and restart Mush to restore the default for new runs. Each existing
+run keeps its original format on resume. No migration is needed. Run `uv run python -m mush.eval_baseline`
+in the same shell to check the handoff diagnostic. A1 observations are independent of this switch.
+
+#### What crosses a node boundary
+
+Mush reads named upstream results as data. The Markdown reader collects repeated sections including
+Goals, Constraints, Decisions, Changes, Evidence, Risks, Not checked, Open questions, Handoff, Not done
+and Instructions for the writer. Identical repeated sections are deduplicated. Unknown prose remains
+available in the complete source. Use explicit headings for important requirements. A prose heuristic
+cannot reliably identify every implicit constraint.
+
+An agent can add one fenced JSON object after its normal role header. This example supplements the
+readable Markdown. The version and status are required. Other fields are optional arrays of nonempty
+strings.
+
+```mush-handoff
+{"version":1,"status":"ready","objective":["Resume an archive"],"constraints":["Keep newer state"],"decisions":["Use SQLite"],"changed_files":["archive.py"],"evidence":["Reproduction script"],"unverified":["No data loss"],"risks":["Concurrent edits"],"questions":[],"next_action":["Check resume after interruption"]}
+```
+
+Allowed statuses are `ready`, `partial`, `done`, `blocked` and `failed`. A blocked or failed source pauses
+its consumer. Agent assertions, including claims under Verified, cannot set a runner check or create
+a file reference. Mush checks its recorded gate results separately. Unsupported versions, invalid
+statuses, duplicate JSON keys, incompatible claims about status and unknown fields cause a pause.
+
+- Short sources travel inline. For sources over 6,000 characters, a file-capable agent receives the
+  named requirements inline and the complete artifact under `/mush/handoffs`. The temporary mount is
+  read-only even for writers. Each call stages only its own declared sources.
+- Text calls receive the complete named inputs inline. An explicitly configured API fallback for a
+  read call gets text access without a trail. A writer still requires write access. Mush renders each
+  attempt again. The context preview shows the file-capable view. Activity records the dispatched
+  attempt and its access, including any switch to text.
+- The run stores an artifact manifest with its source node, owner, version, byte count and content and
+  check digests. Long sources live under `handoffs/` inside the run directory. Keep that directory
+  alongside the state when moving a run. Treat this data as private. Missing, linked or changed
+  artifacts pause the consumer. Restore the exact file or rerun the producing node after inspecting
+  its effects. A version mismatch prevents automatic restart.
+- A named source is limited to 4 MiB. The combined inline handoffs have a 64,000-character limit.
+  Proof and verdict calls use complete evidence. A goal judge needs the full diff, and the review
+  judge needs all reviews. Each of those inputs also has a 64,000-character limit. Split oversized
+  work before retrying. These limits are local safeguards and do not estimate a provider token limit.
+
+#### Review coverage
+
+For a judged change or pull request, finding IDs combine a shuffled reviewer label and the finding's
+position in that review. The judge must account for each ID once in Findings, Refuted or Nits. For
+example, a merged finding can list `Found by: Review A.1, Review B.1` while a separate refutation begins
+with `Review A.2 ·`. A bare label is accepted when its review contains exactly one finding. Missing,
+duplicate and contradictory decisions or inconsistent verdict counts get one corrective request.
+A second invalid verdict fails the step. Source labels and decisions are recorded with the verdict.
+The existing vote, all and unanimous no-finding paths retain their own merge rules.
+
+### Optional call observations (Phase 1, A1)
+
+Set `MUSH_OBSERVE_CALLS=1` **before** starting a new Mush process. The default is off. Close and restart the desktop app after changing the setting, once any active work has completed. The app must inherit the variable from the launching shell. From the Mush source checkout on Windows, run the following in PowerShell.
+
+```powershell
+$env:MUSH_OBSERVE_CALLS = "1"
+uv run --group app python -m mush.app
+```
+
+After a flow, use the folder containing the observed workspace's `mush.toml` as the argument. Omit the path when running from that workspace with Mush installed. The default report selects the most recently updated observation directory. Select an exact folder name with `--run RUN_ID` or use `--standalone` for calls outside a flow.
+
+```powershell
+uv run python -m mush.call_report "C:\path\to\workspace"
+Remove-Item Env:MUSH_OBSERVE_CALLS -ErrorAction SilentlyContinue
+```
+
+This switch is observational. It does not change ranking, prompts, permissions, tool limits, billing or what appears in the UI. Turning it off for the next process leaves previous records available. No migration is required.
+
+- Flow manifests live in `.mush/runs/<run>/context/calls/<id>.json`. The observation ID on the local call record links to the file. A retry or fallback gets its own ID, attempt number and previous ID within that call chain. Independent calls start at attempt one. Cumulative wait samples cover the flow's wrapped confirmation and question callbacks since that process started. Do not sum these samples.
+- Non-flow calls with a workspace config use `.mush/observations/`. Without a config root there is no standalone record. These records can be removed separately after use. Observation generates a file per invocation, so opt in for the measurement period. A failed write is nonfatal. A pending file indicates an ongoing call or an interrupted update. Reports identify missing flow records and unreadable files.
+- Schema 1 records the final rendered prompt size in UTF-8 bytes and characters after skills and style, the sandbox input byte count (including the API envelope when known), access, effective caps, selected source references and timing. Body counts exclude heading and framing bytes. A section plan is available for recognized flow prompts. Standalone calls, resumed messages and evicted plans may have only the final sizes. Source reasons describe the supplying mechanism. They do not prove that an agent read a file.
+- Each record is limited to 32 KiB, 48 sections, 96 ordered source references and 96 skill references, with omission counts. The observer uses fixed categories and opaque IDs instead of storing prompt bodies, replies, arbitrary headings, paths, model names, tool arguments, session IDs or raw errors. Treat these linkable IDs as workspace-private. Existing activity logs and saved context are separate and retain their existing behavior.
+- Provider counts remain separate from local measurements. Fresh input includes reported cache creation. Cached input represents reads. Missing figures remain unknown. Cumulative result events replace prior totals. Codex turn counts add across turns, deduplicated when turn IDs are available. Sessions, tools and providers can add unseen context. The report cannot reconstruct that overhead.
+- `render_ms` covers final skill expansion, style and request preparation. `observer_before_dispatch_ms` measures metadata extraction and the pending write, excluding earlier section collection and final persistence. Compare the complete synthetic paths with `uv run python spikes/call_observer_benchmark.py`. It uses temporary workspaces and a mocked provider.
 
 ### Storage
 
@@ -1213,3 +1369,168 @@ A general agent platform, long-running chatting agents, storing secrets, product
 2. Move one di_CC repo's gate from Nix to Docker; compare results with the Nix gate.
 3. When they match, move the rest; di_CC and pv_CC stay on Nix in WSL until then.
 4. Retire the CC kit.
+
+## Local intelligence pilot
+
+A new run chooses the pilot with `MUSH_INTELLIGENCE=1` or `enabled=true` in
+`mush.intelligence.toml` beside the workspace's `mush.toml`. The environment value
+`0` overrides the file for new runs. The run keeps its own configuration and
+handoff format on resume. Use a new run to change a budget. Existing A1 and A3
+environment variables still work independently. An example workspace configuration follows.
+
+```toml
+enabled = true
+context = true
+skills = true
+retrieval = true
+tracking = true
+stalls = false
+deduplicate = false
+sharing = false
+semantic = false
+optional_skills = []
+
+[defaults]
+limit = 32000
+output = 8192
+margin = 1600
+
+[resources]
+mode = "observe"
+max_parallel_agents = 4
+max_parallel_writers = 1
+minimum_free_ram_gb = 3
+max_background_workers = 2
+pause_background_indexing_on_pressure = true
+wait_seconds = 300
+```
+
+### Context, skills and inspection
+
+- The planner estimates the final styled input for each flow attempt. Model-specific values in
+  `[models.<alias>]` override `[defaults]`. Set `tools`, `session` and `encoding` only when known.
+  A resumed session reserves 8,000 tokens by default and a tool-capable call reserves 4,000.
+  Only locally loaded tokenizers are used. Opaque CLI prompts and future reads remain unknown.
+  An overflowing mandatory request pauses with a shortfall. Split the work or start a new run
+  with a verified model capacity. The planner does not relax an approval, gate or tool boundary.
+- Put optional metadata in `mush.skill.toml` next to a skill's SKILL.md. Supported string arrays
+  are `requires`, `recommends`, `conflicts`, `languages`, `frameworks`, `tasks`, `roles`, `risks`,
+  `exclude`, `jobs`, `references`, `examples` and `near_misses`. The optional positive integer
+  `budget` is a soft token ceiling. Specify complete skill IDs in `optional_skills` or
+  `allow_skills`. An allowlist must include mandatory dependencies. Set job names without the skill prefix.
+  Task signals are substring matches. Examples and near misses document intent. Keep test cases independent.
+- In the desktop app, open a page and choose **Inspector** in the page bar. The workspace
+  browser has the same control in its header. Select a role or saved flow step and, if available,
+  a job. The local preview freezes settings and skills in a temporary directory. It never dispatches
+  the request. Missing inputs have labels. Optional example output uses the normal handoff renderer.
+  Example output and a pasted diff are for simulation only. Actual orchestration can add fixed goals,
+  session history, wrapper text and upstream results that the preview cannot predict.
+- Compare the previous preview against another preview or a recorded attempt. Required sources cannot
+  be excluded. Apply is available with planning enabled and normal live settings. Pins and exclusions
+  expire in 24 hours. They attach to one new matching task and area set. A step-specific choice waits
+  for the matching flow and is limited to its step, role, model and selected job. Within that run it
+  can affect more than one matching attempt. One pending selection per task and area set is stored.
+  Applying again replaces it. Invalidated evidence requires a fresh review.
+- Calls store metadata under the private run's `context/plans`. Unknown usage and prices are null.
+  Provider cache hits and the local rendering cache are independent. No proxy is added or reconfigured.
+  The inspector's access observations depend on visible tool events. A path reference does not prove a read.
+  Outcomes summarizes a bounded sample of recent records. Missing records have no implied outcome.
+
+### Knowledge and shared guidance
+
+The graph keeps source revisions, reverse evidence dependencies and a local vector table.
+Use e.g. `evidence: [worker.py::timeout]` to track a named symbol where code mapping supports it.
+Otherwise prefer file-level evidence. A changed claim needs review. Source files still govern project
+rules. The Evidence view records review decisions separately from the rebuildable index. A reviewed
+fact is not a project rule. Search combines scope-filtered word, file, symbol and related evidence.
+Semantic search requires a host-supplied offline adapter with a revision and an encode method that
+accepts a deadline. A single background encoder limits pending work. A timed-out call falls back to
+lexical search. A stuck adapter may retain its memory until it returns or its host exits. See `mush.intelligence.retrieval.register_local` and `index_pending`.
+There is no bundled embedding model, download, remote embedding service or background vector daemon.
+
+Sharing defaults off. The terminal command `python -m mush.intelligence.sharing publish` takes
+`--destination`, `--owner`, `--kind` (glossary, convention or skill), `--name`, `--body`,
+`--scope` (an area) and `--version`. Supply only reviewed, generalized prose. Inspect the preview,
+then repeat with `--confirm ID`. In the destination, run the same module with `inbox`, then
+`accept --confirm ID`. The source can use `revoke --confirm ID`. Both sides use the same local
+OS account. The registry identifies workspaces by their resolved paths. Never reuse a registered
+directory for another project before withdrawing approvals. Accepted guidance is advisory text.
+Revocation prevents future retrieval. It cannot retract previously sent prompts or existing history.
+The destination may use `withdraw --confirm ID`. The origin can inspect `outbox`. Withdraw superseded
+versions before issuing another version with the same name, scope and destination.
+
+For a locally approved dependency check, select `--kind dependency` with the normalized package as
+`--name` and omit the body. The origin verifies approval and tests the check. The destination checks
+the named area and tests it again before acceptance. Enable sharing in the destination. New matching
+runs freeze accepted identifiers. Each gate rechecks current authorization and adds the eligible
+package names to local checks. Revocation or unavailable registry excludes the shared check, while
+local checks remain mandatory. This is a separate publication. Undoing an origin edit does not revoke
+a previously published version. No executable code or task history is shared.
+
+**Evidence** can follow paths in Impact for three hops, up to 32 edges per expanded node and 240
+results. Area filters also constrain intermediate nodes. A truncated result is a sample. Selected
+pilot evidence, dependent revisions, dispositions and the project rule set are checked again at
+admission. If they changed while waiting, refresh the step before dispatching.
+
+
+### Execution, calibration and rollback
+
+- Flow and model advice never selects a flow or model. The graph scheduler keeps its prerequisites.
+  Pilot writers take a workspace lease. Optional deduplication is limited to matching solo investigation
+  calls within a run. Independent council reviews stay separate. Enabling stalls can pause oscillation
+  and require interactive reconciliation of an observed external action after a failed call.
+- Admission is local to one OS user. Adaptive mode throttles on three low RAM samples, with a 0.5 GiB
+  recovery margin. Missing RAM data limits admission. Gate work stays outside the agent pool. Inspector
+  can pause new calls without stopping an active provider. Resume a paused queue before starting more work.
+  Resources shows up to 20 waiting local non-writer requests. Cancellation checks workspace ownership
+  and admission state in the same transaction. Cancelling a queued agent pauses the affected run.
+- Calibration stages a bounded edit and checks the target before applying and undoing. An interrupted
+  journal is reconciled on the next decision. Preserve any conflicting edits for manual review. Reject
+  or regenerate legacy proposals lacking target revisions. Existing upstream suggestions remain manual.
+  Two different tasks reporting the exact signature `FAIL forbidden dependency: package-name` can propose
+  an additional check in `mush.dependencies.json` for new declarations in requirements.txt. The check
+  is additive to the existing flow gate. It is not a full dependency resolver or a standalone CI policy.
+- For a pending workspace guidance edit, the explicit local command
+  `python -m mush.intelligence.trials ID --flow build --run-trusted-checks` uses A2's historical
+  evaluation tasks. For a project skill, also supply `--cases cases.json` with at least five positive
+  and five negative objects containing task, role, expected and optional files, required and combination
+  arrays. Run only with trusted hidden checks and authorized model accounts. This command can execute
+  local checks and incur model charges. A regression vetoes the compared proposal. Evaluation never approves
+  an edit. Use Calibration to inspect, approve, reject and undo. Interpret associations as hypotheses.
+- Disable the pilot for new runs, drain active work and reverse approved changes through Calibration before
+  reverting source patches. Preserve private history and settings. The legacy UI reads older sessions.
+
+### Model history and prices
+
+Inspector filters out blocked and unavailable candidates and checks mandatory capacity. Pass fractions
+require ten distinct task observations of first attempts with direct gate results. They match model
+revision, role, access, task profile, language group, size range, flow, step and gate revision. A preference
+requires separated 95% Wilson intervals against every alternative with adequate data. These associations
+cannot establish that changing models would cause a better result. Model selection remains unchanged.
+
+For API models only, optionally specify `[usd_per_million.my_alias]` in `mush.intelligence.toml`.
+Supply all four numeric fields `fresh`, `cached`, `write` and `output` using your own rates in USD per
+million tokens. Enable `MUSH_OBSERVE_CALLS=1` for usage capture. The estimate deducts writes from
+fresh input before charging writes separately. Incomplete counts leave costs unknown unless the write
+and fresh rates coincide and the only missing field is the write count. No account prices are inferred.
+
+### Archive safety
+
+For every run, both legacy and pilot, save and archive publication share a per-run OS lock in
+`.state.lock`. Keep this file in place. Compression runs outside the lock. Before publishing the
+archive Mush verifies the plain state byte for byte under the lock. If another save changed it, or
+the lock is busy, packing is deferred. The state and archive formats are unchanged. Stop older
+processes before upgrading so all participants honor the lock.
+
+### File-specific previews and limits
+
+When the task names a relative path with a directory and extension, pilot retrieval looks up
+complete indexed file identifiers within scope. It narrows weak matches on words such as
+“test” and “run” for that query. Up to 32 paths are recognized and up to 30 eligible direct
+matches compete for the normal graph and prompt budgets. Missing direct evidence in a preview
+does not establish that a file is absent from disk. Mush does not open arbitrary paths from text.
+
+An empty context limit uses the model settings or the estimated default. The initial budget
+check now includes required sources and explicit pins along with the mandatory instructions.
+The shortfall is measured against the full context window after reserving output, tools,
+session and safety margin. Simulated limits do not increase a provider's real capacity.

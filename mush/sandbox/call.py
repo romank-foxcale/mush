@@ -35,6 +35,7 @@ SESSION_DIRS = {"claude": ".claude/projects", "codex": ".codex/sessions"}  # whe
 # free mode: the session folder is mounted here, and the command links the CLI's folder to it after the login is in
 # place (a mount inside the home would make docker create ~/.claude as root, and the login copy would fail)
 SESSION_MOUNT = "/run/mush/session"
+HANDOFF_MOUNT = "/mush/handoffs"
 SKILLS_MOUNT = "/mush/skills"
 GATE_MOUNT = "/mush/gate"  # the gate files of the run's repos (Dockerfile, lock files), read-only: a writer sees what the gate runs
 INSTALL_HOSTS = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io", "static.crates.io",
@@ -85,6 +86,7 @@ class Call:
     limits: Limits = field(default_factory=Limits)
     stdin: str | None = None  # sent to the command's standard input
     on_line: Callable[[str], bool] | None = None  # each stdout line as it comes; False stops the call
+    handoffs: Path | None = None  # per-call copies of validated node artifacts
 
 
 @dataclass
@@ -156,6 +158,10 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
     else:
         mode = "" if call.kind in WRITES else ":ro"
         args += ["-v", f"{call.trail}:/trail{mode}", "-w", "/trail"]
+    if call.handoffs is not None:
+        if call.kind not in (Kind.READER, Kind.WRITER):
+            raise SandboxError(f"a {call.kind.value} call mounts no handoffs")
+        args += ["-v", f"{call.handoffs}:{HANDOFF_MOUNT}:ro"]
     if call.skills is not None:
         if call.kind in (Kind.COLLECT, Kind.GATE):
             raise SandboxError(f"a {call.kind.value} call mounts no skills")

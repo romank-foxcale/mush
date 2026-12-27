@@ -23,6 +23,7 @@ import re
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 from mush import dictionary, graph, recall
@@ -94,7 +95,8 @@ def settings(data: dict[str, Any]) -> dict[str, Any]:
 
 def _query(text: str) -> str:
     seen = dict.fromkeys(w.lower() for w in re.findall(r"\w{2,}", graph.words(text)))
-    return " OR ".join(f'"{w}"' for w in list(seen)[:160] if w not in recall.STOP and not w.isdigit())
+    useful = (w for w in seen if w not in recall.STOP and not w.isdigit() and w.strip("_"))
+    return " OR ".join(f'"{w}"' for w in islice(useful, 160))
 
 
 def _hit(row: sqlite3.Row) -> Hit:
@@ -103,7 +105,10 @@ def _hit(row: sqlite3.Row) -> Hit:
 
 
 def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str] | None = None, files: list[str] | None = None,
-         skip: set[str] | None = None, top: int = 30, old: bool = False) -> list[Hit]:
+         skip: set[str] | None = None, top: int = 30, old: bool = False, pilot=None, scoped=False) -> list[Hit]:
+    if pilot:
+        from mush.intelligence.retrieval import fused
+        return fused(db, text, find, pilot, files or [], top, job=job, areas=areas, skip=skip, old=old)
     """The best hits, best first. files: `<repo>/<path>` that the work touches. old: also what was replaced."""
     weight, skip, areas = WEIGHT.get(job, {}), skip or set(), areas or set()
     hits: dict[str, Hit] = {}
@@ -113,6 +118,9 @@ def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str
             row = db.execute("SELECT * FROM node WHERE id=?", (id,)).fetchone()
             if row is None:
                 return None
+            if scoped and (id in skip or row["area"] and row["area"] not in areas
+                           or row["state"] not in ("current", "check") and not old):
+                return None
             hits[id] = _hit(row)
         return hits[id]
 
@@ -120,9 +128,23 @@ def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str
     if match:
         best: dict[str, float] = {}
         extra: dict[str, float] = {}
-        # Per kind, so 1,600 code files do not push the 17 decisions out of the list.
-        rows = db.execute("""SELECT node, head, raw, -bm25(find, 0, 0, 0, 0, 3.0, 1.0) AS s FROM find WHERE find MATCH ?
-                             ORDER BY s DESC LIMIT 600""", (match,)).fetchall()
+        # FTS5 can stop the rank scan early. Keep space for decisions and problems even when
+        # hundreds of similar files or sections would fill the entire first page.
+        limit = max(120, min(top * 4, 600))
+        ranked = """SELECT rowid, node, head, raw, -rank AS s FROM find
+                    WHERE find MATCH ? AND rank MATCH 'bm25(0,0,0,0,3.0,1.0)'"""
+        args = [match]
+        if scoped:
+            ranked += """ AND EXISTS (SELECT 1 FROM node AS eligible WHERE eligible.id=find.node AND (area='' OR area IN (SELECT value FROM json_each(?)))
+                       AND (? OR state IN ('current','check')) AND id NOT IN (SELECT value FROM json_each(?)))"""
+            args.extend([json.dumps(sorted(areas)), old, json.dumps(sorted(skip))])
+        rows = list(db.execute(ranked + " ORDER BY rank LIMIT ?", (*args, limit)))
+        if len(rows) == limit:
+            seen = {r["rowid"] for r in rows}
+            important = ranked + """ AND node IN (SELECT id FROM node WHERE kind IN
+                         ('rule','decision','fact','issue','debt','lesson') AND state!='replaced')
+                         ORDER BY rank LIMIT 60"""
+            rows.extend(r for r in db.execute(important, args) if r["rowid"] not in seen)
         for r in rows:
             hit = get(r["node"])
             if hit is None or hit.kind == "area":
@@ -133,7 +155,7 @@ def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str
                 hit.why.append("the words match")
             else:
                 extra[r["node"]] = min(extra.get(r["node"], 0) + r["s"] * .1, best[r["node"]] * .25)   # more sections match: a little
-        if db.execute("SELECT COUNT(*) FROM find").fetchone()[0] < SMALL:
+        if db.execute("SELECT 1 FROM find LIMIT 1 OFFSET ?", (SMALL - 1,)).fetchone() is None:
             want = {w[1:-1][:5] for w in match.split(" OR ")}
             for id in best:
                 have = {w[:5] for w in re.findall(r"\w{2,}", graph.words(f"{hits[id].title} {hits[id].text} {hits[id].snippet}").lower())}
@@ -146,7 +168,7 @@ def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str
         if hit is not None:
             hit.score = max(hit.score, strongest * .8)
             hit.why.insert(0, "the work touches it")
-    for h in list(hits.values()):
+    for h in hits.values():
         h.score *= weight.get(PROBLEM_DOC.get(h.path.split("/")[1], h.kind) if h.path.startswith("docs/") else h.kind, 1.0) * \
             (1.35 if h.kind == "doc" and h.path.startswith("docs/") else .85 if h.id.startswith("code:") and h.kind == "doc" else 1.0) * (1.2 if h.area and h.area in areas else 1.0) * \
             (.55 if h.kind == "code" and h.extra.get("test") else 1.0) * (.8 if h.path.startswith("research/") else 1.0)
@@ -224,4 +246,6 @@ def ask(ws: Workspace, question: str, *, job: str = "plan", areas: set[str] | No
     """`mush know`: refresh the graph, then search it."""
     query = dictionary.expand(dictionary.load(ws.root), question, areas)
     with closing(graph.refresh(ws)) as db:
-        return pack(db, query, job=job, budget=budget, areas=areas)
+        from mush.intelligence import policy
+        options = policy(ws.root)
+        return pack(db, query, job=job, budget=budget, areas=areas, pilot=options if options.get("retrieval") else None)

@@ -41,7 +41,7 @@ from mush.workspace import Workspace
 
 FILE = "graph.db"
 SUMMARIES = "summaries.json"
-VERSION = 2
+VERSION = 3
 KNOWLEDGE = ("rule", "decision", "fact", "lesson", "word")
 PROBLEMS = ("debt", "issue")
 DOCS = ("docs", "plans", "research")
@@ -97,12 +97,21 @@ def connect(ws: Workspace) -> sqlite3.Connection:
         try:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=OFF")   # it can always be built again
-            db.executescript(SCHEMA)
-            row = db.execute("SELECT value FROM meta WHERE key='version'").fetchone()
-            if row and row[0] != str(VERSION):
-                for table in ("part", "node", "mention", "edge", "symbol", "find", "near"):
-                    db.execute(f"DELETE FROM {table}")
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(VERSION),))
+            version = str(VERSION)
+
+            def current() -> bool:
+                return bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone()) and \
+                    db.execute("SELECT value FROM meta WHERE key='version'").fetchone() == (version,)
+
+            # A reader must not take a write lock or invalidate other connections' snapshots.
+            if not current():
+                db.executescript(SCHEMA)
+                db.execute("BEGIN IMMEDIATE")
+                if not current():
+                    for table in ("part", "node", "mention", "edge", "symbol", "find", "near"):
+                        db.execute(f"DELETE FROM {table}")
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (version,))
+                db.execute("COMMIT")
             db.row_factory = sqlite3.Row
             return db
         except sqlite3.DatabaseError as error:
@@ -190,10 +199,13 @@ def _memory(ws: Workspace, part: Part) -> None:
         file = ws.root / note.path
         date = _day(note.get("checked")) or _day(note.get("since")) or _written(ws, file)
         state = "current" if note.get("status", "active") == "active" else "replaced"
+        symbol_evidence = [x for x in note.get("evidence") or [] if isinstance(x,str) and "::" in x and "://" not in x]
         part.node(note.path, kind, str(note.get("summary") or note.path), note.body, state=state, area=note.area or "",
                   date=date, source=str(note.get("source") or ""), path=note.path,
                   why=str(note.get("closed") or (f"replaced by {note.get('superseded_by')}" if note.get("superseded_by") else "")),
-                  extra={"id": note.get("id") or "", "files": note.get("files") or [], "fix_when": note.get("fix_when") or ""})
+                  extra={**({"symbol_evidence":symbol_evidence} if symbol_evidence else {}),
+                         **({"confirmed":str(note.get("checked"))} if note.get("checked") else {}),
+                         "id": note.get("id") or "", "files": note.get("files") or [], "fix_when": note.get("fix_when") or ""})
         if note.area:
             part.link(note.path, "about", f"area:{note.area}")
         for key, edge in (("from_task", "comes from"), ("fixed_by", "fixed by")):
@@ -204,7 +216,7 @@ def _memory(ws: Workspace, part: Part) -> None:
         for other in note.related:
             part.link(note.path, "related", other)
         for item in note.get("evidence") or [] if isinstance(note.get("evidence"), list) else []:
-            part.link(note.path, "evidence", _evidence(item))
+            part.link(note.path, "evidence", _evidence(item.partition("::")[0] if item in symbol_evidence else item))
         for item in note.get("files") or [] if isinstance(note.get("files"), list) else []:
             part.link(note.path, "about", f"file?{item}")
         for number in set(PR_URL.findall(str(note.get("source") or ""))):
@@ -360,7 +372,8 @@ def _runs(ws: Workspace, part: Part) -> None:
         id, texts = f"run:{folder.name}", []
         for name in ("brief.md", "plan.md", "review.md"):
             if (folder / name).is_file():
-                texts.append((name[:-3], (folder / name).read_text(encoding="utf-8", errors="replace")[:20_000]))
+                with (folder / name).open(encoding="utf-8", errors="replace") as source:
+                    texts.append((name[:-3], source.read(20_000)))
         saved = str(data.get("saved_plan") or "")
         verdict = next((str(n.get("result", {}).get("text") or "") for k, n in reversed(list((data.get("nodes") or {}).items()))
                         if "judge" in k and isinstance(n, dict) and isinstance(n.get("result"), dict)), "")
@@ -463,7 +476,38 @@ def _areas(ws: Workspace) -> Callable[[str, str], str]:
     return lambda repo, file: team.owner(repo if ws.hub else None, file) or ""
 
 
-def _code(ws: Workspace, part: Part, name: str, repo: Path, ref: str) -> dict[str, dict]:
+def _blobs(repo: Path, files: list[tuple[str, str, int]], cached: set[str] | None = None):
+    """Yield files in tree order. Limit the bytes buffered by git, even on the first import."""
+    offset = 0
+    while offset < len(files):
+        end, size, shas = offset, 0, {}
+        while end < len(files) and size < 2_000_000 and end - offset < 512:
+            file, sha, length = files[end]
+            if (cached is None or _blob_key(sha, file) not in cached) and sha not in shas:
+                shas[sha] = length
+                size += length
+            end += 1
+        blobs = {}
+        if shas:
+            raw = _git(repo, "cat-file", "--batch", data=("\n".join(shas) + "\n").encode())
+            at = 0
+            for sha, length in shas.items():
+                head = raw.index(b"\n", at)
+                if raw[at:head] != f"{sha} blob {length}".encode():
+                    raise GraphError(f"cannot read {sha} in {repo.name}")
+                blobs[sha] = raw[head + 1:head + 1 + length]
+                at = head + 2 + length
+            del raw
+        for file, sha, _ in files[offset:end]:
+            yield file, sha, blobs.get(sha)
+        offset = end
+
+
+def _blob_key(sha: str, file: str) -> str:
+    return f"{codemap.VERSION}:{Path(file).suffix}:{'t' if codemap.is_test(file) else ''}:{sha}"
+
+
+def _code(ws: Workspace, part: Part, name: str, repo: Path, ref: str) -> None:
     db = part.db
     area_of = _areas(ws)
     listed = []
@@ -472,21 +516,10 @@ def _code(ws: Workspace, part: Part, name: str, repo: Path, ref: str) -> dict[st
         mode, kind, sha, size = head.split()
         if kind == "blob" and mode != "120000" and size.isdigit():
             listed.append((file, sha, int(size)))
-    code = [(f, s) for f, s, n in listed if codemap.wanted(f) and n <= codemap.MAX_BYTES]
-    docs = [(f, s) for f, s, n in listed if f.endswith(".md") and n <= DOC_MAX and not codemap.SKIP.search(f)
+    code = [(f, s, n) for f, s, n in listed if codemap.wanted(f) and n <= codemap.MAX_BYTES]
+    docs = [(f, s, n) for f, s, n in listed if f.endswith(".md") and n <= DOC_MAX and not codemap.SKIP.search(f)
             and not f.startswith((".claude/", ".github/")) and (ws.hub or f.split("/")[0] not in ("memory", "notes"))]
-    key = lambda sha, file: f"{codemap.VERSION}:{Path(file).suffix}:{'t' if codemap.is_test(file) else ''}:{sha}"   # noqa: E731
-    known = {r[0]: r[1] for r in db.execute("SELECT sha, data FROM blob")}
-    need = [(f, s) for f, s in code if key(s, f) not in known] + docs
-    blobs: dict[str, bytes] = {}
-    if need:
-        shas = list(dict.fromkeys(s for _, s in need))
-        raw, at = _git(repo, "cat-file", "--batch", data=("\n".join(shas) + "\n").encode()), 0
-        for sha in shas:
-            end = raw.index(b"\n", at)
-            size = int(raw[at:end].split()[2])
-            blobs[sha] = raw[end + 1:end + 1 + size]
-            at = end + 2 + size
+    known = {r[0] for r in db.execute("SELECT sha FROM blob")}
     changed: dict[str, str] = {}
     day = ""
     for line in _git(repo, "log", "-n", "4000", "--name-only", "--format=%x01%cs", ref).decode("utf-8", "replace").splitlines():
@@ -494,38 +527,36 @@ def _code(ws: Workspace, part: Part, name: str, repo: Path, ref: str) -> dict[st
             day = line[1:]
         elif line:
             changed.setdefault(line, day)
-    out: dict[str, dict] = {}
-    for file, sha in code:
-        k = key(sha, file)
+    for file, sha, raw in _blobs(repo, code, known):
+        k = _blob_key(sha, file)
         if k in known:
-            data = json.loads(known[k])
+            data = json.loads(db.execute("SELECT data FROM blob WHERE sha=?", (k,)).fetchone()[0])
         else:
             try:
-                data = codemap.read(file, blobs[sha])
+                data = codemap.read(file, raw)
             except (ValueError, RecursionError, ImportError) as error:   # one strange file must not stop the map
                 data = {"lang": "", "lines": 0, "doc": f"not read: {error}"[:200], "symbols": [], "types": [], "imports": [],
                         "serves": [], "mounts": [], "strings": []}
             db.execute("INSERT OR REPLACE INTO blob VALUES (?,?)", (k, json.dumps(data, ensure_ascii=False)))
-        out[file] = data
+        known.add(k)
         if not data["lang"] and not data["serves"]:
             continue
         id, symbols = f"code:{name}/{file}", data["symbols"]
         area = area_of(name, file)
         top = [s["name"] for s in symbols if "." not in s["name"]][:12]
         part.node(id, "code", Path(file).name, data["doc"] or ", ".join(top), area=area, date=changed.get(file, ""), path=f"{name}/{file}",
-                  extra={"repo": name, "file": file, "lang": data["lang"], "lines": data["lines"], "test": codemap.is_test(file)},
+                  extra={"repo": name, "file": file, "blob": k, "lang": data["lang"], "lines": data["lines"], "test": codemap.is_test(file)},
                   chunks=[("", f"{re.sub(r'[/._-]', ' ', file)} {data['doc']} "
                                + " ".join(f"{s['name'].replace('.', ' ')} {s['doc']}" for s in symbols))])
         db.executemany("INSERT INTO symbol VALUES (?,?,?,?,?,?,?)",
                        [(id, s["name"], s["kind"], s["line"], s["end"], s["sig"], s["doc"]) for s in symbols])
-    for file, sha in docs:
-        _document(part, f"code:{name}/{file}", f"{name}/{file}", blobs[sha].decode("utf-8", "replace"), changed.get(file, ""), area_of(name, file))
+    for file, _, raw in _blobs(repo, docs):
+        _document(part, f"code:{name}/{file}", f"{name}/{file}", raw.decode("utf-8", "replace"), changed.get(file, ""), area_of(name, file))
     for file, _, _ in listed:   # other files can still be evidence: their day is known
         if f"code:{name}/{file}" not in part.seen and file in changed and Path(file).suffix in (".sql", ".toml", ".yml", ".yaml", ".ps1", ".wxs", ".gradle", ".csproj", ".txt"):
             part.node(f"code:{name}/{file}", "code", Path(file).name, "", area=area_of(name, file), date=changed[file], path=f"{name}/{file}",
                       extra={"repo": name, "file": file, "lang": "", "lines": 0, "test": False},
                       chunks=[("", re.sub(r"[/._-]", " ", file))])
-    return out
 
 
 # ------------------------------------------------------------------ refresh
@@ -535,23 +566,24 @@ def _stamp(files: Iterable[Path]) -> str:
     for f in files:
         try:
             s = f.stat()
-            out.update(f"{f}|{s.st_mtime_ns}|{s.st_size}\n".encode())
+            out.update(f"{f}|{s.st_ino}|{s.st_ctime_ns}|{s.st_mtime_ns}|{s.st_size}\n".encode())
         except OSError:
             continue
     return out.hexdigest()[:16]
 
 
-def _parts(ws: Workspace) -> dict[str, tuple[str, Callable[[Part], Any]]]:
+def _parts(ws: Workspace, ignore_run: str = "") -> dict[str, tuple[str, Callable[[Part], Any]]]:
     folder = notes.notes_dir(ws)
     runs = ws.state / "runs"
-    states = [f for d in sorted(runs.glob("*")) for f in (d / "state.json", d / "state.json.xz") if f.exists()] if runs.is_dir() else []
+    states = [f for d in sorted(runs.glob("*")) if d.is_dir() and d.name != ignore_run for f in sorted(d.glob("*"))
+              if f.name in ("state.json", "state.json.xz", "brief.md", "plan.md", "review.md")]
     prs = sorted((ws.state / "prs").glob("*.json")) if (ws.state / "prs").is_dir() else []
     inbox = sorted(f for f in (ws.state / "inbox").glob("*.json") if "progress" not in f.name) if (ws.state / "inbox").is_dir() else []
     past = history.files(ws)
     areas = hashlib.sha256(json.dumps(ws.config.data.get("areas") or {}, sort_keys=True, default=str).encode()).hexdigest()[:8]
     out: dict[str, tuple[str, Callable[[Part], Any]]] = {
         **{f"history:{f.stem}": (f"{_stamp([f])}:{areas}", lambda p, f=f: _history(ws, p, f)) for f in past},   # before the runs
-        "memory": (_stamp([ws.root / "mush.toml", ws.state / "knowledge.json", *sorted(folder.rglob("*.md"))]) if folder.is_dir() else _stamp([ws.root / "mush.toml"]),
+        "memory": (_stamp([ws.root / "mush.toml", ws.state / "knowledge.json", *sorted(folder.rglob("*.md"))]),
                    lambda p: _memory(ws, p)),
         "docs": (_stamp(_doc_files(ws)), lambda p: _docs(ws, p)),
         "tasks": (_stamp(sorted(tasks.folder(ws).glob("*.md"))) if tasks.folder(ws).is_dir() else "", lambda p: _tasks(ws, p)),
@@ -559,25 +591,42 @@ def _parts(ws: Workspace) -> dict[str, tuple[str, Callable[[Part], Any]]]:
         "inbox": (_stamp(inbox), lambda p: _inbox(ws, p))}
     for name, repo in ws.repos().items():
         if repo.is_dir():
-            ref, commit = ref_of(ws, name, repo)
+            _, commit = ref_of(ws, name, repo)
             if commit:
                 out[f"code:{name}"] = (f"{commit}:{codemap.VERSION}:{areas}",
-                                       lambda p, name=name, repo=repo, ref=ref: _code(ws, p, name, repo, ref))
+                                       lambda p, name=name, repo=repo, ref=commit: _code(ws, p, name, repo, ref))
     return out
 
 
-def refresh(ws: Workspace, say: Callable[[str], None] = lambda text: None, force: bool = False) -> sqlite3.Connection:
+def refresh(ws: Workspace, say: Callable[[str], None] = lambda text: None, force: bool = False, *, pilot=None) -> sqlite3.Connection:
     """Bring the index up to date and return its open connection. force: read every part again."""
     db = connect(ws)
+    from mush.intelligence import ledger, policy
     try:
-        parts = _parts(ws)
+        if pilot is None:
+            pilot = policy(ws.root).get("retrieval")
+        bootstrap = False
+        if pilot:
+            db.executescript(ledger.SCHEMA)
+            bootstrap = not db.execute("SELECT 1 FROM meta WHERE key='provenance'").fetchone()
         have = {r["name"]: r["stamp"] for r in db.execute("SELECT name, stamp FROM part")}
+        parts = _parts(ws)
         old = [n for n, (stamp, _) in parts.items() if force or have.get(n) != stamp]
         gone = [n for n in have if n not in parts]
-        if not old and not gone:
+        if not old and not gone and not bootstrap:
+            if pilot:
+                ledger.apply_decisions(ws, db)
             return db
+        before = have
         db.execute("BEGIN IMMEDIATE")
         have = {r["name"]: r["stamp"] for r in db.execute("SELECT name, stamp FROM part")}   # another process may have been faster
+        # Recheck under the lock. A second refresh may have published newer stamps while we waited.
+        if have != before:
+            parts = _parts(ws)
+            old = [n for n, (stamp, _) in parts.items() if force or have.get(n) != stamp]
+            gone = [n for n in have if n not in parts]
+        if force:
+            db.execute("DELETE FROM blob")
         for name in gone:
             Part(db, name).clear()
             db.execute("DELETE FROM part WHERE name=?", (name,))
@@ -597,14 +646,32 @@ def refresh(ws: Workspace, say: Callable[[str], None] = lambda text: None, force
                        (name, stamp, time.strftime("%Y-%m-%dT%H:%M:%S"), round(time.monotonic() - begun, 2)))
         if did:
             say("linking")
-            _link(ws, db)
+            _link(ws, db, any(n.startswith("code:") for n in old + gone))
+            changed(db)
+        if pilot and (did or bootstrap):
+            ledger.sync(db, [*(parts if bootstrap else old),"link"],ws)
+            db.execute("INSERT OR REPLACE INTO meta VALUES('provenance','1')")
+        elif did:
+            db.execute("DELETE FROM meta WHERE key='provenance'")
         db.execute("COMMIT")
+        if pilot:
+            ledger.apply_decisions(ws, db)
         return db
     except BaseException:
         if db.in_transaction:
             db.execute("ROLLBACK")
         db.close()
         raise
+
+
+def changed(db: sqlite3.Connection) -> None:
+    """Publish a new revision in the same transaction as the changed graph."""
+    db.execute("INSERT OR REPLACE INTO meta VALUES ('revision', hex(randomblob(12)))")
+
+
+def revision(db: sqlite3.Connection) -> str:
+    row = db.execute("SELECT value FROM meta WHERE key='revision'").fetchone()
+    return row[0] if row else ""
 
 
 def _repo_urls(ws: Workspace) -> dict[str, str]:
@@ -616,8 +683,10 @@ def _repo_urls(ws: Workspace) -> dict[str, str]:
     return out
 
 
-def _link(ws: Workspace, db: sqlite3.Connection) -> None:
-    """Every edge again from what the parts name: fast, and never stale."""
+def _link(ws: Workspace, db: sqlite3.Connection, code_changed: bool) -> None:
+    """Resolve mentions again, reusing the code-to-code links when only non-code parts changed."""
+    if code_changed:
+        _routes(db)
     db.execute("DELETE FROM edge")
     db.execute("DELETE FROM node WHERE part='link'")
     db.execute("DELETE FROM find WHERE part='link'")
@@ -669,23 +738,11 @@ def _link(ws: Workspace, db: sqlite3.Connection) -> None:
 
     rows = set()
     memo: dict[str, list[str]] = {}
-    for src, kind, dst in db.execute("SELECT src, kind, dst FROM mention").fetchall():
+    for src, kind, dst in db.execute("SELECT src, kind, dst FROM mention"):
         for a in memo.get(src) or memo.setdefault(src, resolve(src)):
             for b in memo.get(dst) or memo.setdefault(dst, resolve(dst)):
                 if a != b:
                     rows.add((a, kind, b))
-    data: dict[str, dict[str, dict]] = {}
-    for row in db.execute("SELECT id, extra FROM node WHERE kind='code'"):
-        extra = json.loads(row["extra"])
-        data.setdefault(extra["repo"], {})[extra["file"]] = {}
-    stored = _code_data(ws, db, data)
-    edges, served = codemap.link(stored)
-    for key, entry in served.items():
-        id = f"api:{key}"
-        docs_only = all(stored[f.split("/", 1)[0]][f.split("/", 1)[1]]["lang"] == "" for f in entry["files"])
-        stub.node(id, "api", f"{'/'.join(sorted(entry['methods']))} {key}", "only in an API document, no code found" if docs_only else "",
-                  extra={"methods": sorted(entry["methods"]), "files": entry["files"]}, chunks=[("", re.sub(r"[/{}_-]", " ", key))])
-    rows |= {(a if a.startswith("api:") else f"code:{a}", kind, b if b.startswith("api:") else f"code:{b}") for a, kind, b in edges}
     strong = {(a, b) for a, kind, b in rows if kind != "names"}
     rows = {r for r in rows if r[1] != "names" or (r[0], r[2]) not in strong}
     db.executemany("INSERT OR IGNORE INTO edge VALUES (?,?,?)", sorted(rows))
@@ -699,7 +756,10 @@ def _near(db: sqlite3.Connection) -> None:
     from mush import know
     linked = {r[0] for r in db.execute("SELECT src FROM edge WHERE kind!='about' OR dst NOT LIKE 'area:%' UNION SELECT dst FROM edge")}
     alone = [r for r in db.execute("SELECT id, title, text FROM node WHERE kind IN ('meeting','topic') OR id LIKE 'notion:%'").fetchall() if r["id"] not in linked]
+    db.execute("DELETE FROM near WHERE src NOT IN (SELECT id FROM node)")
     have = {r["src"]: (r["sig"], r["dst"]) for r in db.execute("SELECT src, sig, dst FROM near")}
+    if not alone:
+        return
     kinds = {r["id"]: r["kind"] for r in db.execute("SELECT id, kind FROM node")}
     for r in alone:
         sig = hashlib.sha256(f"{r['title']}\n{r['text']}".encode()).hexdigest()[:12]
@@ -717,24 +777,29 @@ def _near(db: sqlite3.Connection) -> None:
         db.executemany("INSERT OR IGNORE INTO edge VALUES (?,'similar',?)", [(r["id"], d) for d in found])
 
 
-def _code_data(ws: Workspace, db: sqlite3.Connection, files: dict[str, dict]) -> dict[str, dict[str, dict]]:
+def _code_data(db: sqlite3.Connection) -> dict[str, dict[str, dict]]:
+    """Read the exact indexed snapshot. A code-map reader never prunes blobs or reads a newer git ref."""
     out: dict[str, dict[str, dict]] = {}
-    known = {r[0]: r[1] for r in db.execute("SELECT sha, data FROM blob")}
-    used = set()
-    for name in files:
-        repo = ws.repos().get(name)
-        if repo is None:
-            continue
-        ref, _ = ref_of(ws, name, repo)
-        out[name] = {}
-        for line in _git(repo, "ls-tree", "-r", ref).decode("utf-8", "replace").splitlines():
-            head, _, file = line.partition("\t")
-            k = f"{codemap.VERSION}:{Path(file).suffix}:{'t' if codemap.is_test(file) else ''}:{head.split()[2]}"
-            if k in known:
-                out[name][file] = json.loads(known[k])
-                used.add(k)
-    db.executemany("DELETE FROM blob WHERE sha=?", [(k,) for k in known if k not in used])
+    for repo, file, data in db.execute("""SELECT json_extract(n.extra,'$.repo'), json_extract(n.extra,'$.file'), b.data
+                                          FROM node n JOIN blob b ON b.sha=json_extract(n.extra,'$.blob')
+                                          WHERE n.kind='code' ORDER BY n.id"""):
+        out.setdefault(repo, {})[file] = json.loads(data)
     return out
+
+
+def _routes(db: sqlite3.Connection) -> None:
+    routes = Part(db, "routes")
+    routes.clear()
+    db.execute("""DELETE FROM blob WHERE sha NOT IN
+                  (SELECT json_extract(extra,'$.blob') FROM node WHERE kind='code' AND json_extract(extra,'$.blob') IS NOT NULL)""")
+    stored = _code_data(db)
+    edges, served = codemap.link(stored)
+    for key, entry in served.items():
+        docs_only = all(stored[f.split("/", 1)[0]][f.split("/", 1)[1]]["lang"] == "" for f in entry["files"])
+        routes.node(f"api:{key}", "api", f"{'/'.join(sorted(entry['methods']))} {key}", "only in an API document, no code found" if docs_only else "",
+                    extra={"methods": sorted(entry["methods"]), "files": entry["files"]}, chunks=[("", re.sub(r"[/{}_-]", " ", key))])
+    for a, kind, b in edges:
+        routes.link(a if a.startswith("api:") else f"code:{a}", kind, b if b.startswith("api:") else f"code:{b}")
 
 
 def _check(ws: Workspace, db: sqlite3.Connection) -> None:
@@ -784,7 +849,5 @@ def status(ws: Workspace) -> dict[str, Any]:
 
 
 def rebuild(ws: Workspace, say: Callable[[str], None] = lambda text: None) -> dict[str, Any]:
-    with closing(connect(ws)) as db:
-        db.execute("DELETE FROM blob")
     refresh(ws, say, force=True).close()
     return status(ws)

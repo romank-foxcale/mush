@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Mush</title>
+<script src="/intelligence.js" defer></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --line:#d9dde3; --muted:#667085; --bg:#f6f7f9; --accent:#2457d6; --bad:#b42318; --badbg:#fef3f2; --ok:#067647; }
@@ -671,14 +672,121 @@
   .tl-dates { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:12px; } .tl-dates label { margin:0; display:grid; gap:3px; } .tl-dates input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
   @media (max-width:1100px) { .tl { --name:200px; } .tl-cols { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 220px; } .tl-bar form { margin-left:0; } }
   @media (max-width:1100px) { .tk-wrap, .tk-wrap .act-wrap { grid-template-columns:minmax(0,1fr); } .tk-side, .tk-wrap .act-right { position:static; max-height:none; } #tk-list { max-height:360px; } }
+
+  /* Workspace shell and shared controls */
+  :root { --accent:#1556c5; --muted:#52637a; --line:#d7dfe9; --bg:#f4f7fa; accent-color:var(--accent); }
+  body { color:#19283c; font-variant-numeric:tabular-nums; }
+  header { min-height:54px; padding:10px 20px; }
+  header h1 { display:flex; align-items:center; gap:9px; letter-spacing:-.6px; }
+  header h1 svg { width:26px; height:26px; }
+  #project { font:600 12px/1.6 ui-monospace,Consolas,monospace; color:#385475; background:#eef3f8; border-radius:5px; }
+  #pagehead { flex:1; min-width:0; }
+  nav.side { background:#122139; color:#d6e1ee; border:0; padding:12px 10px; height:calc(100dvh - 54px); }
+  nav.side .navhead { border-color:#2a3b54; padding:0 5px 10px; }
+  nav.side .grp, nav.side .hint, nav.side a .ic { color:#a2b6d1; }
+  nav.side .grp { margin:20px 10px 6px; font:600 10.5px/1.4 system-ui,sans-serif; letter-spacing:.11em; }
+  nav.side a { gap:10px; margin:2px 0; padding:8px 9px; font-size:13.5px; }
+  nav.side a .ic { display:grid; place-items:center; }
+  nav.side a:hover, #nav-toggle:hover { background:#233652; color:white; }
+  nav.side a.active { background:#244474; color:#fff; box-shadow:inset 3px 0 #70b3ff; }
+  nav.side a.active .ic { color:#91ccff; }
+  #nav-toggle { background:none; border-color:#41516c; color:#d6e1ee; }
+  nav.side :focus-visible { outline:2px solid #99caff; outline-offset:-2px; }
+  main { padding:18px 20px; }
+  main a { color:var(--accent); text-decoration-thickness:1px; text-underline-offset:3px; }
+  :is(button, a, input, textarea, select, summary):focus-visible { outline:2px solid #3280dc; outline-offset:2px; }
+  button:disabled { cursor:default; }
+  .panel { box-shadow:0 1px 2px #17314b06; }
+  #db-summary, #db-grid { display:grid; gap:14px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #db-summary { grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px; }
+  #db-summary a { padding:14px 16px; color:var(--muted); text-decoration:none; background:white; border:1px solid var(--line); border-radius:9px; }
+  #db-summary a:hover { border-color:#83a7df; background:#fafcff; }
+  #db-summary span { font-size:12.5px; font-weight:500; display:flex; justify-content:space-between; }
+  #db-summary strong { display:block; font-size:26px; line-height:1.25; margin-top:6px; color:#1c324d; }
+  #db-summary .has-items strong { color:var(--accent); }
+  #db-grid .panel { padding:16px; overflow:auto; }
+  #db-grid h3 { font-size:14px; margin:0 0 10px; }
+  #db-grid h3 a { text-decoration:none; }
+  #db-grid h3 a:hover { text-decoration:underline; }
+  #db-grid .hint + .hint { margin-top:8px; }
+  #db-grid :is(th,td) { padding:7px 9px !important; font-size:12.5px; }
+  #db-grid tr:hover td { background:#f6f9fd; }
+  #db-grid :is(#db-health,:has(table)) { grid-column:1/-1; }
+  #db-grid details { padding:6px 0; }
+  #db-grid summary { cursor:pointer; }
+  #db-grid code { color:#204877; background:#eef4fb; padding:2px 5px; border-radius:4px; }
+  /* Knowledge */
+  .kn-top { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; margin-bottom:12px; }
+  #kn-tabs { overflow-x:auto; gap:2px; border-bottom:1px solid var(--line); scrollbar-width:thin; }
+  #kn-tabs button { flex:none; background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; margin:0; padding:7px 10px; font-size:13px; }
+  #kn-tabs button:hover { background:#e9eff7; }
+  #kn-tabs button.on { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  #kn-tabs button:focus-visible { outline-offset:-3px; }
+  #kn-update { grid-area:1/2; font-size:12px; }
+  #kn-update .hint { max-width:220px; text-align:right; }
+  #kn-find { grid-area:2/1; position:relative; max-width:none; min-width:0; gap:8px; }
+  #kn-find kbd { position:absolute; top:7px; right:93px; padding:0 5px; border-radius:4px; background:#f6f8fa; border:1px solid var(--line); color:var(--muted); pointer-events:none; }
+  #kn-q { border-radius:7px; border:1px solid #c6d2e1; padding:7px 40px 7px 11px; font:inherit; }
+  #kn-q:focus ~ kbd, #kn-q:not(:placeholder-shown) ~ kbd { display:none; }
+  #kn-find button, #kn-add, #kn-update button { padding:6px 14px; font-size:13px; font-weight:500; }
+  #kn-feedback:not(:empty) { font-size:13px; margin-bottom:8px; color:var(--muted); }
+  .kn-cols { gap:14px; }
+  #kn-main.kn-wide, .kn-wide ~ #kn-dock { max-height:calc(100dvh - 202px); }
+  #kn-main.kn-wide { min-height:470px; height:calc(100dvh - 202px); }
+  .kn-bar { padding:10px 12px; gap:7px; }
+  .kn-chip { border-radius:5px; padding:3px 8px; }
+  .kn-chip[aria-pressed=false] { opacity:1; color:var(--muted); background:#f2f5f8; text-decoration:none; }
+  .kn-chip[aria-pressed=false] i { background:none !important; border:1px solid #748499; }
+  .kn-past { padding:7px 12px; }
+  #kn-count { position:absolute; left:12px; bottom:12px; padding:4px 7px; color:#bdcce0; background:#101725e6; font:11px/1.5 ui-monospace,Consolas,monospace; pointer-events:none; }
+  #kn-empty:not([hidden]) { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:12px; color:white; }
+  .kn-zoom button { background:#26334b; border-color:#4e5e77; color:#edf3fd; padding:4px 9px; }
+  .kn-zoom button:hover { background:#344969; }
+  .kn-row { padding:11px 13px; }
+  .kn-row.sel { box-shadow:inset 3px 0 var(--accent); }
+  .kn-askbox textarea { font:13px/1.5 system-ui,sans-serif; min-height:84px; padding:9px; }
+  .kn-askbox a { font-size:12px; }
+  #kn-dock .panel { min-width:0; overflow-wrap:anywhere; }
+  #kn-dock h3 { font-size:14px; margin:4px 0 10px; }
+  @media (max-width:1150px) {
+    #kn-update .hint { display:none; }
+    #pagehead .hint { display:none; }
+    #db-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media (max-width:900px) {
+    body:not(.embed) { --navw:52px; }
+    nav.side .grp, nav.side .lbl, nav.side .navhead { display:none; }
+    nav.side a { justify-content:center; padding:9px 0; }
+    main, header, body.embed header { padding:10px; }
+    #db-grid { grid-template-columns:minmax(0,1fr); }
+    #kn-cols, #kn-cols:has(.kn-wide) { grid-template-columns:minmax(0,1fr) !important; }
+    #kn-main.kn-wide { height:auto; max-height:none; }
+    #kn-dock, .kn-wide ~ #kn-dock { max-height:none; min-height:0; }
+    .kn-stage { min-height:360px; }
+    .kn-top { gap:8px; }
+    #kn-tabs { grid-column:1/-1; flex-wrap:wrap; }
+    #kn-update { grid-area:3/1/4/3; }
+    #kn-update .hint { display:inline; max-width:none; }
+    .tk-wrap:not(.closed) { grid-template-columns:minmax(0,1fr); }
+    .tk-side { position:static; max-height:35vh; }
+  }
+  @media (max-width:540px) {
+    #project, #kn-find kbd { display:none; }
+    #kn-add, #kn-find button, #kn-update button { padding:5px 8px; }
+    #kn-q { padding-right:5px; }
+    #db-summary { gap:8px; }
+    #db-summary a { padding:10px; }
+    #kn-count { font-size:10px; left:4px; }
+  }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="where-split" x1="0" y1="0" x2="1" y2="0"><stop offset="50%" stop-color="#dbeafe"/><stop offset="50%" stop-color="#fff"/></linearGradient></defs></svg>
 <header>
-  <h1>Mush</h1>
+  <h1><svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#1556c5"/><path d="M6 20V8l8 9 8-9v12" fill="none" stroke="white" stroke-linejoin="round" stroke-width="2.6"/></svg>Mush</h1>
   <span id="project">…</span>
   <div class="phead" id="pagehead"></div>
+  <button type="button" id="inspect-context" title="Preview context, inspect calls and browse evidence">Inspector</button>
   <span class="devbar hidden" id="devbar">
     <label class="inline" title="Dev mode: edit and save the built-in skills, prompts, styles and flows in the mush source, and ask an agent to change this page."><input type="checkbox" id="dev-on"> Dev</label>
     <button type="button" class="devonly" id="dev-pick" title="Select a part of the page and say what must change (Alt+D)">Change UI…</button>
@@ -687,22 +795,22 @@
 <nav class="side" id="tabs">
   <div class="navhead"><span class="hint">Menu</span><button type="button" class="small" id="nav-toggle" title="Fold the menu" aria-label="Fold the menu">«</button></div>
   <div class="grp">Work</div>
-  <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic">⌂</span><span class="lbl">Home</span></a>
-  <a href="#timeline" data-tab="timeline" title="Work: the timeline, and the sessions: your tasks and their runs"><span class="ic">☰</span><span class="lbl">Work</span></a>
-  <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic">✉</span><span class="lbl">Inbox</span></a>
-  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, the knowledge graph, what needs your answer, problems and the code-map"><span class="ic">❖</span><span class="lbl">Knowledge</span></a>
-  <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic">⇢</span><span class="lbl">Flows</span></a>
-  <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic">⚖</span><span class="lbl">Calibration</span></a>
+  <a href="#home" data-tab="home" title="Home: what needs you, open tasks, debts and issues, health, and how each part performs"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/></svg></span><span class="lbl">Home</span></a>
+  <a href="#timeline" data-tab="timeline" title="Work: the timeline, and the sessions: your tasks and their runs"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h13v4H3zM8 11h13v4H8zM3 17h9v4H3z"/></svg></span><span class="lbl">Work</span></a>
+  <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 14 6 4h12l3 10v6H3zM3 14h6l1 2h4l1-2h6"/></svg></span><span class="lbl">Inbox</span></a>
+  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, the knowledge graph, what needs your answer, problems and the code-map"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 8v5m0 0-6 3m6-3 6 3M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg></span><span class="lbl">Knowledge</span></a>
+  <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h7v7H3zM14 14h7v7h-7zM10 6h5q3 0 3 3v5M6 10v5q0 3 3 3h5"/></svg></span><span class="lbl">Flows</span></a>
+  <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h6m4 0h8M3 17h11m4 0h3M9 3h4v6H9zM14 14h4v6h-4z"/></svg></span><span class="lbl">Calibration</span></a>
   <div class="grp">Library</div>
   <a href="#prompts" data-tab="prompts" class="devonly" title="Contracts (dev mode): the built-in role files a step type uses"><span class="ic">✎</span><span class="lbl">Contracts</span></a>
-  <a href="#skills" data-tab="skills" title="Skills"><span class="ic">★</span><span class="lbl">Skills</span></a>
-  <a href="#style" data-tab="style" title="Reply style"><span class="ic">¶</span><span class="lbl">Reply style</span></a>
-  <a href="#words" data-tab="words" title="Your words: words you use, and the exact terms that agents need"><span class="ic">✎</span><span class="lbl">Your words</span></a>
+  <a href="#skills" data-tab="skills" title="Skills"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 5l-6 7 6 7m8-14 6 7-6 7M14 3l-4 18"/></svg></span><span class="lbl">Skills</span></a>
+  <a href="#style" data-tab="style" title="Reply style"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h16v4m-8-4v16m-4 0h8M4 4v4"/></svg></span><span class="lbl">Reply style</span></a>
+  <a href="#words" data-tab="words" title="Your words: words you use, and the exact terms that agents need"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg></span><span class="lbl">Your words</span></a>
   <div class="grp">Setup</div>
-  <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job"><span class="ic">◔</span><span class="lbl">Models</span></a>
-  <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from"><span class="ic">⇩</span><span class="lbl">Sources</span></a>
-  <a href="#team" data-tab="team" title="Team"><span class="ic">♟</span><span class="lbl">Team</span></a>
-  <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic">▤</span><span class="lbl">Storage</span></a>
+  <a href="#models" data-tab="models" title="Models: your accounts, their limits, and which model does each job"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></span><span class="lbl">Models</span></a>
+  <a href="#sources" data-tab="sources" title="Sources: the repos and their gates, and the apps tasks come from"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 14a5 5 0 0 1 0-7l3-3a5 5 0 0 1 7 7l-2 2M15 10a5 5 0 0 1 0 7l-3 3a5 5 0 0 1-7-7l2-2"/></svg></span><span class="lbl">Sources</span></a>
+  <a href="#team" data-tab="team" title="Team"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21v-2a6 6 0 0 1 12 0v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M16 4a4 4 0 0 1 0 7m1 3q4 1 4 7"/></svg></span><span class="lbl">Team</span></a>
+  <a href="#storage" data-tab="storage" title="Storage: what mush keeps, where, how big, for how long"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0"/></svg></span><span class="lbl">Storage</span></a>
 </nav>
 <main>
   <nav class="worktabs hidden" id="worktabs" aria-label="Work">
@@ -965,8 +1073,9 @@
   </section>
 
   <section class="tab hidden" id="tab-home">
-    <div class="phead"><h2>Home</h2><span class="hint">What needs you, the open work, and whether mush makes the work better: fewer questions to you, fewer failed checks.</span></div>
-    <div id="db-grid" style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start">
+    <div class="phead"><h2>Home</h2><span class="hint">Open work, decisions and weekly results.</span></div>
+    <nav id="db-summary" aria-label="Workspace overview"></nav>
+    <div id="db-grid">
       <div class="panel" id="db-needs"></div>
       <div class="panel" id="db-tasks"></div>
       <div class="panel" id="db-health"></div>
@@ -1043,13 +1152,14 @@
   </section>
 
   <section class="tab hidden" id="tab-knowledge">
-    <div class="phead"><h2>Knowledge</h2><span class="hint">What mush knows about this project now. Agents get the parts that match their task.</span></div>
+    <div class="phead"><h2>Knowledge</h2><span class="hint">Explore the sources your agents use.</span></div>
     <div class="kn-top">
       <div class="seg" id="kn-tabs" role="group" aria-label="View"></div>
-      <form id="kn-find" role="search"><input type="search" id="kn-q" placeholder="Find…" aria-label="Find in what mush knows"><button type="submit" class="small">Find</button></form>
+      <form id="kn-find" role="search"><input type="search" id="kn-q" placeholder="Search knowledge, files and symbols" aria-label="Find in what mush knows" maxlength="500" aria-keyshortcuts="/"><button type="submit" class="small">Search</button><kbd aria-hidden="true">/</kbd></form>
       <button type="button" class="small primary" id="kn-add">Add a fact</button>
       <div id="kn-update"></div>
     </div>
+    <div id="kn-feedback" role="status"></div>
     <div class="kn-cols" id="kn-cols"><div class="panel" id="kn-main"></div><div id="kn-dock"></div></div>
   </section>
 
@@ -1744,6 +1854,7 @@ let DEV = null;          // GET /api/dev (dev mode; see the end of this script)
 let lastJob = 0;   // the last call for a job of a model whose result comes to this page
 async function api(method, url, body) {
   if (method !== "GET" && !S) await firstState;   // the server refuses a change that does not name the version of mush.toml
+  if (method !== "GET" && !S) return {ok: false, status: 0, errors: [{message: "Reload the workspace before saving."}]};
   if (method !== "GET" && S) {
     body = {base: S.base, ...(body || {})};
   }
@@ -1752,7 +1863,8 @@ async function api(method, url, body) {
     method,
     headers: body === undefined ? {} : {"Content-Type": "application/json"},
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => null);
+  if (!res) return {ok: false, status: 0, errors: [{message: "Lost the connection to Mush. Check the workspace and try again."}]};
   const json = await res.json().catch(() => ({ok: false, errors: [{message: "bad reply from the server"}]}));
   return {status: res.status, ...json};
 }
@@ -2256,7 +2368,12 @@ const message = (e) => (e.where ? e.where + ": " : "") + e.message;
 const OLD_FILE = "The old file is in the .bak file.";
 
 async function load() {
-  S = await (await fetch("/api/state")).json();
+  const response = await api("GET", "/api/state");
+  if (response.status !== 200 || !response.base) {
+    banner("bad", "Could not load workspace settings", (response.errors || []).map(message));
+    return;
+  }
+  S = response;
   render();
 }
 // Before a window opens: the state in memory is used as it is, unless mush.toml changed since (then it loads again).
@@ -2266,12 +2383,21 @@ async function freshState() {
   if (!S || !res.ok || res.base !== S.base) await load();
 }
 
+// Work pages need the configuration, but can skip building all the hidden editors.
+let editorsReady = false;
+function renderEditors() {
+  if (!S || editorsReady || NO_SETTINGS.has(CUR_TAB) || CUR_TAB === "storage") return;
+  renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates();
+  renderMushers(); renderRisk(); renderHooks(); renderFlow(); renderSources();
+  editorsReady = true;
+}
 function render() {
   $("#project").textContent = S.project;
   $("#project").title = S.path;
   if (typeof ACT !== "undefined" && ACT.run) renderMap();   // an older run's map needs the flows of the state
-  drawModels(); if (CUR_TAB === "models") loadUsage();
-  renderAgents(); renderPrompts(); renderSkills(); renderStyle(); renderRepos(); renderGates(); renderMushers(); renderRisk(); renderHooks(); renderFlow(); renderSources();
+  editorsReady = false;
+  renderEditors();
+  if (CUR_TAB === "models") drawModels();
   if (S.problem) banner("bad", "This file cannot be edited here: " + S.problem);
   else if (S.errors.length) banner("bad", "The file has " + S.errors.length + " problem(s) already:", S.errors.map(message));
   else if (S.catalog_problem) banner("bad", "models.toml: " + S.catalog_problem);
@@ -2379,14 +2505,17 @@ async function toggleModel(m, off) {
 }
 
 // Providers: CLI subscriptions and API keys. GET /api/providers runs the CLI status commands, so it is loaded
-// apart from the state, once at start and on "Refresh".
+// on the first visit to Models and on "Refresh".
 let P = null;
 const PROVIDER_ICON = {claude: "claude", codex: "openai", cursor: "cursor", anthropic: "claude", openai: "openai"};
 const SUB_STATUS = {logged_in: "Logged in", disconnected: "Disconnected", not_installed: "Not installed", unknown: "Unknown"};
 
 async function loadProviders() {
+  if (loadProviders.busy) return;
+  loadProviders.busy = true;
   $("#pv-when").textContent = "Checking…";
   const res = await api("GET", "/api/providers");
+  loadProviders.busy = false;
   if (!res.ok) { $("#pv-when").textContent = "Could not check: " + (res.errors || []).map(message).join(" "); return; }
   P = {subscriptions: res.subscriptions, apis: res.apis};
   $("#pv-when").textContent = "Checked at " + new Date().toLocaleTimeString();
@@ -7053,7 +7182,7 @@ for (const kind of ["trello", "notion"])
   $("#source-add-" + kind).addEventListener("click", () => $("#sources-" + kind).append(sourceCard(kind, null)));
 
 const firstState = load();   // the work pages do not wait for it; a run does: its map and its task need the flows
-firstState.then(loadProviders);
+
 for (const d of document.querySelectorAll("details.sec")) {   // Repos and Gates open, Mushers closed; kept across reloads
   const saved = localStorage.getItem("sec-" + d.dataset.key);
   if (saved !== null) d.open = saved === "1";
@@ -7435,12 +7564,21 @@ const knState = (i) => i.state === "check" ? el("span", {class: "sbadge forever"
 const knBtn = (text, onclick, cls = "small", title) => el("button", {type: "button", class: cls, text, onclick, title});
 const knErr = (title, res) => banner("bad", title, (res.errors || []).map((e) => e.message));
 async function loadKnowledge() {
-  if (!KN.data) $("#kn-main").replaceChildren(el("div", {class: "hint", text: "Reading what mush knows. The first time can take 10 seconds."}));
+  if (!KN.data) $("#kn-main").replaceChildren(el("div", {class: "hint", text: "Indexing project knowledge…"}));
   const res = await api("GET", "/api/knowledge");
   if (!res.ok) { $("#kn-main").replaceChildren(el("div", {class: "err", text: tkErrors(res).join("; ") || "Could not read the knowledge."})); return; }
   knTake(res);
 }
-function knTake(res) { KN.data = res; drawKnowledge(); if (CUR_TAB === "words") drawMemDict(); knWatch(); }
+function knTake(res) {
+  if (KN.data && KN.data.revision !== res.revision) {
+    CM.d = null;
+    if (KN.sel && !KN.form && KN.item && CUR_TAB === "knowledge") knOpen(KN.sel, false);
+  }
+  KN.data = res;
+  if (CUR_TAB === "knowledge") drawKnowledge();
+  if (CUR_TAB === "words") drawMemDict();
+  knWatch();
+}
 function knWatch() {   // an update or a rebuild that runs
   clearTimeout(KN.timer);
   if (!KN.data.job.running) return;
@@ -7465,7 +7603,7 @@ async function knAct(payload, done) {
   KN.busy = true;
   let res; try { res = await api("POST", "/api/knowledge/act", payload); } finally { KN.busy = false; }
   if (!res.ok) { knErr("Not saved", res); return null; }
-  KN.form = null; KN.draft = ""; GR.d && grLoad(true); knTake(res);
+  KN.form = null; KN.draft = ""; knTake(res);
   if (done) banner("ok", typeof done === "function" ? done(res) : done);
   return res;
 }
@@ -7474,18 +7612,23 @@ async function knAnswer(ids, action, own = {}) {
   KN.busy = true;
   let res; try { res = await api("POST", "/api/knowledge/answer", {ids, action, ...own}); } finally { KN.busy = false; }
   if (!res.ok) return knErr("Not saved", res);
-  KN.form = null; GR.d && grLoad(true); knTake(res);
+  KN.form = null; knTake(res);
   if (res.failed.length) banner("warn", `${res.answered} done, ${res.failed.length} not`, res.failed);
   else if (action === "accept") banner("ok", `Saved ${res.answered}. The next agent gets ${res.answered > 1 ? "them" : "it"} when a task needs it.`);
 }
 const knCount = (v) => v === "waiting" ? KN.data.waiting.length + KN.data.items.filter((i) => i.state === "check").length : v === "problems" ? KN.data.items.filter((i) => ["debt", "issue"].includes(i.kind) && i.state !== "replaced").length : 0;
-function knGo(view) { KN.view = view; KN.hits = null; KN.q = ""; KN.form = null; drawKnowledge(); }
+function knGo(view) {
+  knClearSearch(false);
+  KN.view = view; KN.form = null;
+  drawKnowledge();
+  $("#kn-main").scrollTop = 0;
+}
 function knHead() {
-  const u = KN.data.update, j = KN.data.job, last = u.when ? `Last look ${day(u.when)}: ${u.changes} change(s) read.` : "mush did not look at your code and runs yet.";
+  const u = KN.data.update, j = KN.data.job, last = u.when ? `Last look ${day(u.when)}: ${u.changes} change(s) read.` : "No update yet";
   $("#kn-tabs").replaceChildren(...KN_VIEWS.map(([v, name]) => { const n = knCount(v); return el("button", {type: "button", class: KN.view === v && !KN.hits ? "on" : "", "aria-pressed": String(KN.view === v && !KN.hits), "data-kn": v, onclick: () => knGo(v)}, name, n ? el("b", {text: " " + n}) : ""); }));
   $("#kn-update").replaceChildren(
     el("span", {class: u.error && !j.running ? "err" : "hint", text: j.running ? `${j.what === "rebuild" ? "Building the graph again" : "Looking for changes"}: ${j.say}…` : u.error ? "The last look failed: " + u.error : last, title: {auto: "mush also looks on its own after a run and after an inbox check, at most once in 30 minutes. It only proposes.", ask: "mush looks only when you click ([memory] update = \"ask\").", off: "Automatic updates are off ([memory] update = \"off\")."}[u.mode]}),
-    el("button", {type: "button", class: "small", text: j.running ? "Working…" : "Look for changes now", disabled: j.running || !u.can, title: u.can ? "Compares merged code and finished runs with what mush knows. One model reads them; you answer the proposals." : "Add a model first", onclick: () => knStart("update")}));
+    el("button", {type: "button", class: "small", text: j.running ? "Working…" : "Check for changes", disabled: j.running || !u.can, title: u.can ? "Compares merged code and finished runs with what mush knows. One model reads them; you answer the proposals." : "Add a model first", onclick: () => knStart("update")}));
 }
 function drawKnowledge() {
   if (!KN.data) return;
@@ -7498,15 +7641,15 @@ function drawKnowledge() {
   main.scrollTop = top;
   knDock();
 }
-function knRow(i) {
-  const row = el("button", {type: "button", class: "kn-row" + (i.id === KN.sel ? " sel" : ""), "data-id": i.id, onclick: () => knOpen(i.id)},
+function knRow(i, open = knOpen) {
+  const row = el("button", {type: "button", class: "kn-row" + (i.id === KN.sel ? " sel" : ""), "data-id": i.id, onclick: () => open(i.id)},
     el("span", {class: "nm", text: (i.number ? i.number + ": " : "") + (i.title || i.path || i.id)}),
     el("span", {class: "meta"}, knKind(i.kind), knState(i), el("span", {class: "hint", text: [i.area, i.date, i.uses ? `agents got it ${i.uses}×` : ""].filter(Boolean).join(" · ")})),
     i.text && i.text !== i.title ? el("span", {class: "hint kn-two", text: i.text}) : "");
   return row;
 }
 function knList(items, title) {
-  $("#kn-main").replaceChildren(el("div", {class: "st-gh"}, el("span", {text: title}), knBtn("Close", () => { KN.hits = null; KN.q = ""; drawKnowledge(); }, "tk-link")), ...items.map(knRow));
+  $("#kn-main").replaceChildren(el("div", {class: "st-gh"}, el("span", {text: title}), knBtn("Clear", knClearSearch, "tk-link")), ...knResults(items, knOpen));
 }
 function knFilters() {
   const pick = (label, key, values) => el("select", {"aria-label": label, style: "width:auto", onchange: (e) => { KN[key] = e.target.value; drawKnowledge(); }}, ...values.map(([v, t]) => el("option", {value: v, text: t, selected: KN[key] === v})));
@@ -7520,7 +7663,7 @@ function knGroups(groups) {
   for (const [kind, title] of groups) {
     const items = knShown([kind]); if (!items.length) continue;
     const most = KN.all.has(kind) || groups.length === 1 ? items.length : kind === "doc" ? 12 : 40;
-    out.push(el("div", {class: "st-gh"}, el("span", {text: title}), el("span", {text: String(items.length)})), ...items.slice(0, most).map(knRow));
+    out.push(el("div", {class: "st-gh"}, el("span", {text: title}), el("span", {text: String(items.length)})), ...items.slice(0, most).map((i) => knRow(i)));
     if (items.length > most) out.push(knBtn(`Show all ${items.length}`, () => { KN.all.add(kind); drawKnowledge(); }, "tk-link kn-more"));
   }
   return out;
@@ -7558,14 +7701,15 @@ function knProblems() {
   $("#kn-main").replaceChildren(knFilters(), ...(knShown(["issue", "debt"]).length ? knGroups([["issue", "Undecided: decide what to do"], ["debt", "Fix later: you decided to carry them"]]) : [el("div", {class: "hint kn-empty", text: "No open problems."})]));
 }
 // ---- one item
-async function knOpen(id) {
+async function knOpen(id, summarize = true) {
   KN.sel = id; KN.form = null;
+  const request = KN.openRequest = Symbol();
   const res = await api("GET", "/api/knowledge/item?id=" + encodeURIComponent(id));
-  if (KN.sel !== id) return;
+  if (KN.sel !== id || KN.openRequest !== request || KN.form) return;
   KN.item = res.ok ? res : null; if (!res.ok) knErr("Not found", res);
   document.querySelectorAll("#kn-main .kn-row").forEach((r) => r.classList.toggle("sel", r.dataset.id === id));
   knDock(); if (KN.view === "graph") grDraw(); const item = $("#kn-item"); if (item && KN.view === "graph" && ASK.turns.length) item.scrollIntoView({block: "nearest"}); else $("#kn-dock").scrollTop = 0;
-  if (res.ok && res.can_sum) knSummary(id);
+  if (summarize && res.ok && res.can_sum && KN.data?.update.can) knSummary(id);
 }
 function knLinkRow(x) {
   return el("button", {type: "button", class: "kn-link", onclick: () => knShow(x.id)}, knKind(x.kind), el("span", {text: x.title || x.path || x.id}), knState(x));
@@ -7592,7 +7736,7 @@ function knDock() {
   if (KN.form === "new") { dock.replaceChildren(el("div", {class: "panel"}, el("h3", {text: "Add a fact"}), knForm("write", null))); if (KN.draft) dock.querySelector("textarea").value = KN.draft; dock.querySelector("textarea").focus(); return; }
   if (KN.view === "codemap" && !KN.hits && CM.mode === "flow" && CM.flow) { dock.replaceChildren(cmDock()); return; }
   const lead = KN.view === "graph" && !KN.hits ? [askPanel()] : [];
-  if (!i || i.id !== KN.sel) { dock.replaceChildren(...lead, el("div", {class: "panel hint kn-empty", text: KN.view === "graph" ? "Click a circle to read it. Double-click it to see only what is near. Drag to move, turn the wheel to zoom." : KN.view === "codemap" ? "Click a file to see what is in it, who uses it and what mush knows about it." : "Select something to see what it says, where it comes from, and what it is linked to."})); return; }
+  if (!i || i.id !== KN.sel) { dock.replaceChildren(...lead, el("div", {class: "panel hint kn-empty", text: KN.view === "graph" ? "Select a node to inspect its source. Double-click to isolate related nodes. Drag to pan or scroll to zoom." : KN.view === "codemap" ? "Click a file to see what is in it, who uses it and what mush knows about it." : "Select something to see what it says, where it comes from, and what it is linked to."})); return; }
   const set = (form) => { KN.form = KN.form === form ? null : form; knDock(); }, problem = ["debt", "issue"].includes(i.kind), known = ["rule", "decision", "fact", "lesson", "doc"].includes(i.kind), old = i.state === "replaced";
   const ask = (question, payload, done) => () => { if (confirm(question)) knAct(payload, done).then((r) => r && (i.kind === "lesson" ? (KN.sel = KN.item = null, knDock()) : knOpen(i.id))); };
   const acts = known && !old ? [i.state === "check" ? knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed.").then((r) => r && knOpen(i.id)), "small primary") : "", knBtn("Change…", () => set("write")),
@@ -7606,7 +7750,7 @@ function knDock() {
   dock.replaceChildren(...lead, el("div", {class: "panel", id: "kn-item"},
     el("div", {class: "meta"}, knKind(i.kind), knState(i), el("span", {class: "hint", text: [i.area || "whole project", i.date].filter(Boolean).join(" · ")})),
     el("h3", {class: "kn-title", text: i.title}), i.why ? el("div", {class: i.state === "check" ? "warn" : "hint", style: "padding:4px 8px;margin:4px 0", text: (i.state === "check" ? "To check: " : "Old: ") + i.why}) : "",
-    el("div", {class: "row", style: "flex-wrap:wrap"}, ...acts, KN.view !== "graph" || KN.hits ? knBtn("Show in the graph", () => { knGo("graph"); grLoadThen(() => grGo(i.id)); }) : knBtn("Only what is near", () => grNear(i.id)), url ? el("a", {href: url, target: "_blank", rel: "noopener", text: "Open the original"}) : "", i.kind === "task" ? el("a", {href: "#task/" + encodeURIComponent(i.id.replace(/^task:/, "")), text: "Open in Work"}) : i.kind === "run" ? el("a", {href: "#run/" + encodeURIComponent(i.id.slice(4)), text: "Open the run"}) : ""),
+    el("div", {class: "row", style: "flex-wrap:wrap"}, ...acts, KN.view !== "graph" || KN.hits ? knBtn("Show in the graph", () => { knGo("graph"); grFocus(i.id); }) : knBtn("Only what is near", () => grNear(i.id)), url ? el("a", {href: url, target: "_blank", rel: "noopener", text: "Open the original"}) : "", i.kind === "task" ? el("a", {href: "#task/" + encodeURIComponent(i.id.replace(/^task:/, "")), text: "Open in Work"}) : i.kind === "run" ? el("a", {href: "#run/" + encodeURIComponent(i.id.slice(4)), text: "Open the run"}) : ""),
     ["write", "task", "raw"].includes(KN.form) ? knForm(KN.form, i) : "",
     i.summary ? el("div", {class: "kn-sum"}, el("b", {text: "Summary "}), i.summary) : i.can_sum && KN.sumOf === i.id ? el("div", {class: "kn-sum hint", text: "A model writes the summary…"}) : "",
     i.text && i.text.trim() !== i.title && i.text !== i.summary ? i.summary || i.can_sum ? el("details", {}, el("summary", {text: "The whole text"}), el("div", {class: "kn-text", text: i.text})) : el("div", {class: "kn-text", text: i.text}) : "",
@@ -7624,10 +7768,22 @@ const GK = {   // kind: [name, color on the dark ground, shown at the start]
 const GR = {d: null, n: 0, off: new Set(Object.keys(GK).filter((k) => !GK[k][2])), area: "all", old: false, until: 1, near: null, hits: null, cited: null, hover: -1, z: 1, px: 0, py: 0, alpha: 0, raf: 0, moved: false, fit: true, loading: false};
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 async function grLoad(keep = false) {
-  if (GR.loading) return; GR.loading = true;
+  if (GR.loading) { if (keep) GR.pending = true; return; }
+  GR.loading = true;
   const res = await api("GET", "/api/knowledge/graph"); GR.loading = false;
-  if (!res.ok) return knErr("The graph was not read", res);
-  const old = GR.d, was = new Map(old ? old.nodes.map((x, i) => [x[0], i]) : []), n = res.nodes.length, d = res;
+  if (GR.pending) { GR.pending = false; return grLoad(keep); }
+  if (!res.ok) {
+    if (!GR.d && KN.view === "graph" && !KN.hits) $("#kn-main").replaceChildren(el("div", {class: "kn-empty"}, "Graph unavailable. ", knBtn("Retry", knGraph)));
+    return knErr("The graph was not read", res);
+  }
+  const old = GR.d, was = old ? GR.at : new Map(), n = res.nodes.length, d = res;
+  const at = new Map(), daySet = new Set();
+  d.nodes.forEach((v, i) => { at.set(v[0], i); if (v[5]) daySet.add(v[5]); });
+  // A refresh can insert or remove nodes anywhere. Indices belong only to their original snapshot.
+  const remap = (i) => old ? at.get(old.nodes[i]?.[0]) : undefined;
+  GR.near = GR.near === null ? null : remap(GR.near) ?? null;
+  for (const key of ["hits", "cited"]) if (GR[key]) GR[key] = GR[key].map(remap).filter((i) => i !== undefined);
+  GR.hover = GR.held = -1;
   const x = new Float64Array(n), y = new Float64Array(n), deg = new Float64Array(n), vx = new Float64Array(n), vy = new Float64Array(n);
   for (const [a, b] of d.edges) { deg[a]++; deg[b]++; }
   d.nodes.forEach((v, i) => {
@@ -7636,19 +7792,39 @@ async function grLoad(keep = false) {
     const turn = v[4] / Math.max(1, d.areas.length) * 6.283, r = 60 + 16 * Math.sqrt(i % 997), a = i * 2.39996;   // each area starts in its own direction
     x[i] = Math.cos(turn) * 420 + Math.cos(a) * r; y[i] = Math.sin(turn) * 420 + Math.sin(a) * r;
   });
-  const days = [...new Set(d.nodes.map((v) => v[5]).filter(Boolean))].sort(), near = d.nodes.map(() => []);
-  d.edges.forEach(([a, b], e) => { near[a].push([b, e]); near[b].push([a, e]); });
-  Object.assign(GR, {d, n, x, y, vx, vy, deg, days, nb: near, at: new Map(d.nodes.map((v, i) => [v[0], i])), r: Float64Array.from(deg, (c, i) => (d.kinds[d.nodes[i][1]] === "area" ? 9 : 2.6) + Math.min(9, Math.sqrt(c) * 1.05))});
+  const days = [...daySet].sort(), near = d.nodes.map(() => []);
+  for (const [a, b] of d.edges) { near[a].push(b); near[b].push(a); }
+  Object.assign(GR, {d, n, x, y, vx, vy, deg, days, nb: near, at,
+    r: Float64Array.from(deg, (c, i) => (d.kinds[d.nodes[i][1]] === "area" ? 9 : 2.6) + Math.min(9, Math.sqrt(c) * 1.05))});
   if (!keep) GR.fit = true;
-  grPick(keep ? .15 : 1); if (KN.view === "graph" && !KN.hits) knGraph();
+  grPick(keep ? .15 : 1);
+  if (KN.view === "graph" && !KN.hits) {
+    knGraph(false);
+    grBar();
+    if (GR.focus && KN.sel === GR.focus) grGo(GR.focus);
+  }
+  GR.focus = null;
 }
 function grPick(alpha = .5) {   // the nodes that the filters leave
   const d = GR.d; if (!d) return;
   const last = GR.until >= 1 ? "9999" : GR.days[Math.floor(GR.until * (GR.days.length - 1))] || "", rep = d.states.indexOf("replaced"), on = new Uint8Array(GR.n);
   d.nodes.forEach((v, i) => { on[i] = !GR.off.has(d.kinds[v[1]]) && (GR.old || v[3] !== rep) && (GR.area === "all" || d.areas[v[4]] === GR.area) && (!v[5] || v[5] <= last) ? 1 : 0; });
-  if (GR.near !== null) { const keep = new Set([GR.near]); for (let hop = 0, edge = [GR.near]; hop < 2; hop++) { const next = []; for (const i of edge) if (hop === 0 || GR.nb[i].length < 40) for (const [j] of GR.nb[i]) if (!keep.has(j) && (on[j] || hop === 0)) { keep.add(j); next.push(j); } edge = next; } for (let i = 0; i < GR.n; i++) on[i] = keep.has(i) ? 1 : 0; }
+  if (GR.near !== null) { const keep = new Set([GR.near]); for (let hop = 0, edge = [GR.near]; hop < 2; hop++) { const next = []; for (const i of edge) if (hop === 0 || GR.nb[i].length < 40) for (const j of GR.nb[i]) if (!keep.has(j) && (on[j] || hop === 0)) { keep.add(j); next.push(j); } edge = next; } for (let i = 0; i < GR.n; i++) on[i] = keep.has(i) ? 1 : 0; }
   GR.on = on; GR.ids = Int32Array.from([...on.keys()].filter((i) => on[i])); GR.es = d.edges.filter(([a, b]) => on[a] && on[b]);
-  GR.alpha = Math.max(GR.alpha, alpha); grRun();
+  GR.ranked = GR.ids.slice().sort((a, b) => GR.r[b] - GR.r[a]);
+  GR.alpha = GR.ids.length ? Math.max(GR.alpha, alpha) : 0;
+  const status = $("#kn-count"), empty = $("#kn-empty");
+  if (status) status.textContent = `${GR.ids.length.toLocaleString()} / ${GR.n.toLocaleString()} nodes  ·  ${GR.es.length.toLocaleString()} links`;
+  if (empty) {
+    empty.hidden = !!GR.ids.length;
+    if (!GR.ids.length) empty.replaceChildren(GR.n ? "No matching nodes" : "No knowledge indexed yet",
+      GR.n ? knBtn("Show all", grReset, "small") : knBtn("Add a fact", () => $("#kn-add").click(), "small"));
+  }
+  grRun();
+}
+function grReset() {
+  GR.off.clear(); GR.near = null; GR.area = "all"; GR.until = 1; GR.old = true; GR.fit = true;
+  grPick(); grBar();
 }
 function grTick() {
   const {x, y, vx, vy, ids, es, deg} = GR, n = ids.length, a = GR.alpha; if (!n) return;
@@ -7673,7 +7849,7 @@ function grTick() {
       if (c < 0) { const j = -c - 1; if (j === i) continue; let dx = x[i] - x[j], dy = y[i] - y[j], q = dx * dx + dy * dy; if (q > 360000) continue; if (q < 1) { dx = (i % 7) - 3.1; dy = (j % 5) - 2.1; q = 12; } fx += dx / q; fy += dy / q; continue; }
       const dx = x[i] - cx[c] / m[c], dy = y[i] - cy[c] / m[c], q = dx * dx + dy * dy;
       if (s * s < q * .9) { if (q < 1.4e6) { fx += dx / q * m[c]; fy += dy / q * m[c]; } continue; }
-      for (let k = c * 4; k < c * 4 + 4; k++) if (kid[k]) { stack.push(kid[k] > 0 ? kid[k] : kid[k]); sizes.push(s / 2); }
+      for (let k = c * 4; k < c * 4 + 4; k++) if (kid[k]) { stack.push(kid[k]); sizes.push(s / 2); }
     }
     vx[i] += fx * push - x[i] * .012 * a; vy[i] += fy * push - y[i] * .012 * a;
   }
@@ -7686,13 +7862,15 @@ function grFit(only = GR.ids) {
   const q = (v) => { const s = Float64Array.from(only, (i) => v[i]).sort(); return [s[Math.floor(s.length * .01)], s[Math.ceil(s.length * .99) - 1] ?? s[s.length - 1]]; }, [x0, x1] = q(GR.x), [y0, y1] = q(GR.y);
   GR.z = Math.min(3, .9 * Math.min(c.clientWidth / (x1 - x0 + 60), c.clientHeight / (y1 - y0 + 60))); GR.px = c.clientWidth / 2 - (x0 + x1) / 2 * GR.z; GR.py = c.clientHeight / 2 - (y0 + y1) / 2 * GR.z;
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) grRun(); });
 function grRun() {
-  if (GR.raf || !$("#kn-canvas")) return;
+  if (GR.raf || !$("#kn-canvas") || CUR_TAB !== "knowledge" || unseen() || document.hidden) return;
   const step = () => {
-    GR.raf = 0; const c = $("#kn-canvas"); if (!c || !c.clientWidth) return;
-    const t = performance.now(); if (GR.alpha) do grTick(); while (GR.alpha && performance.now() - t < (still() ? 60 : 11));
-    if (GR.fit) grFit();
-    if (!still() || !GR.alpha) grDraw();
+    GR.raf = 0; const c = $("#kn-canvas"); if (!c || !c.clientWidth || CUR_TAB !== "knowledge" || unseen() || document.hidden) return;
+    const t = performance.now(), reduced = still();
+    if (GR.alpha) do grTick(); while (GR.alpha && performance.now() - t < 7);
+    if (GR.fit && (!GR.alpha || !reduced && t - (GR.fitted || 0) >= 80)) { grFit(); GR.fitted = t; }
+    if (!reduced || !GR.alpha) grDraw();
     if (GR.alpha) GR.raf = requestAnimationFrame(step); else GR.fit = false;
   };
   GR.raf = requestAnimationFrame(step);
@@ -7702,20 +7880,20 @@ function grDraw() {
   const w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1; if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext("2d"), {x, y, z, px, py, r, on} = GR, sel = GR.at.get(KN.sel) ?? -1, mid = GR.hover >= 0 ? GR.hover : sel;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#141821"; g.fillRect(0, 0, w, h);
-  const lit = GR.hits || GR.cited ? new Set([...(GR.hits || []), ...(GR.cited || [])]) : mid >= 0 && on[mid] ? new Set([mid, ...GR.nb[mid].map(([j]) => j)]) : null, X = (i) => x[i] * z + px, Y = (i) => y[i] * z + py;
+  const lit = GR.hits || GR.cited ? new Set([...(GR.hits || []), ...(GR.cited || [])]) : mid >= 0 && on[mid] ? new Set([mid, ...GR.nb[mid]]) : null, X = (i) => x[i] * z + px, Y = (i) => y[i] * z + py;
   g.lineWidth = Math.min(1.2, .5 + z * .3); g.strokeStyle = lit ? "rgba(130,146,175,.07)" : GR.es.length > 6000 ? "rgba(130,146,175,.13)" : "rgba(130,146,175,.24)"; g.beginPath();
   for (const [a, b] of GR.es) { const ax = X(a), ay = Y(a), bx = X(b), by = Y(b); if (Math.max(ax, bx) < 0 || Math.min(ax, bx) > w || Math.max(ay, by) < 0 || Math.min(ay, by) > h) continue; g.moveTo(ax, ay); g.lineTo(bx, by); } g.stroke();
-  if (mid >= 0 && on[mid]) { g.strokeStyle = "rgba(190,205,235,.75)"; g.lineWidth = 1.2; g.beginPath(); for (const [j] of GR.nb[mid]) if (on[j]) { g.moveTo(X(mid), Y(mid)); g.lineTo(X(j), Y(j)); } g.stroke(); }
+  if (mid >= 0 && on[mid]) { g.strokeStyle = "rgba(190,205,235,.75)"; g.lineWidth = 1.2; g.beginPath(); for (const j of GR.nb[mid]) if (on[j]) { g.moveTo(X(mid), Y(mid)); g.lineTo(X(j), Y(j)); } g.stroke(); }
   const zr = Math.max(.55, Math.min(2.2, Math.sqrt(z) * 1.15)), by = new Map(), rep = d.states.indexOf("replaced"), chk = d.states.indexOf("check"), marks = [];
   for (const i of GR.ids) { const X0 = X(i), Y0 = Y(i); if (X0 < -20 || Y0 < -20 || X0 > w + 20 || Y0 > h + 20) continue; const dim = lit && !lit.has(i), key = d.nodes[i][1] * 4 + (dim ? 2 : 0) + (d.nodes[i][3] === rep ? 1 : 0); if (!by.has(key)) by.set(key, []); by.get(key).push(i); if (d.nodes[i][3] === chk && !dim) marks.push(i); }
   for (const [key, list] of [...by].sort((a, b) => (b[0] & 2) - (a[0] & 2))) { g.fillStyle = (GK[d.kinds[key >> 2]] || GK.word)[1]; g.globalAlpha = (key & 2 ? .13 : 1) * (key & 1 ? .4 : 1); g.beginPath(); for (const i of list) { const R = r[i] * zr; g.moveTo(X(i) + R, Y(i)); g.arc(X(i), Y(i), R, 0, 6.2832); } g.fill(); }
   g.globalAlpha = 1; g.strokeStyle = "#f79009"; g.lineWidth = 1.6; for (const i of marks) { g.beginPath(); g.arc(X(i), Y(i), r[i] * zr + 2.5, 0, 6.2832); g.stroke(); }
   g.strokeStyle = "#fff"; g.lineWidth = 2; for (const i of new Set([sel, GR.hover])) if (i >= 0 && on[i]) { g.beginPath(); g.arc(X(i), Y(i), r[i] * zr + 3, 0, 6.2832); g.stroke(); }
   // names: the marked ones first, then the biggest; a name never covers another one
-  const used = [], text = (i, bold) => { const X0 = X(i), Y0 = Y(i); if (X0 < 0 || X0 > w || Y0 < 0 || Y0 > h) return; const t = d.nodes[i][2], s = t.length > 46 && !bold ? t.slice(0, 44) + "…" : t.slice(0, 90); g.font = `${bold ? "600 12.5" : "11.5"}px system-ui, sans-serif`; const W = g.measureText(s).width, box = [X0 - W / 2 - 3, Y0 + r[i] * zr + 2, X0 + W / 2 + 3, Y0 + r[i] * zr + 17]; if (!bold && used.some((u) => u[0] < box[2] && u[2] > box[0] && u[1] < box[3] && u[3] > box[1])) return; used.push(box); g.lineWidth = 3.5; g.strokeStyle = "#141821"; g.strokeText(s, X0 - W / 2, box[1] + 11.5); g.fillStyle = bold ? "#fff" : "#c9d2e3"; g.fillText(s, X0 - W / 2, box[1] + 11.5); };
+  const used = [], text = (i, bold) => { const X0 = X(i), Y0 = Y(i); if (X0 < 0 || X0 > w || Y0 < 0 || Y0 > h) return; const t = d.nodes[i][2], s = t.length > 46 && !bold ? t.slice(0, 44) + "…" : t.slice(0, 90); g.font = `${bold ? "600 12.5" : "11.5"}px system-ui, sans-serif`; const W = Math.min(w - 12, g.measureText(s).width), left = Math.max(6, Math.min(w - W - 6, X0 - W / 2)), box = [left - 3, Y0 + r[i] * zr + 2, left + W + 3, Y0 + r[i] * zr + 17]; if (!bold && used.some((u) => u[0] < box[2] && u[2] > box[0] && u[1] < box[3] && u[3] > box[1])) return; used.push(box); g.lineWidth = 3.5; g.strokeStyle = "#141821"; g.strokeText(s, left, box[1] + 11.5, W); g.fillStyle = bold ? "#fff" : "#c9d2e3"; g.fillText(s, left, box[1] + 11.5, W); };
   if (GR.hover >= 0 && on[GR.hover]) text(GR.hover, true); if (sel >= 0 && on[sel]) text(sel, true);
   if (GR.alpha > .35 && !still()) return;
-  const rank = (lit ? [...lit].filter((i) => on[i]) : [...GR.ids]).sort((a, b) => r[b] - r[a]); let left = lit ? 60 : Math.min(140, 26 + z * 55); for (const i of rank) { if (left-- <= 0) break; if (i !== sel && i !== GR.hover) text(i, false); }
+  const rank = lit ? [...lit].filter((i) => on[i]).sort((a, b) => r[b] - r[a]) : GR.ranked; let left = lit ? 60 : Math.min(140, 26 + z * 55); for (const i of rank) { if (left-- <= 0) break; if (i !== sel && i !== GR.hover) text(i, false); }
 }
 const grAt = (ev) => { const c = $("#kn-canvas").getBoundingClientRect(), mx = ev.clientX - c.left, my = ev.clientY - c.top, zr = Math.max(.55, Math.min(2.2, Math.sqrt(GR.z) * 1.15)); let best = -1, near = 1e9; for (const i of GR.ids || []) { const q = Math.hypot(GR.x[i] * GR.z + GR.px - mx, GR.y[i] * GR.z + GR.py - my) - GR.r[i] * zr; if (q < 5 && q < near) { near = q; best = i; } } return best; };
 function grZoom(f, mx, my) { const c = $("#kn-canvas"); mx ??= c.clientWidth / 2; my ??= c.clientHeight / 2; const z = Math.max(.04, Math.min(6, GR.z * f)); GR.px = mx - (mx - GR.px) * z / GR.z; GR.py = my - (my - GR.py) * z / GR.z; GR.z = z; GR.fit = false; grDraw(); }
@@ -7728,7 +7906,8 @@ function grBar() {
   const bar = $("#kn-bar"), d = GR.d; if (!bar || !d) return;
   const count = {}; for (const v of d.nodes) if (GR.old || d.states[v[3]] !== "replaced") count[d.kinds[v[1]]] = (count[d.kinds[v[1]]] || 0) + 1;
   const old = el("input", {type: "checkbox", onchange: (e) => { GR.old = e.target.checked; grPick(); grBar(); }}); old.checked = GR.old;
-  const until = el("input", {type: "range", min: 0, max: 1, step: .005, "aria-label": "Show the project until this day", oninput: (e) => { GR.until = +e.target.value; $("#kn-day").textContent = GR.until >= 1 ? "today" : GR.days[Math.floor(GR.until * (GR.days.length - 1))]; grPick(.25); }}); until.value = GR.until;
+  const until = el("input", {type: "range", min: 0, max: 1, step: .005, "aria-label": "Show the project until this day", oninput: (e) => { GR.until = +e.target.value; $("#kn-day").textContent = GR.until >= 1 ? "today" : (GR.days[Math.floor(GR.until * (GR.days.length - 1))] || "today"); grPick(.25); }}); until.value = GR.until;
+  until.disabled = GR.days.length < 2;
   bar.replaceChildren(...Object.keys(GK).filter((k) => count[k]).map((k) => el("button", {type: "button", class: "kn-chip", "aria-pressed": String(!GR.off.has(k)), "data-k": k, title: "Click: show or hide. Double-click: only these.", onclick: () => { GR.off.has(k) ? GR.off.delete(k) : GR.off.add(k); grPick(); grBar(); }, ondblclick: () => { GR.off = new Set(Object.keys(GK).filter((x) => x !== k)); grPick(); grBar(); }},
       el("i", {style: `background:${GK[k][1]}`}), GK[k][0], el("span", {class: "hint", text: String(count[k])}))),
     el("select", {"aria-label": "Area", style: "width:auto", onchange: (e) => { GR.area = e.target.value; GR.fit = true; grPick(); }}, el("option", {value: "all", text: "Every area"}), ...d.areas.map((a) => el("option", {value: a, text: a || "No area", selected: GR.area === a}))),
@@ -7752,12 +7931,15 @@ async function knTalk(what, payload, say = () => {}) {   // start what a model w
   const res = await api("POST", "/api/knowledge/" + what, payload); if (!res.ok) { knErr("Not started", res); return null; }
   for (;;) { await new Promise((r) => setTimeout(r, 900)); lastJob = Date.now(); const t = await api("GET", "/api/knowledge/talk?id=" + res.id); if (!t.ok) { knErr("No answer", t); return null; } if (t.error) { banner("bad", "The model did not finish", [t.error]); return null; } if (!t.running) return t.result; say(t.say, res.id); }
 }
-function knGraph() {
+function knGraph(refresh = true) {
   const main = $("#kn-main");
-  if (!GR.d) { main.replaceChildren(el("div", {class: "hint kn-empty", text: "Drawing the graph. The first time reads the whole project and can take 20 seconds."})); grLoad().then(() => GR.d && GR.d.history.due && KN.data.update.mode !== "off" && grCollect(false)); return; }
+  if (!GR.d) { main.replaceChildren(el("div", {class: "hint kn-empty", text: "Loading graph…"})); grLoad().then(() => GR.d && GR.d.history.due && KN.data.update.mode !== "off" && grCollect(false)); return; }
+  if (refresh && GR.d.revision !== KN.data.revision && !GR.loading) grLoad(true);
   if (!$("#kn-canvas")) {
     const c = el("canvas", {id: "kn-canvas", tabindex: 0, role: "application", "aria-label": "The knowledge graph. Arrow keys move it, plus and minus zoom. The search and All entries show the same as text."});
-    main.replaceChildren(el("div", {id: "kn-bar", class: "kn-bar"}), el("div", {class: "kn-stage"}, c, el("div", {class: "kn-zoom"}, knBtn("+", () => grZoom(1.35), "small", "Closer"), knBtn("−", () => grZoom(1 / 1.35), "small", "Further away"), knBtn("Fit", () => { grFit(); grDraw(); }, "small", "Show everything"))), el("div", {id: "kn-past", class: "hint kn-past"}));
+    main.replaceChildren(el("div", {id: "kn-bar", class: "kn-bar"}), el("div", {class: "kn-stage"}, c,
+      el("span", {id: "kn-count", role: "status"}), el("div", {id: "kn-empty", hidden: true}),
+      el("div", {class: "kn-zoom"}, knBtn("+", () => grZoom(1.35), "small", "Closer"), knBtn("−", () => grZoom(1 / 1.35), "small", "Further away"), knBtn("Fit", () => { grFit(); grDraw(); }, "small", "Show everything"))), el("div", {id: "kn-past", class: "hint kn-past"}));
     let drag = null;
     c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); const i = grAt(e); drag = {i, x: e.clientX, y: e.clientY, far: false}; if (i >= 0) GR.held = i; });
     c.addEventListener("pointermove", (e) => {
@@ -7770,24 +7952,34 @@ function knGraph() {
     c.addEventListener("dblclick", (e) => { const i = grAt(e); if (i >= 0) grNear(GR.d.nodes[i][0]); });
     c.addEventListener("wheel", (e) => { e.preventDefault(); const b = c.getBoundingClientRect(); grZoom(Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0016)), e.clientX - b.left, e.clientY - b.top); }, {passive: false});
     c.addEventListener("keydown", (e) => { const m = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key]; if (m) { GR.px += m[0]; GR.py += m[1]; GR.fit = false; grDraw(); } else if (e.key === "+" || e.key === "=") grZoom(1.25); else if (e.key === "-") grZoom(.8); else return; e.preventDefault(); });
-    new ResizeObserver(() => { if (c.isConnected && c.clientWidth) { if (GR.fit) grFit(); grDraw(); } }).observe(c);
+    GR.resize?.disconnect();
+    GR.resize = new ResizeObserver(() => { if (c.isConnected && c.clientWidth) { if (GR.fit) grFit(); grRun(); } });
+    GR.resize.observe(c);
     grBar(); grPick(GR.alpha || .02);
   }
-  grDraw();
+  grRun();
 }
 function grNear(id) { const i = GR.at.get(id); if (i === undefined) return; GR.near = i; GR.fit = true; GR.hits = GR.cited = null; grPick(.6); grBar(); if (KN.sel !== id) knOpen(id); }
-function grLoadThen(f) { let n = 0; const t = setInterval(() => { if (GR.d && $("#kn-canvas")) { clearInterval(t); f(); } else if (++n > 300) clearInterval(t); }, 100); }
+function grFocus(id) {
+  if (KN.sel !== id) return;
+  if (GR.d && $("#kn-canvas")) grGo(id);
+  else GR.focus = id;
+}
 // ---- a question to the graph
 const ASK = {turns: [], busy: "", about: false};
 function askPanel() {
+  if (!KN.data?.update.can && !ASK.turns.length) return el("div", {class: "panel kn-askbox"},
+    el("h3", {text: "Ask the project"}), el("p", {class: "hint", text: "Search works locally. Connect a model for answers with links to the sources."}),
+    el("a", {href: "#models", text: "Set up a model →"}));
   const i = KN.item && KN.item.id === KN.sel ? KN.item : null, q = el("textarea", {rows: 2, id: "kn-question", placeholder: "Ask about this project, for example: why did we choose the database?", "aria-label": "Your question"}), about = el("input", {type: "checkbox"});
   q.value = ASK.text || ""; q.addEventListener("input", () => { ASK.text = q.value; }); q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } }); about.checked = ASK.about; about.addEventListener("change", () => { ASK.about = about.checked; });
-  const send = () => askSend(q.value, i && about.checked ? i : null);
-  return el("div", {class: "panel kn-askbox"}, el("h3", {text: "Ask"}),
+  q.disabled = !KN.data.update.can;
+  const send = () => !q.disabled && askSend(q.value, i && about.checked ? i : null);
+  return el("div", {class: "panel kn-askbox"}, el("h3", {text: "Ask the project"}),
     ...ASK.turns.map((t, n) => el("div", {class: "kn-turn"}, el("div", {class: "kn-q"}, t.question, t.about ? el("span", {class: "hint", text: ` (about ${t.about})`}) : ""), t.answer === undefined ? el("div", {class: "hint", id: "kn-say", text: ASK.busy + "…"}) : askText(t),
       t.answer !== undefined && t.sources.length ? el("div", {class: "kn-srcs"}, ...t.sources.map((s) => el("button", {type: "button", class: "kn-link", onclick: () => knShow(s.id)}, knKind(s.kind), el("span", {text: `[${s.n}] ${s.title}`}), knState(s)))) : "",
       t.answer ? el("div", {class: "row", style: "margin:4px 0 0"}, KN.view === "graph" && t.sources.length ? knBtn("Show the sources in the graph", () => askLight(t), "tk-link") : "", knBtn("Remember this…", () => { KN.form = "new"; KN.draft = t.answer.replace(/\s*\[[\d, ]+\]/g, ""); knDock(); }, "tk-link", "Save it as a fact for the agents")) : "")),
-    el("form", {onsubmit: (e) => { e.preventDefault(); send(); }}, q, el("div", {class: "row", style: "margin:4px 0 0;flex-wrap:wrap"}, el("button", {type: "submit", class: "small primary", disabled: !!ASK.busy, text: ASK.busy ? "Reading…" : "Ask"}), i ? el("label", {class: "inline"}, about, "About the selected item") : "", ASK.turns.length && !ASK.busy ? knBtn("New talk", () => { ASK.turns = []; GR.cited = null; knDock(); grDraw(); }, "tk-link") : "", KN.data.update.can ? "" : el("span", {class: "hint", text: "Add a model first (Settings, Models)."}))));
+    el("form", {onsubmit: (e) => { e.preventDefault(); send(); }}, q, el("div", {class: "row", style: "margin:4px 0 0;flex-wrap:wrap"}, el("button", {type: "submit", class: "small primary", disabled: q.disabled || !!ASK.busy, text: ASK.busy ? "Reading…" : "Ask"}), i ? el("label", {class: "inline"}, about, "About the selected item") : "", ASK.turns.length && !ASK.busy ? knBtn("New talk", () => { ASK.turns = []; GR.cited = null; knDock(); grDraw(); }, "tk-link") : "", KN.data.update.can ? "" : el("a", {href: "#models", text: "Connect a model to ask questions"}))));
 }
 function askText(t) {   // the numbers of the sources are links
   const box = el("div", {class: "kn-answer"}); let list = null;
@@ -7806,7 +7998,7 @@ async function askSend(question, about) {
   const r = await knTalk("ask", {question, about: about ? about.id : "", before}, (say) => { ASK.busy = say[0].toUpperCase() + say.slice(1); if ($("#kn-say")) $("#kn-say").textContent = ASK.busy + "…"; });
   ASK.busy = ""; if (r) { Object.assign(turn, r); if (KN.view === "graph" && GR.d) askLight(turn); } else { ASK.turns.pop(); ASK.text = question; } knDock();
 }
-async function knShow(id) { await knOpen(id); if (KN.view === "graph" && !KN.hits) grLoadThen(() => grGo(id)); }
+async function knShow(id) { await knOpen(id); if (KN.view === "graph" && !KN.hits) grFocus(id); }
 async function knSummary(id) {   // a long text gets its summary when it is opened the first time
   if (KN.sumOf === id || !KN.data.update.can || KN.sumFail === id) return; KN.sumOf = id; const r = await knTalk("summary", {id}); KN.sumOf = ""; if (!r) KN.sumFail = id;
   if (r && KN.sel === id && KN.form === null) { const res = await api("GET", "/api/knowledge/item?id=" + encodeURIComponent(id)); if (res.ok && KN.sel === id) { KN.item = res; knDock(); } } else if (KN.sel === id && KN.form === null) knDock();
@@ -7923,11 +8115,50 @@ function cmDock() {   // one step of the process
     go(f.edges.filter((e) => e.b === n.id).map((e) => of(e.a)), "Called by"), go(f.edges.filter((e) => e.a === n.id).map((e) => of(e.b)), "Then"), n.helpers?.length ? el("div", {class: "hint", text: "Small helpers: " + n.helpers.join(", ")}) : "", n.outside?.length ? el("div", {class: "hint", text: "Outside this project: " + n.outside.join(", ")}) : "",
     src ? el("details", {}, el("summary", {text: "The code"}), el("pre", {class: "cm-src", text: src.code})) : "");
 }
+function knResults(items, open) {
+  return items.length ? items.map((item) => knRow(item, open))
+    : [el("div", {class: "kn-empty hint", text: "No matches. Try a file name, a symbol or fewer words."})];
+}
+function knClearSearch(redraw = true) {
+  KN.search = null; KN.q = ""; KN.hits = GR.hits = null;
+  $("#kn-q").value = ""; $("#kn-feedback").textContent = "";
+  if (redraw && KN.data) { drawKnowledge(); grDraw(); }
+}
+const knQuery = $("#kn-q");
+knQuery.addEventListener("input", () => {
+  KN.search = null; $("#kn-feedback").textContent = "";
+  if (!knQuery.value && KN.q) knClearSearch();
+});
+document.addEventListener("keydown", (e) => {
+  if (CUR_TAB !== "knowledge" || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog:modal")) return;
+  if (e.key === "/" && !e.target.closest("input,select,textarea,[contenteditable]")) {
+    e.preventDefault(); knQuery.focus(); knQuery.select();
+  } else if (e.key === "Escape" && e.target === knQuery) {
+    e.preventDefault(); knClearSearch(); knQuery.focus();
+  }
+});
 $("#kn-find").addEventListener("submit", async (e) => {
-  e.preventDefault(); const q = $("#kn-q").value.trim(); if (!q) { KN.hits = GR.hits = null; KN.q = ""; drawKnowledge(); return; }
-  const res = await api("GET", "/api/knowledge/find?q=" + encodeURIComponent(q)); if (!res.ok) return knErr("No search", res);
-  KN.q = q; if (KN.view === "graph" && GR.d) { GR.cited = null; GR.hits = res.hits.map((h) => GR.at.get(h.id)).filter((i) => i !== undefined && GR.on[i]); grDraw(); $("#kn-dock").replaceChildren(askPanel(), el("div", {class: "panel", style: "padding:0"}, el("div", {class: "st-gh"}, el("span", {text: `${res.hits.length} result(s) for “${q}”`}), knBtn("Close", () => { GR.hits = null; KN.q = ""; $("#kn-q").value = ""; knDock(); grDraw(); }, "tk-link")), ...res.hits.map((h) => { const row = knRow(h); row.onclick = null; row.replaceWith(row); const b = row.cloneNode(true); b.addEventListener("click", () => { GR.hits = null; knShow(h.id); }); return b; }))); return; }
-  KN.hits = res.hits; drawKnowledge();
+  e.preventDefault();
+  const q = knQuery.value.trim();
+  if (!q) return knClearSearch();
+  const request = KN.search = Symbol();
+  $("#kn-feedback").textContent = "Searching…";
+  const res = await api("GET", "/api/knowledge/find?q=" + encodeURIComponent(q));
+  if (request !== KN.search) return;
+  $("#kn-feedback").textContent = "";
+  if (!res.ok) return knErr("Search failed", res);
+  KN.q = q;
+  if (KN.view !== "graph" || !GR.d || !$("#kn-canvas")) { KN.hits = res.hits; drawKnowledge(); return; }
+  GR.cited = null;
+  GR.hits = res.hits.map((h) => GR.at.get(h.id)).filter((i) => i !== undefined);
+  grDraw();
+  const title = `${res.hits.length} ${res.hits.length === 1 ? "match" : "matches"} for “${q}”`;
+  const results = el("div", {class: "panel", style: "padding:0"},
+    el("div", {class: "st-gh"}, el("span", {role: "status", text: title}), knBtn("Clear", knClearSearch, "tk-link")),
+    ...knResults(res.hits, (id) => { GR.hits = null; knShow(id); }));
+  $("#kn-dock").replaceChildren(results, askPanel());
+  $("#kn-dock").scrollTop = 0;
+  if (matchMedia("(max-width:900px)").matches) results.scrollIntoView({block: "nearest"});
 });
 $("#kn-add").addEventListener("click", () => { KN.form = "new"; KN.draft = ""; drawKnowledge(); });
 function drawMemLint() {
@@ -8294,6 +8525,7 @@ function drawInbox() {
     first.length ? box : "", groups.length || first.length ? "" : el("div", {class: "panel hint", style: "margin-bottom:10px", text: last.when ? `Nothing new in ${title}.` : `Click "Check ${title} now" to see what is new.`}), old.length ? handled : "");
 }
 async function loadHome() {
+  if (!DB.data) $("#db-needs").textContent = "Loading workspace…";
   const res = await api("GET", "/api/dashboard");
   if (!res.ok) { $("#db-needs").textContent = "Could not read the dashboard."; return; }
   DB.data = res; drawHome();
@@ -8338,11 +8570,15 @@ function drawHome() {
   const d = DB.data;
   // Only counts: the person answers in the task. A closed task with something left is one line, so it is not lost.
   const rows = d.by_task, now = rows.filter((r) => r.group !== "closed"), old = rows.filter((r) => r.group === "closed");
+  const metric = (label, value, target) => el("a", {href: "#" + target, class: value ? "has-items" : ""},
+    el("span", {}, label, sv("svg", {width: 14, height: 14, viewBox: "0 0 16 16", "aria-hidden": "true"}, sv("path", {d: "M3 13 13 3M4 3h9v9", stroke: "currentColor", fill: "none", "stroke-width": 1.5}))), el("strong", {text: String(value)}));
+  $("#db-summary").replaceChildren(metric("Open tasks", d.open_tasks, "tasks"), metric("For review", d.review_tasks, "tasks"),
+    metric("Knowledge proposals", d.knowledge, "waiting"), metric("Open issues", d.counts.issues, "problems"));
   const n = (v) => v ? el("b", {text: String(v)}) : el("span", {class: "hint", text: "–"});
   const link = (r) => r.id ? dbTask(r.id) : el("a", {href: "#tasks", text: "Open", onclick: () => { TK.run = r.run; TK.sel = null; }});
   $("#db-needs").replaceChildren(el("h3", {style: "margin-top:0", text: `Needs you (${now.length} ${now.length === 1 ? "task" : "tasks"})`}),
     now.length ? dbTable(["Task", "Title", "Runs waiting", "Lessons", "Debts", "Issues"], now.map((r) => [link(r), r.name, n(r.runs), n(r.lessons), n(r.debts), n(r.issues)]))
-      : el("div", {class: "hint", text: "Nothing waits for you."}),
+      : el("div", {class: "hint", text: "No tasks need a decision right now."}),
     old.length ? el("div", {class: "hint", style: "margin-top:8px"}, "Closed tasks with something left to decide: ", ...old.flatMap((r, i) => [i ? ", " : "", link(r), ` (${r.runs + r.lessons + r.debts + r.issues})`])) : "",
     d.inbox && d.inbox.me + d.inbox.team + d.inbox.other ? el("div", {style: "margin-top:6px"}, el("a", {href: "#inbox", text: `Inbox: ${d.inbox.me} for you, ${d.inbox.team} for your team, ${d.inbox.other} other`})) : "",
     d.knowledge ? el("div", {style: "margin-top:6px"}, el("a", {href: "#waiting", text: `Knowledge: ${d.knowledge} proposal(s) wait for your yes`})) : "",
@@ -8360,23 +8596,24 @@ function drawHome() {
     const day = (n) => new Date(Date.UTC(+m[1], 0, 4 - (jan4.getUTCDay() + 6) % 7 + (+m[2] - 1) * 7 + n)).toISOString().slice(2, 10).replaceAll("-", ".");
     return `${day(0)} – ${day(6).slice(3)}`;
   };
-  $("#db-health").replaceChildren(el("h3", {style: "margin-top:0", text: "Health per week"}),
-    el("div", {class: "hint", text: "Asked you per task: lower is better. First-try gate: how often the first attempt passed the gate. From the task logs."}),
+  $("#db-health").replaceChildren(el("h3", {style: "margin-top:0", text: "Weekly results"}),
+    el("div", {class: "hint", text: "Track manual questions, first-pass checks and token use across completed runs."}),
     d.health.length ? dbTable(["Week", "Tasks", "Asked you / task", "First-try gate", "Proof fails", "Findings / run", "Tokens / task"],
       d.health.map((w) => [weekRange(w.week),String(w.tasks), String(w.person_per_task), pct(w.first_try_gate), String(w.proof_fails), String(w.findings_per_run), w.tokens_per_task.toLocaleString()]))
-      : el("div", {class: "hint", text: "No task logs yet. Run `mush tasks migrate` to make them from old runs."}));
+      : el("div", {class: "hint"}, "No task logs yet. Import earlier runs with ", el("code", {text: "mush tasks migrate"}), "."));
   const cal = d.calibration;
   $("#db-cal").replaceChildren(el("h3", {style: "margin-top:0"}, el("a", {href: "#calibration", text: "Calibration"})),
     cal.changes.length ? dbTable(["Change", "Number", "Before", "After"], cal.changes.slice(-8).reverse().map((c) =>
       [c.title, c.number || "", c.before ?? "", c.after ?? (c.status !== "applied" ? c.status : c.before === null || c.before === undefined ? "not measured" : "waiting")])) : el("div", {class: "hint", text: "No changes from calibration yet."}));
   const p = d.parts;
-  $("#db-parts").replaceChildren(el("h3", {style: "margin-top:0", text: "How each part performs"}),
+  $("#db-parts").replaceChildren(el("h3", {style: "margin-top:0", text: "Performance by component"}),
+    ...(!p.skills.length && !p.hooks.length && !p.models.length ? [el("div", {class: "hint", text: "Skills, hooks and model results appear here after the first logged run."})] : [
     el("details", {open: true}, el("summary", {text: `Skills (${p.skills.length})`}),
       dbTable(["Skill", "Runs", "Failed"], p.skills.map((s) => [s.name, String(s.runs), String(s.failed)]))),
     el("details", {}, el("summary", {text: `Hooks (${p.hooks.length})`}),
       dbTable(["Hook", "Runs", "Failed"], p.hooks.map((s) => [s.name, String(s.runs), String(s.failed)]))),
     el("details", {}, el("summary", {text: `Models (${p.models.length})`}),
-      dbTable(["Model", "Calls", "Failed", "Seconds"], p.models.map((s) => [s.name, String(s.calls), String(s.failed), String(s.seconds)]))));
+      dbTable(["Model", "Calls", "Failed", "Seconds"], p.models.map((s) => [s.name, String(s.calls), String(s.failed), String(s.seconds)])))]));
 }
 
 // Calibration (/api/calibration): run, the proposals with yes and no, the changes with their effect and undo.
@@ -8414,7 +8651,7 @@ function drawCal() {
       return el("div", {style: "padding:8px 0;border-top:1px solid var(--line, #ddd)"},
         el("div", {}, el("b", {text: `[${p.id}] `}), p.title, p.part ? el("span", {class: "hint", text: "  " + p.part}) : ""),
         p.change ? el("div", {style: "margin-top:4px", text: p.change}) : "",
-        p.edit ? el("pre", {style: "white-space:pre-wrap;margin:4px 0", text: "Edit: " + p.edit}) : el("div", {class: "hint", text: "No edit: a yes records it as done by hand."}),
+        p.edit ? el("pre", {style: "white-space:pre-wrap;margin:4px 0", text: p.diff || "Edit: " + p.edit}) : el("div", {class: "hint", text: "No edit: a yes records it as done by hand."}),
         el("div", {class: "hint", text: [p.number && "Number: " + p.number, p.task && "Task " + p.task, p.why && "Why: " + p.why, (p.evidence || []).slice(0, 4).join(", ")].filter(Boolean).join(" · ")}),
         el("div", {class: "row", style: "margin:4px 0 0;gap:6px;align-items:center"}, isWord ? means : "", yes, no));
     }) : [el("div", {class: "hint", text: "No proposal waits. Run calibration to look for problems."})]));
@@ -8459,8 +8696,12 @@ function tkText(text) {   // `commands` in a message as code
   return String(text || "").split("`").map((part, i) => i % 2 ? el("code", {text: part}) : part);
 }
 async function loadTasks(open = true) {   // open = false: only the list, so a refresh never clears what the person types
+  if (!open && loadTasks.pending) return;
+  const ticket = loadTasks.pending = Symbol();
   const [res, runs] = await Promise.all([api("GET", "/api/tasks"), api("GET", "/api/runs")]);
-  if (!res.ok) { $("#tk-dock").replaceChildren(el("span", {class: "hint", text: "Could not read the tasks."})); return; }
+  if (loadTasks.pending !== ticket) return;
+  loadTasks.pending = null;
+  if (!res.ok) { if (open) $("#tk-dock").replaceChildren(el("span", {class: "hint", text: "Could not read the tasks."})); return; }
   TK.data = res;
   if (runs.ok) ACT.runs = runs.runs;
   if (!TK.sel && !TK.run) {
@@ -8941,7 +9182,7 @@ function canSleep() {
 }
 if (EMBED) window.addEventListener("message", (e) => {
   if (e.source !== parent || !e.data) return;
-  if (e.data.mush === "seen") inView = e.data.on === true;
+  if (e.data.mush === "seen") { const before = inView; inView = e.data.on === true; if (!before && inView) grRun(); }
   if (e.data.mush === "fresh" && canSleep()) load();   // the shared sources changed in the app
   if (e.data.mush !== "sleep") return;
   const at = CUR_TAB === "inbox" && IB.kind === "trello" && IB.view === "cards" ? "cards" : CUR_TAB === "knowledge" ? (KN.sel && KN.view === "knowledge" ? "know/" + encodeURIComponent(KN.sel) : KN.view) : CUR_TAB !== "tasks" ? CUR_TAB : TK.run ? "run/" + encodeURIComponent(TK.run) : TK.sel ? "task/" + encodeURIComponent(TK.sel) : "tasks";
@@ -8975,16 +9216,18 @@ function showTab() {
   const knView = {"#memory": "knowledge", "#entries": "knowledge", "#map": "graph", "#code": "codemap"}[location.hash] || (location.hash === "#knowledge" ? "" : location.hash.slice(1));
   if (KN_VIEWS.some(([v]) => v === knView)) { KN.view = knView; KN.hits = null; history.replaceState(null, "", location.pathname + location.search + "#knowledge"); }
   const links = [...document.querySelectorAll("#tabs a, #worktabs a")];
+  for (const link of links) link.setAttribute("aria-label", link.querySelector(".lbl")?.textContent || link.textContent);
   const hash = location.hash.slice(1);
   const name = TAB_OF[hash] || hash;
   const tab = links.some(a => a.dataset.tab === name) ? name : "timeline";
-  if (tab !== CUR_TAB) { tlTip(); tlCancel(); }
+  if (tab !== CUR_TAB) { tlTip(); tlCancel(); if (CUR_TAB === "knowledge") knClearSearch(false); }
   CUR_TAB = tab;
   if (EMBED) parent.postMessage({mush: "tab", tab}, "*");   // the app marks the page in its menu
   if ($("#active-runs")) $("#active-runs").classList.toggle("hidden", !(S.active_runs || []).length || NO_SETTINGS.has(tab));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   const head = document.querySelector("#tab-" + tab + " > .phead");   // the page title goes to the header
   document.getElementById("pagehead").innerHTML = head ? head.innerHTML : "";
+  renderEditors();
   const target = document.getElementById("sec-" + hash);   // #repos, #gates or #mushers: open that section and scroll to it
   if (target && hash !== tab && target.matches("details.sec")) { target.open = true; target.scrollIntoView({block: "start"}); }
   if (tab === "storage" && typeof loadStorage === "function") loadStorage();
@@ -8996,7 +9239,11 @@ function showTab() {
   if (tab === "inbox") { ibView(); loadInbox(); if (IB.kind === "trello") loadCards(); }
   if (tab === "sources" && typeof loadKeys === "function") loadKeys();
   if (tab === "calibration" && typeof loadCal === "function") loadCal();
-  if (tab === "models" && typeof loadUsage === "function") loadUsage();
+  if (tab === "models") {
+    if (!P) loadProviders();
+    drawModels();
+    loadUsage();
+  }
 }
 // Activity: the runs of the workspace (/api/runs) and the steps of one run (/api/runs/<id>?since=n). A running run
 // is polled every 2 s and new steps are added at the end. Nothing here changes a run, only the drift marks.
@@ -9039,6 +9286,11 @@ const CALLER = {before: "Before the run", during: "While the run worked", after:
 const callerSteps = (phase) => ((ACT.caller && ACT.caller.steps) || []).filter((s) => s.phase === phase);
 const allSteps = () => [...callerSteps("before"), ...ACT.steps, ...callerSteps("during"), ...callerSteps("after")];
 async function pollCaller(id) {
+  if (id !== ACT.open) return;
+  if (unseen() || document.hidden || CUR_TAB !== "tasks" || TK.run !== id) {
+    ACT.callerTimer = setTimeout(() => pollCaller(id), 5000);
+    return;
+  }
   const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "/caller");
   if (id !== ACT.open || !res.ok) return;
   const old = Object.fromEntries(((ACT.caller && ACT.caller.steps) || []).map((s) => [s.n, s]));
@@ -9051,18 +9303,24 @@ async function pollCaller(id) {
 
 async function pollRun() {
   const id = ACT.open;
+  if (ACT.run && (unseen() || document.hidden || CUR_TAB !== "tasks" || TK.run !== id)) {
+    ACT.timer = setTimeout(pollRun, 2000);
+    return;
+  }
   const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "?since=" + ACT.last);
   if (!S) await firstState;
   if (id !== ACT.open) return;   // another run was opened meanwhile
   if (!res.ok) { $("#act-feed").replaceChildren(el("div", {class: "err", text: (res.errors || []).map(message).join(" ")})); return; }
   const wasStatus = ACT.run && ACT.run.status;
+  const unchanged = !res.outputs.length && !res.steps.length && JSON.stringify(res.run) === JSON.stringify(ACT.run)
+    && JSON.stringify(res.marks) === JSON.stringify(ACT.marks) && JSON.stringify(res.usage) === JSON.stringify(ACT.usage);
   ACT.run = res.run; ACT.marks = res.marks; ACT.usage = res.usage;
   for (const o of res.outputs) { const s = ACT.steps.find((x) => x.n === o.n); if (s) { s.output = o.output; s.failed = o.failed; if (o.blob_out) s.blob_out = o.blob_out; } }
   for (const st of res.steps) (st.kind === "node" ? ACT.starts : ACT.steps).push(st);
   ACT.last = res.last;
   if (ACT.selected === null && ACT.steps.length) ACT.selected = ACT.steps[ACT.steps.length - 1].n;
-  else if (ACT.follow && res.steps.length) ACT.selected = res.steps[res.steps.length - 1].n;
-  renderFeed();
+  else if (ACT.follow && res.steps.length && ACT.steps.length) ACT.selected = ACT.steps.at(-1).n;
+  if (!unchanged) renderFeed();
   if (wasStatus && wasStatus !== res.run.status) loadTasks(false);
   if (res.run.status === "running" || res.run.status === "waiting") ACT.timer = setTimeout(pollRun, 2000);
 }
@@ -9416,8 +9674,8 @@ $("#act-runs-toggle").addEventListener("click", () => {
 });
 if (localStorage.getItem("act-runs-closed")) $("#act-runs-toggle").click();
 $("#tk-q").addEventListener("input", (e) => { TK.q = e.target.value; if (TK.data) drawTkList(); });
-setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !unseen() && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
-setInterval(() => { if (CUR_TAB === "inbox" && IB.data && !unseen() && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
+setInterval(() => { if (CUR_TAB === "tasks" && TK.data && !document.hidden && !unseen() && !document.querySelector("#tk-head details[open]")) loadTasks(false); }, 10000);
+setInterval(() => { if (CUR_TAB === "inbox" && IB.data && !document.hidden && !unseen() && Object.values(IB.data.apps).concat(IB.data.learn).some((a) => a.running)) loadInbox(); }, 3000);
 window.addEventListener("hashchange", showTab);
 showTab();
 
@@ -9447,6 +9705,8 @@ function foldNav(closed) {
   document.body.classList.toggle("navc", closed);
   $("#nav-toggle").textContent = closed ? "»" : "«";
   $("#nav-toggle").title = closed ? "Open the menu" : "Fold the menu";
+  $("#nav-toggle").setAttribute("aria-label", $("#nav-toggle").title);
+  $("#nav-toggle").setAttribute("aria-expanded", String(!closed));
   localStorage.setItem("nav-closed", closed ? "1" : "");
 }
 $("#nav-toggle").addEventListener("click", () => foldNav(!document.body.classList.contains("navc")));
@@ -9459,7 +9719,7 @@ document.addEventListener("click", (ev) => {
 // Live reload: when server.py or index.html changes, the page loads again.
 let shownVersion = null;
 setInterval(async () => {
-  if (unseen()) return;
+  if (document.hidden || unseen()) return;
   try {
     const v = (await (await fetch("/api/version")).json()).version;
     if (shownVersion === null) shownVersion = v;

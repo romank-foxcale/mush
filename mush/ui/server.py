@@ -88,6 +88,11 @@ class Handler(BaseHTTPRequestHandler):
         dry = query.get("dry", ["0"])[0] not in ("0", "", "false")
         path: Path = self.server.config_path  # type: ignore[attr-defined]
         try:
+            if method == "GET" and parts == ["intelligence.js"]:
+                return self.reply(200, (HERE / "intelligence.js").read_bytes(), "text/javascript")
+            if method == "POST" and parts[:2] == ["api","intelligence"] and len(parts) == 3:
+                from mush.ui.intelligence import endpoint
+                return self.reply(*endpoint(path, parts[2], self.body(method)))
             if method == "GET" and parts == [""]:
                 return self.reply(200, (HERE / "index.html").read_bytes(), "text/html")
             if method == "GET" and len(parts) == 2 and parts[0] == "icons" and parts[1] in ICONS:
@@ -576,7 +581,7 @@ ICONS = ("claude.png", "cursor.png", "openai.png")  # the provider icons of the 
 
 def version() -> str:
     """Changes when packaged code or the page changes."""
-    files = [*Path(__file__).parent.glob("*.py"), HERE / "index.html"]
+    files = [*Path(__file__).parent.glob("*.py"), HERE / "index.html", HERE / "intelligence.js"]
     return ":".join(str(p.stat().st_mtime_ns) for p in sorted(files))
 
 

@@ -55,6 +55,9 @@ class Proposal:
     why: str = ""
     task: str = ""
     evidence: list[str] = field(default_factory=list)
+    revision: str = ""
+    target: str = ""
+    trial: dict = field(default_factory=dict)
 
 
 def folder(workspace: Workspace) -> Path:
@@ -72,7 +75,10 @@ def pending(workspace: Workspace) -> list[Proposal]:
 def save_pending(workspace: Workspace, items: list[Proposal]) -> None:
     path = folder(workspace) / "pending.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps([asdict(p) for p in items], indent=2, ensure_ascii=False), encoding="utf-8", newline="\n")
+    from mush.intelligence import approval, save
+    for p in items:
+        approval.bind(workspace,p)
+    save(path,[asdict(p) for p in items])
 
 
 def changes(workspace: Workspace) -> list[dict]:
@@ -91,7 +97,8 @@ def changes(workspace: Workspace) -> list[dict]:
 def write_changes(workspace: Workspace, items: list[dict]) -> None:
     path = folder(workspace) / "changes.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items), encoding="utf-8", newline="\n")
+    from mush.tomledit import atomic_write
+    atomic_write(path, "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items).encode())
 
 
 # --- numbers
@@ -143,14 +150,16 @@ def check_effects(workspace: Workspace, save: bool = True) -> list[dict]:
     items = changes(workspace)
     touched = False
     for c in items:
-        if c.get("status") != "applied" or c.get("after") is not None or c.get("before") is None:
+        if c.get("status") != "applied" or c.get("before") is None or c.get("monitor_complete"):
             continue   # a number mush cannot compute (a word, a skill's uses) is not measured
         later = logs_after(workspace, str(c.get("time")))
         c["tasks_after"] = len(later)
+        c["monitor_complete"] = len(later)>=3*AFTER_TASKS
         if len(later) >= AFTER_TASKS:
             c["after"] = metric(later, c["number"])
             if c["after"] is not None and c.get("before") is not None and c["after"] > c["before"]:
                 c["worse"] = True
+                c["rollout_suspended"] = True
         touched = True
     if touched and save:
         write_changes(workspace, items)
@@ -252,6 +261,9 @@ def run(workspace: Workspace, call: Callable[[str], str] | None) -> tuple[list[P
     known = decided | {p.id for p in waiting}
     found = [f for f in detect.findings(workspace) if f.id not in known and f.propose != "issue"]
     new = propose(workspace, found, call) if found else []
+    from mush.intelligence import dependencies, policy
+    if policy(workspace.root):
+        new.extend(p for p in dependencies.proposals(workspace,detect.all_logs(workspace)) if p.id not in known)
     save_pending(workspace, [*waiting, *new])
     stamp = time.strftime("%Y%m%d-%H%M%S")
     report = folder(workspace) / f"{stamp}.md"
@@ -294,6 +306,10 @@ def apply_edit(workspace: Workspace, p: Proposal, meaning: str = "") -> dict:
     if not edit:
         return {"kind": "none"}
     head, _, rest = edit.partition(" ")
+    if head == "dependency":
+        from mush.intelligence import dependencies
+        dependencies.apply(workspace,p)
+        return {"kind":"file"}
     if head == "word":
         from mush import dictionary
         word, _, means = rest.partition("|")
@@ -382,10 +398,19 @@ def set_toml(path: Path, key: tuple[str, ...], value: object) -> object:
 
 def decide(workspace: Workspace, proposal_id: str, yes: bool, reason: str = "", meaning: str = "") -> dict:
     """The person's yes or no. A yes applies the edit and records the number before."""
+    from mush.intelligence import approval
+    with approval.locked(workspace):
+        return _decide(workspace, proposal_id, yes, reason, meaning)
+
+
+def _decide(workspace, proposal_id, yes, reason, meaning):
+    from mush.intelligence import approval
     p = find(workspace, proposal_id)
     record = {"id": p.id, "title": p.title, "part": p.part, "number": p.number, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
               "reason": reason, "task": p.task}
     if yes:
+        if approval.target(workspace,p):
+            return approval.approve(workspace,p,record,meaning)
         undo = apply_edit(workspace, p, meaning)
         record.update(status="applied" if undo["kind"] in ("toml", "file", "lesson") else
                       "upstream" if undo["kind"] == "upstream" else "noted", undo=undo,
@@ -400,11 +425,20 @@ def decide(workspace: Workspace, proposal_id: str, yes: bool, reason: str = "", 
 
 
 def undo(workspace: Workspace, change_id: str) -> dict:
+    from mush.intelligence import approval
+    with approval.locked(workspace):
+        return _undo(workspace,change_id)
+
+
+def _undo(workspace,change_id):
     items = changes(workspace)
     c = next((x for x in reversed(items) if x.get("id") == change_id and x.get("status") == "applied"), None)
     if c is None:
         raise CalibrationError(f"no applied change {change_id}")
     u = c.get("undo") or {}
+    if u.get("kind") == "revision":
+        from mush.intelligence import approval
+        return approval.undo(workspace,c)
     if u.get("kind") == "file":
         Path(u["path"]).write_text(u.get("old", ""), encoding="utf-8", newline="\n")
     elif u.get("kind") == "toml":
@@ -427,7 +461,9 @@ def state(workspace: Workspace, save: bool = True) -> dict:
         last = json.loads((folder(workspace) / "last.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         last = {}
-    return {"pending": [asdict(p) for p in pending(workspace)],
+    from mush.intelligence import approval
+    from mush import redact
+    return {"pending": [dict(asdict(p),diff=redact.text(approval.diff(workspace,p))) for p in pending(workspace)],
             "changes": [{k: v for k, v in c.items() if k != "undo"} for c in items if c.get("status") != "rejected"],
             "rejected": sum(1 for c in items if c.get("status") == "rejected"), "last": last}
 

@@ -80,13 +80,15 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     used = recall.uses(ws.root)
     with closing(graph.refresh(ws)) as db:
-        rows = db.execute(f"SELECT * FROM node WHERE kind IN ({','.join('?' * len(SHOWN))}) ORDER BY date DESC, title", SHOWN).fetchall()
-    items = [{**_brief(r), "why": r["why"].removeprefix("[mark] "), "text": know._clean(r["text"])[:220], "source": r["source"],
-              "number": json.loads(r["extra"]).get("id") or "", "uses": used.get(r["id"], {}).get("count", 0),
-              "last_used": used.get(r["id"], {}).get("last", "")} for r in rows]
-    memory = memory_api.report(path)[1]
+        db.execute("BEGIN")
+        revision = graph.revision(db)
+        rows = db.execute(f"SELECT * FROM node WHERE kind IN ({','.join('?' * len(SHOWN))}) ORDER BY date DESC, title", SHOWN)
+        items = [{**_brief(r), "why": r["why"].removeprefix("[mark] "), "text": know._clean(r["text"])[:220], "source": r["source"],
+                  "number": json.loads(r["extra"]).get("id") or "", "uses": used.get(r["id"], {}).get("count", 0),
+                  "last_used": used.get(r["id"], {}).get("last", "")} for r in rows]
+    memory = memory_api.report(path, details=False)[1]
     last = keep.load(ws)["last"]
-    return 200, {"ok": True, "items": items, "waiting": waiting(ws), "runs_wait": _waiting(ws), "areas": memory["areas"], "job": job(),
+    return 200, {"ok": True, "revision": revision, "items": items, "waiting": waiting(ws), "runs_wait": _waiting(ws), "areas": memory["areas"], "job": job(),
                  "update": {"mode": keep.mode(ws.config.data), "when": last.get("when", ""), "error": last.get("error", ""), "changes": last.get("changes", 0),
                             "can": bool(ws.config.data.get("models"))},
                  "memory": {k: memory[k] for k in ("dictionary", "lint", "problems", "can_migrate", "folder")}}
@@ -98,26 +100,12 @@ def find(path: Path, text: str) -> tuple[int, dict[str, Any]]:
         return 422, _err("write a question or some words")
     from mush import dictionary
     with closing(graph.refresh(ws)) as db:
-        found = know.find(db, dictionary.expand(dictionary.load(ws.root), text[:500], None), top=30, old=True)
+        from mush.intelligence import policy
+        options = policy(ws.root)
+        kwargs = {"pilot": options, "areas": set(ws.config.data.get("areas", {}))} if options.get("retrieval") else {}
+        found = know.find(db, dictionary.expand(dictionary.load(ws.root), text[:4000], None), top=30, old=True, **kwargs)
     return 200, {"ok": True, "hits": [{"id": h.id, "kind": h.kind, "title": h.title, "state": h.state, "area": h.area, "date": h.date, "path": h.path,
                                        "why": h.why_state.removeprefix("[mark] "), "text": know._clean(h.snippet or h.text)[:260], "uses": 0, "number": h.extra.get("id") or ""} for h in found]}
-
-
-def _uses(root: Path, want: Any) -> list[dict[str, Any]]:
-    """The lines of the use log that `want` accepts, newest first."""
-    out = []
-    try:
-        lines = (root / recall.USE_LOG).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    for raw in reversed(lines):
-        try:
-            line = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(line, dict) and want(line):
-            out.append(line)
-    return out
 
 
 def _links(db: Any, id: str) -> list[dict[str, Any]]:
@@ -144,7 +132,7 @@ def item(path: Path, id: str) -> tuple[int, dict[str, Any]]:
     if row["kind"] not in ("code", "lesson") and not id.startswith("code:") and file and file.suffix == ".md" and file.is_file():
         raw = file.read_text(encoding="utf-8-sig", errors="replace")
         text = raw.split("\n---", 1)[1].lstrip("-\n") if raw.startswith("---") and "\n---" in raw else raw
-    runs = [{"run": x.get("run", ""), "node": x.get("node", ""), "when": x.get("when", "")} for x in _uses(ws.root, lambda x: id in (x.get("ids") or []))[:10]]
+    runs = recall.recent(ws.root, id)
     return 200, {"ok": True, **_brief(row), "why": row["why"].removeprefix("[mark] "), "marked": row["why"].startswith("[mark] "), "text": text[:20000], "source": row["source"],
                  "extra": extra, "summary": summary, "can_sum": bool(extra.get("digest")) and not summary and row["state"] != "replaced", "links": links[:120], "more": max(0, len(links) - 120), "symbols": symbols, "runs": runs,
                  "note": any(n.path == id for n in notes.load(ws)), "raw": raw if len(raw) < 60000 else ""}
@@ -154,16 +142,22 @@ def whole(path: Path) -> tuple[int, dict[str, Any]]:
     """The whole graph, compact: a node is a list, an edge names its nodes by their place in the list."""
     ws = _workspace(path)
     with closing(graph.refresh(ws)) as db:
-        rows = db.execute("SELECT id, kind, title, state, area, date, extra FROM node ORDER BY id").fetchall()
-        edges = db.execute("SELECT src, kind, dst FROM edge").fetchall()
-        long = len(explain.missing(db))
-    at = {r["id"]: n for n, r in enumerate(rows)}
-    kinds, hows, states = [list(dict.fromkeys(x)) for x in ((_shown(r) for r in rows), (e["kind"] for e in edges), (r["state"] for r in rows))]
-    areas = sorted({r["area"] for r in rows})
-    return 200, {"ok": True, "kinds": kinds, "hows": hows, "states": states, "areas": areas,
-                 "nodes": [[r["id"], kinds.index(_shown(r)), r["title"][:120], states.index(r["state"]), areas.index(r["area"]), r["date"]] for r in rows],
-                 "edges": [[at[e["src"]], at[e["dst"]], hows.index(e["kind"])] for e in edges if e["src"] in at and e["dst"] in at],
-                 "unsummarized": long, "history": past(ws)}
+        db.execute("BEGIN")   # nodes and edges must describe the same refresh
+        revision = graph.revision(db)
+        at, kinds, states, hows = {}, {}, {}, {}
+        nodes, edges = [], []
+        areas = {r[0]: i for i, r in enumerate(db.execute("SELECT DISTINCT area FROM node ORDER BY area"))}
+        for r in db.execute("SELECT id, kind, title, state, area, date, extra FROM node ORDER BY id"):
+            at[r["id"]] = len(nodes)
+            nodes.append([r["id"], kinds.setdefault(_shown(r), len(kinds)), r["title"][:120],
+                          states.setdefault(r["state"], len(states)), areas[r["area"]], r["date"]])
+        for src, kind, dst in db.execute("SELECT src, kind, dst FROM edge"):
+            if src in at and dst in at:
+                edges.append([at[src], at[dst], hows.setdefault(kind, len(hows))])
+        long = db.execute("""SELECT COUNT(*) FROM node WHERE json_extract(extra,'$.digest') IS NOT NULL
+                             AND state!='replaced' AND NOT coalesce(json_extract(extra,'$.summary'),0)""").fetchone()[0]
+    return 200, {"ok": True, "kinds": list(kinds), "hows": list(hows), "states": list(states), "areas": list(areas),
+                 "revision": revision, "nodes": nodes, "edges": edges, "unsummarized": long, "history": past(ws)}
 
 
 def _shown(row: Any) -> str:
@@ -186,8 +180,12 @@ def collect(path: Path, force: bool = True) -> tuple[int, dict[str, Any]]:
         if not past(ws)["running"] and (force or history.due(ws)):
             def work() -> None:
                 try:
-                    history.update(ws, lambda text: PAST.update(say=str(text)))
-                    graph.refresh(ws).close()
+                    from contextlib import nullcontext
+                    from mush.intelligence import policy, resources
+                    opts = policy(ws.root)
+                    with resources.reserve(ws.root, opts["resources"], "background") if opts else nullcontext():
+                        history.update(ws, lambda text: PAST.update(say=str(text)))
+                        graph.refresh(ws).close()
                 except Exception as error:  # noqa: BLE001 - the page shows it
                     PAST["say"] = str(error)[:300]
             PAST.update(say="starting", thread=threading.Thread(target=work, daemon=True))
@@ -215,9 +213,13 @@ def codemap(path: Path) -> tuple[int, dict[str, Any]]:
                                    WHERE n.kind IN ('rule','decision','fact','lesson','debt','issue','doc') AND n.state!='replaced' GROUP BY e.dst""").fetchall())
         edges = db.execute("SELECT src, kind, dst FROM edge WHERE kind IN ('uses','serves','calls')").fetchall()
         begin = flowmap.starts(_code_of(ws, db))
-    files = [r for r in rows if json.loads(r["extra"]).get("lang")]
+    files, extra = [], []
+    for r in rows:
+        value = json.loads(r["extra"])
+        if value.get("lang"):
+            files.append(r)
+            extra.append(value)
     at = {r["id"]: n for n, r in enumerate(files)}
-    extra = [json.loads(r["extra"]) for r in files]
     apis: dict[str, dict[str, list[int]]] = {}
     for e in edges:
         if e["kind"] != "uses" and e["src"] in at:
@@ -318,7 +320,9 @@ def run(path: Path, id: str) -> tuple[int, dict[str, Any]]:
     """What the steps of one run got, from the use log."""
     ws = _workspace(path)
     steps: dict[str, list[str]] = {}
-    for x in reversed(_uses(ws.root, lambda x: x.get("run") == id)):
+    for x in recall.usage_lines(ws.root):
+        if x.get("run") != id:
+            continue
         have = steps.setdefault(str(x.get("node") or ""), [])
         have += [i for i in x.get("ids") or [] if i not in have]
     with closing(graph.refresh(ws)) as db:

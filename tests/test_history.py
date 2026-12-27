@@ -192,3 +192,22 @@ def test_the_steps_are_explained_once(ws):
     saved["api/src/service.py#save"]["sig"] = "old"
     history._write(ws.state / explain.STEPS, saved)
     assert "api/src/service.py#save" not in explain.known_steps(ws, code, made)   # the code changed: explain it again
+
+
+def test_summary_cannot_overwrite_a_newer_document(ws):
+    call, asked = model(ws, {"summaries": [{"n": 1, "summary": "Obsolete proxy limit."}]})
+
+    def change_during_call(name, request):
+        (ws.root / "docs/limit.md").write_text("# Upload limit\n\n" + "New policy applies. " * 60, encoding="utf-8")
+        graph.refresh(ws).close()
+        return call(name, request)
+
+    assert explain.summarize(ws, ["docs/limit.md"], change_during_call) == 0
+    assert len(asked) == 1
+    graph.rebuild(ws)
+    db = graph.refresh(ws)
+    try:
+        assert db.execute("SELECT text FROM node WHERE id='docs/limit.md'").fetchone()[0].startswith("New policy")
+        assert explain.missing(db) == ["docs/limit.md"]
+    finally:
+        db.close()

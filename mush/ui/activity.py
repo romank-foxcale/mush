@@ -8,7 +8,10 @@ here to its call. The person's drift marks live in `marks.json` next to the step
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -53,28 +56,6 @@ def _lines(path: Path) -> list[dict[str, Any]]:
     return out
 
 
-_PACKED_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
-
-
-def _list_state(path: Path) -> dict[str, Any] | None:
-    """The state for the run list. A packed state never changes, so its decoded form is kept by (path, mtime,
-    size); a plain state is read each time."""
-    packed = path / run_store.PACKED
-    if (path / "state.json").is_file() or not packed.is_file():
-        return run_store.read_state(path)
-    stat = packed.stat()
-    key = (str(packed), stat.st_mtime_ns, stat.st_size)
-    if key not in _PACKED_CACHE:
-        data = run_store.read_state(path)
-        if not isinstance(data, dict):
-            return data
-        if len(_PACKED_CACHE) > 2000:
-            _PACKED_CACHE.clear()
-        _PACKED_CACHE[key] = {k: data[k] for k in ("id", "flow", "task", "status", "reason", "started", "updated",
-                                                   "branch_of", "name") if k in data}
-    return _PACKED_CACHE[key]
-
-
 def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
     """Newest first: id, flow, task, status, started, updated, parent (a branch's run)."""
     folder = runs_folder(base)
@@ -82,7 +63,7 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
         return []
     out = []
     for path in sorted(folder.iterdir(), reverse=True)[:limit]:
-        data = _list_state(path)
+        data = run_store.summary(path)
         if not isinstance(data, dict):
             continue
         status, reason = run_store.shown_status(path, data)
@@ -105,35 +86,84 @@ def _from_events(folder: Path) -> list[dict[str, Any]]:
     return out
 
 
+class _Cursor:
+    """Position in an append-only step log. Keep only unanswered call numbers and timing bounds."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.identity = None
+        self.offset = self.last = 0
+        self.pending: dict[tuple[str, str], int] = {}
+        self.times: dict[str, tuple[str, str]] = {}
+
+    def read(self, path: Path, since: int):
+        with self.lock, path.open("rb") as file:
+            stat = os.fstat(file.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            if not since or since != self.last or self.identity != identity or stat.st_size < self.offset:
+                self.offset = self.last = 0
+                self.pending.clear()
+                self.times.clear()
+            file.seek(self.offset)
+            self.identity = None   # a failed read must restart from the beginning
+            steps, late = {}, []
+            while raw := file.readline():
+                if not raw.endswith(b"\n"):
+                    break   # leave an incomplete line for the next poll
+                self.offset += len(raw)
+                try:
+                    item = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(item, dict) or not isinstance(item.get("n"), int):
+                    continue
+                n = item["n"]
+                self.last = max(self.last, n)
+                key = str(item.get("call", "")), str(item.get("id", ""))
+                if item.get("kind") == "output":
+                    target = self.pending.pop(key, None)
+                    if target is None or n <= since:
+                        continue
+                    result = {"output": item.get("output", "")}
+                    if item.get("blob"):
+                        result["blob_out"] = n
+                    if target <= since:
+                        late.append({"n": target, "failed": bool(item.get("failed")), **result})
+                    elif target in steps:
+                        steps[target].update(result)
+                        if item.get("failed"):
+                            steps[target]["failed"] = True
+                    continue
+                if item.get("kind") == "tool" and item.get("id"):
+                    self.pending[key] = n
+                if (node := item.get("node_id")) and (when := item.get("time")):
+                    start, end = self.times.get(node, (when, when))
+                    self.times[node] = min(start, when), max(end, when)
+                if n > since:
+                    if item.pop("blob", False):
+                        item["blob_in" if item.get("kind") == "tool" else "blob_out"] = n
+                    steps[n] = item
+            self.identity = identity
+            return list(steps.values()), late, self.last, self.times.copy()
+
+
+@lru_cache(maxsize=8)
+def _cursor(path: Path) -> _Cursor:
+    return _Cursor()
+
+
 def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, Any]]:
     """The steps after number `since`, with tool outputs joined to their calls. `outputs` holds outputs that arrived
     for a call already sent (number <= since), so the page can fill them in."""
     folder = run_folder(base, run_id)
     if folder is None:
         return 404, {"ok": False, "errors": [{"message": f"no run '{run_id}'"}]}
-    raw = _lines(folder / "steps.jsonl") if (folder / "steps.jsonl").is_file() else _from_events(folder)
-    by_call: dict[tuple[str, str], dict[str, Any]] = {}
-    steps: list[dict[str, Any]] = []
-    late: list[dict[str, Any]] = []
-    for item in raw:
-        if item.get("kind") == "output":
-            target = by_call.get((str(item.get("call", "")), str(item.get("id", ""))))
-            if target is not None:
-                target["output"] = item.get("output", "")
-                if item.get("blob"):
-                    target["blob_out"] = item.get("n")
-                if item.get("failed"):
-                    target["failed"] = True
-                if target["n"] <= since:
-                    late.append({"n": target["n"], "output": target["output"], "failed": bool(target.get("failed")),
-                                 **({"blob_out": target["blob_out"]} if target.get("blob_out") else {})})
-            continue
-        step = dict(item)
-        if step.pop("blob", False):
-            step["blob_in" if step.get("kind") == "tool" else "blob_out"] = step.get("n")
-        if step.get("kind") == "tool" and step.get("id"):
-            by_call[(str(step.get("call", "")), str(step["id"]))] = step
-        steps.append(step)
+    path = folder / "steps.jsonl"
+    try:
+        steps, late, last, times = _cursor(path).read(path, since)
+    except FileNotFoundError:
+        events = _from_events(folder)
+        steps, late, last, times = events[since:], [], len(events), {}
     data = run_store.read_state(folder) or {}
     marks = _json(folder / "marks.json") or {}
     states = {k: v for k, v in (data.get("nodes") or {}).items() if isinstance(v, dict)}
@@ -164,9 +194,7 @@ def run_steps(base: Path, run_id: str, since: int = 0) -> tuple[int, dict[str, A
                                      "risk": data.get("risk") if isinstance(data.get("risk"), dict) else None,
                                      "reviews": [{"raw": r.get("raw", 0), "kept": r.get("kept", 0), "group": r.get("group")}
                                                  for r in data.get("reviews") or [] if isinstance(r, dict)]},
-                 "steps": [s for s in steps if s.get("n", 0) > since], "outputs": late,
-                 "usage": usage(data, steps),
-                 "last": max((s.get("n", 0) for s in steps), default=0),
+                 "steps": steps, "outputs": late, "usage": usage(data, times), "last": last,
                  "marks": marks if isinstance(marks, dict) else {}}
 
 
@@ -178,7 +206,7 @@ def _seconds(a: str, b: str) -> float | None:
         return None
 
 
-def usage(data: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
+def usage(data: dict[str, Any], times: dict[str, tuple[str, str]]) -> dict[str, Any]:
     """Tokens and time of a run: total, per node and per agent. From the calls in state.json (kept after the step
     logs are pruned), plus each node's wall time from its first to its last step."""
     def blank() -> dict[str, Any]:
@@ -200,12 +228,8 @@ def usage(data: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
         add(total, call)
         add(nodes.setdefault(str(call.get("node", "")), blank()), call)
         add(agents.setdefault(str(call.get("agent", "")), blank()), call)
-    times: dict[str, list[str]] = {}
-    for s in steps:
-        if s.get("node_id") and s.get("time"):
-            times.setdefault(s["node_id"], []).append(s["time"])
-    for nid, ts in times.items():
-        nodes.setdefault(nid, blank())["wall"] = _seconds(min(ts), max(ts))
+    for nid, (first, last) in times.items():
+        nodes.setdefault(nid, blank())["wall"] = _seconds(first, last)
     total["wall"] = _seconds(data.get("started", ""), data.get("updated", ""))
     for row in (total, *nodes.values(), *agents.values()):
         row["total"] = row["input"] + row["cached"] + row["output"]

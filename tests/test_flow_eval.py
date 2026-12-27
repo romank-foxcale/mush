@@ -1,5 +1,5 @@
 """The flow eval (plans/flows.md step 1): a hub copy at the base commit with no real remote, the memory as it was
-at the merge date, the person simulated from the task's answers, the hidden checks from the merge commit."""
+before task start, the person simulated from the task's answers, the hidden checks from the merge commit."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def test_the_copy_has_only_the_task_repo_at_base_and_no_real_remote(hub, tmp_pat
     assert (copy / "AGENTS.md").read_text(encoding="utf-8") == "rules\n"
 
 
-def test_the_memory_is_the_one_from_the_merge_date(hub, tmp_path):
+def test_legacy_tasks_conservatively_use_the_base_date(hub, tmp_path):
     root, base, merge = hub
     copy = flow_eval.prepare(root, task(base, merge), tmp_path / "out")
     assert (copy / "memory" / "old.md").is_file()
@@ -190,7 +190,7 @@ def test_the_person_stays_when_mush_rebuilds_the_runtime():
     assert again.ask("q?") == "an answer" and again.confirm("ok?") is True and again.terminal is False
 
 
-def test_the_gate_snapshot_is_the_base_and_the_env_is_linked_not_copied(hub, tmp_path):
+def test_the_gate_snapshot_is_the_base_and_the_live_env_is_never_linked(hub, tmp_path):
     root, base, merge = hub
     (root / "gates" / "app").mkdir(parents=True)
     (root / "gates" / "app" / "src.tar").write_bytes(b"today")
@@ -201,8 +201,8 @@ def test_the_gate_snapshot_is_the_base_and_the_env_is_linked_not_copied(hub, tmp
 
     with tarfile.open(copy / "gates" / "app" / "src.tar") as tar:
         assert tar.getnames() == ["README.md"]  # the base commit, without the PR's files
-    assert (copy / ".mush" / "env" / "venv" / "python").read_text(encoding="utf-8") == "py"
-    flow_eval.prepare(root, task(base, merge), tmp_path / "out")  # a second prepare deletes the old copy
+    assert not (copy / ".mush" / "env").exists()
+    flow_eval.prepare(root, task(base, merge), tmp_path / "out")  # a second prepare starts in a fresh copy
     assert (root / ".mush" / "env" / "venv" / "python").is_file()  # never the hub's environment
 
 
@@ -214,3 +214,109 @@ def test_a_stopped_set_goes_on_from_its_saved_results(hub, tmp_path):
     said = []
     again = flow_eval.run_set(root, [task(base, merge)], ["reference"], tmp_path / "out", say=said.append, sink=sink)
     assert len(again) == 1 and any("already done" in s for s in said)
+
+
+def test_cutoff_stops_between_base_and_solution_and_hides_objects(hub, tmp_path):
+    root, base, merge = hub
+    repo = root / ".mush/repos/app"
+    git(repo, "tag", "answer", merge)
+    git(root, "checkout", "--detach", "HEAD~1")
+    pinned = commit(root, {".gitignore": ".mush/\n", "skills/project/SKILL.md": "original",
+                           "memory/dictionary.md": "original", "prompts/test.md": "original",
+                           "mush.lock": f'[repos.app]\ncommit = "{base}"\n'}, "inputs", "2026-10-01T11:00:00Z")
+    commit(root, {"skills/project/SKILL.md": "solution", "memory/dictionary.md": "solution",
+                  "prompts/test.md": "solution", "memory/leak.md": "solution"}, "future", "2026-10-02T00:00:00Z")
+    (root / "AGENTS.md").write_text("current", encoding="utf-8")
+    item = task(base, merge, started="2026-10-02T09:00:00+09:00")
+    copy = flow_eval.prepare(root, item, tmp_path / "out")
+    assert item._snapshot["hub_revision"] == pinned
+    assert (copy / "AGENTS.md").read_text() == "rules\n"
+    for path in ("skills/project/SKILL.md", "memory/dictionary.md", "prompts/test.md"):
+        assert (copy / path).read_text() == "original"
+    assert not (copy / "memory/leak.md").exists()
+    for path in (copy.parent / "origin.git", copy / ".mush/repos/app"):
+        assert git(path, "cat-file", "-e", merge, check=False).returncode != 0
+        assert not git_out(path, "tag")
+        assert not (path / git_out(path, "rev-parse", "--git-path", "objects/info/alternates")).exists()
+    with pytest.raises(ValueError, match="base commit"):
+        flow_eval.prepare(root, task(base, merge, started="2026-08-01T00:00:00Z"), tmp_path / "other")
+
+
+def test_review_only_receives_the_permitted_diff(hub, tmp_path):
+    root, base, merge = hub
+    repo = root / ".mush/repos/app"
+    git(repo, "checkout", "--detach", base)
+    head = commit(repo, {"README.md": "seen during review\n"}, "private discussion", "2026-10-03T01:00:00Z")
+    item = task(base, merge, kind="review", head=head, findings=[{"file": "README.md", "line": 1}],
+                started="2026-10-04T00:00:00Z")
+    copy = flow_eval.prepare(root, item, tmp_path / "review")
+    target = copy / ".mush/repos/app"
+    diff = flow_eval.replay.apply_review(item, target)
+    assert "private discussion" not in diff and "seen during review" in (target / "README.md").read_text()
+    assert not (target / "check.sh").exists()
+    assert git(target, "cat-file", "-e", head, check=False).returncode != 0
+
+
+def test_invalid_hidden_control_never_starts_an_agent(hub, tmp_path):
+    root, base, merge = hub
+    for change in (dict(check="true"), dict(setup="false")):
+        item = task(base, merge, **change)
+        result, = flow_eval.run_set(root, [item], ["do"], tmp_path / "work",
+                                    runtime=lambda space: pytest.fail("agent started"))
+        assert "invalid_hidden_control" in result["exclusions"] and "no_task_start" in result["exclusions"]
+        assert result["partial"] and not result["eligible"] and not result["passed"]
+        assert "output" not in result and "folder" not in result
+
+
+def test_trials_and_split_boundaries():
+    a = task("base", "one", family="one", started="2026-10-01T00:00:00Z")
+    b = task("base", "two", id="F2", text="another", family="two", started="2026-10-02T00:00:00Z", split="holdout")
+    flow_eval.validate_split([a, b])
+    assert [f for _, f, _, _ in flow_eval.trials([a, b], ["do", "fix"], 2)] == [
+        "do", "fix", "fix", "do", "fix", "do", "do", "fix"]
+    b.family = a.family
+    with pytest.raises(ValueError, match="related"):
+        flow_eval.validate_split([a, b])
+    b.family, b.started = "two", a.started
+    with pytest.raises(ValueError, match="later"):
+        flow_eval.validate_split([a, b])
+
+
+def test_budget_preflight_is_offline(hub, monkeypatch, capsys):
+    from mush import cli
+
+    root, base, merge = hub
+    monkeypatch.chdir(root)
+    path = root / flow_eval.FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'[[task]]\nid="F1"\nrepo="app"\nkind="feature"\ntext="x"\nbase="{base}"\n'
+                    f'merge="{merge}"\nhidden=["check.sh"]\ncheck="bash check.sh"\n', encoding="utf-8")
+    args = ["eval", "flows", "--trials", "3", "--flow", "do", "--flow", "fix", "--estimate-usd", "2"]
+    assert cli.main([*args, "--dry-run"]) == 0
+    assert "6 planned model-backed trials, estimated USD 12.00" in capsys.readouterr().out
+    assert cli.main([*args, "--budget-usd", "10"]) == 2
+    assert not (path.parent / "work").exists()
+
+
+def test_holdout_needs_both_completed_arms_with_matching_models():
+    rows = [dict(task="test", flow=f, trial=1, pair="same", model_settings="settings", models=["alpha"],
+                 status="done", kind="bug", split="holdout", partial=False, exclusions=[]) for f in ("do", "fix")]
+    flow_eval._verify_pairs(rows, ["do", "fix"])
+    assert all(r["eligible"] for r in rows)
+    rows[1]["models"] = ["beta"]
+    flow_eval._verify_pairs(rows, ["do", "fix"])
+    assert all(not r["eligible"] and "different_inputs_or_models" in r["exclusions"] for r in rows)
+
+
+def test_unavailable_project_skill_cannot_fall_back_to_today(hub, tmp_path):
+    root, base, merge = hub
+    git(root, "checkout", "--detach", "HEAD~1")
+    config = (root / "mush.toml").read_text(encoding="utf-8")
+    commit(root, {".gitignore": ".mush/\n", "mush.toml": config + '\n[agents.custom]\nskills=["project:missing"]\n'},
+           "missing skill", "2026-10-01T11:00:00Z")
+    skill = root / "skills/missing/SKILL.md"
+    skill.parent.mkdir(parents=True, exist_ok=True)
+    skill.write_text("later answer")
+    item = task(base, merge, started="2026-10-02T00:00:00Z")
+    with pytest.raises(ValueError, match="unavailable historical skill"):
+        flow_eval.prepare(root, item, tmp_path / "no-fallback")

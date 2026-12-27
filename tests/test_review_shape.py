@@ -8,7 +8,7 @@ from mush.flows import engine
 from mush.flows.engine import Options
 from test_flows import Agents, gate_on, feature_done, runtime
 from test_free import DONE, BUG, free, make
-from test_team_build import LGTM, finder_judge
+from test_team_build import LGTM, finder_judge, job
 
 
 
@@ -57,10 +57,11 @@ def test_a_risky_change_gets_the_other_family_for_the_second_review(tmp_path):
     run = engine.start(runtime(space, agents, gate=gate_on(lambda f: (True, "ok"))), "do", "write done",
                        Options(yes=True, model="a"))
     assert run.data["status"] == "done", run.data["reason"]
-    checks = [(agent, r.prompt) for role, agent, r in agents.calls if role == "check"]
-    assert len(checks) == 2
+    # Parallel reviewers can enter the adapter in either order. Identify the second opinion by its job.
+    checks = [(job(r), agent) for role, agent, r in agents.calls if role == "check"]
+    assert sorted(name for name, _ in checks) == ["review#break", "review#task"]
     writer_cli = space.config.models["a"]["cli"]
-    assert space.config.models[checks[1][0]]["cli"] != writer_cli   # Claude writes, so Codex reviews
+    assert space.config.models[dict(checks)["review#break"]]["cli"] != writer_cli
     assert run.data["risk"]["why"][0].startswith("risky path")
 
 

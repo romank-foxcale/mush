@@ -92,11 +92,16 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--port", type=int, default=8790, help="local port (default: 8790)")
             sub.add_argument("--dev", action="store_true", help="restart when UI code changes")
         if verb == "eval":
+            sub.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS, help="plan without running trials")
             sub.add_argument("--flow", action="append", default=[], help="a flow to run each task with (repeat; "
                                                                             "default: do)")
             sub.add_argument("--only", action="append", default=[], metavar="ID", help="only this task (repeat)")
             sub.add_argument("--set", dest="eval_set", help="the task file (default: .mush/eval/flows/tasks.toml)")
             sub.add_argument("--label", default="", help="a word in the result file name, e.g. baseline")
+            sub.add_argument("--trials", type=int, default=1, help="repetitions per flow, alternating order")
+            sub.add_argument("--split", choices=("smoke", "holdout"), default="smoke")
+            sub.add_argument("--estimate-usd", type=float, help="expected spend per model-backed trial")
+            sub.add_argument("--budget-usd", type=float, help="reject a planned estimate above this amount")
         if verb == "check":
             sub.add_argument("--skip-target", nargs=2, action="append", metavar=("TARGET", "REASON"), default=[],
                              help="stamp without this target; the stamp says it is not verified")
@@ -1258,12 +1263,29 @@ def eval_command(config: cfg.Config, args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    tasks = [t for t in tasks if t.split == args.split]
     if args.only:
         tasks = [t for t in tasks if t.id in args.only]
     if not tasks:
         print("no task to run", file=sys.stderr)
         return 1
     flow_names = args.flow or ["do"]
+    import math
+    import re
+    if args.trials < 1 or not re.fullmatch(r"[\w.-]*", args.label) or any(
+            x is not None and (x < 0 or not math.isfinite(x)) for x in (args.estimate_usd, args.budget_usd)):
+        print("invalid trial count, label or cost", file=sys.stderr)
+        return 2
+    count = sum(flow != flow_eval.REFERENCE for _, flow, _, _ in flow_eval.trials(tasks, flow_names, args.trials))
+    estimate = (count * args.estimate_usd if args.estimate_usd is not None else None) if count else 0
+    print(f"{count} planned model-backed trials, estimated USD " +
+          (f"{estimate:.2f}" if estimate is not None else "unknown (set --estimate-usd)"))
+    if args.budget_usd is not None and (estimate is None or estimate > args.budget_usd):
+        print("missing estimate or planned spend exceeds --budget-usd", file=sys.stderr)
+        return 2
+    if count and estimate is None and not args.dry_run:
+        print("set --estimate-usd before launching model trials (0 for a free model)", file=sys.stderr)
+        return 2
     if args.dry_run:
         for task in tasks:
             print(f"{task.id} {task.kind} {task.repo} {task.base[:12]}: {task.text[:80]}")
@@ -1271,7 +1293,7 @@ def eval_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 0
     out = config.root / flow_eval.FOLDER / "work"
     results = flow_eval.run_set(config.root, tasks, flow_names, out,
-                                sink=flow_eval.partial(config.root, args.label))
+                                sink=flow_eval.partial(config.root, args.label), repeats=args.trials, estimate_usd=args.estimate_usd)
     for row in flow_eval.table(results):
         print(row)
     print(f"Saved: {flow_eval.save(config.root, results, args.label).relative_to(config.root).as_posix()}")

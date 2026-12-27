@@ -104,6 +104,20 @@
   #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
   #status .low { color:var(--warn); font-weight:600; padding:0 6px; }
   #status .bad { color:var(--bad); font-weight:600; }
+
+  #side { background:#122139; color:#d6e1ee; border:0; padding:10px; }
+  #side .grp, #side .item .sub { color:#a2b6d1; }
+  #side .grp { letter-spacing:.09em; font-size:10.5px; font-weight:600; text-transform:uppercase; }
+  #side .item { padding:8px; margin-bottom:2px; font-size:13.5px; }
+  #side .item:hover { background:#233652; color:white; }
+  #side .item.on { background:#244474; color:white; box-shadow:inset 3px 0 #70b3ff; }
+  #side .item .end { background:#243a5c; }
+  #side .item input { color:var(--ink); }
+  #side :focus-visible { outline-color:#99caff; }
+  #tabs { min-width:0; overflow-x:auto; scrollbar-width:thin; }
+  #tabs .ws { white-space:nowrap; }
+  #top > button { flex:none; }
+  #status { font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -248,8 +262,13 @@ async function openPage(hash, mode) {
   w.mode = mode || (w.mode === "term" ? "both" : w.mode); w.tab = hash.startsWith("run/") ? "activity" : hash.startsWith("task/") ? "tasks" : hash; w.back = "";
   if (!w.frame) { w.frame = el("iframe", {title: "The pages of " + name}); w.note = "Starting the pages of " + name + "…"; }
   draw();
-  try { w.port = (await call("/ui", {workspace: name})).port; w.note = ""; }
-  catch (e) { w.note = String(e.message); frames(); return; }
+  const request = w.opening = Symbol();
+  try {
+    // A second click while the process starts should navigate to the most recent destination.
+    const {port} = await (w.starting ||= call("/ui", {workspace: name}).finally(() => { w.starting = null; }));
+    if (w.opening !== request || !w.frame) return;
+    w.port = port; w.note = "";
+  } catch (e) { if (w.opening === request) { w.note = String(e.message); frames(); } return; }
   w.frame.src = `http://127.0.0.1:${w.port}/?embed=1#${hash}`;
   frames();
 }
@@ -265,7 +284,9 @@ function frames() {   // a frame that leaves the page loads again, so all frames
 }
 window.addEventListener("message", (e) => {
   const w = Object.values(WS).find((x) => x.frame && x.frame.contentWindow === e.source);
-  if (!w || !e.data) return;
+  if (!w || !e.data || e.origin !== "http://127.0.0.1:" + w.port) return;
+  if (e.data.mush === "inspector-ready" && w.inspectPending) tell(w, {mush: "inspect"});
+  if (e.data.mush === "inspector-open") w.inspectPending = false;
   if (e.data.mush === "find") openFind();
   if (e.data.mush === "sleep" && e.data.ok === true && !inView(w)) { w.frame.remove(); w.frame = null; w.back = String(e.data.at); }
   if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
@@ -316,13 +337,17 @@ function rename(t, box) {
 function pageBar() {
   const w = cur(), full = w.mode === "page", menu = MENU.find(([hash]) => hash === (MENU_OF[w.tab] || w.tab));
   $("#pbar").replaceChildren(el("span", {}, menu ? menu[1] : ""), el("span", {class: "grow"}),
+    el("button", {title: "Preview agent context, inspect calls and trace evidence", onclick: () => {
+      w.inspectPending = true;
+      tell(w, {mush: "inspect"});
+    }}, "Inspector"),
     ...(w.panes.length ? [el("button", {title: full ? "Show the terminals next to the page (Alt+2)" : "Give the page the full width (Alt+3)", onclick: () => setMode(full ? "both" : "page")}, full ? "Show terminals" : "Full width")] : []),
     el("button", {title: "Close the page (Alt+1)", "aria-label": "Close the page", onclick: () => setMode("term")}, "✕"));
 }
 function side() {
   tabs(); status(); if (cur()) pageBar();
   const w = cur(); if (!w || [...T.values()].some((t) => t.renaming)) return;
-  const item = (on, go, ...kids) => el("div", {class: "item" + (on ? " on" : ""), role: "button", tabindex: "0", onclick: go, onkeydown: (e) => { if (e.key === "Enter" && e.target === e.currentTarget) go(e); }}, ...kids);
+  const item = (on, go, ...kids) => el("div", {class: "item" + (on ? " on" : ""), role: "button", tabindex: "0", onclick: go, onkeydown: (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); go(e); } }}, ...kids);
   $("#side").replaceChildren(
     ...termsOf(ws).map((t) => {
       const e = item(w.mode !== "page" && w.panes.includes(t.info.id), (ev) => show(t.info.id, ev.ctrlKey), el("span", {class: "dot " + t.info.state}), el("span", {class: "letter"}, [...t.info.name][0]),
@@ -352,7 +377,7 @@ function status() {
     el("span", {}, "Alt+1 only terminals · Alt+2 both · Alt+3 only the page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
 }
 function draw() {
-  const w = cur(); tabs(); $("#new").hidden = !w; if (!w) return;
+  const w = cur(); $("#new").hidden = !w; if (!w) { tabs(); return; }
   if (w.mode === "both" && !w.panes.length) w.mode = "page";   // nothing to show next to it
   if (w.mode !== "term" && !w.frame) return openPage(w.back || w.tab || "home", w.mode);   // its page was unloaded
   $("#body").className = w.mode + " " + LAY.dock;
@@ -401,7 +426,7 @@ let MEM = {free: 0, total: 0, app: 0, terms: {}}, IDLE = 1800;   // seconds with
 const size = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.round(b / 2 ** 20) + " MB";
 const idlers = () => [...T.values()].filter((t) => ["claude", "codex"].includes(t.info.kind) && ["idle", "ask"].includes(t.info.state) && MEM.terms[t.info.id]?.quiet >= IDLE)
   .sort((a, b) => MEM.terms[b.info.id].bytes - MEM.terms[a.info.id].bytes);
-async function weigh() { try { MEM = await ask("/memory"); $("#side").contains(document.activeElement) ? status() : side(); if (finder.open && F.mode === "idle") hits(true); } catch { /* the next one tries again */ } }
+async function weigh() { if (weigh.busy) return; weigh.busy = true; try { MEM = await ask("/memory"); $("#side").contains(document.activeElement) ? status() : side(); if (finder.open && F.mode === "idle") hits(true); } catch { /* the next one tries again */ } finally { weigh.busy = false; } }
 setInterval(() => { if (!document.hidden && T.size + Object.keys(WS).length) weigh(); }, 15000);
 const closable = () => idlers().map((t) => ({group: "Idle agents: choose one to close it", key: "close/" + t.info.id, name: t.info.name, at: t.info.workspace, dot: t.info.state, go: () => endTerm(t),
   sub: `${size(MEM.terms[t.info.id].bytes)} · quiet for ${Math.round(MEM.terms[t.info.id].quiet / 60)} min · ${STATES[t.info.state]}`}));

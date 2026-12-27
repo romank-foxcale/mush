@@ -40,7 +40,7 @@ def needs(ws, everything: list | None = None) -> list[dict[str, Any]]:
     from mush import names, proposals, recap
     from mush.flows import runs
     out, asked = [], []
-    everything = runs.all_runs(ws) if everything is None else everything
+    everything = runs.summaries(ws) if everything is None else everything
     linked = recap.links(everything)
     for run in everything[:200]:
         data = run.data
@@ -148,9 +148,9 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
     logs = detect.all_logs(ws)
     from mush import recap
     from mush.flows import runs
-    all_runs = runs.all_runs(ws)   # read once: an old run is packed, and to unpack it is most of the work here
-    groups, review = recap.overview(ws, all_runs)["groups"], 0
+    all_runs = runs.summaries(ws)   # read once: an old run is packed, and to unpack it is most of the work here
     open_tasks, everything, found = [], tasks.load_all(ws), items(ws)
+    groups, review = recap.overview(ws, all_runs, task_list=everything)["groups"], 0
     for task in everything:
         where = groups.get(task.id, {}).get("group", task.status)
         review += where == "review"
