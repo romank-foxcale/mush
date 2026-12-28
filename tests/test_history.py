@@ -120,6 +120,29 @@ def test_meetings_are_read_and_a_stopped_read_goes_on(ws):
         assert db.execute("SELECT COUNT(DISTINCT src) FROM edge WHERE kind='similar'").fetchone()[0] == 25   # none is alone
 
 
+def test_pages_inside_pages_are_read_also_for_a_file_of_an_older_mush(ws):
+    page = lambda n: {"id": f"{n:032x}", "url": f"https://www.notion.so/{n}", "last_edited_time": "2026-12-10T00:00:00Z",  # noqa: E731
+                      "properties": {"Name": {"type": "title", "title": [{"plain_text": f"Design {n}"}]}}}
+
+    class Nested(Notion):
+        def text(self, p):
+            n = int(p["id"], 16)
+            self.read.append(n)
+            return f"Text {n}", {1: [("child_page", f"{2:032x}")], 2: [("child_database", "d")], 3: [("child_page", f"{1:032x}")]}.get(n, [])
+
+        def get(self, path):
+            return page(int(path.partition("/")[2], 16))
+
+        def post(self, path):
+            return [page(3), page(4)]
+    spec, file = {"meetings": "https://notion.so/x-1"}, history.folder(ws) / "notion-docs.json"
+    old = {"title": "Design 1", "text": "Text 1", "url": "", "edited": "2026-12-10T00:00:00Z", "date": "", "meeting": False}
+    history._write(file, {"url": spec["meetings"], "since": 5, "more": 0, "pages": {f"{1:032x}": old}})
+    client = Nested([page(1)])
+    assert history.notion(ws, "docs", spec, client, lambda t: None) == 4 and sorted(client.read) == [1, 2, 3, 4]   # a circle ends
+    assert history._read(file)["deep"] and history.notion(ws, "docs", spec, client, lambda t: None) == 0
+
+
 def test_the_process_goes_through_the_repos(ws):
     db = graph.refresh(ws)
     code = flowmap.Code(ws, db)

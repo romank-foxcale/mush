@@ -66,10 +66,26 @@ def test_the_time_of_a_place_stays_when_it_failed_or_a_topic_is_missing(tmp_path
     ws = space(tmp_path)
     good, bad = topic(NOW - 100), topic(NOW - 50, who="everyone")
     result, _, _ = check(ws, [good, bad], broken=("#ops",))
-    assert result["new"] == 1 and len(result["errors"]) == 3   # the place, the bad topic, the missing item
+    assert result["new"] == 1 and len(result["errors"]) == 2   # the place, and the item with no good topic
     assert inbox.load(ws, "slack")["channels"] == {}
     assert check(ws, [good, topic(NOW - 50)])[0]["new"] == 1   # only the missing one is new
     assert set(inbox.load(ws, "slack")["channels"]) == {"slack/#dev", "slack/#ops"}
+
+
+def test_items_missing_in_the_reply_are_asked_for_once_more_alone(tmp_path):
+    units = [topic(NOW - n)[0] for n in (30, 20, 10)]
+    good = {k: v for k, v in topic(NOW)[1].items() if k != "id"}
+    asked, replies = [], iter([{"topics": [{**good, "id": "1"}, {}, {**good, "id": "notion:wrong"}]}, {"topics": [{**good, "id": 1}], "skipped": [2]}])
+
+    def ask_for(some):
+        asked.append([u.id for u in some])
+        return next(replies)
+    topics, handled, problem = inbox.summaries(units, ask_for, "s", {}, set())
+    assert asked == [[u.id for u in units], [u.id for u in units[1:]]]
+    assert [t["id"] for t in topics] == [units[0].id, units[1].id] and handled == {u.id for u in units} and problem == ""
+    replies = iter([{"topics": []}, {"topics": []}])
+    problem = inbox.summaries(units[:1], ask_for, "s", {}, set())[2]
+    assert units[0].link in problem and units[0].title not in problem   # never the message
 
 
 def test_a_secret_is_masked_and_a_reply_that_is_not_json_is_asked_once_more(tmp_path):

@@ -143,7 +143,7 @@ def test_the_first_check_of_a_place_is_named(ws, monkeypatch):
 
     def ask(space, flow, reads, call, prompt, spec, say):
         running.append(inbox.progress(space, "slack").get("first"))
-        found = dict.fromkeys(re.findall(r"slack:#[ab]/\d", prompt))
+        found = re.findall(r"^### (\d+)$", prompt, re.M)   # the prompt gives each item a number
         return {"topics": [{"id": i, "title": "t", "summary": "s", "who": "me", "suggest": "info"} for i in found], "skipped": []}
     monkeypatch.setattr(inbox, "ask", ask)
     inbox.run(ws, "slack", None, lambda s: None, now, Gather())

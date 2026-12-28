@@ -5,7 +5,7 @@
 | each repo on GitHub, with the `gh` login | `github-<repo>.json`: pull requests, their files, comments, reviews, line threads |
 | each Notion source of the project        | `notion-<source>.json`: the text of the meeting notes and documents               |
 
-The first read takes everything (of Notion the newest `PAGES` pages of a place); a later one only what changed since.
+The first read takes everything (of Notion also the pages and databases inside a page, at most `PAGES` of a place); a later one only what changed since.
 It uses no model. `[memory] history = false` turns it off. Slack and Trello come from the inbox: our summaries, never
 the messages. A key or a password in a text is masked before it is saved."""
 
@@ -23,7 +23,7 @@ from typing import Any
 
 from mush.workspace import Workspace
 
-PAGES = 200         # Notion pages of one place in the first read
+PAGES = 500         # Notion pages of one place in one read
 PRS = 2000
 TEXT = 40_000
 PAUSE = 60 * 60     # the page and the update read again after this
@@ -225,36 +225,71 @@ def notion(ws: Workspace, name: str, spec: dict[str, Any], client: Any, say: Say
     data = _read(file)
     if data.get("url") != url:
         data = {"url": url, "since": 0, "more": 0, "pages": {}}
-    begun, first = time.time(), not data["since"]
-    pages = client.everything(url) if first else client.changed(url, float(data["since"]))
-    data["more"] = max(0, len(pages) - PAGES) if first else data["more"]
-    # A first read that was stopped goes on: what is saved and was not edited since is not read again.
-    pages = [p for p in pages[:PAGES] if (data["pages"].get(bare(p["id"])) or {}).get("edited") != str(p.get("last_edited_time") or "")]
-    did, failed = [0], []
+    # `deep`: the pages inside the pages were read too. A file of an older mush does not have it, and is read in full once more.
+    begun, first = time.time(), not (data["since"] and data.get("deep"))
+    did, tried, failed, again = [0], 0, [], False
 
-    def one(page: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    def one(page: dict[str, Any]) -> tuple[str, dict[str, Any]] | str:
         try:
-            body = client.text(page)[0]
+            body, below = client.text(page)
         except AppError as error:
-            failed.append(str(error)[:160])
-            return None
+            return str(error)[:160]
         did[0] += 1
         if did[0] % 10 == 0:
-            say(f"{name}: {did[0]} of {len(pages)} pages")
+            say(f"{name}: {did[0]} pages read")
         head = title(page)
         return bare(page["id"]), {"title": head, "text": _text(body), "url": page.get("url") or "", "edited": str(page.get("last_edited_time") or ""),
-                                  "date": _day(page, head), "meeting": bool(MEETING.search(f"{name} {url} {head}"))}
+                                  "date": _day(page, head), "meeting": bool(MEETING.search(f"{name} {url} {head}")), "below": [list(x) for x in below]}
+
+    todo = client.everything(url) if first else client.changed(url, float(data["since"]))
+    seen, taken, left = {bare(p["id"]) for p in todo}, 0, 0
     with ThreadPoolExecutor(3) as pool:
-        for n, found in enumerate(pool.map(one, pages), 1):
-            if found:
-                data["pages"][found[0]] = found[1]
-            if n % 10 == 0:
-                _write(file, data)
-    if pages and len(failed) == len(pages):
+        while todo:   # one level of pages, then the pages inside them
+            left += max(0, len(todo) - (PAGES - taken))
+            todo = todo[:PAGES - taken]
+            taken += len(todo)
+            # A read that was stopped goes on: what is saved and was not edited since is not read again.
+            saved = lambda p: data["pages"].get(bare(p["id"])) or {}  # noqa: E731
+            pages = [p for p in todo if saved(p).get("edited") != str(p.get("last_edited_time") or "") or "below" not in saved(p)]
+            tried += len(pages)
+            for n, found in enumerate(pool.map(one, pages), 1):
+                if isinstance(found, str):
+                    failed.append(found)
+                    again = again or not _closed(found)
+                else:
+                    data["pages"][found[0]] = found[1]
+                if n % 10 == 0:
+                    _write(file, data)
+            inside = list(dict.fromkeys(tuple(x) for p in todo for x in saved(p).get("below") or []))
+            todo = []
+            for kind, here in inside:
+                if here in seen:
+                    continue
+                seen.add(here)
+                try:
+                    rows = list(client.post(f"databases/{here}/query")) if kind == "child_database" else [client.get(f"pages/{here}")]
+                except AppError as error:
+                    again = again or not _closed(str(error))
+                    continue
+                for page in rows:
+                    id = bare(page["id"])
+                    if (id not in seen or kind == "child_page") and not (page.get("archived") or page.get("in_trash")):
+                        seen.add(id)
+                        todo.append(page)
+    if tried and len(failed) == tried:
+        _write(file, data)
         raise AppError(failed[0])
-    data["since"] = begun
+    if first:
+        data["more"] = left
+    if not again:   # else the next read tries the same time again, and reads only what is missing
+        data["since"], data["deep"] = begun, True
     _write(file, data)
-    return len(pages) - len(failed)
+    return tried - len(failed)
+
+
+def _closed(error: str) -> bool:
+    """The key has no access to this page or database, or it is only a link to one: a new try does not help."""
+    return any(code in error for code in ("400", "403", "404"))
 
 
 # ------------------------------------------------------------------ one read
