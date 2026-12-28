@@ -84,7 +84,7 @@ ROLE_AGENT = {
     "triage": "helper", "learn": "helper", "note": "helper", "digest": "helper", "skill-check": "helper",
     "skill-compare": "judge", "memory-lint": "helper", "calibrate": "helper", "slack-inbox": "helper",
     "trello-inbox": "helper", "notion-inbox": "helper", "inbox-knowledge": "helper", "knowledge-update": "helper",
-    "knowledge-ask": "helper", "knowledge-summary": "helper", "code-explain": "helper",
+    "knowledge-ask": "helper", "knowledge-summary": "helper", "code-explain": "helper", "task-summary": "helper",
     "card-draft": "helper", "card-comment": "helper"}
 # the agents of the earlier shape, named by role: a file that still has them keeps its contract until it is migrated
 LEGACY_AGENTS = {"propose": "propose", "investigate": "investigate", "assess": "assess", "review": "review",

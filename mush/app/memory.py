@@ -92,6 +92,14 @@ def _tree(k: Any, root: int, children: dict[int, list[int]]) -> dict[int, int]:
     return out
 
 
+def inside(term: Any, pid: int) -> bool:
+    """Whether a process runs in this terminal."""
+    if sys.platform != "win32" or term.pty is None or not term.pty.pid:
+        return False
+    k = _kernel()
+    return pid in _tree(k, term.pty.pid, _children(k))
+
+
 def report(terms: list[Any]) -> dict[str, Any]:
     """{free, total: of the computer; app: without the terminals; terms: {id: {bytes, quiet: seconds}}}."""
     if sys.platform != "win32":

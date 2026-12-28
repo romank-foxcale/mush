@@ -74,6 +74,7 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
                     "parent": data.get("trigger_of") or (data.get("branch_of", {}).get("run")
                                                           if isinstance(data.get("branch_of"), dict) else None),
                     "trigger": (data.get("event") or {}).get("event") if data.get("trigger_of") else None,
+                    "continues": data.get("continues", ""),
                     "detailed": (path / "steps.jsonl").is_file()})
     return out
 

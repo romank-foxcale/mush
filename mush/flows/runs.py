@@ -143,6 +143,30 @@ def inputs(workspace: Workspace, task: str, heads: dict[str, str]) -> dict[str, 
     return {"notes": digest(note_text), "task": digest(task), "commits": digest(json.dumps(heads, sort_keys=True))}
 
 
+CHAT = "chat"          # the flow name of a run that is the person's own chat with an agent (mush.chat)
+CHAT_QUIET = 600       # seconds without a change in its log: the chat waits for the person, nothing works
+
+
+def chat_in_use(path: Path, data: dict) -> bool:
+    """Whether the chat of a chat run is open and in use. Its file always says "done": no mush process owns it."""
+    from mush import caller, chat
+    session = str((data.get("caller") or {}).get("session", ""))
+    log = chat._log(session)
+    try:
+        last = max(caller._time(data.get("started")) or 0, log.stat().st_mtime if log else 0)
+    except OSError:
+        return False
+    if time.time() - last > CHAT_QUIET or caller.until(path, data) is not None:
+        return False
+    return os.name != "nt" or time.time() - last < 30 or chat.process(session) is not None   # it needs some seconds to start
+
+
+def _chat_works(path: Path, data: dict) -> bool:
+    """The chat is in use, or a flow that it started works and the chat waits for it."""
+    from mush import caller, chatmap
+    return chat_in_use(path, data) or any(shown_status(p, run)[0] == "running" for p, run in chatmap.started(path, data, caller.until(path, data)))
+
+
 SILENT_HOURS = 2   # a run with no `owner` (before 2026-12-23) that wrote nothing for this long has no process
 
 
@@ -150,6 +174,8 @@ def shown_status(path: Path, data: dict) -> tuple[str, str]:
     """The status and the reason for the person. A run whose process was killed still says "running" in its file: it
     is "interrupted" here. Only for display; the file keeps "running", which `--resume` accepts."""
     status, reason = str(data.get("status", "")), str(data.get("reason", ""))
+    if data.get("flow") == CHAT:
+        return ("running", "") if _chat_works(path, data) else (status, reason)
     if status != "running":
         return status, reason
     if data.get("owner"):
@@ -186,7 +212,7 @@ def _summary(path: Path, stamp: tuple) -> dict | None:
     if not state:
         return None
     keys = ("id", "flow", "task", "task_id", "name", "status", "reason", "started", "updated", "owner", "trigger_of",
-            "pr_ref", "trail", "proposed_lessons", "proposed_debts")
+            "pr_ref", "trail", "proposed_lessons", "proposed_debts", "caller", "continues")
     data = {k: state[k] for k in keys if k in state}
     data.setdefault("id", path.name)
     for key, field_name in (("branch_of", "run"), ("event", "event")):

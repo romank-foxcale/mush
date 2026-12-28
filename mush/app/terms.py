@@ -20,6 +20,7 @@ KEEP = 400_000        # characters of output kept, to draw a terminal again afte
 QUIET = 2.0           # an agent draws all the time while it works; this many quiet seconds mean that it stopped
 TURN = 3.0            # shorter activity is not a turn of the agent (a redraw, an echo)
 ECHO = 0.8            # output this soon after a key or a resize is only its echo
+STARTING = 15.0       # an agent needs some seconds before its chat is open
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 KINDS = {**AGENTS, "powershell": "PowerShell", "bash": "Git Bash"}
 RUN = re.compile(r"(?<!\d)\d{8}-\d{6}-[a-z][a-z0-9-]*-[0-9a-f]{4}\b")
@@ -60,8 +61,9 @@ def command(kind: str) -> list[str]:
 
 
 class Term:
-    def __init__(self, hub: Hub, workspace: str, folder: Path, kind: str, name: str, argv: list[str] | None = None) -> None:
+    def __init__(self, hub: Hub, workspace: str, folder: Path, kind: str, name: str, argv: list[str] | None = None, chat: str = "") -> None:
         self.argv = argv or command(kind)
+        self.chat, self.opened = chat, time.monotonic()   # chat: the id of the agent chat that it opens again
         self.hub, self.folder = hub, folder
         self.id = secrets.token_hex(4)
         self.info: dict[str, Any] = {"id": self.id, "workspace": workspace, "kind": kind, "label": KINDS.get(kind, name),
@@ -71,6 +73,10 @@ class Term:
         self.tail = ""              # the end of the last output: an escape code or a run id can be cut in two
         self.last_out = self.last_in = self.work_since = 0.0
         self.pty: Any = None        # starts with the first size: a program that starts too wide draws its prompt wrong
+
+    def fresh(self) -> bool:
+        """The agent may still be starting: it does not say yet which chat it has open."""
+        return self.pty is None or time.monotonic() - self.opened < STARTING
 
     def _start(self, cols: int, rows: int) -> None:
         from winpty import PTY
@@ -136,9 +142,9 @@ class Hub:
             for send in self.listeners:
                 send(message)
 
-    def open(self, workspace: str, folder: Path, kind: str, name: str = "", argv: list[str] | None = None) -> dict[str, Any]:
+    def open(self, workspace: str, folder: Path, kind: str, name: str = "", argv: list[str] | None = None, chat: str = "") -> dict[str, Any]:
         with self.lock:
-            term = Term(self, workspace, folder, kind, name, argv)
+            term = Term(self, workspace, folder, kind, name, argv, chat)
             self.terms[term.id] = term
             self.tell({"type": "term", **term.info})
             return term.info

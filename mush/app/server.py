@@ -59,6 +59,25 @@ class App:
         """A verb of the setup in a terminal that belongs to no workspace: the dialog shows it."""
         return self.hub.open("", Path.home(), "setup", name, [setup.python(), "-m", "mush.app.setup", *args])
 
+    def chat(self, name: str, task: str) -> dict[str, Any]:
+        """The agent chat of a task: its terminal when one has it open, else a new terminal that opens it again."""
+        from mush import chat, tasks
+        from mush.ui.storage_api import _workspace
+        ws = _workspace(self.folder(name) / "mush.toml")
+        found = chat.of_task(ws, task)
+        run = chat.newest_run(ws, tasks.get(ws, task), found.session) or None   # the page made it before it asked
+        with self.hub.lock:   # a second click must not open the chat twice
+            pid = chat.process(found.session)
+            for term in self.hub.terms.values():
+                if term.info["state"] != "done" and (memory.inside(term, pid) if pid else term.chat == found.session and term.fresh()):
+                    self.hub.change(term, run=run or term.info["run"])
+                    return term.info
+            if pid:
+                raise ValueError(f"the chat of {task} is open already, in a terminal outside the app")
+            info = self.hub.open(name, found.folder, "claude", task, found.argv, found.session)
+            self.hub.change(self.hub.terms[info["id"]], run=run)
+            return info
+
     def ui(self, name: str) -> int:
         """The port of the workspace's pages; the first call starts them."""
         with self.lock:
@@ -168,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.app
         if path == "/open":
             return app.hub.open(body["workspace"], app.folder(body["workspace"]), body["kind"])
+        if path == "/chat":
+            return app.chat(body["workspace"], str(body["task"]))
         if path == "/ui":
             return {"port": app.ui(body["workspace"])}
         if path == "/find":
