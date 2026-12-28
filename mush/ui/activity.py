@@ -57,22 +57,21 @@ def _lines(path: Path) -> list[dict[str, Any]]:
 
 
 def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
-    """Newest first: id, flow, task, status, started, updated, parent (a branch's run)."""
+    """Newest first: id, flow, task, status, started, updated, parent (the run it was started from)."""
     folder = runs_folder(base)
     if not folder.is_dir():
         return []
+    from mush import chatmap
     out = []
-    for path in sorted(folder.iterdir(), reverse=True)[:limit]:
-        data = run_store.summary(path)
-        if not isinstance(data, dict):
-            continue
+    found = {path: data for path in sorted(folder.iterdir(), reverse=True)[:limit] if isinstance(data := run_store.summary(path), dict)}
+    parents = chatmap.parents({path.name: data for path, data in found.items()})
+    for path, data in found.items():
         status, reason = run_store.shown_status(path, data)
         out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
                     "name": names.of_run(path, data), "named": bool(names.given(path, data)),
                     "status": status, "reason": reason[:300],
                     "started": data.get("started", ""), "updated": data.get("updated", ""),
-                    "parent": data.get("trigger_of") or (data.get("branch_of", {}).get("run")
-                                                          if isinstance(data.get("branch_of"), dict) else None),
+                    "parent": parents.get(path.name),
                     "trigger": (data.get("event") or {}).get("event") if data.get("trigger_of") else None,
                     "continues": data.get("continues", ""),
                     "detailed": (path / "steps.jsonl").is_file()})

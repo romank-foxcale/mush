@@ -442,6 +442,7 @@
   .act-right { position:sticky; top:8px; display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 24px); min-width:0; }
   .act-detail { overflow:auto; padding:14px 18px; flex:1; min-height:120px; }
   .act-map summary { cursor:pointer; font-size:13px; }
+  #act-map-box { margin:10px 0; } #act-facts { max-height:45vh; overflow:auto; flex:none; } #act-facts > .act-usage:first-child { margin-top:0; }
   .act-flowname { float:right; font-size:12px; font-weight:600; color:var(--accent); background:#eef2ff; border-radius:10px; padding:1px 10px; }
   .act-usage { margin-top:8px; font-size:12px; }
   .act-usage table { font-size:12px; margin-top:6px; }
@@ -449,21 +450,21 @@
   .act-usage td:first-child, .act-usage th:first-child { text-align:left; }
   .act-map[open] summary { margin-bottom:8px; }
   #act-map { max-height:42vh; overflow:auto; }
-  #act-map svg { display:block; background:#fff; }
-  #act-map svg .handle, #act-map svg .nodex, #act-map svg .etoggle, #act-map svg .eplus { display:none; }
-  #act-map svg .node { cursor:pointer; }
-  #act-map svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
-  #act-map svg .node.skipped { opacity:.4; }
-  #act-map svg .node.caller .shape, #act-map svg .caller-edge { stroke-dasharray:5 4; }
+  :is(#act-map, #tk-map) svg { display:block; background:#fff; }
+  :is(#act-map, #tk-map) svg .handle, :is(#act-map, #tk-map) svg .nodex, :is(#act-map, #tk-map) svg .etoggle, :is(#act-map, #tk-map) svg .eplus { display:none; }
+  :is(#act-map, #tk-map) svg .node { cursor:pointer; }
+  :is(#act-map, #tk-map) svg .node.done .shape { fill:#ecfdf3; stroke:#17865f; }
+  :is(#act-map, #tk-map) svg .node.skipped { opacity:.4; }
+  :is(#act-map, #tk-map) svg .node.caller .shape, :is(#act-map, #tk-map) svg .caller-edge { stroke-dasharray:5 4; }
   .act-skipped { background:#f7f7f8; border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; font-size:13px; }
   .act-skipped ul { margin:4px 0 0; padding-left:18px; }
   .tt-grid { display:grid; grid-template-columns:110px 1fr; gap:4px 8px; margin:6px 0; align-items:start; }
   .tt-grid textarea { min-height:0; }
-  #act-map svg .node.flowrun .shape { stroke-width:3; }
-  #act-map svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
-  #act-map svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
-  #act-map svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
-  #act-map svg .node.sel .shape { stroke:var(--accent); stroke-width:4; }
+  :is(#act-map, #tk-map) svg .node.flowrun .shape { stroke-width:3; }
+  :is(#act-map, #tk-map) svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
+  :is(#act-map, #tk-map) svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
+  :is(#act-map, #tk-map) svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
+  :is(#act-map, #tk-map) svg .node.sel .shape { stroke:var(--accent); stroke-width:4; }
   .act-panel { border:1px solid var(--line); border-radius:8px; background:#fff; padding:10px 12px; }
   .act-panel h3 { margin:0 0 8px; font-size:13px; }
   .act-run { padding:6px 8px; border-radius:6px; cursor:pointer; font-size:13px; margin:2px 0; }
@@ -630,9 +631,10 @@
   .tk-grp { font-size:12px; font-weight:600; color:var(--muted); padding:10px 6px 4px; }
   .tk-t { display:flex; align-items:flex-start; border-radius:6px; } .tk-t:hover, .tk-r:hover { background:#f2f4f7; } .tk-t.on, .tk-r.on { background:#eef2ff; } .on > .tk-b .tk-ell, .tk-r.on .tk-ell, .tk-r.on b { color:var(--accent); }
   .tk-t > .tk-car { border:0; background:none; padding:7px 4px; width:22px; flex:none; color:var(--muted); } .tk-t > .tk-b { border:0; background:none; text-align:left; padding:6px 6px 6px 0; flex:1; min-width:0; }
+  #tk-map { max-height:42vh; overflow:auto; margin:10px 0; border:1px solid var(--line); border-radius:8px; }
   .tk-ell { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tk-r { display:flex; gap:8px; align-items:center; width:calc(100% - 20px); margin-left:20px; padding:4px 8px; border:0; border-left:2px solid var(--line); border-radius:0 6px 6px 0; background:none; text-align:left; font-size:13px; }
-  .tk-r.kid { width:calc(100% - 36px); margin-left:36px; } .tk-r.flat { width:100%; margin:0; border:0; border-radius:6px; padding:6px 8px; } .tk-r.flat.kid { width:calc(100% - 16px); margin-left:16px; border-left:2px solid var(--line); border-radius:0 6px 6px 0; } .tk-r > span:first-child { flex:1; min-width:0; }
+  .tk-r.kid { --in:calc(20px + var(--deep, 1) * 18px); width:calc(100% - var(--in)); margin-left:var(--in); } .tk-r.flat { width:100%; margin:0; border:0; border-radius:6px; padding:6px 8px; } .tk-r.flat.kid { --in:calc(var(--deep, 1) * 18px); width:calc(100% - var(--in)); margin-left:var(--in); border-left:2px solid var(--line); border-radius:0 6px 6px 0; } .tk-r > span:first-child { flex:1; min-width:0; }
   .tk-s { font-size:11.5px; font-weight:600; border-radius:9px; padding:0 7px; white-space:nowrap; background:#f2f4f7; color:#475467; } .tk-s.done { background:#ecfdf3; color:var(--ok); } .tk-s.waiting { background:#fffaeb; color:#b54708; } .tk-s.interrupted { background:#ffe2c7; color:#c4320a; } .tk-s.running { background:#eef2ff; color:var(--accent); } .tk-s:is(.failed, .blocked, .rejected) { background:var(--badbg); color:var(--bad); }
   .tk-id { font-size:inherit; font-weight:700; padding:0 6px; }
   .tk-recap { background:#fffcf5; border:1px solid #fedf89; border-radius:6px; padding:8px 12px; margin-top:10px; font-size:13px; overflow-wrap:anywhere; } .tk-recap.interrupted { border-color:#ffc999; background:#fff9f5; } .tk-recap.failed, .tk-recap.blocked { border-color:#fecdca; background:#fffbfa; } .tk-recap.gone { border-color:var(--line); background:#fafbfc; } .tk-why { margin-top:6px; font-size:13px; } #act-recap .tk-recap { margin:0 0 12px; }
@@ -792,7 +794,7 @@
     /* surfaces */
     header, button, .banner, table, pre, details.lg .lg-side, input[type=text], input[type=number], select, textarea, details.sec, .pvs,
     details.gatehelp > .pop, .cards2 .card, .npanel, .panel, .pal, .zoom, .canvasbox, .subpop, .cm-box, .cm-step, .insmenu,
-    #a-skills details, #k-list details, #act-map svg, .act-panel, .md, .dev-pop, .dev-panel, .hk-group, .hk-group > summary > h3 .n,
+    #a-skills details, #k-list details, :is(#act-map, #tk-map) svg, .act-panel, .md, .dev-pop, .dev-panel, .hk-group, .hk-group > summary > h3 .n,
     .md-acct, .md-pop, .tl, .tl-name, .tl-tray, .tl-c, .tl-dates input, .ib-more > summary, .ib-more > div, #db-summary a { background:var(--card); }
     th, .card, .canvasbox.ro, .cm-stage, .st-gh, .ports .port, .tl-hd, .tl-hd .tl-name, .tk-recap.gone, .act-skipped { background:#141c29; }
     textarea[readonly], fieldset.vf:disabled :is(input, select, textarea) { background:#141c29; color:var(--text); }
@@ -875,10 +877,10 @@
     svg .edge.taken { stroke:var(--ok); }
     svg .etoggle.taken rect { fill:var(--okbg); stroke:var(--ok); }
     svg .dataarc { stroke:var(--violet); } svg .datalbl { fill:var(--violet); }
-    #act-map svg .node.done .shape { fill:var(--okbg); }
-    #act-map svg .node.waiting .shape { fill:var(--warnbg); stroke:var(--warn); }
-    #act-map svg .node.failed .shape { fill:var(--badbg); }
-    #act-map svg .node.running .shape { fill:var(--sel); }
+    :is(#act-map, #tk-map) svg .node.done .shape { fill:var(--okbg); }
+    :is(#act-map, #tk-map) svg .node.waiting .shape { fill:var(--warnbg); stroke:var(--warn); }
+    :is(#act-map, #tk-map) svg .node.failed .shape { fill:var(--badbg); }
+    :is(#act-map, #tk-map) svg .node.running .shape { fill:var(--sel); }
     .gdiagram text { fill:var(--text); }
     .gdiagram .box { fill:var(--card); }
     .gdiagram .gatebox { fill:var(--sel); }
@@ -1252,6 +1254,11 @@
       <div class="hidden" id="tk-run">
         <div class="act-mock hidden" id="act-old">This run is older than the step log: it shows the mush steps only, not each agent step.</div>
         <div class="act-panel" id="act-head"></div>
+        <details class="act-panel act-map" id="act-map-box" open>
+          <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
+          <div id="act-map"></div>
+          <div class="hint" id="act-skips"></div>
+        </details>
         <div id="act-recap"></div>
         <div class="act-wrap">
           <div class="act-panel">
@@ -1260,15 +1267,12 @@
             <div id="act-feed"></div>
           </div>
           <div class="act-right">
-            <details class="act-panel act-map" id="act-map-box" open>
-              <summary><strong>Flow</strong> <span class="hint" id="act-map-sum"></span><span class="act-flowname" id="act-flowname"></span></summary>
-              <div id="act-map"></div>
-              <div class="hint" id="act-skips"></div>
+            <div class="act-panel act-map" id="act-facts">
               <details class="act-usage" id="act-goals-box" open><summary>Test goals <span class="hint" id="act-goals-sum"></span></summary><div id="act-goals"></div></details>
               <details class="act-usage" id="act-trig-box"><summary>Events and triggers <span class="hint" id="act-trig-sum"></span></summary><div id="act-trig"></div></details>
               <details class="act-usage" id="act-usage-box"><summary>Tokens and time <span class="hint" id="act-usage-sum"></span></summary><div id="act-usage"></div></details>
               <details class="act-usage" id="act-known-box"><summary>What each step knew</summary><div id="act-known"></div></details>
-            </details>
+            </div>
             <div class="act-panel act-detail" id="act-detail"></div>
           </div>
         </div>
@@ -8816,8 +8820,10 @@ function tkId(t) {
 // A run that is not in the run list (only the newest are): its flow and its time are in its id, 20261222-124733-do-dd34.
 function tkRunRow(id) {
   const known = ACT.runs.find((r) => r.id === id), m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-(.+)-[0-9a-f]+$/.exec(id);
-  return known || {id, flow: m ? m[7] : id, task: "", name: "", status: "", started: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : ""};
+  return known || (TK.runs || []).find((r) => r.id === id && !r.missing) || {id, flow: m ? m[7] : id, task: "", name: "", status: "", started: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : ""};
 }
+const tkKids = (id) => ACT.runs.filter((r) => r.parent === id).sort((a, b) => a.id.localeCompare(b.id));   // the runs started from this one, oldest first
+const tkRoots = (t) => { const ids = new Set(t.runs); return [...t.runs].sort().map(tkRunRow).filter((r) => !r.parent || !ids.has(r.parent)); };   // the others are below their parent
 function tkText(text) {   // `commands` in a message as code
   return String(text || "").split("`").map((part, i) => i % 2 ? el("code", {text: part}) : part);
 }
@@ -8880,29 +8886,29 @@ function drawTasks() {
 }
 function drawTkList() {
   const q = TK.q.toLowerCase(), hit = (...t) => !q || t.join(" ").toLowerCase().includes(q), focus = document.activeElement && document.activeElement.dataset.tkKey;
-  const kids = (id) => ACT.runs.filter((r) => r.parent === id), listed = new Set(ACT.runs.map((r) => r.id));
+  const listed = new Set(ACT.runs.map((r) => r.id));
   const runRow = (r, flat, kid) => {
     const t = flat && tkTaskOf(r.id), why = r.trigger ? "on " + r.trigger + " · " : "";
-    return el("button", {type: "button", class: "tk-r" + (flat ? " flat" : "") + (kid ? " kid" : "") + (TK.run === r.id ? " on" : ""), title: (r.task || r.id).slice(0, 300), "data-tk-key": "run/" + r.id, onclick: () => openRun(r.id)},
+    return el("button", {type: "button", class: "tk-r" + (flat ? " flat" : "") + (kid ? " kid" : "") + (TK.run === r.id ? " on" : ""), style: kid ? "--deep:" + kid : null, title: (r.task || r.id).slice(0, 300), "data-tk-key": "run/" + r.id, onclick: () => openRun(r.id)},
       flat ? el("span", {}, el("span", {class: "tk-ell", text: r.name || r.id}), el("span", {class: "hint", text: (t ? t.id + " · " : "") + why + r.flow + " · " + day(r.started)}), tkNext(r))
         : el("span", {}, el("b", {text: r.flow}), el("span", {class: "hint", text: " " + why + day(r.started)}), r.named ? el("span", {class: "tk-ell hint", text: r.name}) : "", tkNext(r)),
       r.status ? tkRunTag(r) : "");
   };
-  const withKids = (r, flat) => [runRow(r, flat, false), ...kids(r.id).map((k) => runRow(k, flat, true))];
+  const withKids = (r, flat, deep = 0) => [runRow(r, flat, deep), ...tkKids(r.id).flatMap((k) => withKids(k, flat, deep + 1))];   // a run started from another run is one step to the right
   const group = (name, n) => el("div", {class: "tk-grp", text: `${name} (${n})`}), out = [];
   if (TK.view === "run") {
     const roots = ACT.runs.filter((r) => (!r.parent || !listed.has(r.parent)) && hit(r.id, r.name, r.task, r.flow, (tkTaskOf(r.id) || {}).id));
-    const live = roots.filter((r) => [r, ...kids(r.id)].some((x) => x.status === "running" || x.status === "waiting" && !tkGone(x))), rest = roots.filter((r) => !live.includes(r));
+    const live = roots.filter((r) => [r, ...tkKids(r.id)].some((x) => x.status === "running" || x.status === "waiting" && !tkGone(x))), rest = roots.filter((r) => !live.includes(r));
     if (live.length) out.push(group("Running or waiting", live.length), ...live.flatMap((r) => withKids(r, true)));
     if (rest.length) out.push(group("Ended", rest.length), ...rest.flatMap((r) => withKids(r, true)));
   } else {
     const row = (t) => {
-      const runs = [...t.runs].sort().reverse().map(tkRunRow), open = TK.open.has(t.id);
-      const count = (s) => { const n = runs.flatMap((r) => [r, ...kids(r.id)]).filter((r) => r.status === s && !tkGone(r)).length; return n ? el("span", {class: "tk-s " + s, style: "margin-left:4px", text: n + " " + s}) : ""; };
+      const runs = tkRoots(t), open = TK.open.has(t.id);
+      const count = (s) => { const n = [...new Set([...t.runs.map(tkRunRow), ...t.runs.flatMap(tkKids)])].filter((r) => r.status === s && !tkGone(r)).length; return n ? el("span", {class: "tk-s " + s, style: "margin-left:4px", text: n + " " + s}) : ""; };
       return [el("div", {class: "tk-t" + (!TK.run && TK.sel === t.id ? " on" : "")},
         el("button", {type: "button", class: "tk-car", "aria-expanded": String(open), "aria-label": "Runs of " + t.id, "data-tk-key": "open/" + t.id, text: runs.length ? (open ? "▾" : "▸") : "", onclick: () => { open ? TK.open.delete(t.id) : TK.open.add(t.id); drawTkList(); }}),
         el("button", {type: "button", class: "tk-b", title: t.title, "data-tk-key": "task/" + t.id, onclick: () => { TK.sel = t.id; TK.run = null; TK.open.add(t.id); drawTkList(); tkOpen(t.id); }},
-          el("span", {class: "tk-ell"}, tkId(t), " ", t.name), el("span", {class: "hint", text: runs.length + (runs.length === 1 ? " run" : " runs") + (t.prs.length ? " · PR " + t.prs.join(", ") : "")}), count("running"), count("waiting"))),
+          el("span", {class: "tk-ell"}, tkId(t), " ", t.name), el("span", {class: "hint", text: t.runs.length + (t.runs.length === 1 ? " run" : " runs") + (t.prs.length ? " · PR " + t.prs.join(", ") : "")}), count("running"), count("waiting"))),
         ...(open ? runs.flatMap((r) => withKids(r, false)) : [])];
     };
     const found = TK.data.tasks.filter((t) => hit(t.id, t.title, t.prompt, t.prs.join(" "))), live = found.filter((t) => t.group === "open"), check = found.filter((t) => t.group === "review"), rest = found.filter((t) => t.group === "closed");
@@ -8913,8 +8919,46 @@ function drawTkList() {
     if (some.length < rest.length) out.push(el("button", {type: "button", class: "md-link", text: "Show all " + rest.length, onclick: () => { TK.all = true; drawTkList(); }}));
     if (loose.length) out.push(group("Other runs", loose.length), ...loose.flatMap((r) => withKids(r, true)));
   }
+  drawTaskMap();
   $("#tk-list").replaceChildren(...(out.length ? out : [el("div", {class: "hint", style: "padding:8px", text: q ? "Nothing matches the filter." : "Nothing here yet."})]));
   if (focus) { const again = document.querySelector(`#tk-list [data-tk-key="${CSS.escape(focus)}"]`); if (again) again.focus({preventScroll: true}); }
+}
+// The whole task as one map: its runs from left to right, and below each run the runs that were started from it.
+function drawTaskMap() {
+  const box = $("#tk-map"), t = TK.data && TK.data.tasks.find((x) => x.id === TK.sel);
+  if (!box || !t || !S || !box.clientWidth) return;
+  const nodes = [{id: "start", start: true, x: 0, y: 0}], edges = [], info = {}, states = {start: "done"};
+  let x = 100, before = ["start"];
+  const add = (r, deep) => {   // returns the nodes that lead to the next run of the task
+    const id = "run:" + r.id, ends = [id];
+    info[id] = {run: r.id, label: r.flow === "chat" ? "Chat" : r.flow + " flow", name: r.name || r.id, status: tkGone(r) ? "replaced" : r.status || "not known", reason: r.reason || "", when: day(r.started)};
+    states[id] = tkGone(r) ? "skipped" : ["done", "running", "waiting"].includes(r.status) ? r.status : r.status ? "failed" : "";
+    nodes.push({id, agent: "agent", x, y: deep * 110});
+    x += 200;
+    for (const k of tkKids(r.id)) {
+      edges.push({from: id, to: "run:" + k.id});
+      ends.push(...add(k, deep + 1));
+    }
+    return ends.filter((n) => n === id || !["running", "waiting"].includes(states[n]));
+  };
+  for (const r of tkRoots(t)) {
+    const first = "run:" + r.id, from = before;
+    before = add(r, 0);
+    edges.push(...from.map((n) => ({from: n, to: first})));
+  }
+  if (t.group === "closed" && t.runs.length) { nodes.push({id: "end", end: true, x, y: 0}); states.end = "done"; edges.push(...before.map((n) => ({from: n, to: "end"}))); }
+  const key = JSON.stringify([nodes, edges, info, box.clientWidth]);
+  if (box.dataset.key === key) return;   // the list is read again every 10 s: keep the place the person scrolled to
+  box.dataset.key = key;
+  if (nodes.length < 2) { box.replaceChildren(el("div", {class: "hint", style: "padding:8px", text: "No runs yet."})); return; }
+  const svg = sv("svg", {});
+  drawFlowInto(svg, {name: "", builtin: true, nodes, edges}, null);
+  for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
+  svg.querySelector('g.node[data-id="start"] .sub')?.remove();   // no single flow started here
+  drawInfoNodes(svg, nodes, info);
+  fitMap(svg, box, nodes);
+  svg.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); const g = ev.target.closest("g.node"); if (g && info[g.dataset.id]) openRun(info[g.dataset.id].run); }, true);
+  box.replaceChildren(svg);
 }
 async function tkOpen(id) {
   clearTimeout(ACT.timer); ACT.open = null; ACT.run = null;   // no run is open: its poll ends
@@ -8924,6 +8968,7 @@ async function tkOpen(id) {
   if (TK.run || TK.sel !== id) return;   // something else was opened meanwhile
   if (!res.ok) { tkShow("dock", el("div", {class: "err", text: tkErrors(res).join("; ")})); return; }
   const t = res.task, total = res.total || {}, runs = [...res.runs].sort((a, b) => b.id.localeCompare(a.id));
+  TK.runs = res.runs;
   const summary = el("textarea", {rows: 3, style: "min-height:64px;font:inherit", placeholder: "What was done, and what was decided (no chat text)", "aria-label": "Summary"});
   summary.value = TK.draft && TK.draft.id === id ? TK.draft.text : t.summary || "";
   summary.addEventListener("input", () => { TK.draft = {id, text: summary.value}; });
@@ -8953,6 +8998,7 @@ async function tkOpen(id) {
       ...(t.status === "open" ? t.group === "closed" ? [] : [button("done", "Close task", " primary"), button("dropped", "Drop")] : [button("open", "Open again")])),
     el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
     (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
+    el("div", {id: "tk-map", "aria-label": "Every run of this task"}),
     el("div", {class: "tk-why", text: t.why}),
     t.status === "open" ? tlDates(t.id, "task", res.dates) : "",
     ...recaps.map((r) => tkRecap(r, true)),
@@ -8962,10 +9008,12 @@ async function tkOpen(id) {
       fact(total.person, "times it asked you"), fact(total.gate_fails + total.proof_fails, "failed checks", `gate ${total.gate_fails}, proof ${total.proof_fails}`), fact(total.review_findings, "review findings")] : []), t.prs.length ? fact(t.prs.join(", "), "PR") : ""),
     el("h4", {text: "Summary"}), t.by_mush ? el("div", {class: "hint", text: "mush wrote this from the chat and the runs. Change it, and mush keeps your text."}) : "", summary, el("div", {class: "row"}, el("button", {type: "button", class: "small", text: "Save the summary", onclick: () => post(t.status, "Saved.")})),
     el("h4", {text: "Runs"}), runs.length ? el("table", {}, el("tr", {}, ...["Started", "Flow", "Status", "Name", "Calls", "Tokens"].map((h, i) => el("th", {text: h, class: i > 3 ? "num" : ""}))),
-      ...runs.map((r) => r.missing ? el("tr", {}, el("td", {colspan: "6", class: "hint", text: r.id + ": the run folder is gone"})) : el("tr", {},
+      ...[...runs].reverse().map((r) => r.missing ? el("tr", {}, el("td", {colspan: "6", class: "hint", text: r.id + ": the run folder is gone"})) : el("tr", {},
         el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "tk-link", text: day(r.started), title: r.id, onclick: () => openRun(r.id)})), el("td", {text: r.flow}), el("td", {}, tkRunTag(r)), el("td", {title: r.task}, r.name, tkNext(r)),
         el("td", {class: "num", text: String(r.calls)}), el("td", {class: "num", text: kTok(r.tokens)})))) : el("div", {class: "hint", text: "No runs yet."}),
     ...notes((x) => x.kind === "debt", "Debts"), ...notes((x) => x.kind === "issue" && !x.open, "Closed issues"));
+  if (!S) await firstState;
+  drawTaskMap();
 }
 // What an unfinished run was about, so the person can decide: continue it or close it. In a task, a run whose work a
 // later run did is folded.
@@ -9508,7 +9556,7 @@ function renderFeed() {
   for (const s of shown) {
     if (s.node !== group) {
       group = s.node;
-      const key = s.phase ? s.node_id : s.n;
+      const key = s.phase === "chat" ? "chat:" + s.node : s.phase ? s.node_id : s.n;   // each message of a chat folds alone
       folded = ACT.folded.has(key);
       feed.append(el("div", {class: "act-node", title: folded ? "Show the steps" : "Hide the steps",
           onclick: () => { ACT.folded.has(key) ? ACT.folded.delete(key) : ACT.folded.add(key); renderFeed(); }},
@@ -9568,17 +9616,17 @@ function nodeStates(flow) {
   return out;
 }
 
-// A node of the chat map: a message with the work after it, or a flow that the chat started (a click opens its run).
-function drawChatNodes(svg, flow) {
-  for (const n of flow.nodes) {
-    const i = chatMap().info[n.id], g = [...svg.querySelectorAll("g.node")].find((x) => x.dataset.id === n.id);
+// A node of the chat map: a part of the chat, or a flow that the chat started (a click opens its run).
+function drawInfoNodes(svg, nodes, info) {
+  for (const n of nodes) {
+    const i = info[n.id], g = [...svg.querySelectorAll("g.node")].find((x) => x.dataset.id === n.id);
     if (!i || !g) continue;
     const text = (dy, cls, words) => { const t = sv("text", {x: n.x + NW / 2, y: n.y + dy, "text-anchor": "middle", class: cls}); t.textContent = words; return t; };
-    const tip = sv("title", {}); tip.textContent = i.run ? `${i.name}\n${i.status}${i.reason ? ": " + i.reason : ""}\nClick to open this run.` : i.text || i.label;
+    const tip = sv("title", {}); tip.textContent = i.run ? `${i.name}\n${i.status}${i.reason ? ": " + i.reason : ""}\nClick to open this run.` : i.texts.map((t) => "• " + trim(t, 120)).join("\n") || i.label;
     if (i.run) g.classList.add("flowrun");
     g.replaceChildren(tip, sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 10}),
-      ...(i.run ? [text(26, "nname", trim(i.label, 17)), text(44, "sub", i.status + " · open ›")]
-        : [text(18, "nname", i.label), text(34, "sub", trim(i.text, 24)), text(50, "sub", i.steps + (i.steps === 1 ? " step" : " steps"))]));
+      ...(i.run ? [text(26, "nname", trim(i.label, 17)), text(44, "sub", i.when ? i.status + " · " + i.when : i.status + " · open ›")]
+        : [text(26, "nname", i.label), text(44, "sub", (i.texts.length ? i.texts.length + (i.texts.length === 1 ? " message · " : " messages · ") : "") + i.steps + (i.steps === 1 ? " step" : " steps"))]));
   }
 }
 
@@ -9623,6 +9671,15 @@ function stepNodeId(s, flow) {
   return Object.entries(flow.labels).find(([, l]) => l === label)?.[0] || (flow.nodes.some((n) => n.id === s.node) ? s.node : null);
 }
 
+// As wide as the panel, between 80 % (a long flow stays readable and scrolls sideways) and 110 %.
+function fitMap(svg, box, boxes) {
+  const xs = boxes.map((n) => n.x || 0), ys = boxes.map((n) => n.y || 0), pad = 30;
+  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + pad - x0, h = Math.max(...ys) + NH + 2 * pad - y0;
+  svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
+  const scale = Math.min(1.1, Math.max(0.8, (box.clientWidth || w * 0.75) / w));
+  svg.setAttribute("width", Math.floor(w * scale)); svg.setAttribute("height", Math.round(h * scale));
+}
+
 function renderMap() {
   const box = $("#act-map");
   if (!S) { box.replaceChildren(el("div", {class: "hint", text: "Loading…"})); return; }   // drawFlow needs the settings; render() draws it again
@@ -9632,7 +9689,7 @@ function renderMap() {
   const sel = allSteps().find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
   drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
-  if (chatMap()) drawChatNodes(svg, flow);
+  if (chatMap()) drawInfoNodes(svg, flow.nodes, chatMap().info);
   const skips = ACT.run.skips || {};
   for (const g of svg.querySelectorAll("g.node")) {
     if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
@@ -9640,12 +9697,7 @@ function renderMap() {
   }
   $("#act-skips").replaceChildren(...Object.entries(skips).map(([id, why]) => el("div", {text: "Skipped " + id + ": " + why})));
   const boxes = [...flow.nodes, ...drawCaller(svg, flow, stepNodeId(sel, flow))];
-  const xs = boxes.map((n) => n.x || 0), ys = boxes.map((n) => n.y || 0), pad = 30;
-  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) + NW + pad - x0, h = Math.max(...ys) + NH + 2 * pad - y0;
-  svg.setAttribute("viewBox", [x0, y0, w, h].join(" "));
-  // As wide as the panel, between 45 % (a long flow stays readable and scrolls sideways) and 85 %.
-  const scale = Math.min(0.85, Math.max(0.45, (box.clientWidth || w * 0.75) / w));
-  svg.setAttribute("width", Math.floor(w * scale)); svg.setAttribute("height", Math.round(h * scale));
+  fitMap(svg, box, boxes);
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");

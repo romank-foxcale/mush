@@ -98,7 +98,7 @@ def test_each_continue_is_a_run_with_its_own_part_of_the_chat(ws, tmp_path, monk
     assert [s["title"] for s in caller.view(ws.root, runs.folder(ws) / second)["steps"]] == ["and one more thing"]
 
 
-def test_the_map_of_a_chat_shows_the_messages_and_one_node_for_each_flow(ws, tmp_path, monkeypatch):
+def test_the_map_of_a_chat_shows_the_chat_and_one_node_for_each_flow(ws, tmp_path, monkeypatch):
     task, _ = task_with_run(ws)
     keep_log(tmp_path, SESSION, ws.root)
     monkeypatch.setattr(chat, "process", lambda session: None)
@@ -115,9 +115,21 @@ def test_the_map_of_a_chat_shows_the_messages_and_one_node_for_each_flow(ws, tmp
                         "calls": [], "caller": {"tool": "claude", "session": SESSION}}).save()
     save("waiting")
     made, key = caller.view(ws.root, folder)["map"], "run:" + plan.name
-    assert [n["id"] for n in made["nodes"]] == ["start", "chat:1", "chat:5", "chat:6", "chat:7", "chat:8", key]   # older messages share a node
-    assert made["info"]["chat:1"]["label"] == "Messages 1 to 4" and made["info"][key]["label"] == "plan flow"
-    assert made["states"][key] == "waiting" and {"from": "chat:8", "to": key} in made["edges"]
+    assert [n["id"] for n in made["nodes"]] == ["start", "chat:1", key]   # the chat is one node until a flow starts
+    assert len(made["info"]["chat:1"]["texts"]) == 8 and made["info"][key]["label"] == "plan flow"
+    assert made["states"][key] == "waiting" and {"from": "chat:1", "to": key} in made["edges"]
     save("done")
     made = caller.view(ws.root, folder)["map"]
     assert made["states"][key] == "done" and {"from": key, "to": "end"} in made["edges"] or "end" not in made["states"]
+
+
+def test_a_run_belongs_to_the_chat_or_the_run_that_started_it():
+    from mush import chatmap
+    mine, other = {"caller": {"tool": "claude", "session": SESSION}}, {"caller": {"tool": "claude", "session": "x"}}
+    assert chatmap.parents({
+        "20260101-090000-plan-a": {"flow": "plan", **mine},      # before the first Continue
+        "20260101-100000-chat-a": {"flow": "chat", **mine}, "20260101-110000-plan-b": {"flow": "plan", **mine},
+        "20260101-120000-chat-b": {"flow": "chat", **mine}, "20260101-130000-do-a": {"flow": "do", **mine},
+        "20260101-140000-do-b": {"flow": "do", **other}, "20260101-150000-review-a": {"flow": "review", "trigger_of": "20260101-130000-do-a", **mine},
+    }) == {"20260101-110000-plan-b": "20260101-100000-chat-a", "20260101-130000-do-a": "20260101-120000-chat-b",
+           "20260101-150000-review-a": "20260101-130000-do-a"}
