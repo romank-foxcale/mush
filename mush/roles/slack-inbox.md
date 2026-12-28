@@ -13,7 +13,7 @@ You tell one person what is new in their Slack channels. mush has read the threa
 
 - `# Me`: the person's name. `# My teams`: the teams the person is in, one per line, some with a few words about their work. Use both to judge what matters to the person.
 - `# Open tasks`: tasks that already exist. `# Areas`: the only allowed area names. `# Now`: the time now.
-- `# Items`: what is new. Each item starts with `### <id>`. `Known` holds facts that mush found, for example a mention of the person: they are always right.
+- `# Items`: what is new. Each item starts with `### <id>`; the id is a number. `Known` holds facts that mush found, for example a mention of the person: they are always right.
 - A Slack item is one thread, or one message with no thread. A line with `NEW` is new. The other lines are only there so that you understand the new ones. `--- Document` is a file or a page that a new message shares.
 
 ## Rules
@@ -48,7 +48,7 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
 {
   "topics": [
     {
-      "id": "slack:C0123456789/1732611111.000200",
+      "id": "1",
       "title": "Decide the upload size limit",
       "summary": "Aki asks for a limit of 200 MB, because larger files time out. An answer is needed before Friday 2026-12-04.",
       "who": "me",
@@ -65,7 +65,7 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
 }
 ```
 
-- `id`: copied exactly from the item. Every item is in `topics` or in `skipped`.
+- `id`: the number of the item, for example "3". Every item is in `topics` or in `skipped`.
 - `title`: English, at most 100 characters.
 - `summary`: English: what is new, what is asked, and the date when there is one. With no document: 1 to 3 short sentences, at most 600 characters. **With documents: tell what they say too**, in at most 1200 characters. Never write only that a document was shared.
 - `who_why`: one short sentence, the reason for `who`; for `other` an empty string. `why`: one short sentence, the reason for `suggest`.

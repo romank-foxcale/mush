@@ -445,6 +445,8 @@ def _history(ws: Workspace, part: Part, file: Path) -> None:
             history.pr_node(part, name, number, pr, area_of, _sections, _names)
     else:
         for id, page in (data.get("pages") or {}).items():
+            if not page["text"].strip():   # an empty page is kept only for the pages inside it
+                continue
             history.page_node(part, id, page, name, _sections, _names)
 
 

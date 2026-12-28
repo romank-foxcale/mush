@@ -188,9 +188,41 @@ def _short(step: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def until(folder: Path, data: dict[str, Any]) -> float | None:
+    """When a chat run ends: at the next Continue of the same chat. None: it is the newest one."""
+    mine, session = _time(data.get("started")) or 0, (data.get("caller") or {}).get("session")
+    later = [_time(d.get("started")) or 0 for p in folder.parent.glob("*-chat-*") if p.name > folder.name
+             and (d := runs.summary(p)) and (d.get("caller") or {}).get("session") == session]
+    return min((t for t in later if t > mine), default=None)
+
+
+def chat_steps(folder: Path, data: dict[str, Any], path: Path) -> list[dict[str, Any]]:
+    """The steps of a chat run (mush.chat): all that was said and done in the chat since the person clicked Continue."""
+    started, end = _time(data.get("started")) or 0, until(folder, data)
+    return [{**s, "phase": "chat"} for s in read(path) if s["at"] >= started and (end is None or s["at"] < end)]
+
+
+def _chat_view(base: Path, folder: Path, data: dict[str, Any]) -> dict[str, Any]:
+    from mush import chatmap
+    path, _, _ = log(base, folder, data)
+    works, end = runs.chat_in_use(folder, data), until(folder, data)
+    live = works
+    try:
+        steps = chat_steps(folder, data, path) if path else []
+        live = live or end is None and path is not None and time.time() - path.stat().st_mtime < LIVE_SECONDS
+    except OSError:
+        return {"steps": [], "live": False, "matched": False, "why": "the log of this chat cannot be read"}
+    seen = chatmap.build(folder, data, steps, end, works)
+    live = live or bool(seen) and any(s in chatmap.OPEN for s in seen["states"].values())   # a flow of the chat goes on
+    why = "" if steps or live else "no message was sent in this chat" if path else "the log of this chat is not on this computer"
+    return {"steps": [redact.deep(_short(s)) for s in steps], "live": live, "matched": False, "why": why, "map": seen}
+
+
 def view(base: Path, folder: Path) -> dict[str, Any]:
     """The session's steps around a run, for the run view. live: the log can still grow."""
     data = runs.read_state(folder) or {}
+    if data.get("flow") == runs.CHAT:
+        return _chat_view(base, folder, data)
     path, matched, why = log(base, folder, data)
     started = _time(data.get("started"))
     if path is None or started is None:
@@ -198,8 +230,11 @@ def view(base: Path, folder: Path) -> dict[str, Any]:
     status, _ = runs.shown_status(folder, data)
     ended = _ended(folder, data, status)
     try:
-        steps = phases(read(path), started, ended)
-        live = ended is None or time.time() - path.stat().st_mtime < LIVE_SECONDS
+        found = read(path)
+        steps = phases(found, started, ended)
+        # the person's next message closes "after": what follows is other work, also in the same chat
+        closed = ended is not None and any(s["kind"] == "prompt" and s["at"] >= ended + 1 for s in found)
+        live = not closed and (ended is None or time.time() - path.stat().st_mtime < LIVE_SECONDS)
     except OSError:
         return {"steps": [], "live": False, "matched": False, "why": "the session log cannot be read"}
     return {"steps": [redact.deep(_short(s)) for s in steps], "live": live, "matched": matched, "why": ""}
@@ -213,7 +248,8 @@ def full(base: Path, folder: Path, n: str) -> dict[str, Any] | None:
     if path is None or started is None:
         return None
     try:
-        steps = phases(read(path), started, _ended(folder, data, runs.shown_status(folder, data)[0]))
+        steps = chat_steps(folder, data, path) if data.get("flow") == runs.CHAT else \
+            phases(read(path), started, _ended(folder, data, runs.shown_status(folder, data)[0]))
     except OSError:
         return None
     step = next((s for s in steps if s["n"] == n), None)

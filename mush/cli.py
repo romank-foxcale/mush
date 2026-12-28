@@ -34,7 +34,7 @@ VERBS = {
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "goals": ("the test goals of a run and their last check; `set <run> <goals.toml>` changes them (a new version)", "proof"),
-    "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `new <title>`, `close <id> [summary]`, `drop <id>`, "
+    "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `new <title>`, `close <id> [summary]`, `summarize [<id>... | --all]` (a model writes what was done and decided), `drop <id>`, "
               "`open <id>`, `move <run> <id>`, `migrate` (tasks from old runs), `share on|off`, `--all`, `--json`",
               "core"),
     "calibrate": ("make mush better from its records: find problems (no model), propose one change each (one model "
@@ -766,6 +766,23 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
             task = tasks.set_status(space, rest[0], status, " ".join(rest[1:]) or None)
             print(f"{task.id}: {task.status}")
             return 0
+        if action == "summarize":
+            from mush import tasksummary
+            ids = rest or tasksummary.without(space)
+            if not rest and not args.all:
+                print(f"{len(ids)} closed task(s) have no summary: {', '.join(ids) or 'none'}\n"
+                      "`mush tasks summarize --all` writes them, one small model call for each")
+                return 0
+            from mush.flows import real_runtime
+            call, failed = real_runtime(space, say=lambda text: None).call, 0
+            for task_id in ids:
+                try:
+                    made = tasksummary.write(space, task_id, call)
+                    print(f"{task_id}: {made['summary']}\n  {len(made['lessons'])} lesson(s), {len(made['problems'])} problem(s) wait for your yes")
+                except ValueError as error:
+                    failed += 1
+                    print(f"{task_id}: {error}", file=sys.stderr)
+            return 1 if failed else 0
         if action == "log" and len(rest) == 1:
             from mush import tasklog
             tasks.get(space, rest[0])
@@ -796,7 +813,7 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
     except (tasks.TaskError, KeyError) as error:
         print(str(error).strip("'\""), file=sys.stderr)
         return 1
-    print("usage: mush tasks [show <id> | log <id> | new <title> | close <id> [summary] | drop <id> | open <id> | "
+    print("usage: mush tasks [show <id> | log <id> | new <title> | close <id> [summary] | summarize [<id>... | --all] | drop <id> | open <id> | "
           "move <run> <id> | rename <id or run> [name] | migrate | share on|off] [--all] [--json]", file=sys.stderr)
     return 1
 

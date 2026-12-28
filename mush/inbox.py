@@ -376,8 +376,8 @@ def _prompt(ws: Workspace, kind: str, units: list[Unit], now: float) -> str:
     from mush.plugins.sessions import redact
     me, teams = person(ws)
     blocks = []
-    for u in units:
-        lines = [f"### {u.id}", f"Place: {u.place}", f"Title: {u.title}", f"Known: {'; '.join(u.facts) or 'nothing'}", "", redact(u.text)]
+    for number, u in enumerate(units, 1):   # a short number: a model makes mistakes when it copies a long id
+        lines = [f"### {number}", f"Place: {u.place}", f"Title: {u.title}", f"Known: {'; '.join(u.facts) or 'nothing'}", "", redact(u.text)]
         for n, d in enumerate(u.docs, 1):
             lines += ["", f"--- Document {n}: {d.name} ({ {'all': 'complete', 'part': 'cut: ' + d.why, 'no': 'not read: ' + d.why}[d.read]})", d.text]
         blocks.append("\n".join(lines))
@@ -398,7 +398,8 @@ def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dic
     """The topics of one reply, the ids that it handled, and its problems. Code sets the id, the link, the time and the
     names; the model only says what it means. A bad topic is named by its position, never by its content."""
     from mush import events
-    by_id, out, done, errors = {u.id: u for u in units}, [], set(), []
+    by_id = {**{u.id: u for u in units}, **{str(n): u for n, u in enumerate(units, 1)}}   # the prompt gives the number
+    out, done, errors = [], set(), []
     if not isinstance(reply.get("topics"), list):
         return [], set(), [f"{source}: the reply has no `topics` list"]
     for n, raw in enumerate(reply["topics"], 1):
@@ -418,7 +419,7 @@ def check(reply: dict[str, Any], units: list[Unit], source: str, spec_areas: dic
                     "area": area if area in areas else "", "docs": [_doc(d, points.get(str(i))) for i, d in enumerate(u.docs[:10], 1)],
                     **({"event": when} if (when := events.when(raw.get("event"))) else {}),
                     **({"first": True} if u.first else {}), **({"force": True} if u.force else {})})
-    skipped = {str(x) for x in reply.get("skipped") or []} & by_id.keys() if isinstance(reply.get("skipped"), list) else set()
+    skipped = {by_id[str(x)].id for x in reply.get("skipped") or [] if str(x) in by_id} if isinstance(reply.get("skipped"), list) else set()
     return out, done | skipped, errors
 
 
@@ -480,6 +481,27 @@ def ask(ws: Workspace, flow: str, cls: str, call: Callable[[str, Request], Reply
             if last:
                 raise
     raise AssertionError("unreachable")
+
+
+def summaries(units: list[Unit], ask_for: Callable[[list[Unit]], dict[str, Any]], source: str, spec_areas: dict[str, str],
+              areas: set[str]) -> tuple[list[dict], set[str], str]:
+    """The topics of one group, the ids that are handled, and one problem or ''. Items that are missing or bad in the first
+    reply are asked for once more, alone."""
+    topics, handled, bad = check(ask_for(units), units, source, spec_areas, areas)
+    left = [u for u in units if u.id not in handled]
+    if left:
+        try:
+            more, also, bad = check(ask_for(left), left, source, spec_areas, areas)
+            topics, handled = topics + more, handled | also
+        except Exception as error:   # the first reply is still good
+            bad = [f"{type(error).__name__}: {error}"[:200]]
+        left = [u for u in left if u.id not in handled]
+    if not left:
+        return topics, handled, ""
+    # the title of a Slack thread is the text of its message, and that is never stored
+    names = "; ".join(u.link if u.id.startswith("slack:") else f'"{_clean(u.title, 80)}"' for u in left)
+    why = "; ".join(b.removeprefix(f"{source}: ") for b in bad) or "missing in the reply"
+    return topics, handled, f"{source}: no summary for {len(left)} item(s) after two tries, the next check tries again: {names} ({why})"[:900]
 
 
 def groups_of(units: list[Unit]) -> list[list[Unit]]:
@@ -551,18 +573,18 @@ def run(ws: Workspace, kind: str, call: Callable[[str, Request], Reply], say: Ca
             say(f"{total} item(s) with news; a model writes the summaries")
         done = 0
         with ThreadPoolExecutor(CALLS) as pool:
-            jobs = {pool.submit(lambda g=g, s=spec: ask(ws, flow, READS, call, _prompt(ws, kind, g, now), s, say)): (name, spec, g) for name, spec, g in work}
+            jobs = {pool.submit(summaries, g, lambda some, s=spec: ask(ws, flow, READS, call, _prompt(ws, kind, some, now), s, say),
+                                name, places_of(kind, name, spec), areas): (name, spec, g) for name, spec, g in work}
             for job in as_completed(jobs):
                 name, spec, units = jobs[job]
                 done += len(units)
                 bar.write(done=done)
                 try:
-                    topics, handled, problems = check(job.result(), units, name, places_of(kind, name, spec), areas)
+                    topics, handled, problem = job.result()
                 except Exception as error:
                     errors.append(f"{name}: {len(units)} item(s) have no summary; the next check tries again: {type(error).__name__}: {error}"[:400])
                     continue
-                left = [u for u in units if u.id not in handled]
-                errors += problems + ([f"{name}: {len(left)} item(s) are missing in the reply; the next check tries again"] if left else [])
+                errors += [problem] if problem else []
                 for u in units:
                     if u.id in handled:
                         open_ids[name, u.place].discard(u.id)

@@ -37,7 +37,7 @@ REPORTS = Path(".mush") / "memory-lint"
 ENDED = ("done", "stopped", "failed", "rejected", "blocked")
 OVERLAP = 0.6       # two facts (or lessons) that share this part of their words may be one
 UNUSED_DAYS = 90
-NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint")
+NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "chat")
 
 
 @dataclass(frozen=True)

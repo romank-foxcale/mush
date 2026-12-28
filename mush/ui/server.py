@@ -627,6 +627,8 @@ def run(path: Path, port: int = 8790, dev: bool = False, *, dry_run: bool = Fals
         return 1
     from mush.ui import cards_api
     cards_api.watch(path.resolve())   # moves Trello cards after a merge, only when the person turned it on
+    from mush import tasksummary
+    tasksummary.watch(path.resolve())   # writes the summary of a closed task before its chat is deleted
     print(f"Editing {path}\nOpen http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()

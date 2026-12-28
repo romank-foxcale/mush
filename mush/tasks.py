@@ -36,9 +36,9 @@ STATUSES = ("open", "done", "dropped")
 LISTS = ("repos", "from", "runs", "prs", "cards", "debts", "issues", "related")
 KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "start", "due", "created",
         "closed", "prompt")
-SETTINGS = {"share", "match"}
+SETTINGS = {"share", "match", "summaries"}
 # flows that are not work: they get no task (as memorylint.NOT_WORK, plus the flows that only read)
-NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "sessions", "threads", "calibrate")
+NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "sessions", "threads", "calibrate", "chat")
 MATCH = 0.6   # a task matches when this share of the new task's words is in its title
 INDEX = "index.md"
 
@@ -126,7 +126,8 @@ def today() -> str:
 def settings(workspace: Workspace) -> dict:
     table = workspace.config.data.get("tasks", {}) if workspace.config else {}
     table = table if isinstance(table, dict) else {}
-    return {"share": table.get("share") is True, "match": table.get("match", True) is not False}
+    return {"share": table.get("share") is True, "match": table.get("match", True) is not False,
+            "summaries": table.get("summaries", True) is not False}   # mush.tasksummary
 
 
 def problems(data: dict) -> list[str]:

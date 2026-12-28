@@ -12,6 +12,8 @@
 | POST /api/tasks/migrate                   | tasks from the runs that have none                              |
 | GET /api/tasks/recap/<run>                | what an unfinished run was about, and later runs (mush.recap)    |
 | POST /api/tasks/close-run {run}           | the person does not need an unfinished run: it is stopped       |
+| POST /api/tasks/chat {id, app}            | open the agent chat of the task again (mush.chat); app: the app opens the terminal |
+| POST /api/tasks/continue {id}             | the newest run, when it did not end, goes on in a terminal      |
 | GET /api/tasks/context/<run>/<file>       | what one step of a run knew (its context pack)                  |
 """
 
@@ -64,14 +66,14 @@ def one(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
                     "started": data.get("started"), "updated": data.get("updated"), "trail": data.get("trail"),
                     "task": (data.get("task") or "")[:300], "name": names.of_run(folder, data), "calls": len(data.get("calls", [])),
                     "tokens": sum(int(t.get(k) or 0) for t in tokens for k in ("input", "cached", "output"))})
-    from mush import debts, tasklog
+    from mush import debts, tasklog, tasksummary
     log = tasklog.read(ws, task_id)
     named = {*task.get("debts"), *task.get("issues")}
     items = [{"id": n.get("id"), "kind": n.get("kind"), "summary": n.get("summary") or "", "fix_when": n.get("fix_when") or "",
               "open": n.get("status") == "active", "repeats": debts.repeats(str(n.get("summary") or ""))} for n in debts.all_items(ws) if n.get("id") in named]
     from mush.ui.dashboard_api import needs
     asked = [n for n in needs(ws) if n["kind"] != "run" and n["task"] == task_id]
-    return 200, {"ok": True, "items": items, "asked": asked, "dates": timeline.dates_of(ws, task), "task": {**task.as_dict(), **recap.overview(ws)["groups"].get(task_id, {})}, "runs": out, "total": tasklog.total(log), "log": log}
+    return 200, {"ok": True, "items": items, "asked": asked, "dates": timeline.dates_of(ws, task), "task": {**task.as_dict(), "by_mush": tasksummary.by_mush(ws, task), **recap.overview(ws)["groups"].get(task_id, {})}, "runs": out, "total": tasklog.total(log), "log": log}
 
 
 def run_recap(path: Path, run_id: str) -> tuple[int, dict[str, Any]]:
@@ -100,9 +102,77 @@ def pack(path: Path, run_id: str, name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "run": run_id, "name": name, "text": file.read_text(encoding="utf-8", errors="replace")}
 
 
+def continue_task(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
+    """Open PowerShell with `mush <flow> --resume <run>` for the newest run of the task, when it did not end well.
+    The person sees the run and answers its questions there. After a run that ended, the chat goes on (`open_chat`)."""
+    import re
+    import shutil
+    import subprocess
+    import sys
+    from mush.flows import runs
+    ws = _workspace(path)
+    task = tasks.get(ws, task_id)
+    run_id = max((r for r in task.get("runs") if f"-{runs.CHAT}-" not in r), default="")
+    if not run_id:
+        return 422, _err(f"{task_id} has no run to continue")
+    run = runs.load(ws, run_id)
+    status, _ = runs.shown_status(run.folder, run.data)
+    if status == "running":
+        return 422, _err(f"run {run_id} works now")
+    if status in ("done", "rejected"):
+        return 422, _err(f"run {run_id} is {status}; continue the task in its chat")
+    words = [str(run.data.get("flow", "")), "--resume", run_id]
+    if not all(re.fullmatch(r"[\w-]+", w) for w in words):
+        return 422, _err(f"run {run_id} has a name that is not safe for a command")
+    command = "mush " + " ".join(words)
+    if sys.platform != "win32":
+        return 422, _err(f"open a terminal and run: {command}")
+    shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+    line = f"Set-Location -LiteralPath '{str(ws.root).replace(chr(39), chr(39) * 2)}'; & '{sys.executable}' -m {command}"
+    subprocess.Popen([shell, "-NoExit", "-Command", line], creationflags=subprocess.CREATE_NEW_CONSOLE)
+    if task.status != "open":
+        tasks.set_status(ws, task_id, "open")
+    return 200, {"command": command, **report(path)[1]}
+
+
+def open_chat(path: Path, task_id: str, app: bool) -> tuple[int, dict[str, Any]]:
+    """The agent chat of the task, in a new window. In the app (`app`) the app itself opens it, as one of its
+    terminals. Each Continue is a run of the task (`chat.new_run`)."""
+    import shutil
+    import subprocess
+    import sys
+    from mush import chat
+    ws = _workspace(path)
+    found = chat.of_task(ws, task_id)
+    run_id = ""
+    if app:
+        run_id = chat.new_run(ws, task_id, found)
+    else:
+        if sys.platform != "win32":
+            command = f"claude --resume {found.session}" if found.resumed else "claude"
+            return 422, _err(f"open a terminal in {found.folder} and run: {command}")
+        if chat.process(found.session):
+            return 422, _err(f"the chat of {task_id} is open already, in another terminal")
+        from mush.app.terms import environment
+        env = environment()
+        if not shutil.which("claude", path=next((v for k, v in env.items() if k.upper() == "PATH"), None)):
+            return 422, _err("Claude Code is not installed on this computer")
+        subprocess.Popen(found.argv, cwd=found.folder, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        run_id = chat.new_run(ws, task_id, found)
+    from mush import tasksummary
+    tasksummary.went_on(ws, task_id)
+    if tasks.get(ws, task_id).status != "open":
+        tasks.set_status(ws, task_id, "open")
+    return 200, {"resumed": found.resumed, "run": run_id, **report(path)[1]}
+
+
 def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     try:
+        if action == "chat":
+            return open_chat(path, str(payload.get("id") or ""), payload.get("app") is True)
+        if action == "continue":
+            return continue_task(path, str(payload.get("id") or ""))
         if action == "new":
             title = str(payload.get("title") or "").strip()
             if not title:

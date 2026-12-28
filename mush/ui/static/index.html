@@ -459,6 +459,7 @@
   .act-skipped ul { margin:4px 0 0; padding-left:18px; }
   .tt-grid { display:grid; grid-template-columns:110px 1fr; gap:4px 8px; margin:6px 0; align-items:start; }
   .tt-grid textarea { min-height:0; }
+  #act-map svg .node.flowrun .shape { stroke-width:3; }
   #act-map svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
   #act-map svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
   #act-map svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
@@ -778,7 +779,130 @@
     #db-summary a { padding:10px; }
     #kn-count { font-size:10px; left:4px; }
   }
+
+  /* Dark mode: the class "dark" on <html>. :where() adds no specificity, so each rule here replaces only the light rule
+     with the same selector, and the rest of the cascade stays the same. A new light color above needs a line here. */
+  :root.dark { color-scheme:dark; --accent:#7aaeff; --muted:#9aa9bd; --line:#2f3c50; --bg:#0f1621; --bad:#f97066; --badbg:#3a1c1e; --ok:#47cd89;
+    --card:#18212f; --soft:#222e40; --sel:#1f3556; --text:#dce4ee; --okbg:#143527; --warnbg:#38290f; --warnline:#7a5a1c; --warn:#fdb022; --violetbg:#2c2450; --violet:#b9a5fb;
+    --track:#2f3c50; --mark:#dce4ee; --kindmix:45%; }
+  :where(:root.dark) {
+    body { color:var(--text); }
+    dialog { background:var(--card); color:var(--text); }
+    dialog::backdrop { background:rgba(0,0,0,.6); }
+    /* surfaces */
+    header, button, .banner, table, pre, details.lg .lg-side, input[type=text], input[type=number], select, textarea, details.sec, .pvs,
+    details.gatehelp > .pop, .cards2 .card, .npanel, .panel, .pal, .zoom, .canvasbox, .subpop, .cm-box, .cm-step, .insmenu,
+    #a-skills details, #k-list details, #act-map svg, .act-panel, .md, .dev-pop, .dev-panel, .hk-group, .hk-group > summary > h3 .n,
+    .md-acct, .md-pop, .tl, .tl-name, .tl-tray, .tl-c, .tl-dates input, .ib-more > summary, .ib-more > div, #db-summary a { background:var(--card); }
+    th, .card, .canvasbox.ro, .cm-stage, .st-gh, .ports .port, .tl-hd, .tl-hd .tl-name, .tk-recap.gone, .act-skipped { background:#141c29; }
+    textarea[readonly], fieldset.vf:disabled :is(input, select, textarea) { background:#141c29; color:var(--text); }
+    svg.canvas { background-color:var(--card); background-image:radial-gradient(#34435a 1px, transparent 1px); }
+    /* hover, neutral badges and tracks */
+    #m-list tbody tr:not(.sel):hover td, #a-list tbody tr:not(:has(th)):not(.sel):hover td, #k-list tbody tr:not(:has(th)):not(.sel):hover td,
+    .st-usage, .kn-row:hover, .kn-form, .st-row:hover, .st-row .mini, .st-tree .t:hover, .st-tree .bar2, .rtry, .insmenu button:hover,
+    .plist .item:hover, .chip:disabled, .act-run:hover, .act-step:hover, .md code, .ib-bar, .md-track, .md-pop button:hover, .md-job.sel,
+    .tk-t:hover, .tk-r:hover, .tl-r:hover .tl-name, #db-summary a:hover, #db-grid tr:hover td, #kn-tabs button:hover, #kn-find kbd,
+    .kn-chip[aria-pressed=false] { background:var(--soft); }
+    .subpop .src, .sbadge, .tk-s, .hk-kind, .md .front { background:var(--soft); color:#b6c3d4; }
+    details.md-menu > summary:hover, details.md-menu[open] > summary { background:var(--soft); color:var(--text); }
+    /* selected and accent */
+    .tag, table.dlist tr.sel td, .subpop .src.preset, .kn-row.sel, .kn-ref, .kn-sum, .fx, .st-row.sel, .sbadge.local, button.small.on, .nkbar,
+    .plist .item.sel, .act-flowname, .act-run.on, .act-step.on, .seg button.on, .dev-task .pill, .md-rk:hover, #tk-head .small.on,
+    .tk-t.on, .tk-r.on, .tk-s.running { background:var(--sel); }
+    #project, #db-grid code, .hk-kind.flow { background:var(--sel); color:#b9d3fb; }
+    .modebar { border-color:#35538a; background:var(--sel); color:var(--text); }
+    .chip { background:var(--sel); border-color:#35538a; }
+    #ga-panel { border-color:#35538a; background:#1a273b; }
+    #nk-text.streaming { background:#1a273b; color:var(--muted); }
+    #ga-partial { color:var(--muted); }
+    button.primary, #ib-sub .n, #ib-tabs .n.me, .tl-scale .d.now, .tl-b.doing { color:#0f1621; }
+    .ib-more > summary.on { background:var(--accent); border-color:var(--accent); color:#0f1621; }
+    /* good, warning, bad, violet */
+    .banner.ok { background:var(--okbg); border-color:#23694a; }
+    pre .chg, pre.diff .add, .rpath.taken, .rtry.ok, .sbadge.committed, .dev-task.done .pill, .tk-s.done { background:var(--okbg); }
+    .subpop .src.node { background:var(--okbg); color:var(--ok); }
+    .banner.warn, .act-mock, .md-idea, .tk-wait { color:var(--warn); background:var(--warnbg); border-color:var(--warnline); }
+    .modebar.custom, .tk-recap, .tk-recap.interrupted { background:var(--warnbg); border-color:var(--warnline); }
+    .warn { color:var(--warn); }
+    .sbadge.forever, .hk-kind.cmd, .tk-s.waiting, .tk-s.interrupted { background:var(--warnbg); color:var(--warn); }
+    .banner.bad, .md-acct.bad, .act-step.outside .time::before { border-color:#8a3a36; }
+    pre.diff .del, .act-step.drift { background:var(--badbg); }
+    .act-warn, .tk-recap.failed, .tk-recap.blocked { background:var(--badbg); border-color:#8a3a36; }
+    .subpop .src.type, .sbadge.planned { background:var(--violetbg); color:var(--violet); }
+    .sugbox { background:var(--violetbg); border-color:#4d3f86; }
+    .cm-step.api { background:var(--violetbg); }
+    .sbadge.home { background:#43203a; color:#f49ad0; }
+    /* text and lines */
+    label.inline, .act-node:hover, .worktabs a:hover, .tl-scale .m, #db-summary strong { color:var(--text); }
+    .hk-group > summary > h3::after, .hk-group > summary > h3 .n, .wlegend, .tl-b.out .l { color:#b6c3d4; }
+    .kn-row, .kn-check, .kn-turn, .st-row, .md-mod, .tk-note, .tl-r { border-bottom-color:#263245; }
+    .kn-text { border-color:#263245; }
+    .ib-more > summary, .ib-more > div, #kn-q { border-color:var(--line); }
+    .md pre { background:#0b111a; }
+    .md-toast, .tl-tip, .dev-hint { background:#34435a; }
+    .md-toast button { color:var(--text); }
+    .switch { background:#4a5a70; }
+    .md-res { background:repeating-linear-gradient(45deg,transparent 0 4px,rgba(255,255,255,.2) 4px 8px); }
+    /* flow groups and where a step runs */
+    .hk-builtin { --hk:#9aa9bd; --hkbg:#222e40; }
+    .hk-work { --hk:#2dd4bf; --hkbg:#12332f; }
+    .hk-user { --hk:#7aaeff; --hkbg:#1f3556; }
+    .hk-routine { --hk:#b9a5fb; --hkbg:#2c2450; }
+    .wlegend .w-docker { background:#1e4270; } .wlegend .w-host { background:var(--card); } .wlegend .w-you { background:#54480f; }
+    .wlegend .w-both { background:linear-gradient(90deg, #1e4270 50%, var(--card) 50%); }
+    #where-split stop:first-child { stop-color:#1e4270; } #where-split stop:last-child { stop-color:var(--card); }
+    /* drawings */
+    svg.lgraph .n rect, svg.lgraph .n polygon { fill:var(--card); }
+    svg.lgraph .n.decision polygon { fill:var(--warnbg); }
+    svg.lgraph .n.end rect { fill:var(--okbg); }
+    svg.lgraph .n text { fill:var(--text); }
+    svg.lgraph .el { stroke:var(--card); }
+    svg .node .shape, svg .node.agent .shape, svg .node .subs .sport, svg .node .subs circle, svg .node.check .shape, svg .node.approve .shape,
+    svg .node.check .shield, svg .node.if .shape, svg .node.ask .shape, svg .node.ask .tail, svg .node .mergebadge rect, svg .node .pill rect,
+    svg .node.end .shape, svg .node.end.out-failed .shape, svg .node.end.out-person .shape, svg .node.conn .shape, svg .node.start .shape,
+    svg .nodex circle, svg .etoggle rect, svg .loopbadge circle, svg .hookbadge circle, svg .handle, svg .eplus rect { fill:var(--card); }
+    svg .node .subs .scount circle { fill:#475467; }
+    svg .node .subs .sub:hover circle { fill:var(--sel); }
+    svg .node .stack { fill:var(--soft); stroke:#5b6b82; }
+    svg .node .judge .jshape { fill:var(--warnbg); }
+    svg .node.w-docker .shape { fill:#1e4270; } svg .node.w-host .shape { fill:var(--card); }
+    svg .node.w-you .shape, svg .node.w-you .tail { fill:#54480f; } svg .node.w-both .shape { fill:url(#where-split); }
+    svg .nodex:hover circle { fill:var(--badbg); }
+    svg .node text { fill:var(--text); }
+    svg .node .subs text.slabel, svg .node .mergebadge text, svg .node .pill text, svg .etoggle text, svg .elabel { fill:#b6c3d4; }
+    svg .node .mergebadge path.mic, svg .edgeg:hover .edge, svg .eplus rect, svg .eplus path { stroke:#b6c3d4; }
+    svg .node.route .ricon { stroke:var(--accent); }
+    svg .edge.taken { stroke:var(--ok); }
+    svg .etoggle.taken rect { fill:var(--okbg); stroke:var(--ok); }
+    svg .dataarc { stroke:var(--violet); } svg .datalbl { fill:var(--violet); }
+    #act-map svg .node.done .shape { fill:var(--okbg); }
+    #act-map svg .node.waiting .shape { fill:var(--warnbg); stroke:var(--warn); }
+    #act-map svg .node.failed .shape { fill:var(--badbg); }
+    #act-map svg .node.running .shape { fill:var(--sel); }
+    .gdiagram text { fill:var(--text); }
+    .gdiagram .box { fill:var(--card); }
+    .gdiagram .gatebox { fill:var(--sel); }
+    .gdiagram .pass { fill:var(--okbg); stroke:#23694a; }
+    .gdiagram .fail { stroke:#8a3a36; }
+    .cm-line { stroke:#5b6b82; } .cm-n { fill:var(--muted); }
+    /* timeline */
+    .tl-lane { background-image:linear-gradient(90deg,transparent calc(5 * var(--w)),#141c29 0); }
+    .tl-lane::before { border-left-color:#7aaeff88; }
+    .tl-b.planned { background:var(--sel); border-color:#4a6ca8; color:#b9d3fb; } .tl-b.review { background:var(--violetbg); border-color:#7560c4; color:#d3c6ff; }
+    .tl-b.needs { background:var(--warnbg); color:var(--warn); } .tl-b.done { background:var(--okbg); border-color:#23694a; }
+    .tl-b.event { background:#12332f; color:#7fe5d6; }
+    .tl-b.late { border-color:var(--bad); }
+    .tl-over { background:repeating-linear-gradient(135deg,#8a3a36 0 4px,#3a1c1e 4px 8px); }
+  }
+  /* The inspector (intelligence.js) has its own style element after this one, so these rules need the specificity. */
+  :root.dark #mi .top { background:var(--card); }
+  :root.dark #mi button[aria-pressed=true], :root.dark #mi .stats { background:var(--sel); color:#b9d3fb; }
+  :root.dark #mi :is(label, .fine, [role=status]:not(.problem)) { color:var(--muted); }
 </style>
+<script>
+  // Before the first paint: the saved choice, or the system setting when there is none.
+  document.documentElement.classList.toggle("dark", (localStorage.getItem("mush-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark");
+</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="where-split" x1="0" y1="0" x2="1" y2="0"><stop offset="50%" stop-color="#dbeafe"/><stop offset="50%" stop-color="#fff"/></linearGradient></defs></svg>
@@ -787,6 +911,7 @@
   <span id="project">…</span>
   <div class="phead" id="pagehead"></div>
   <button type="button" id="inspect-context" title="Preview context, inspect calls and browse evidence">Inspector</button>
+  <button type="button" id="theme-toggle"></button>
   <span class="devbar hidden" id="devbar">
     <label class="inline" title="Dev mode: edit and save the built-in skills, prompts, styles and flows in the mush source, and ask an agent to change this page."><input type="checkbox" id="dev-on"> Dev</label>
     <button type="button" class="devonly" id="dev-pick" title="Select a part of the page and say what must change (Alt+D)">Change UI…</button>
@@ -2649,7 +2774,7 @@ function renderAgents() {
       for (const row of groupRows) row.hidden = !open;
     };
     toggle.addEventListener("click", () => { agentGroupsOpen[title] = !agentGroupsOpen[title]; setOpen(agentGroupsOpen[title]); });
-    rows.append(el("tr", {}, el("th", {scope: "rowgroup", style: "background:#f6f7f9"}, toggle)));
+    rows.append(el("tr", {}, el("th", {scope: "rowgroup", style: "background:var(--bg)"}, toggle)));
     if (!group.length) groupRows.push(el("tr", {}, el("td", {class: "hint", text: "No agents."})));
     for (const a of group) {
     const s = a.spec;
@@ -3142,7 +3267,7 @@ function drawSkillList() {
       for (const row of groupRows) row.hidden = !value;
     };
     toggle.addEventListener("click", () => { const value = toggle.getAttribute("aria-expanded") !== "true"; kopen[source] = value; setOpen(value); });
-    rows.append(el("tr", {}, el("th", {colspan: "2", scope: "rowgroup", style: "background:#f6f7f9"}, toggle)), ...groupRows);
+    rows.append(el("tr", {}, el("th", {colspan: "2", scope: "rowgroup", style: "background:var(--bg)"}, toggle)), ...groupRows);
     setOpen(open);
   }
   if (!rows.children.length) rows.append(el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skill matches the filter."})));
@@ -6106,7 +6231,7 @@ function ttNoDone(text) {
 const TT_WARN = "\"Done when\" is empty: write a check that can pass or fail. The run still starts, with a warning.";
 // The 5 fields of the template over a task textarea: they write the 5-part text into it. Free text stays the Goal.
 function taskTemplateParts(area, changed) {
-  const grid = el("div", {class: "tt-grid hidden"}), warn = el("div", {class: "hint", style: "color:#b54708"}), inputs = {};
+  const grid = el("div", {class: "tt-grid hidden"}), warn = el("div", {class: "hint", style: "color:var(--warn, #b54708)"}), inputs = {};
   const sync = () => { warn.textContent = (!grid.classList.contains("hidden") || ttUsed(area.value)) && ttNoDone(area.value) ? TT_WARN : ""; };
   for (const [name, hint] of S.task_template || []) {
     const f = el("textarea", {rows: name === "Goal" ? "2" : "1", placeholder: hint});
@@ -6188,7 +6313,7 @@ function taskFields(n) {
   syncType();
   const rows = Object.entries(n.inputs || {}).map(([name, from]) => ({name, from}));
   const sources = [["user", "user: the task you gave"], ["diff", "diff"], ["pr", "pr"], ...nodesBefore(n.id).map((id) => [id, "step: " + id])];
-  const table = el("div", {}), chips = el("div", {class: "hint"}), warn = el("div", {class: "hint", style: "color:#b54708"});
+  const table = el("div", {}), chips = el("div", {class: "hint"}), warn = el("div", {class: "hint", style: "color:var(--warn, #b54708)"});
   const check = () => {
     const used = placeholders(task.value), names = rows.map((r) => r.name.trim()).filter(Boolean);
     chips.textContent = used.length ? "Uses: " + used.map((u) => "{{" + u + "}}").join(" ") : "";
@@ -7380,7 +7505,7 @@ function mdWindow(w) {
   const reserve = US.data.reserve, color = w.used >= 1 - reserve ? "#d9534f" : w.used >= 0.6 ? "#f0ad4e" : "#5cb85c";
   const track = el("div", {class: "md-track", title: usPct(w.used) + " used" + (w.pace != null ? ", " + usPct(w.pace) + " of the time is gone" : "")},
     el("i", {style: `left:0;width:${Math.min(1, w.used) * 100}%;background:${color}`}), el("i", {class: "md-res", style: `right:0;width:${reserve * 100}%`}));
-  if (w.pace != null) track.append(el("i", {style: `width:2px;left:calc(${w.pace * 100}% - 1px);background:#1d2433`}));
+  if (w.pace != null) track.append(el("i", {style: `width:2px;left:calc(${w.pace * 100}% - 1px);background:var(--mark, #1d2433)`}));
   return el("div", {class: "md-win"}, el("div", {}, el("span", {}, el("b", {text: {"5h": "5 hours", "7d": "7 days"}[w.name] || w.name}), " " + usPct(w.used) + " used"), el("span", {class: "hint", text: w.when})), track);
 }
 function mdAccount(a) {
@@ -7458,8 +7583,8 @@ function drawModels() {
   $("#md-keys").replaceChildren(...(P ? P.apis.filter((r) => !shown.has(r)).map((r) => el("button", {type: "button", class: "md-link", title: r.env, text: (ACCOUNT_NAME[r.api] || r.api) + ": not set", onclick: () => openKeyDialog(r)})) : [el("span", {class: "hint", text: "Checking…"})]));
   document.querySelectorAll("[data-us-scope]").forEach((b) => b.classList.toggle("on", b.dataset.usScope === US.scope));
   if (!d) return;
-  $("#md-legend").replaceChildren(el("span", {}, el("i", {style: "background:#5cb85c"}), "used"), el("span", {}, el("i", {style: "width:2px;height:12px;background:#1d2433"}), "time gone in this window"),
-    el("span", {}, el("i", {class: "md-res", style: "background-color:#eef1f5"}), "your reserve (" + usPct(d.reserve) + "): mush stops here"));
+  $("#md-legend").replaceChildren(el("span", {}, el("i", {style: "background:#5cb85c"}), "used"), el("span", {}, el("i", {style: "width:2px;height:12px;background:var(--mark, #1d2433)"}), "time gone in this window"),
+    el("span", {}, el("i", {class: "md-res", style: "background-color:var(--track, #eef1f5)"}), "your reserve (" + usPct(d.reserve) + "): mush stops here"));
   $("#md-jobs-hint").textContent = "Best first: drag a model to change the order. mush normally takes the first one that is ready (blue). (success|new tokens per task) of this project in the last " + d.days + " days.";
   $("#md-jobs").replaceChildren(...d.classes.map((c) => mdJob(c, accounts)));
   const c = d.classes.find((x) => x.class === US.sel) || d.classes[0], [title, sub] = US_CLASS[c.class] || [c.class, ""];
@@ -7559,7 +7684,7 @@ const KN_GROUPS = [["rule", "Rules: agents must follow them"], ["decision", "Dec
 const KN_ASK = {new: "New", changed: "Changed", gone: "No longer true", true: "Still true"};
 const KN_HOW = {uses: ["uses", "used by"], calls: ["calls", "called by"], serves: ["serves", "served by"], evidence: ["relies on", "is the evidence of"], replaces: ["replaced", "replaced by"], describes: ["describes", "described in"], names: ["names", "named in"],
   related: ["related to", "related to"], about: ["about", "about it"], changed: ["changed", "changed by"], "has run": ["has the run", "a run of"], "has PR": ["has the pull request", "the pull request of"], "comes from": ["comes from", "led to"], "fixed by": ["fixed by", "fixes"], "said in": ["said in", "comments"], similar: ["similar to", "similar to"], wrote: ["wrote", "written by"]};
-const knKind = (k) => el("span", {class: "sbadge", style: `color:${(KN_KIND[k] || KN_KIND.word)[1]}`, text: (KN_KIND[k] || [k])[0]});
+const knKind = (k) => el("span", {class: "sbadge", style: `color:color-mix(in srgb, ${(KN_KIND[k] || KN_KIND.word)[1]} var(--kindmix, 100%), #fff)`, text: (KN_KIND[k] || [k])[0]});
 const knState = (i) => i.state === "check" ? el("span", {class: "sbadge forever", text: "to check", title: i.why || ""}) : i.state === "replaced" ? el("span", {class: "sbadge", text: "old", title: i.why || ""}) : "";
 const knBtn = (text, onclick, cls = "small", title) => el("button", {type: "button", class: cls, text, onclick, title});
 const knErr = (title, res) => banner("bad", title, (res.errors || []).map((e) => e.message));
@@ -8678,7 +8803,8 @@ const tkLink = (id) => (TK.data && TK.data.links || {})[id];
 const tkGone = (r) => TK_OPEN.includes(r.status) && !!(tkLink(r.id) || {}).replaced;
 const tkRunTag = (r) => tkGone(r) ? el("span", {class: "tk-s", title: `It is ${r.status}, but a later run on the same trail did the work.`, text: "replaced"}) : tkStatus(r.status);
 function tkNext(r) {   // "continued by do, 15:07"; on another day: "continued by do, 17 Dec"
-  const n = tkLink(r.id), a = new Date(r.started), b = new Date(n && n.started);
+  const next = ACT.runs.filter((x) => x.continues === r.id).sort((x, y) => x.id.localeCompare(y.id))[0];   // the person clicked Continue
+  const n = next ? {flow: "chat", started: next.started} : tkLink(r.id), a = new Date(r.started), b = new Date(n && n.started);
   const when = a.toDateString() === b.toDateString() ? b.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : b.toLocaleDateString([], {month: "short", day: "numeric"});
   return n && r.status !== "running" ? el("span", {class: "hint tk-ell", title: day(n.started), text: `→ continued by ${n.flow}, ${when}`}) : "";
 }
@@ -8803,12 +8929,27 @@ async function tkOpen(id) {
   summary.addEventListener("input", () => { TK.draft = {id, text: summary.value}; });
   const post = async (status, done) => { if (await tkPost("status", {id, status, summary: summary.value}, done)) TK.draft = null; };
   const button = (status, label, cls = "") => el("button", {type: "button", class: "small" + cls, text: label, onclick: () => post(status, `${id} is ${status} now.`)});
+  const last = runs.find((r) => r.flow !== "chat" && !r.id.includes("-chat-")), stopped = last && !last.missing && !["running", "done", "rejected"].includes(last.status);
+  const chat = async () => {   // in the app the terminal opens next to this page, else in a new window
+    const res = await tkPost("chat", {id, app: EMBED});
+    if (!res) return;
+    await loadTasks(false);
+    openRun(res.run);   // each Continue is a run of its own
+    if (EMBED) parent.postMessage({mush: "chat", task: id}, "*");
+    else banner("ok", res.resumed ? `The chat of ${id} is open again in a new window.` : `The old chat of ${id} is not on this computer. A new chat is open in a new window. It knows the summary and the runs of the task: write the next step there.`);
+  };
+  const resume = async () => {
+    const res = await tkPost("continue", {id});
+    if (res) banner("ok", `The newest run of ${id} goes on in a new window: ${res.command}`);
+  };
   const fact = (value, label, title) => el("div", {title}, el("b", {text: String(value)}), el("span", {class: "hint", text: label}));
   const notes = (want, name, hint) => { const list = (res.items || []).filter(want).sort((a, b) => b.open - a.open); return list.length ? [el("h4", {class: hint ? "db-h" : "", text: `${name} (${list.length})`}), hint ? el("div", {class: "hint", text: hint}) : "", ...list.map((x) => el("div", {class: "tk-note" + (x.open ? "" : " closed")}, el("b", {style: "white-space:nowrap", text: x.id}),
     el("div", {}, x.summary, x.open && x.fix_when ? el("div", {class: "hint", text: "fix when: " + x.fix_when}) : "", x.open && x.repeats ? el("div", {class: "hint", text: "only repeats " + x.repeats}) : ""), x.open ? dbButtons(x) : el("span", {class: "tk-s", text: "closed"})))] : []; };
   const meta = ["created " + t.created, t.closed && t.status !== "open" && "closed " + t.closed, t.area && "area " + t.area, t.repos.length && "repos " + t.repos.join(", "), t.related.length && "related " + t.related.join(", ")].filter(Boolean).join(" · ");
   tkShow("dock",
     el("div", {class: "row", style: "margin:0;flex-wrap:wrap"}, el("span", {class: "tk-s", text: t.group}), el("span", {class: "hint", style: "flex:1", text: meta}),
+      el("button", {type: "button", class: "small", text: "Continue", title: "Opens the agent chat of this task again in a terminal, with all it knows. It is a new run of the task.", onclick: chat}),
+      stopped ? el("button", {type: "button", class: "small", text: "Resume the run", title: `Continues the ${last.flow} run where it stopped, in a new terminal window`, onclick: resume}) : "",
       ...(t.status === "open" ? t.group === "closed" ? [] : [button("done", "Close task", " primary"), button("dropped", "Drop")] : [button("open", "Open again")])),
     el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
     (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
@@ -8819,7 +8960,7 @@ async function tkOpen(id) {
     ...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Make it a debt (fix it later), mark it fixed, or drop it."),
     el("div", {class: "tk-facts"}, fact(runs.length, "runs"), ...(total.runs ? [fact(Math.round(total.seconds / 60) + " min", "work time", `Of the ${total.runs} ended run(s) in the task log`), fact(kTok(total.input + total.cached + total.output), "tokens", `${total.calls} call(s) of the ${total.runs} ended run(s)`),
       fact(total.person, "times it asked you"), fact(total.gate_fails + total.proof_fails, "failed checks", `gate ${total.gate_fails}, proof ${total.proof_fails}`), fact(total.review_findings, "review findings")] : []), t.prs.length ? fact(t.prs.join(", "), "PR") : ""),
-    el("h4", {text: "Summary"}), summary, el("div", {class: "row"}, el("button", {type: "button", class: "small", text: "Save the summary", onclick: () => post(t.status, "Saved.")})),
+    el("h4", {text: "Summary"}), t.by_mush ? el("div", {class: "hint", text: "mush wrote this from the chat and the runs. Change it, and mush keeps your text."}) : "", summary, el("div", {class: "row"}, el("button", {type: "button", class: "small", text: "Save the summary", onclick: () => post(t.status, "Saved.")})),
     el("h4", {text: "Runs"}), runs.length ? el("table", {}, el("tr", {}, ...["Started", "Flow", "Status", "Name", "Calls", "Tokens"].map((h, i) => el("th", {text: h, class: i > 3 ? "num" : ""}))),
       ...runs.map((r) => r.missing ? el("tr", {}, el("td", {colspan: "6", class: "hint", text: r.id + ": the run folder is gone"})) : el("tr", {},
         el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "tk-link", text: day(r.started), title: r.id, onclick: () => openRun(r.id)})), el("td", {text: r.flow}), el("td", {}, tkRunTag(r)), el("td", {title: r.task}, r.name, tkNext(r)),
@@ -9282,9 +9423,10 @@ async function openRun(id) {
 
 // The agent session that started the run (mush.caller): its steps before, during and after the run, read from the
 // log of Claude Code. It can go on after the run ends, so it has its own timer.
-const CALLER = {before: "Before the run", during: "While the run worked", after: "After the run"};
+const CALLER = {before: "Before the run", during: "While the run worked", after: "After the run", chat: "The chat"};
+const isChat = () => !!ACT.run && ACT.run.flow === "chat";   // the person's own chat with an agent, after Continue (mush.chat)
 const callerSteps = (phase) => ((ACT.caller && ACT.caller.steps) || []).filter((s) => s.phase === phase);
-const allSteps = () => [...callerSteps("before"), ...ACT.steps, ...callerSteps("during"), ...callerSteps("after")];
+const allSteps = () => [...callerSteps("before"), ...ACT.steps, ...callerSteps("during"), ...callerSteps("after"), ...callerSteps("chat")];
 async function pollCaller(id) {
   if (id !== ACT.open) return;
   if (unseen() || document.hidden || CUR_TAB !== "tasks" || TK.run !== id) {
@@ -9294,9 +9436,10 @@ async function pollCaller(id) {
   const res = await api("GET", "/api/runs/" + encodeURIComponent(id) + "/caller");
   if (id !== ACT.open || !res.ok) return;
   const old = Object.fromEntries(((ACT.caller && ACT.caller.steps) || []).map((s) => [s.n, s]));
-  const changed = !ACT.caller || JSON.stringify(res.steps.map((s) => [s.n, s.phase, !!s.output])) !== JSON.stringify(ACT.caller.steps.map((s) => [s.n, s.phase, !!s.output]));
+  const changed = !ACT.caller || JSON.stringify(res.map) !== JSON.stringify(ACT.caller.map) || JSON.stringify(res.steps.map((s) => [s.n, s.phase, !!s.output])) !== JSON.stringify(ACT.caller.steps.map((s) => [s.n, s.phase, !!s.output]));
   if (!ACT.caller) ACT.folded.add("caller:during");   // parallel work: closed until the person opens it
-  ACT.caller = {...res, steps: res.steps.map((s) => ({...(old[s.n] && old[s.n].full && !!old[s.n].output === !!s.output ? old[s.n] : s), phase: s.phase, node: CALLER[s.phase], node_id: "caller:" + s.phase}))};
+  ACT.caller = {...res, steps: res.steps.map((s) => ({...(old[s.n] && old[s.n].full && !!old[s.n].output === !!s.output ? old[s.n] : s), phase: s.phase, node: s.phase === "chat" && s.node || CALLER[s.phase], node_id: s.phase === "chat" ? s.node_id || "chat" : "caller:" + s.phase}))};
+  if (isChat() && ACT.follow && ACT.caller.steps.length) ACT.selected = ACT.caller.steps.at(-1).n;
   if (changed && ACT.run) renderFeed();
   if (res.live) ACT.callerTimer = setTimeout(() => pollCaller(id), 5000);
 }
@@ -9322,7 +9465,7 @@ async function pollRun() {
   else if (ACT.follow && res.steps.length && ACT.steps.length) ACT.selected = ACT.steps.at(-1).n;
   if (!unchanged) renderFeed();
   if (wasStatus && wasStatus !== res.run.status) loadTasks(false);
-  if (res.run.status === "running" || res.run.status === "waiting") ACT.timer = setTimeout(pollRun, 2000);
+  if (res.run.status === "running" || res.run.status === "waiting" || isChat() && (!ACT.caller || ACT.caller.live)) ACT.timer = setTimeout(pollRun, 2000);
 }
 
 // The review group of a run (NC or C), why, and the findings of its reviews: one line over the feed.
@@ -9343,13 +9486,13 @@ function renderFeed() {
   const briefDone = run.brief && !ttNoDone(run.brief);
   $("#act-task").replaceChildren(
     ...(riskLine(run) ? [riskLine(run)] : []),
-    ...(run.task && ttNoDone(run.task) && !briefDone ? [el("div", {class: "hint", style: "color:#b54708", text: "The task of this run has no \"Done when\": a check that can pass or fail."})] : []),
+    ...(!isChat() && run.task && ttNoDone(run.task) && !briefDone ? [el("div", {class: "hint", style: "color:var(--warn, #b54708)", text: "The task of this run has no \"Done when\": a check that can pass or fail."})] : []),
     ...(run.brief ? [el("details", {class: "act-skipped"}, el("summary", {text: "Chat brief" + (run.brief_approved ? " (approved)" : " (not approved)")}),
-      run.brief && !briefDone ? el("div", {class: "hint", style: "color:#b54708", text: TT_WARN}) : "",
+      run.brief && !briefDone ? el("div", {class: "hint", style: "color:var(--warn, #b54708)", text: TT_WARN}) : "",
       (() => { const b = el("div", {class: "md"}); b.innerHTML = mdRender(run.brief); return b; })())] : []));
   const outside = ACT.steps.filter((s) => s.outside).length;
-  const tools = ACT.steps.filter((s) => s.kind === "tool").length;
-  $("#act-sum").textContent = ACT.steps.length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
+  const tools = (isChat() ? allSteps() : ACT.steps).filter((s) => s.kind === "tool").length;
+  $("#act-sum").textContent = (isChat() ? allSteps() : ACT.steps).length + " steps" + (tools ? " · " + tools + " tool calls" : "") +
     (outside ? " · " + outside + " outside changes" : "");
   const feed = $("#act-feed");
   const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
@@ -9385,7 +9528,7 @@ function renderFeed() {
   }
   if (!ACT.steps.length) feed.append(el("div", {class: "hint", text: "No steps yet."}));
   if (ACT.caller && (ACT.caller.why || ACT.caller.matched)) feed.append(el("div", {class: "hint", style: "margin-top:8px",
-    text: ACT.caller.why ? "Before and after the run: " + ACT.caller.why + "." : "The steps before and after the run are from a session that was matched by the run id."}));
+    text: isChat() ? ACT.caller.why[0].toUpperCase() + ACT.caller.why.slice(1) + "." : ACT.caller.why ? "Before and after the run: " + ACT.caller.why + "." : "The steps before and after the run are from a session that was matched by the run id."}));
   if (ACT.follow && atEnd) feed.scrollTop = feed.scrollHeight;
   renderMap();
   renderStep();
@@ -9399,7 +9542,9 @@ function drawFlowInto(svg, flow, selected) {
   try { drawFlow(); } finally { [canvas, F, fsel, ftmp, NS] = saved; }
 }
 
+const chatMap = () => (isChat() && ACT.caller && ACT.caller.map) || null;   // what really happened in the chat (mush.chatmap)
 function runFlow() {
+  if (chatMap()) return {nodes: chatMap().nodes, edges: chatMap().edges, labels: {}};
   const g = ACT.run.graph;
   if (g && Array.isArray(g.nodes) && g.nodes.some((n) => n.x !== undefined)) return {nodes: g.nodes, edges: g.edges || [], labels: g.labels || {}};
   const known = ((S && S.flows) || []).find((f) => f.name === ACT.run.flow);   // an older run: the flow as it is now
@@ -9411,6 +9556,8 @@ function runFlow() {
 
 function nodeStates(flow) {
   const run = ACT.run, states = run.states || {}, live = run.status === "running" || run.status === "waiting";
+  if (chatMap()) return chatMap().states;
+  if (isChat()) return {start: "done", chat: live ? "running" : "done", end: live ? "" : "done"};
   const started = new Set(ACT.starts.map((x) => x.node_id));
   const out = {};
   for (const n of flow.nodes) {
@@ -9419,6 +9566,20 @@ function nodeStates(flow) {
       : started.has(n.id) ? (live ? "running" : run.status === "done" ? "done" : "failed") : "";
   }
   return out;
+}
+
+// A node of the chat map: a message with the work after it, or a flow that the chat started (a click opens its run).
+function drawChatNodes(svg, flow) {
+  for (const n of flow.nodes) {
+    const i = chatMap().info[n.id], g = [...svg.querySelectorAll("g.node")].find((x) => x.dataset.id === n.id);
+    if (!i || !g) continue;
+    const text = (dy, cls, words) => { const t = sv("text", {x: n.x + NW / 2, y: n.y + dy, "text-anchor": "middle", class: cls}); t.textContent = words; return t; };
+    const tip = sv("title", {}); tip.textContent = i.run ? `${i.name}\n${i.status}${i.reason ? ": " + i.reason : ""}\nClick to open this run.` : i.text || i.label;
+    if (i.run) g.classList.add("flowrun");
+    g.replaceChildren(tip, sv("rect", {class: "shape", x: n.x, y: n.y, width: NW, height: NH, rx: 10}),
+      ...(i.run ? [text(26, "nname", trim(i.label, 17)), text(44, "sub", i.status + " · open ›")]
+        : [text(18, "nname", i.label), text(34, "sub", trim(i.text, 24)), text(50, "sub", i.steps + (i.steps === 1 ? " step" : " steps"))]));
+  }
 }
 
 // The session that started the run: a node left of Start and one right of End, drawn on the map of this run only.
@@ -9471,6 +9632,7 @@ function renderMap() {
   const sel = allSteps().find((x) => x.n === ACT.selected);
   const svg = sv("svg", {});
   drawFlowInto(svg, {name: ACT.run.flow, builtin: true, nodes: structuredClone(flow.nodes), edges: structuredClone(flow.edges)}, stepNodeId(sel, flow));
+  if (chatMap()) drawChatNodes(svg, flow);
   const skips = ACT.run.skips || {};
   for (const g of svg.querySelectorAll("g.node")) {
     if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
@@ -9487,7 +9649,8 @@ function renderMap() {
   svg.addEventListener("pointerdown", (ev) => {   // capture: the editor's own handlers below never run here
     ev.stopPropagation(); ev.preventDefault();
     const g = ev.target.closest("g.node");
-    if (g) jumpToNode({id: g.dataset.id, label: flow.labels[g.dataset.id] || g.dataset.id});
+    if (g && g.dataset.id.startsWith("run:")) openRun(g.dataset.id.slice(4));
+    else if (g) jumpToNode({id: g.dataset.id, label: flow.labels[g.dataset.id] || g.dataset.id});
   }, true);
   const keep = box.scrollLeft;
   box.replaceChildren(svg);
@@ -9498,7 +9661,8 @@ function renderMap() {
   renderUsage(flow);
   const running = flow.nodes.filter((n) => states[n.id] === "running").map((n) => n.agent || n.id);
   const real = flow.nodes.filter((n) => !("start" in n) && !("end" in n));
-  $("#act-map-sum").textContent = running.length ? "running: " + running.join(", ")
+  const info = Object.values((chatMap() || {}).info || {}), started = info.filter((i) => i.run);
+  $("#act-map-sum").textContent = info.length ? [flow.nodes.some((n) => n.id.startsWith("chat:") && states[n.id] === "running") ? "the chat is in use" : "", ...started.map((i) => `${i.label}: ${i.status}`)].filter(Boolean).join(" · ") : running.length ? "running: " + running.join(", ")
     : real.filter((n) => states[n.id] === "done").length + " of " + real.length + " nodes done";
 }
 
@@ -9711,6 +9875,18 @@ function foldNav(closed) {
 }
 $("#nav-toggle").addEventListener("click", () => foldNav(!document.body.classList.contains("navc")));
 foldNav(!!localStorage.getItem("nav-closed"));
+// Dark mode: the script in <head> sets the class at load; the button changes it and keeps the choice.
+function setDark(on) {
+  document.documentElement.classList.toggle("dark", on);
+  $("#theme-toggle").textContent = on ? "Light" : "Dark";
+  $("#theme-toggle").title = on ? "Change to light mode" : "Change to dark mode";
+}
+$("#theme-toggle").addEventListener("click", () => {
+  const on = !document.documentElement.classList.contains("dark");
+  localStorage.setItem("mush-theme", on ? "dark" : "light");
+  setDark(on);
+});
+setDark(document.documentElement.classList.contains("dark"));
 // A "What is …?" popover closes on a click outside it.
 document.addEventListener("click", (ev) => {
   for (const d of document.querySelectorAll("details.gatehelp[open]")) if (!d.contains(ev.target)) d.open = false;
