@@ -951,7 +951,7 @@
   <a href="#home" data-tab="home" title="Home: what needs you, the timeline of your work, weekly results, and how each part performs"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/></svg></span><span class="lbl">Home</span></a>
   <a href="#tasks" data-tab="tasks" title="Sessions: each piece of work (T042) with its runs, or every run, newest first"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h13v4H3zM8 11h13v4H8zM3 17h9v4H3z"/></svg></span><span class="lbl">Sessions</span></a>
   <a href="#inbox" data-tab="inbox" title="Inbox: what is new for you in Slack, Trello and Notion, and your Trello cards"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 14 6 4h12l3 10v6H3zM3 14h6l1 2h4l1-2h6"/></svg></span><span class="lbl">Inbox</span></a>
-  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, the knowledge graph, what needs your answer, problems and the code-map"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 8v5m0 0-6 3m6-3 6 3M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg></span><span class="lbl">Knowledge</span></a>
+  <a href="#knowledge" data-tab="knowledge" title="Knowledge: what mush knows now, the knowledge graph, what mush changed by itself, problems and the code-map"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 8v5m0 0-6 3m6-3 6 3M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg></span><span class="lbl">Knowledge</span></a>
   <a href="#flow" data-tab="flow" title="Flows: the work you start, the checks that run on events, and the routines"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h7v7H3zM14 14h7v7h-7zM10 6h5q3 0 3 3v5M6 10v5q0 3 3 3h5"/></svg></span><span class="lbl">Flows</span></a>
   <a href="#calibration" data-tab="calibration" title="Calibration: mush proposes changes to itself from its records; you say yes or no"><span class="ic"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h6m4 0h8M3 17h11m4 0h3M9 3h4v6H9zM14 14h4v6h-4z"/></svg></span><span class="lbl">Calibration</span></a>
   <div class="grp">Library</div>
@@ -7716,7 +7716,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.q
 // person's words. Agents get their context from the same graph. Nothing is written before the person says yes.
 // =====================================================================================================
 const KN = {data: null, view: "graph", kind: "all", area: "all", old: false, q: "", hits: null, sel: null, item: null, form: null, draft: "", sumOf: "", all: new Set(), timer: null, busy: false};
-const KN_VIEWS = [["graph", "Knowledge graph"], ["waiting", "Needs your answer"], ["problems", "Problems"], ["codemap", "Code-map"], ["knowledge", "All entries"]];
+const KN_VIEWS = [["graph", "Knowledge graph"], ["waiting", "Updates"], ["problems", "Problems"], ["codemap", "Code-map"], ["knowledge", "All entries"]];
 const KN_KIND = {rule: ["Rule", "#b42318"], decision: ["Decision", "#7c3aed"], fact: ["Fact", "#2457d6"], lesson: ["Lesson", "#b54708"], doc: ["Document", "#0e7490"], issue: ["Undecided", "#c11574"], debt: ["Fix later", "#93370d"],
   task: ["Task", "#067647"], run: ["Run", "#475467"], pr: ["Pull request", "#475467"], topic: ["Message", "#475467"], plan: ["Plan", "#0e7490"], code: ["Code", "#344054"], api: ["API", "#344054"], area: ["Area", "#1d2433"], word: ["Word", "#475467"], talk: ["PR comment", "#475467"], fix: ["Fix", "#067647"], meeting: ["Meeting", "#a15c07"]};
 const KN_GROUPS = [["rule", "Rules: agents must follow them"], ["decision", "Decisions"], ["fact", "Facts"], ["lesson", "Lessons: what went wrong before"], ["doc", "Documents"]];
@@ -7778,9 +7778,10 @@ async function knAnswer(ids, action, own = {}) {
   if (!res.ok) return knErr("Not saved", res);
   KN.form = null; knTake(res);
   if (res.failed.length) banner("warn", `${res.answered} done, ${res.failed.length} not`, res.failed);
+  else if (action === "undo") banner("ok", "Taken back. mush does not save it again, and what it replaced counts again.");
   else if (action === "accept") banner("ok", `Saved ${res.answered}. The next agent gets ${res.answered > 1 ? "them" : "it"} when a task needs it.`);
 }
-const knCount = (v) => v === "waiting" ? KN.data.waiting.length + KN.data.items.filter((i) => i.state === "check").length : v === "problems" ? KN.data.items.filter((i) => ["debt", "issue"].includes(i.kind) && i.state !== "replaced").length : 0;
+const knCount = (v) => v === "waiting" ? KN.data.waiting.length : v === "problems" ? KN.data.items.filter((i) => ["debt", "issue"].includes(i.kind) && i.state !== "replaced").length : 0;
 function knGo(view) {
   knClearSearch(false);
   KN.view = view; KN.form = null;
@@ -7791,8 +7792,8 @@ function knHead() {
   const u = KN.data.update, j = KN.data.job, last = u.when ? `Last look ${day(u.when)}: ${u.changes} change(s) read.` : "No update yet";
   $("#kn-tabs").replaceChildren(...KN_VIEWS.map(([v, name]) => { const n = knCount(v); return el("button", {type: "button", class: KN.view === v && !KN.hits ? "on" : "", "aria-pressed": String(KN.view === v && !KN.hits), "data-kn": v, onclick: () => knGo(v)}, name, n ? el("b", {text: " " + n}) : ""); }));
   $("#kn-update").replaceChildren(
-    el("span", {class: u.error && !j.running ? "err" : "hint", text: j.running ? `${j.what === "rebuild" ? "Building the graph again" : "Looking for changes"}: ${j.say}…` : u.error ? "The last look failed: " + u.error : last, title: {auto: "mush also looks on its own after a run and after an inbox check, at most once in 30 minutes. It only proposes.", ask: "mush looks only when you click ([memory] update = \"ask\").", off: "Automatic updates are off ([memory] update = \"off\")."}[u.mode]}),
-    el("button", {type: "button", class: "small", text: j.running ? "Working…" : "Check for changes", disabled: j.running || !u.can, title: u.can ? "Compares merged code and finished runs with what mush knows. One model reads them; you answer the proposals." : "Add a model first", onclick: () => knStart("update")}));
+    el("span", {class: u.error && !j.running ? "err" : "hint", text: j.running ? `${j.what === "rebuild" ? "Building the graph again" : "Looking for changes"}: ${j.say}…` : u.error ? "The last look failed: " + u.error : last, title: {auto: "mush also looks on its own after a run and after an inbox check, at most once in 30 minutes. It saves what is clear and asks only about a contradiction or a high risk.", ask: "mush looks only when you click ([memory] update = \"ask\").", off: "Automatic updates are off ([memory] update = \"off\")."}[u.mode]}),
+    el("button", {type: "button", class: "small", text: j.running ? "Working…" : "Check for changes", disabled: j.running || !u.can, title: u.can ? "Compares merged code and finished runs with what mush knows. One model reads them. mush saves what is clear and asks you only about a contradiction or a high risk." : "Add a model first", onclick: () => knStart("update")}));
 }
 function drawKnowledge() {
   if (!KN.data) return;
@@ -7847,17 +7848,28 @@ function knWaiting() {
       el("div", {class: "meta"}, el("span", {class: "tag", text: KN_ASK[p.kind]}), el("span", {class: "hint", text: [p.area, p.since].filter(Boolean).join(" · ")})),
       p.old_text ? el("div", {class: p.kind === "true" ? "nm" : "kn-was", text: p.old_text}) : "",
       edit ? sum : p.summary ? el("div", {class: "nm", text: p.summary}) : "", edit ? body : p.body ? el("div", {class: "kn-body", text: p.body}) : "",
+      p.ask ? el("div", {class: "warn", style: "padding:4px 8px", text: "Why mush asks: " + p.ask}) : "",
       p.why ? el("div", {class: "hint", text: "Why: " + p.why}) : "",
       el("div", {class: "hint"}, "From: ", /^https?:/.test(p.link) ? el("a", {href: p.link, target: "_blank", rel: "noopener", text: p.from}) : p.link.startsWith("run:") ? el("a", {href: "#run/" + encodeURIComponent(p.link.slice(4)), text: p.from}) : p.from),
       el("div", {class: "row"}, knBtn({new: "Save", changed: "Replace", gone: "Mark as old", true: "Confirm"}[p.kind], () => knAnswer([p.id], "accept", edit ? {summary: sum.value, body: body.value} : {}), "small primary"),
         p.summary ? knBtn(edit ? "Cancel" : "Edit", () => { KN.form = edit ? null : "ask:" + p.id; drawKnowledge(); }) : "", knBtn("Skip", () => knAnswer([p.id], "skip")), p.old ? knBtn("See the old one", () => knOpen(p.old), "tk-link") : ""));
   };
+  const later = KN.data.later, saved = KN.data.saved, from = (p) => /^https?:/.test(p.link) ? el("a", {href: p.link, target: "_blank", rel: "noopener", text: p.from}) : p.from;
+  const done = (p) => el("div", {class: "kn-ask", "data-saved": p.id},
+    el("div", {class: "meta"}, el("span", {class: "tag", text: KN_ASK[p.kind]}), el("span", {class: "hint", text: [p.area, day(p.when)].filter(Boolean).join(" · ")})),
+    p.old_text ? el("div", {class: "kn-was", text: p.old_text}) : "", el("div", {class: "nm", text: p.summary}), p.why ? el("div", {class: "hint", text: "Why: " + p.why}) : "", el("div", {class: "hint"}, "From: ", from(p)),
+    el("div", {class: "row"}, knBtn("Not right", () => knAnswer([p.id], "undo"), "small", "Take it back: agents stop getting it, and what it replaced counts again"), knBtn("Open", () => knOpen(p.open), "tk-link")));
   $("#kn-main").replaceChildren(
-    el("div", {class: "st-gh"}, el("span", {text: "mush proposes"}), w.length > 1 ? knBtn(`Accept all ${w.length}`, () => confirm(`Accept all ${w.length} proposals? Agents follow them from the next task.`) && knAnswer(w.map((p) => p.id), "accept"), "small") : ""),
+    w.length ? el("div", {class: "st-gh"}, el("span", {text: `Only you can decide (${w.length})`}), w.length > 1 ? knBtn(`Accept all ${w.length}`, () => confirm(`Accept all ${w.length} proposals? Agents follow them from the next task.`) && knAnswer(w.map((p) => p.id), "accept"), "small") : "") : "",
     w.length && KN.data.runs_wait.length ? el("div", {class: "warn", style: "padding:6px 10px"}, "A run waits for you: ", el("a", {href: "#run/" + encodeURIComponent(KN.data.runs_wait[0]), text: KN.data.runs_wait[0]}), ". Answer it first. It cannot go on after the knowledge changed.") : "",
-    ...(w.length ? w.map(card) : [el("div", {class: "hint kn-empty", text: "Nothing waits. mush looks after each run and each inbox check."})]),
-    ...(check.length ? [el("div", {class: "st-gh"}, el("span", {text: "To check: the code behind them changed"}), el("span", {text: String(check.length)})),
-      ...check.map((i) => el("div", {class: "kn-check"}, knRow({...i, text: i.why}), knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed. The mark comes back when the code changes again."))))] : []),
+    ...w.map(card),
+    KN.data.unjudged ? el("div", {class: "hint", style: "padding:7px 10px"}, `${KN.data.unjudged} older fact(s) from the inbox were never judged. mush does it at the next inbox check; you do not have to answer. `, el("a", {href: "#inbox", text: "Open the Inbox"})) : "",
+    later.length ? el("div", {class: "row hint", style: "padding:7px 10px"}, `${later.length} clear update(s) wait until no run works or waits: a changed memory stops such a run.`, knBtn("Save now", () => confirm("Save now? A run that works or waits cannot continue after that.") && knAnswer(later.map((p) => p.id), "accept"))) : "",
+    el("div", {class: "st-gh"}, el("span", {text: "Saved by mush in the last 14 days: say what is not right"}), el("span", {text: String(saved.length)})),
+    ...(saved.length ? saved.slice(0, KN.all.has("saved") ? saved.length : 20).map(done) : [el("div", {class: "hint kn-empty", text: "Nothing yet. mush saves clear facts and decisions by itself, and asks only about a contradiction or a high risk."})]),
+    saved.length > 20 && !KN.all.has("saved") ? knBtn(`Show all ${saved.length}`, () => { KN.all.add("saved"); drawKnowledge(); }, "tk-link kn-more") : "",
+    ...(check.length ? [el("details", {class: "kn-old"}, el("summary", {class: "hint", style: "padding:7px 10px", text: `${check.length} may be out of date: the code behind them changed. You do not have to answer. Agents get them with a warning.`}),
+      ...check.map((i) => el("div", {class: "kn-check"}, knRow({...i, text: i.why}), knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed. The mark comes back when the code changes again.")))))] : []),
     el("div", {class: "st-gh"}, el("span", {text: "Health check"})), el("div", {id: "mem-lint", class: "kn-lint"}));
   drawMemLint();
 }
@@ -8340,7 +8352,7 @@ function drawMemLint() {
   $("#mem-lint").replaceChildren(
     el("div", {style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"},
       el("div", {}, el("b", {text: "Double, old and unused entries "}),
-        el("span", {class: "hint", text: st.when ? `last ${st.when.replace("T", " ").replace("Z", " UTC")} (${st.status}, ${st.findings} script finding(s))` : "never ran"}),
+        el("span", {class: "hint", text: st.when ? `last ${new Date(st.when).toLocaleString("sv-SE", {timeZone: "Asia/Tokyo"})} JST (${st.status}, ${st.findings} script finding(s))` : "never ran"}),
         el("div", {class: "hint", text: `${l.runs_since} work run(s) ended since. It runs on its own after ${l.every}; you can start it after more than ${l.min}` + (l.can ? "." : ` (${l.min + 1 - l.runs_since} more).`)})),
       el("div", {class: "row", style: "margin:0;gap:8px;align-items:center"}, el("label", {class: "inline"}, script, "Script only (no model call)"), run)),
     report);
@@ -8498,6 +8510,8 @@ function ibView() {   // Trello has two views: the new topics, and the cards tha
 }
 const ibApp = (x) => x.id.split(":")[0];
 const ibAll = () => Object.values(IB.data.apps).flatMap((a) => a.items);
+const ibReady = (f) => f.state === "open" && f.decided && !f.problem && !f.ask && ("ask" in f || !f.replaces);   // mush saves it by itself (knowledge.ready)
+const ibAsks = (f) => f.state === "open" && (f.ask || f.replaces) && !(IB.data.auto && ibReady(f));
 const ibErr = (res) => (res.errors || []).map((e) => e.message);
 async function loadInbox() {
   const res = await api("GET", "/api/inbox");
@@ -8507,7 +8521,7 @@ async function loadInbox() {
   if (IB.find) { const x = ibAll().find((t) => t.id === IB.find); if (x) IB.who = x.who; IB.find = ""; }
   drawInbox();
   // facts that waited for a run to end
-  if (res.auto && !res.held.length && !res.learn.running && !IB.saving && ibAll().some((x) => (x.facts || []).some((f) => f.state === "open" && f.decided && !f.replaces && !f.problem))) {
+  if (res.auto && !res.held.length && !res.learn.running && !IB.saving && ibAll().some((x) => (x.facts || []).some(ibReady))) {
     IB.saving = true;
     const done = await api("POST", "/api/inbox/fact", {action: "auto"}).catch(() => ({})); IB.saving = false;
     if (done.ok) { IB.data = done; drawInbox(); }
@@ -8642,6 +8656,7 @@ function ibFactRow(x, f, i, ...buttons) {
       el("p", {class: "hint", text: [f.area || "whole workspace", f.since, f.corrected ? "your text" : f.doc ? "from " + f.doc : "from the messages", f.path].filter(Boolean).join(" · ")})),
     el("span", {class: "row db-acts"}, ...buttons));
   if (f.replaces && f.state === "open") row.append(el("div", {class: "ib-wide hint"}, "mush knows now: ", el("s", {text: f.old})));
+  if (f.ask && f.state === "open") row.append(el("div", {class: "ib-wide hint", text: "Why mush asks: " + f.ask}));
   if (f.problem) row.append(el("div", {class: "ib-wide err", text: "Not saved: " + f.problem}));
   if (IB.wrong !== key) return row;
   const text = el("input", {type: "text", maxlength: "300", "aria-label": "What is right?", placeholder: "What is right? You can leave it empty."}), go = el("button", {class: "small primary"});
@@ -8657,10 +8672,10 @@ function ibFacts(x) {
   const undo = (f, i) => dbButton("Undo", "Bring the fact back", () => ibFact(x, i, "right"));
   const save = (text) => (f, i) => dbButton(text, "Write it to the memory", () => ibFact(x, i, "save")), skip = (text) => (f, i) => dbButton(text, "Do not remember it", () => ibFact(x, i, "skip"));
   const of = (test) => (x.facts || []).map((f, i) => [f, i]).filter(([f]) => test(f));
-  const known = of((f) => f.state === "saved"), off = of((f) => ["wrong", "skipped"].includes(f.state)), change = of((f) => f.state === "open" && f.replaces), wait = of((f) => f.state === "open" && !f.replaces), draft = of((f) => f.state === "waiting");
-  const held = IB.data.held, later = wait.length && wait.every(([f]) => f.decided && !f.problem);
+  const known = of((f) => f.state === "saved"), off = of((f) => ["wrong", "skipped"].includes(f.state)), change = of(ibAsks), wait = of((f) => f.state === "open" && !ibAsks(f)), draft = of((f) => f.state === "waiting");
+  const held = IB.data.held, later = wait.length && wait.every(([f]) => ibReady(f));
   return [
-    change.length ? el("section", {class: "ib-do"}, el("h3", {text: change.length === 1 ? "Does this change what mush knows?" : "Do these change what mush knows?"}), ...rows(change, save("Yes, change it"), skip("No, keep the old one"))) : "",
+    change.length ? el("section", {class: "ib-do"}, el("h3", {text: change.length === 1 ? "Is this right? Only you can decide" : "Are these right? Only you can decide"}), ...rows(change, save("Yes, save it"), skip("No"))) : "",
     known.length || off.length ? ibFold(x, "known", known.length ? `mush remembered ${ibN(known.length, "fact")}` : "Facts that you removed", known.length ? "say if one is wrong" : "", false, ...rows(known, wrong), ...rows(off, undo)) : "",
     wait.length ? ibFold(x, "wait", `${ibN(wait.length, "fact")} not saved yet`, "", !later, el("p", {class: "hint", text: later && IB.data.auto && held.length ? `mush saves ${wait.length > 1 ? "them" : "it"} when no run works or waits for you: ${held.slice(0, 3).join(", ")}. A changed memory stops such a run from continuing.` : "mush did not save these by itself."}),
       ...rows(wait, wrong), el("div", {class: "row", style: "margin:8px 0 0"}, dbButton(wait.length > 1 ? `Save all ${wait.length} now` : "Save it now", "Write them to the memory", () => ibSaveAll(x)))) : "",
@@ -8753,7 +8768,7 @@ function ibBar(p, now) {
     el("div", {class: "hint", role: "status", text}));
 }
 function ibRow(x) {
-  const todo = ibTodo(x), facts = x.facts || [], unread = (x.docs || []).filter((d) => d.read === "no").length, saved = facts.filter((f) => f.state === "saved").length, change = facts.filter((f) => f.state === "open" && f.replaces).length;
+  const todo = ibTodo(x), facts = x.facts || [], unread = (x.docs || []).filter((d) => d.read === "no").length, saved = facts.filter((f) => f.state === "saved").length, change = facts.filter(ibAsks).length;
   const chip = (text, warn) => el("span", {class: "ib-chip" + (warn ? " w" : ""), text}), soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), event = x.event && x.event.day;
   return el("button", {type: "button", class: "ib-row" + (x.id === IB.sel ? " on" : ""), "aria-current": x.id === IB.sel ? "true" : null, "data-id": x.id, onclick: () => { IB.sel = IB.extra = x.id; IB.wrong = ""; drawInbox(); }},
     el("b", {text: todo ? todo.text : x.title}), el("span", {class: "hint", text: [todo ? x.title : "", IB_APPS[ibApp(x)][0], day(new Date(+x.latest * 1000).toISOString())].filter(Boolean).join(" · ")}),
@@ -8772,6 +8787,12 @@ function ibMenu(apps, learn) {   // one line for each app: its own check, when i
   return el("div", {id: "ib-menu", class: IB.menu ? "" : "hidden"}, ...Object.entries(apps).map(app), learn.running ? el("div", {class: "ib-src"}, el("b", {text: "Looking for facts"}), ibBar(learn.progress, IB.data.now)) : "",
     IB.data.me ? "" : el("div", {class: "hint"}, "Your name is not set. Add it in the ", el("a", {href: "#slack", text: "Slack settings"}), ". All three apps use it."));
 }
+function ibAgo() {   // how long ago each app was checked
+  const ago = (when) => { const m = Math.max(0, Math.floor((Date.now() / 1000 - when) / 60)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return m < 1 ? "just now" : (d ? ibN(d, "day") + (h % 24 ? ` ${h % 24} h` : "") : h ? `${h} h` + (m % 60 ? ` ${m % 60} min` : "") : `${m} min`) + " ago"; };
+  return "Checked: " + Object.values(IB.data.apps).map((a) => `${a.title} ${(a.last || {}).when ? ago(a.last.when) : "never"}`).join(" · ");
+}
+setInterval(() => { const line = $("#ib-ago"); if (line && IB.data) line.textContent = ibAgo(); }, 30000);
 function drawInbox() {
   ibView();
   const apps = IB.data.apps, learn = IB.data.learn, list = Object.entries(apps), mine = ibAll().filter((x) => IB.app === "all" || ibApp(x) === IB.app).sort((a, b) => b.latest - a.latest);
@@ -8789,7 +8810,7 @@ function drawInbox() {
   $("#ib-top").replaceChildren(
     el("div", {class: "ib-pills", role: "group", "aria-label": "Who it is for"}, ...Object.entries(IB_WHO).map(([who, title]) => pill(IB.who === who, `${title} ${fresh.filter((x) => x.who === who).length}`, () => { IB.who = who; IB.sel = ""; IB.at = 0; localStorage.setItem("ib-who", who); drawInbox(); }))),
     el("div", {class: "ib-pills", role: "group", "aria-label": "App"}, pill(IB.app === "all", "All apps", () => ibShow("all")), ...list.map(([k, a]) => pill(IB.app === k, a.title, () => ibShow(k)))),
-    el("div", {class: "ib-check"}, el("span", {class: "hint", role: "status", text: running.length ? running.map(([, a]) => a.title + share(a.progress)).join(" · ") : learn.running ? "Looking for facts to remember…" : last ? "Last check: " + day(new Date(last * 1000).toISOString()) : "Not checked yet"}),
+    el("div", {class: "ib-check"}, el("div", {class: "hint"}, el("div", {role: "status", text: running.length ? "Checking: " + running.map(([, a]) => a.title + share(a.progress)).join(" · ") : learn.running ? "Looking for facts to remember…" : ""}), el("div", {id: "ib-ago", title: "Time since the last check of each app", text: ibAgo()})),
       bad ? el("button", {type: "button", class: "ib-bad", text: "Problems", title: "Show what went wrong", onclick: toggle}) : "",
       el("span", {class: "ib-split"}, el("button", {type: "button", class: "primary", text: running.length && !ready.length ? "Checking…" : "Check now", disabled: running.length && !ready.length || null,
         title: ready.length ? "Check " + ready.map((k) => apps[k].title).join(", ") + (never.length ? `. Not ${never.join(", ")}: start the first check in the menu` : "") : "Start the first check of each app in the menu", onclick: () => ready.length ? ibCheck(ready) : toggle()}),
@@ -8880,7 +8901,7 @@ function drawHome() {
   $("#db-summary").replaceChildren(metric("Open tasks", d.open_tasks, "tasks", "open"), metric("For review", d.review_tasks, "tasks", "review", "The work ended: go on, put the task on hold or close it"),
     metric("Needs you", `${now} | ${old}`, "tasks", "needs",
       `${now} not closed: a run waits or did not end well, or a lesson, a debt or an issue needs your answer. ${old} closed, but with something left to decide.`, now + old),
-    metric("Knowledge proposals", d.knowledge, "waiting"), metric("Open issues", d.counts.issues, "problems"));
+    metric("Knowledge to decide", d.knowledge, "waiting"), metric("Open issues", d.counts.issues, "problems"));
   const inbox = d.inbox && "me" in d.inbox;   // no counts: the inbox could not be read, and its page shows why
   $("#db-sec-inbox").classList.toggle("hidden", !inbox);
   $("#db-inbox").replaceChildren(...(inbox ? Object.entries(IB_WHO) : []).map(([who, title]) => {

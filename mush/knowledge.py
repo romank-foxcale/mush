@@ -4,8 +4,9 @@ Text calls get the chosen topics (with the key points of their documents) and ev
 new facts, and changed facts that name the old fact they replace. They stay in the topic (`.mush/inbox/<app>.json`)
 with a state:
 
-- `open`: decided. `auto_save` writes it to `memory/`, but not while a run works or waits: a changed memory stops that
-  run from continuing. A fact that replaces one that mush has is never saved by itself: the person says yes.
+- `open`: decided. `auto_save` writes it to `memory/`, also when it replaces a known fact, but not while a run works or
+  waits: a changed memory stops that run from continuing. Only a fact with a reason in `ask` waits for the person: the
+  model sees a contradiction or a high risk, or `doubt` finds one (a rule, the person's own words, a newer known fact).
 - `waiting`: only proposed, or waits for an answer. It is never saved by itself. A later topic that decides it settles it.
 - `saved`, and `wrong` when the person said that it is not right (the note is retired, and the model does not find it again).
 - `skipped`: the person did not want it. `settled`: a later fact took its place.
@@ -16,6 +17,7 @@ A saved fact is a company fact (mush/company.py) with its source, and the links 
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -27,11 +29,25 @@ ROLE = "inbox-knowledge"
 KINDS = ("rule", "decision", "company")   # the facts that a new one may replace; debts and issues have their own life
 GROUP = 12   # topics in one call
 REJECTED = 60   # facts that the person did not want, in the prompt
+CORRECTED = "The person corrected what a model had read."
 SINCE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def known(ws: Workspace) -> dict[str, notes.Note]:
     return {n.path: n for n in notes.load(ws) if n.get("status") == "active" and n.get("kind") in KINDS}
+
+
+def doubt(old: notes.Note | None, since: str) -> str:
+    """Why the person must decide before this known fact is replaced or retired, whatever the model says; '' when mush can."""
+    if old is None:
+        return ""
+    if old.get("kind") == "rule":
+        return "It changes a rule that every agent must follow."
+    if old.get("source") == "the person" or old.body.startswith(CORRECTED):
+        return "It changes what you wrote yourself."
+    if since and str(old.get("since") or "") > since:
+        return "The known fact is newer than this one."
+    return ""
 
 
 def _topic(ws: Workspace, item: dict[str, Any]) -> str:
@@ -89,11 +105,13 @@ def _ask(ws: Workspace, kind: str, items: list[dict[str, Any]], call: Callable[[
         if not text or raw.get("topic") not in by_topic:
             continue
         old = facts.get(str(raw.get("replaces") or ""))
+        since = raw["since"] if SINCE.fullmatch(str(raw.get("since") or "")) else ""
+        ask = doubt(old, since) or inbox._clean(raw.get("ask"), 200) or ("" if "ask" in raw or not old else "The model did not say if this change is safe.")
         by_topic[raw["topic"]].append({
             "summary": text, "body": inbox._clean(raw.get("body"), 1000), "area": raw.get("area") if raw.get("area") in areas else "",
-            "since": raw["since"] if SINCE.fullmatch(str(raw.get("since") or "")) else "", "why": inbox._clean(raw.get("why"), 200),
+            "since": since, "ask": ask, "why": inbox._clean(raw.get("why"), 200),
             "doc": inbox._clean(raw.get("document"), 120), "replaces": old.path if old else "",
-            "old": str(old.get("summary")) if old else "", "state": "waiting" if raw.get("decided") is False else "open",
+            "old": str(old.get("summary")) if old else "", "state": "open" if raw.get("decided") is True else "waiting",
             **({"decided": True} if raw.get("decided") is True else {})})
         if raw.get("decided") is True and raw.get("settles") in undecided:
             settled.add(undecided[raw["settles"]])
@@ -122,17 +140,29 @@ def held(ws: Workspace) -> list[str]:
             and not linked.get(r.id, {}).get("replaced") and runs.shown_status(r.folder, r.data)[0] in ("running", "waiting")]
 
 
+def ready(fact: dict[str, Any]) -> bool:
+    """mush saves this fact by itself. A replacement from before `ask` was not judged: it waits for the person."""
+    return bool(fact["state"] == "open" and fact.get("decided") and not fact.get("problem") and not fact.get("ask")
+                and ("ask" in fact or not fact["replaces"]))
+
+
+def unjudged(fact: dict[str, Any]) -> bool:
+    """An open fact from before `decided` and `ask`: nobody said if it is decided or risky. The next inbox check asks the
+    model again (keep.after_inbox), not the person."""
+    return fact["state"] == "open" and "ask" not in fact and not ready(fact)
+
+
 def auto_save(ws: Workspace, force: bool = False, topic: str = "") -> int:
-    """Save the decided facts that replace nothing, the oldest topic first. `force`: the person says so, although a run
-    waits. `topic`: only this one, also facts from before `decided`. A fact that cannot be saved keeps its `problem`."""
-    ready = lambda x, f: f["state"] == "open" and not f["replaces"] and (x["id"] == topic if topic else f.get("decided") and not f.get("problem"))  # noqa: E731
-    todo = [(x, n) for app in inbox.APPS for x in inbox.load(ws, app)["items"] for n, f in enumerate(x.get("facts") or []) if ready(x, f)]
+    """Save the decided facts that need no answer (`ready`), the oldest topic first. `force`: the person says so, although a
+    run waits. `topic`: only this one, also facts from before `decided`. A fact that cannot be saved keeps its `problem`."""
+    ok = lambda x, f: x["id"] == topic and f["state"] == "open" and not f["replaces"] and not f.get("ask") if topic else ready(f)  # noqa: E731
+    todo = [(x, n) for app in inbox.APPS for x in inbox.load(ws, app)["items"] for n, f in enumerate(x.get("facts") or []) if ok(x, f)]
     if not todo or not force and held(ws):
         return 0
     saved = 0
     for item, n in sorted(todo, key=lambda t: float(t[0]["latest"])):
         try:
-            decide(ws, item["id"], n, "save")
+            decide(ws, item["id"], n, "save", auto=not topic)
             saved += 1
         except KeyError:   # the person was faster
             continue
@@ -169,8 +199,8 @@ def keep(ws: Workspace, item_id: str, text: str) -> str:
     return decide(ws, item_id, number, "save")
 
 
-def decide(ws: Workspace, item_id: str, number: int, action: str, summary: str = "", text: str = "") -> str:
-    """`save` writes the fact to the memory folder and returns its path; `skip` only marks it."""
+def decide(ws: Workspace, item_id: str, number: int, action: str, summary: str = "", text: str = "", auto: bool = False) -> str:
+    """`save` writes the fact to the memory folder and returns its path; `skip` only marks it. auto: mush does it, not the person."""
     kind = item_id.partition(":")[0]
     if kind not in inbox.APPS or action not in ("save", "skip"):
         raise inbox.InboxError("choose save or skip")
@@ -189,7 +219,7 @@ def decide(ws: Workspace, item_id: str, number: int, action: str, summary: str =
         where = links(item, fact)
         body = text + "\n\nSources:\n" + "\n".join(f"- {name}: {url}" for name, url in where)
         path = company.save(ws, summary, where[0][1], fact["since"], fact["area"], body, fact["replaces"])
-        fact.update(state="saved", summary=summary, body=text, path=path)
+        fact.update(state="saved", summary=summary, body=text, path=path, **({"auto": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())} if auto else {}))
         fact.pop("problem", None)
         item.setdefault("made", []).append({"kind": "knowledge", "id": path})
         return path
@@ -222,7 +252,7 @@ def wrong(ws: Workspace, item_id: str, number: int, correct: str = "") -> str:
             raise inbox.InboxError(f"{path} is not an active fact any more; see the Knowledge page")
         if correct:
             where = links(item, fact)
-            body = "The person corrected what a model had read.\n\nSources:\n" + "\n".join(f"- {name}: {url}" for name, url in where)
+            body = f"{CORRECTED}\n\nSources:\n" + "\n".join(f"- {name}: {url}" for name, url in where)
             old = path or (fact["replaces"] if fact["replaces"] in known(ws) else "")
             new = company.save(ws, correct, where[0][1], today(), fact["area"], body, old)
             fact.update(state="saved", summary=correct, body="", path=new, corrected=True)

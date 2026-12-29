@@ -156,10 +156,11 @@ def fused(db, query, search, options, files, top, **kw):
                 trace[h.id].append(f"local similarity #{rank} {sim:.2f}")
         except Exception:
             pass  # Optional accelerator. Lexical results remain independently usable.
+    from mush.know import PAST, history
     for h in hits.values():
         if states.get(h.id) == "check":
             h.state, h.why_state = "check", "Reconfirm this revision"
-        h.score = scores[h.id] * (1.15 if h.kind in ("decision", "rule", "fact") else 1) * (.65 if h.state == "check" else 1)
+        h.score = scores[h.id] * (1.15 if h.kind in ("decision", "rule", "fact") else 1) * (.65 if h.state == "check" else 1) * (PAST if not kw.get("old") and history(h) else 1)
         h.why = trace[h.id] + h.why
     return sorted(hits.values(), key=lambda h: (-h.score, h.id))[:top]
 
