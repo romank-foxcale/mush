@@ -63,7 +63,8 @@ def test_the_group_of_a_task(tmp_path):
     waits, done = ("build", "waiting", "a"), ("do", "done", "b")
     assert grouped([]) == "open"
     assert grouped(made(tmp_path, waits)) == "open"
-    assert grouped(made(tmp_path, done)) == "closed"
+    assert grouped(made(tmp_path, done)) == "review"   # only the person closes a task
+    assert grouped(made(tmp_path, done), "hold") == "hold"
     assert grouped(made(tmp_path, waits, done)) == "review"
     assert grouped(made(tmp_path, done, waits)) == "open"
     assert grouped(made(tmp_path, done, ("build", "stopped", "a"))) == "review"

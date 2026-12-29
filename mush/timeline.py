@@ -10,6 +10,7 @@
 
 - **A task with no start** starts on the day of its first run. **With no deadline** it goes on until today (`open_end`).
 - **Done** work ends on the day it was done, not on its deadline.
+- **On hold** is what the person says, so it wins over the runs and the card. The days stay.
 - **State**: a run that works or needs the person wins; then the list of the card; then the group of the task (mush.recap).
 - Dropped tasks and the general task T000 are not shown.
 """
@@ -47,6 +48,8 @@ def dates_of(ws: Workspace, task: tasks.Task) -> dict[str, str]:
 def _state(task: tasks.Task, group: dict[str, str], statuses: list[str], stage: str) -> str:
     if task.status == "done":
         return "done"
+    if task.status == "hold":
+        return "hold"
     if group["group"] == "open" and statuses:
         return "doing" if "running" in statuses else "needs"
     return STAGES.get(stage) or {"open": "planned", "review": "review", "closed": "done"}[group["group"]]
@@ -84,7 +87,7 @@ def items(ws: Workspace, today: str = "") -> list[dict[str, Any]]:
         found = [runs.shown_status(r.folder, r.data) for i in task.get("runs") if (r := by_id.get(i))]
         days, dates = _run_days(task), dates_of(ws, task)
         state = _state(task, groups.get(task.id, {"group": "open"}), [s for s, _ in found], known.get(dates["card"], {}).get("stage", ""))
-        out.append(_span({"id": task.id, "kind": "task", "title": task.name, "src": _source(task), "area": task.area, "state": state, **dates},
+        out.append(_span({"id": task.id, "kind": "task", "title": task.name, "why": task.hold, "src": _source(task), "area": task.area, "state": state, **dates},
                          days[0] if days else "", task.closed or (days[-1] if days else ""), today))
     for short, card in known.items():
         if short in used or not card["mine"]:

@@ -136,3 +136,61 @@ def test_a_topic_for_the_person_keeps_its_reason_when_a_newer_reply_is_for_other
     check(ws, [topic(NOW - 100, NOW + 90, who="other", who_why="")], NOW + 120)
     item = inbox.load(ws, "slack")["items"][0]
     assert (item["who"], item["who_why"], item["updated"]) == ("me", "Bo asks Ann.", True)
+
+
+PARTS = {"todo": {"text": "Set the limit", "detail": "Bo waits."}, "parts": [{"name": "Limit", "text": "Bo proposes 200 MB.", "points": ["It times out."]}, "bad", {"name": "", "text": "x"}],
+         "dates": [{"day": "2026-12-31", "what": "Due"}, {"day": "soon", "what": "x"}]}
+
+
+class Again:
+    """The source of a topic, read again."""
+    def __init__(self, unit):
+        self.unit = unit
+
+    def one(self, item):
+        return self.unit
+
+
+def test_a_topic_has_what_to_do_the_parts_and_the_days(tmp_path):
+    ws, t = space(tmp_path), topic(NOW - 100, **PARTS)
+    check(ws, [t])
+    [item] = inbox.load(ws, "slack")["items"]
+    assert item["todo"] == PARTS["todo"] and [p["name"] for p in item["parts"]] == ["Limit"] and item["dates"] == [{"day": "2026-12-31", "what": "Due"}]
+    made = inbox.act(ws, item["id"], "task", "Set the limit")
+    assert "To do: Set the limit Bo waits." in tasks.get(ws, made).summary
+
+
+def test_a_question_keeps_only_the_note(tmp_path):
+    ws, t = space(tmp_path), topic(NOW - 100)
+    check(ws, [t])
+    asked = []
+
+    def call(agent, request):
+        asked.append(request.prompt)
+        return SimpleNamespace(ok=True, text=json.dumps({"answer": "It is 200 MB.", "note": "Ann wants 300 MB."}), error="")
+    found = inbox.question(ws, t[0].id, "how large?", [], call, Again(t[0]))
+    assert found == {"answer": "It is 200 MB.", "note": "Ann wants 300 MB.", "unread": ""} and "Bo: which limit?" in asked[0]
+    stored = (tmp_path / ".mush/inbox/slack.json").read_text(encoding="utf-8")
+    assert "Ann wants 300 MB." in stored and "how large?" not in stored and "It is 200 MB." not in stored
+    inbox.drop_note(ws, t[0].id, "Ann wants 300 MB.")
+    assert inbox.topic(ws, t[0].id)["notes"] == []
+
+
+def test_before_an_agent_starts_the_source_is_read_and_a_model_only_when_it_is_needed(tmp_path):
+    ws, t, calls = space(tmp_path), topic(NOW - 100, **PARTS), []
+    check(ws, [t])
+
+    def call(agent, request):
+        calls.append(request)
+        return SimpleNamespace(ok=True, text=json.dumps({"topics": [{**t[1], "id": "1", "title": "Newer"}], "skipped": []}), error="")
+    t[0].text = "[NEW] Bo: see https://x.example/doc?sk=SECRET"
+    assert inbox.prepare(ws, t[0].id, call, Again(t[0])) == (False, "") and calls == []
+    assert inbox.topic(ws, t[0].id)["links"] == ["https://x.example/doc"]   # a query can hold a key
+    newer, _ = topic(NOW - 100, NOW + 5)
+    newer.text = t[0].text
+    assert inbox.prepare(ws, t[0].id, call, Again(newer)) == (True, "") and len(calls) == 1
+    assert inbox.topic(ws, t[0].id)["title"] == "Newer"
+    made = inbox.add(ws, t[0].id, kind="task")["id"]
+    text = inbox.handoff(ws, tasks.get(ws, made), inbox.topic(ws, t[0].id))
+    assert "Set the limit" in text and "https://x.example/doc" in text and f"mush tasks source {made}" in text
+    assert "Bo: see" in inbox.source_text(ws, made, Again(t[0]))

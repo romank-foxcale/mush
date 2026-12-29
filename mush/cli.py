@@ -34,7 +34,7 @@ VERBS = {
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
     "goals": ("the test goals of a run and their last check; `set <run> <goals.toml>` changes them (a new version)", "proof"),
-    "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `new <title>`, `close <id> [summary]`, `summarize [<id>... | --all]` (a model writes what was done and decided), `drop <id>`, "
+    "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `source <id>` (the Slack thread, Trello card or Notion page it came from, read now), `new <title>`, `close <id> [summary]`, `hold <id> [what it waits for]` (`open <id>` goes on), `summarize [<id>... | --all]` (a model writes what was done and decided), `drop <id>`, "
               "`open <id>`, `move <run> <id>`, `migrate` (tasks from old runs), `share on|off`, `--all`, `--json`",
               "core"),
     "calibrate": ("make mush better from its records: find problems (no model), propose one change each (one model "
@@ -750,7 +750,7 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
     try:
         if action == "list" and not rest:
             found = tasks.load_all(space)
-            print(tasks.as_json([t for t in found if args.all or t.status == "open"]) if args.json
+            print(tasks.as_json([t for t in found if args.all or t.status in tasks.LIVE]) if args.json
                   else "\n".join(tasks.lines(found, args.all)))
             return 0
         if action == "show" and len(rest) == 1:
@@ -760,6 +760,10 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
         if action == "new" and rest:
             task = tasks.new(space, " ".join(rest), "chat")
             print(f"{task.id}: {task.title}")
+            return 0
+        if action == "hold" and rest:
+            task = tasks.set_status(space, rest[0], "hold", why=" ".join(rest[1:]))
+            print(f"{task.id}: on hold since {task.held}" + (f", waits for: {task.hold}" if task.hold else "") + f"; `mush tasks open {task.id}` goes on")
             return 0
         if action in ("close", "drop", "open") and rest:
             status = {"close": "done", "drop": "dropped", "open": "open"}[action]
@@ -789,6 +793,15 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
             print(json.dumps(tasklog.read(space, rest[0]), indent=2) if args.json
                   else "\n".join(tasklog.lines_for(space, rest[0])))
             return 0
+        if action == "source" and len(rest) == 1:
+            from mush import apps, inbox
+            tasks.get(space, rest[0])
+            try:
+                print(inbox.source_text(space, rest[0]))
+            except (apps.AppError, inbox.InboxError) as error:
+                print(error, file=sys.stderr)
+                return 1
+            return 0
         if action == "move" and len(rest) == 2:
             task = tasks.move_run(space, rest[0], rest[1])
             print(f"run {rest[0]} is now in {task.id}")
@@ -813,7 +826,7 @@ def tasks_command(config: cfg.Config, args: argparse.Namespace) -> int:
     except (tasks.TaskError, KeyError) as error:
         print(str(error).strip("'\""), file=sys.stderr)
         return 1
-    print("usage: mush tasks [show <id> | log <id> | new <title> | close <id> [summary] | summarize [<id>... | --all] | drop <id> | open <id> | "
+    print("usage: mush tasks [show <id> | log <id> | source <id> | new <title> | close <id> [summary] | hold <id> [what it waits for] | summarize [<id>... | --all] | drop <id> | open <id> | "
           "move <run> <id> | rename <id or run> [name] | migrate | share on|off] [--all] [--json]", file=sys.stderr)
     return 1
 

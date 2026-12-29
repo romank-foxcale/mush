@@ -51,6 +51,9 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
       "id": "1",
       "title": "Upload limit: a decision is needed",
       "summary": "Aki asks in a comment if 200 MB is enough. The card is due on 2026-12-28.",
+      "todo": {"text": "Answer Aki on the card: is 200 MB enough?", "detail": "It is your card, and Aki asks in a comment."},
+      "parts": [{"name": "Question", "text": "Aki asks if 200 MB is enough.", "points": []}],
+      "dates": [{"day": "2026-12-28", "what": "The card is due"}],
       "who": "me",
       "who_why": "It is your card.",
       "suggest": "task",
@@ -68,6 +71,9 @@ Reply with one JSON object and nothing else: no code fence, no text before or af
 - `id`: the number of the item, for example "3". Every item is in `topics` or in `skipped`.
 - `title`: English, at most 100 characters.
 - `summary`: English: what is new, what is asked, and the date when there is one. With no document: 1 to 3 short sentences, at most 600 characters. **With documents: tell what they say too**, in at most 1200 characters. Never write only that a document was shared.
+- `todo`: what the person or their team must do now, or `null` when there is nothing to do. `text`: one instruction that starts with a verb and is clear alone in a list, at most 90 characters ("Review the design of the device tokens"). `detail`: who asks, why, and what waits for it, at most 200 characters.
+- `parts`: the same news as in `summary`, split for quick reading: 1 to 6 parts, the most important first. `name`: 1 to 4 words, the subject of the part. `text`: 1 or 2 short sentences. `points`: a list only for things that are really a list, at most 6, else `[]`. Do not repeat `todo`. Say in a part of its own what is only proposed and what is still open.
+- `dates`: every day in the item that matters later or for the work: `day` as "2026-12-04" and `what` in at most 8 words; else `[]`. Never guess a day.
 - `who_why`: one short sentence, the reason for `who`; for `other` an empty string. `why`: one short sentence, the reason for `suggest`.
 - `area`: one name of `# Areas`, or `null`.
 - `due`: the last day for work that you or your team must do, as "2026-12-04", when the item gives it; else `null`. Work out "by Friday" from the time of the message. Never guess a day.

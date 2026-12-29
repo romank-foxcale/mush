@@ -214,7 +214,7 @@ def by_key(workspace: Workspace, name: str, spec: dict, me: Identity) -> Collect
     days = re.match(r"\d+", str(spec.get("since") or ""))
     since = time.time() - (int(days.group(0)) if days else {"slack": 7}.get(kind, 14)) * 86400
     try:
-        gather = Gather(kind, inbox.folder(workspace), str(spec.get("account") or ""), inbox.notion_account(workspace))
+        gather = Gather(kind, inbox.folder(workspace), str(spec.get("account") or ""), inbox.notion_account(workspace), inbox.trello_account(workspace))
         if kind == "trello":
             from mush.apps.trello import in_scope
             board, mine = gather.client.board(spec["board"], "open"), gather.client.me()["id"]

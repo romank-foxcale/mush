@@ -400,16 +400,20 @@ def accept_all(ws: Workspace, ids: list[str]) -> tuple[int, list[str]]:
 # ------------------------------------------------------------------ on its own
 
 def after_inbox(ws: Workspace, kind: str, before: dict[str, str], call: Callable[[str, Request], Reply], say: Callable[[str], None]) -> int:
-    """After a check of Slack, Trello or Notion: propose facts from the topics that are new or changed. before: id ->
+    """After a check of Slack, Trello or Notion: find facts in the topics that are new or changed, and save the
+    decided ones (knowledge.auto_save). before: id ->
     time of the topics before the check. A failure is said, it never fails the check."""
     from mush import inbox, knowledge
     if mode(ws.config.data) != "auto":
         return 0
     ids = [x["id"] for x in inbox.load(ws, kind)["items"] if x["status"] == "new" and before.get(x["id"]) != x["latest"]]
     if not ids:
+        knowledge.auto_save(ws)
         return 0
     try:
-        return knowledge.propose(ws, kind, ids, call, say)["facts"]
+        found = knowledge.propose(ws, kind, ids, call, say)["facts"]
+        knowledge.auto_save(ws)   # also those that waited for a run to end
+        return found
     except Exception as error:  # noqa: BLE001
         say(f"no knowledge proposed: {str(error)[:200]}")
         return 0

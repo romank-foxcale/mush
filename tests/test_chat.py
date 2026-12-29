@@ -133,3 +133,17 @@ def test_a_run_belongs_to_the_chat_or_the_run_that_started_it():
         "20260101-140000-do-b": {"flow": "do", **other}, "20260101-150000-review-a": {"flow": "review", "trigger_of": "20260101-130000-do-a", **mine},
     }) == {"20260101-110000-plan-b": "20260101-100000-chat-a", "20260101-130000-do-a": "20260101-120000-chat-b",
            "20260101-150000-review-a": "20260101-130000-do-a"}
+
+
+def test_the_first_chat_of_a_task_from_the_inbox_gets_a_handoff_and_starts_by_itself(ws, tmp_path):
+    from mush import inbox
+    task = tasks.new(ws, "Review the design", "slack", "")
+    with inbox.change(ws, "slack") as data:
+        data["items"].append({"id": "slack:C1/1.0", "source": "slack", "channel": "#dev", "title": "Design", "summary": "Bo wants a review.", "people": ["Bo"], "link": "https://x",
+                              "latest": "1796000000.0", "who": "me", "suggest": "task", "status": "done", "made": [{"kind": "task", "id": task.id}], "docs": []})
+    chat.new_run(ws, task.id, chat.of_task(ws, task.id))   # the page makes the run before the app opens the terminal
+    words = chat.of_task(ws, task.id).words
+    assert words[-1].startswith(f"Read .mush/chats/{task.id}.md") and "starts the mush task" in words[5]
+    assert "Bo wants a review." in (ws.state / "chats" / f"{task.id}.md").read_text(encoding="utf-8")
+    plain = tasks.new(ws, "Something else", "ui", "")
+    assert chat.of_task(ws, plain.id).words[-2] == "--append-system-prompt"   # no message: the person writes first

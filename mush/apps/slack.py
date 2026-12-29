@@ -10,6 +10,7 @@ import urllib.parse
 from datetime import datetime, timedelta
 
 from mush.apps import NOTION_LINK, AppError, Doc, Unit, cut, file_text, key, missing, ready, request
+from mush.apps.trello import CARD
 
 API = "https://slack.com/api/"
 READ = {"auth.test", "conversations.history", "conversations.replies", "search.messages", "users.info", "usergroups.list", "users.conversations"}
@@ -129,7 +130,7 @@ class Slack:
                 cut(doc, text)
         return doc
 
-    def unit(self, channel: str, place: str, ts: str, since: float, notion=None, force: bool = False) -> Unit | None:
+    def unit(self, channel: str, place: str, ts: str, since: float, notion=None, force: bool = False, trello=None) -> Unit | None:
         """One thread as text: the first message, some context, and every new message, marked NEW."""
         messages = [m for m in self.pages("conversations.replies", "messages", channel=channel, ts=ts, limit=200) if m.get("subtype") not in NOISE]
         new = [m for m in messages if float(m["ts"]) > since]
@@ -138,6 +139,7 @@ class Slack:
         old = [m for m in messages if float(m["ts"]) <= since]
         shown = [*old[:1], *old[1:][-CONTEXT:], *new]
         lines, docs, facts, people = [], [], [], []
+        cards: set[str] = set()
         for m in shown:
             fresh = float(m["ts"]) > since
             who = self.user(m["user"]) if m.get("user") else str(m.get("username") or "a bot")
@@ -157,6 +159,11 @@ class Slack:
                 if found.group(1) not in {d.link[-32:] for d in docs}:
                     docs.append(notion.doc(found.group(1), where) if notion else
                                 Doc("Notion page", found.group(0), where, why="There is no Notion key."))
+            for card in dict.fromkeys(CARD.findall(m.get("text") or "")):
+                if card not in cards:
+                    cards.add(card)
+                    docs.append(trello.card(card, where) if trello else
+                                Doc("Trello card", f"https://trello.com/c/{card}", where, why="There is no Trello key."))
         if messages[0].get("user") == self.me and people:
             facts.append("The person started this thread")
         first = " ".join(self.plain(messages[0].get("text") or "").split())

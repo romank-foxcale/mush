@@ -58,3 +58,18 @@ def test_a_card_link_can_have_the_short_or_the_full_id():
     full = "6b093028851e67681d964c72"
     board = trello.Board("b", "b", "u", {}, {}, {}, {"AbCd1234": {"id": full, "shortLink": "AbCd1234"}})
     assert board.named(f"https://trello.com/c/{full} https://trello.com/c/AbCd1234/5-x https://trello.com/c/zzzzzzzz") == ["AbCd1234"]
+
+
+CARD = {"name": "Edge tokens", "desc": "One token for each device", "shortUrl": "https://trello.com/c/AbCd1234", "list": {"name": "Doing"},
+        "checklists": [{"name": "Open", "checkItems": [{"name": "renewal", "state": "incomplete"}]}], "attachments": [{"name": "d.pdf"}],
+        "actions": [{"date": "2026-12-28T01:00:00Z", "memberCreator": {"fullName": "Mika"}, "data": {"text": "The old token?"}}]}
+
+
+def test_a_message_with_a_card_link_brings_the_card():
+    board = trello.Trello(lambda *a, **k: CARD)
+    message = [{"ts": "200.000100", "user": "U1", "text": "see <https://trello.com/c/AbCd1234/5-x> and <https://trello.com/c/AbCd1234>"}]
+    [doc] = slack_with(message).unit("C1", "#dev", "200.000100", 150, trello=board).docs
+    assert (doc.name, doc.read) == ("Trello card: Edge tokens", "all")
+    assert all(x in doc.text for x in ("One token for each device", "- [ ] renewal", "d.pdf", "Mika: The old token?"))
+    [doc] = slack_with(message).unit("C1", "#dev", "200.000100", 150).docs
+    assert (doc.read, doc.why) == ("no", "There is no Trello key.")

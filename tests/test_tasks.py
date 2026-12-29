@@ -191,3 +191,24 @@ def test_the_page_shows_what_each_step_knew(tmp_path):
     status, body = tasks_api.pack(path, "r1", "work-free.md")
     assert status == 200 and body["text"].startswith("## Task")
     assert tasks_api.pack(path, "r1", "../state.json")[0] == 404
+
+
+def test_a_task_on_hold_keeps_its_deadline_until_the_person_or_new_work_ends_it(tmp_path):
+    from mush import timeline
+    from mush.config import Config
+    from mush.flows import runs
+    from mush.workspace import Workspace
+    ws = Workspace(tmp_path, Config(tmp_path / "mush.toml", {}))
+    task = tasks.new(ws, "Review the edge token design")
+    run = runs.folder(ws) / "20261228-100000-chat-aaaa"
+    run.mkdir(parents=True)
+    runs.Run(run, {"id": run.name, "flow": "chat", "status": "done", "task": "x", "task_id": task.id, "nodes": {}, "calls": [], "started": "2026-12-28T10:00:00Z"}).save()
+    task.due = "2027-01-08"
+    task.add("runs", run.name)
+    tasks.save(ws, task)
+    shown = lambda: next((x["state"], x["to"]) for x in timeline.items(ws, "2026-12-29") if x["id"] == task.id)  # noqa: E731
+    assert shown() == ("review", "2027-01-08")   # a closed terminal does not close the task
+    held = tasks.set_status(ws, task.id, "hold", why="the proposal")
+    assert shown() == ("hold", "2027-01-08") and tasks.get(ws, task.id).hold == "the proposal" and held.held
+    again, _ = tasks.link_run(ws, {"id": "20261229-100000-do-bbbb", "flow": "do", "task": "Review the edge token design"})
+    assert (again.id, again.status, again.hold) == (task.id, "open", "")
