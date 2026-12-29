@@ -5,7 +5,8 @@
 | GET /api/tasks                            | the tasks, the setting and where the files are                  |
 | GET /api/tasks/<id>                       | one task, a short line for each of its runs, its debts and issues |
 | POST /api/tasks/new {title}               | a new task                                                      |
-| POST /api/tasks/status {id, status, summary} | open, done or dropped; a summary is optional                  |
+| POST /api/tasks/status {id, status, summary, why} | open, hold (why: what it waits for), done or dropped; a summary is optional |
+| POST /api/tasks/close-ended {ids}         | close finished tasks, each on the day of its newest run          |
 | POST /api/tasks/move {run, id}            | move a run to another task                                      |
 | POST /api/tasks/rename {id, name}         | name a task or a run; '' brings the automatic name back         |
 | POST /api/tasks/share {share}             | switch shared/local: moves the files once, writes [tasks] share |
@@ -37,10 +38,16 @@ def _err(message: str, where: str = "tasks") -> dict[str, Any]:
 def report(path: Path) -> tuple[int, dict[str, Any]]:
     ws = _workspace(path)
     found = tasks.load_all(ws)
-    seen = recap.overview(ws, task_list=found)   # which runs a later run replaced, and the group of each task: open, review, closed
+    from mush.flows import runs
+    from mush.ui import dashboard_api as home
+    all_runs = runs.summaries(ws)
+    seen = recap.overview(ws, all_runs, task_list=found)   # which runs a later run replaced, and the group of each task: open, review, closed
+    asked = [*home.not_held(home.needs(ws, all_runs), seen["groups"]), *home.stuck(all_runs, found, seen)]   # what needs the person: the same count as on Home
+    needs = {row["id"]: {k: row[k] for k in ("runs", "lessons", "debts", "issues")} for row in home.by_task(asked, home.items(ws), found, seen["groups"])}
     where = tasks.folder(ws)
     rel = where.relative_to(ws.root).as_posix() if where.is_relative_to(ws.root) else str(where)
-    return 200, {"ok": True, "tasks": [{**t.as_dict(), **seen["groups"].get(t.id, {})} for t in found], "links": seen["links"],
+    return 200, {"ok": True, "tasks": [{**t.as_dict(), **seen["groups"].get(t.id, {}), "needs": needs.get(t.id)} for t in found],
+                 "asked": sorted({x["run"] for x in asked}), "links": seen["links"],
                  "settings": tasks.settings(ws), "folder": rel,
                  "counts": {s: sum(1 for t in found if t.status == s) for s in tasks.STATUSES}}
 
@@ -161,7 +168,7 @@ def open_chat(path: Path, task_id: str, app: bool) -> tuple[int, dict[str, Any]]
         run_id = chat.new_run(ws, task_id, found)
     from mush import tasksummary
     tasksummary.went_on(ws, task_id)
-    if tasks.get(ws, task_id).status != "open":
+    if tasks.get(ws, task_id).status not in tasks.LIVE:   # a look into the chat does not end a hold
         tasks.set_status(ws, task_id, "open")
     return 200, {"resumed": found.resumed, "run": run_id, **report(path)[1]}
 
@@ -182,7 +189,14 @@ def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str
         if action == "status":
             summary = payload.get("summary")
             tasks.set_status(ws, str(payload.get("id") or ""), str(payload.get("status") or ""),
-                             summary if isinstance(summary, str) else None)
+                             summary if isinstance(summary, str) else None, str(payload.get("why") or ""))
+        elif action == "close-ended":
+            from mush.flows import runs
+            groups, by_id = recap.overview(ws)["groups"], {r.id: r.data for r in runs.summaries(ws)}
+            for task_id in payload.get("ids") if isinstance(payload.get("ids"), list) else []:
+                if groups.get(task_id, {}).get("ended"):   # it can have changed since the page was drawn
+                    last = max((str(by_id[i].get("started") or "")[:10] for i in tasks.get(ws, task_id).get("runs") if i in by_id), default="")
+                    tasks.set_status(ws, task_id, "done", day=last)
         elif action == "move":
             tasks.move_run(ws, str(payload.get("run") or ""), str(payload.get("id") or ""))
         elif action == "close-run":

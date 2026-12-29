@@ -15,8 +15,9 @@ WORKERS = 4
 class Gather:
     """The clients of one check. One source that has no key does not stop the others."""
 
-    def __init__(self, kind: str, folder: Path | None = None, account: str = "", notion: str = ""):
-        """`account`: whose keys (mush.connections). `notion`: the account for the Notion pages that messages link to."""
+    def __init__(self, kind: str, folder: Path | None = None, account: str = "", notion: str = "", trello: str = ""):
+        """`account`: whose keys (mush.connections). `notion`, `trello`: the accounts for the Notion pages and the
+        Trello cards that messages link to."""
         self.kind = kind
         if kind == "slack":
             from mush.apps.slack import Slack
@@ -31,6 +32,29 @@ class Gather:
         if kind == "slack" and ready("notion", notion):
             from mush.apps.notion import Notion
             self.notion = Notion(account=notion)
+        self.trello = None
+        if kind == "slack" and ready("trello", trello):
+            from mush.apps.trello import Trello
+            self.trello = Trello(account=trello)
+
+    def one(self, item: dict[str, Any]) -> Unit:
+        """All of one topic again, not only what is new: its thread, card or page, with what it links to."""
+        here = item["id"].partition(":")[2]
+        if self.kind == "slack":
+            channel, _, ts = here.partition("/")
+            unit = self.client.unit(channel, item["channel"], ts, float(ts) - 1, self.notion, True, self.trello)
+        elif self.kind == "trello":
+            if "/" in here:
+                raise AppError("this topic counts the changes of a whole board, so there is no card to read")
+            doc = self.client.card(here)
+            if doc.read == "no":
+                raise AppError(doc.why)
+            unit = Unit(item["id"], item["channel"], doc.name.removeprefix("Trello card: "), item["link"], float(item["latest"]), doc.text, people=item.get("people") or [])
+        else:
+            unit = self.client.unit(self.client.get(f"pages/{here}"), item["channel"])[0]
+        if unit is None:
+            raise AppError("there is no text to read any more")
+        return unit
 
     def place(self, spec: dict[str, Any], place: str, place_id: str, since: float, now: float, known: dict[str, dict[str, Any]],
               first: bool, tell: Callable[[int, int, str], None]) -> tuple[list[Unit], str, list[str]]:
@@ -46,7 +70,7 @@ class Gather:
 
             def read(item):
                 ts, (start, force) = item
-                unit = self.client.unit(place_id, place, ts, start, self.notion, force)
+                unit = self.client.unit(place_id, place, ts, start, self.notion, force, self.trello)
                 return None if unit and force and any(d.retry for d in unit.docs) else unit
             units, problems = self._all(read, list(jobs.items()), "threads", tell)
         elif self.kind == "trello":

@@ -1,4 +1,4 @@
-"""The Timeline of the Work page (mush/timeline.py).
+"""The Timeline of the Home page (mush/timeline.py).
 
 | Request | What it does |
 |---|---|

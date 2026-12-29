@@ -32,10 +32,11 @@ from mush.workspace import Workspace
 
 ID = re.compile(r"^T(\d{3,})$")
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
-STATUSES = ("open", "done", "dropped")
+STATUSES = ("open", "hold", "done", "dropped")   # hold: the person waits for something; only the person closes a task
+LIVE = ("open", "hold")
 LISTS = ("repos", "from", "runs", "prs", "cards", "debts", "issues", "related")
 KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "start", "due", "created",
-        "closed", "prompt")
+        "closed", "held", "hold", "prompt")
 SETTINGS = {"share", "match", "summaries"}
 # flows that are not work: they get no task (as memorylint.NOT_WORK, plus the flows that only read)
 NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "sessions", "threads", "calibrate", "chat")
@@ -56,6 +57,8 @@ class Task:
     start: str = ""    # the days that the person set (mush.timeline); of a task with a card, Trello's dates count
     due: str = ""
     prompt: str = ""   # only of a task with a given name: the title it would have without one
+    held: str = ""     # on hold since this day
+    hold: str = ""     # what it waits for
 
     def get(self, key: str) -> list[str]:
         return self.lists.setdefault(key, [])
@@ -82,6 +85,8 @@ class Task:
         lines.append(f"created: {self.created}")
         if self.closed:
             lines.append(f"closed: {self.closed}")
+        if self.status == "hold":
+            lines += [f"{key}: {value}" for key, value in (("held", self.held), ("hold", one_line(self.hold))) if value]
         if self.prompt:
             lines.append(f"prompt: {one_line(self.prompt)}")
         lines.append("---")
@@ -94,7 +99,7 @@ class Task:
 
     def as_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "name": self.name, "prompt": self.prompt, "status": self.status, "area": self.area, "start": self.start, "due": self.due, "created": self.created,
-                "closed": self.closed, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
+                "closed": self.closed, "held": self.held, "hold": self.hold, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
 
 
 class TaskError(ValueError):
@@ -177,7 +182,7 @@ def parse(text: str) -> Task | None:
     return Task(str(fields["id"]), str(fields.get("title", "")), status if status in STATUSES else "open",
                 str(fields.get("area", "")), {k: list(fields.get(k, [])) for k in LISTS if fields.get(k)},
                 str(fields.get("created", "")), str(fields.get("closed", "")), "\n".join(lines[end + 1:]).strip(),
-                prompt=str(fields.get("prompt", "")), **{k: v if DAY.fullmatch(v := str(fields.get(k, ""))) else "" for k in ("start", "due")})
+                prompt=str(fields.get("prompt", "")), held=str(fields.get("held", "")), hold=str(fields.get("hold", "")), **{k: v if DAY.fullmatch(v := str(fields.get(k, ""))) else "" for k in ("start", "due")})
 
 
 def load_all(workspace: Workspace) -> list[Task]:
@@ -253,12 +258,14 @@ def write_index(workspace: Workspace) -> Path:
     return path
 
 
-def set_status(workspace: Workspace, task_id: str, status: str, summary: str | None = None) -> Task:
+def set_status(workspace: Workspace, task_id: str, status: str, summary: str | None = None, why: str = "", day: str = "") -> Task:
+    """`why`: what a task on hold waits for. `day`: when a closed task was closed, if not today."""
     if status not in STATUSES:
         raise TaskError(f"status must be one of {', '.join(STATUSES)}")
     task = get(workspace, task_id)
     task.status = status
-    task.closed = "" if status == "open" else today()
+    task.closed = "" if status in LIVE else day or today()
+    task.held, task.hold = (task.held or today(), one_line(why) or task.hold) if status == "hold" else ("", "")
     if summary is not None:
         task.summary = summary
     save(workspace, task)
@@ -320,7 +327,7 @@ def match(tasks: list[Task], text: str) -> Task | None:
         return None
     best, score = None, 0.0
     for task in tasks:
-        if task.status != "open":
+        if task.status not in LIVE:
             continue
         have = words(f"{task.title} {task.prompt}")
         share = len(want & have) / len(want)
@@ -380,7 +387,7 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
         how = "same PR" if task else ""
     trail = run_data.get("trail")
     if task is None and trail:
-        task = next((t for t in tasks if t.status == "open" and trail in trails_of(workspace, t)), None)
+        task = next((t for t in tasks if t.status in LIVE and trail in trails_of(workspace, t)), None)
         how = "same trail" if task else ""
     if task is None and settings(workspace)["match"]:
         task = match(tasks, run_data.get("task", "")) or match(tasks, run_data.get("name", ""))
@@ -397,8 +404,8 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
         task.add("prs", pr)
     for repo in run_data.get("repos") or {}:
         task.add("repos", repo)
-    if task.status != "open" and how != "given":
-        task.status = "open"
+    if task.status == "hold" or task.status != "open" and how != "given":   # new work on it: it does not wait any more
+        task.status, task.held, task.hold = "open", "", ""
     save(workspace, task)
     return task, how
 
@@ -484,7 +491,7 @@ def done_by_pr(workspace: Workspace, task: Task, left: list[dict], pr: str) -> l
                               + (f"\nFix when: {item['fix_when']}" if item.get("fix_when") else "")))
     task = get(workspace, task.id)
     task.add("prs", pr)
-    task.status, task.closed = "done", today()
+    task.status, task.closed, task.held, task.hold = "done", today(), "", ""
     save(workspace, task)
     return made
 
@@ -541,7 +548,7 @@ def migrate(workspace: Workspace, dry_run: bool = False) -> list[tuple[str, str,
 
 
 def lines(tasks: list[Task], all_: bool = False) -> list[str]:
-    shown = [t for t in tasks if all_ or t.status == "open"]
+    shown = [t for t in tasks if all_ or t.status in LIVE]
     if not shown:
         return ["no open tasks" if not all_ else "no tasks yet"]
     return [f"{t.id}  {t.status:<7} {t.name[:70]}" + (f"  [{t.area}]" if t.area else "")
@@ -550,7 +557,7 @@ def lines(tasks: list[Task], all_: bool = False) -> list[str]:
 
 
 def show(task: Task) -> list[str]:
-    out = [f"{task.id}: {task.title}", f"status: {task.status}" + (f" (closed {task.closed})" if task.closed else ""),
+    out = [f"{task.id}: {task.title}", f"status: {task.status}" + (f" (closed {task.closed})" if task.closed else "") + (f" since {task.held}: {task.hold or 'no reason given'}" if task.status == "hold" else ""),
            f"created: {task.created}"]
     if task.area:
         out.append(f"area: {task.area}")

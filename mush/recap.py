@@ -70,16 +70,23 @@ def links(all_runs: list[runs.RunInfo]) -> dict[str, dict]:
     return out
 
 
-def group(task, by_id: dict[str, runs.RunInfo], linked: dict[str, dict]) -> tuple[str, str]:
-    """(open | review | closed, why) of a task, from its runs. The person's own close or drop always wins.
+ENDED = "All its runs are done. Close it if the work is finished, or put it on hold."
+STOPPED = "You closed all its runs. Close the task too, or put it on hold."
 
-    open: a run works or needs the person, or no run started. review: the work ended, but a run did not end well.
-    closed: the newest run is done and nothing is left. A display rule: the task file keeps its status."""
+
+def group(task, by_id: dict[str, runs.RunInfo], linked: dict[str, dict]) -> tuple[str, str]:
+    """(open | hold | review | closed, why) of a task. What the person says (hold, close, drop) always wins; the rest comes from its runs.
+
+    open: a run works or needs the person, or no run started. review: the work ended, well or not: the person goes on, puts it
+    on hold or closes it. closed: only when the person said so, or `mush pr` opened its pull request. A run that is done, or a
+    terminal that was closed, never closes a task. A display rule: the task file keeps its status."""
+    if task.status == "hold":
+        return "hold", f"On hold since {task.held or 'an unknown day'}" + (f": {task.hold}" if task.hold else ".")
     if task.status != "open":
         return "closed", "This task is closed." if task.status == "done" else "This task was dropped."
     found = [by_id[i] for i in sorted(task.get("runs")) if i in by_id and by_id[i].data.get("reason") != CLOSED]
     if not found:
-        return ("closed", "You closed all its runs.") if any(i in by_id for i in task.get("runs")) else ("open", "No run started yet.")
+        return ("review", STOPPED) if any(i in by_id for i in task.get("runs")) else ("open", "No run started yet.")
     status = {r.id: runs.shown_status(r.folder, r.data)[0] for r in found}
     if "running" in status.values():
         return "open", "A run works on it now."
@@ -91,16 +98,20 @@ def group(task, by_id: dict[str, runs.RunInfo], linked: dict[str, dict]) -> tupl
         return "review", f"The work is done, but {len(left)} older run(s) did not end. Close the task if you agree."
     if status[found[-1].id] != "done":
         return "review", f"Its newest run is {status[found[-1].id]}, and no run works on it. Continue it or close the task."
-    return "closed", "Its newest run is done, and nothing waits."
+    return "review", ENDED
 
 
 def overview(workspace: Workspace, everything: list[runs.RunInfo] | None = None, *, task_list: list | None = None) -> dict:
-    """{links, groups: {task id: {group, why}}} for the pages. `everything`: the runs, when the caller has them."""
+    """{links, groups: {task id: {group, why, ended}}} for the pages. `everything`: the runs, when the caller has them.
+    `ended`: nothing is left in it, only the person did not close it yet."""
     from mush import tasks
     everything = runs.summaries(workspace) if everything is None else everything
     by_id, linked = {r.id: r for r in everything}, links(everything)
-    return {"links": linked, "groups": {t.id: dict(zip(("group", "why"), group(t, by_id, linked), strict=True))
-                                        for t in (task_list if task_list is not None else tasks.load_all(workspace))}}
+    groups = {}
+    for t in task_list if task_list is not None else tasks.load_all(workspace):
+        name, why = group(t, by_id, linked)
+        groups[t.id] = {"group": name, "why": why, "ended": why in (ENDED, STOPPED)}
+    return {"links": linked, "groups": groups}
 
 
 def _latest(data: dict, key: str) -> str:

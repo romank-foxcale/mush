@@ -52,6 +52,7 @@ JOBS = [
     ("Mistakes the team made before (read them before you change code)", "`mush napkin` (`memory/napkin.md`)"),
     ("Progress of a run", "`mush status [run]`"),
     ("The tasks (T042) and what each cost", "`mush tasks [--all]`, `mush tasks show <id>`, `mush tasks log <id>`"),
+    ("Put a task on hold, and go on with it", "`mush tasks hold <id> \"<what it waits for>\"`, `mush tasks open <id>`; a task closes only when the person says so"),
     ("Debts (T042-D1) and issues (T042-I1)", "`mush debt`, `mush issue`; `mush issue debt <id>` carries an issue as a debt"),
     ("Make mush better (calibrate)", "`mush calibrate`, then show each proposal of `mush calibrate list` to the person and "
      "run `mush calibrate yes <id>` or `no <id>` only on the person's answer"),

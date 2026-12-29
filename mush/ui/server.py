@@ -299,7 +299,7 @@ class Handler(BaseHTTPRequestHandler):
                 from mush.tomledit import LOCK
                 if method == "GET" and len(parts) == 2:
                     return self.reply(*inbox_api.report(path))
-                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"], ["add"], ["undo"], ["asked"]):
+                if method == "POST" and parts[2:] in (["run"], ["act"], ["learn"], ["fact"], ["add"], ["undo"], ["asked"], ["ask"], ["read"], ["work"], ["note"]):
                     payload = self.body(method)
                     if payload is None:
                         return
@@ -309,6 +309,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(*inbox_api.start(path, payload))
                     if parts[2] == "learn":
                         return self.reply(*inbox_api.learn(path, payload))
+                    if parts[2] in ("ask", "read", "work", "note"):   # a model call: no lock
+                        return self.reply(*inbox_api.talk(path, parts[2], payload))
                     with LOCK:
                         if parts[2] == "fact":
                             return self.reply(*inbox_api.fact(path, payload))

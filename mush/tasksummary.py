@@ -154,9 +154,9 @@ def write(ws: Workspace, task_id: str, call: Callable[..., Any]) -> dict[str, An
 
 
 def without(ws: Workspace) -> list[str]:
-    """The closed tasks with no summary that have a chat on this computer or a run, the oldest first: their chats go first."""
+    """The closed or finished tasks with no summary that have a chat on this computer or a run, the oldest first: their chats go first."""
     groups = recap.overview(ws)["groups"]
-    return [t.id for t in reversed(tasks.load_all(ws)) if groups[t.id]["group"] == "closed" and not t.summary.strip()
+    return [t.id for t in reversed(tasks.load_all(ws)) if (groups[t.id]["group"] == "closed" or groups[t.id]["ended"]) and not t.summary.strip()
             and (t.get("runs") or logs(ws, t))]
 
 
@@ -166,7 +166,7 @@ def due(ws: Workspace, now: float | None = None) -> list[str]:
     found, groups, out = tasks.load_all(ws), recap.overview(ws)["groups"], []
     for task in found:
         entry = known.get(task.id, {})
-        if groups[task.id]["group"] != "closed" or task.summary.strip() and entry.get("digest") != _digest(task.summary):
+        if groups[task.id]["group"] != "closed" and not groups[task.id]["ended"] or task.summary.strip() and entry.get("digest") != _digest(task.summary):
             continue
         started = max((caller._time((runs.summary(runs.folder(ws) / r) or {}).get("started")) or 0 for r in task.get("runs")), default=0)
         if entry.get("at") and max(started, entry.get("went_on", 0)) <= entry["at"]:
@@ -176,7 +176,7 @@ def due(ws: Workspace, now: float | None = None) -> list[str]:
             last = max([started, *(p.stat().st_mtime for p in chats)])
         except OSError:
             continue
-        by_hand = task.status != "open" and task.closed >= time.strftime("%Y-%m-%d", time.localtime(since))
+        by_hand = task.status not in tasks.LIVE and task.closed >= time.strftime("%Y-%m-%d", time.localtime(since))
         if not last or last <= entry.get("at", 0) or last <= since and not by_hand:
             continue
         if now - last < QUIET and (entry.get("at") or not by_hand):

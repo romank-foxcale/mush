@@ -5,7 +5,11 @@
 | GET /api/inbox | for each app: the topics, the last check, and the progress of a check that runs now |
 | POST /api/inbox/run {kind} | start one check of `slack`, `trello` or `notion` in the background |
 | POST /api/inbox/learn {kind, ids} | propose facts for the memory from these topics, in the background (no ids: all new ones) |
-| POST /api/inbox/fact {id, number, action, summary, body} | `save` one proposed fact to the memory, `skip` it, or `keep` a sentence of the person; {kind, action: `save-all`} saves every open one |
+| POST /api/inbox/fact {id, number, action, summary, body} | `save` one fact to the memory, `skip` it, or `keep` a sentence of the person; `wrong` (summary: what is right) and `right` (undo); `all`: the open facts of topic {id}; `auto`: the decided facts, {force}: although a run waits |
+| POST /api/inbox/ask {id, text, before} | answer a question about a topic, or keep what the person adds as a note |
+| POST /api/inbox/read {id} | read one topic again and write its summary new |
+| POST /api/inbox/work {id} | read the topic now and make its task, for the agent that starts on it (`task`, `problem`) |
+| POST /api/inbox/note {id, text} | delete a note of the person |
 | POST /api/inbox/add {ids} or {id, text, as, event, again} | put topics on the timeline: work as a task with its deadline, a meeting as an event |
 | POST /api/inbox/undo {ids} | take back what `add` made |
 | POST /api/inbox/asked {ids} | do not ask again whether to add these |
@@ -68,8 +72,8 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
                  "learn": {"running": learning, "kind": LEARN["kind"], "say": LEARN["say"], "error": "" if learning else LEARN["error"],
                            "progress": {k: LEARN[k] for k in ("done", "total", "started")} | {"unit": "topics", "doing": LEARN["say"]}},
                  "now": time.time(),
-                 "waiting": _waiting(ws),
-                 "tasks": [{"id": t.id, "name": t.name} for t in tasks.load_all(ws) if t.status == "open" and t.id != inbox.GENERAL]}
+                 "waiting": _waiting(ws), "held": knowledge.held(ws), "auto": keep.mode(ws.config.data) == "auto",
+                 "tasks": [{"id": t.id, "name": t.name} for t in tasks.load_all(ws) if t.status in tasks.LIVE and t.id != inbox.GENERAL]}
 
 
 def start(path: Path, payload: dict[str, Any], call=None) -> tuple[int, dict[str, Any]]:
@@ -113,6 +117,8 @@ def learn(path: Path, payload: dict[str, Any], call=None) -> tuple[int, dict[str
                 done = knowledge.propose(ws, kind, [str(i) for i in ids], call or real_runtime(ws, say=say).call, say,
                                          lambda done, total: LEARN.update(done=done, total=total))
                 LEARN["say"] = f"{done['facts']} proposal(s) from {done['topics']} topic(s)"
+                if keep.mode(ws.config.data) == "auto":
+                    knowledge.auto_save(ws)
                 if done["failed"]:
                     LEARN["error"] = f"{done['failed']} group(s) of topics failed; click again to do only those"
             except Exception as error:   # the page shows it
@@ -124,18 +130,24 @@ def learn(path: Path, payload: dict[str, Any], call=None) -> tuple[int, dict[str
 
 
 def fact(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    if payload.get("action") == "save-all":
-        if payload.get("kind") not in inbox.APPS:
-            return 422, _err("choose slack, trello or notion")
-        saved, problems = knowledge.save_all(_workspace(path), payload["kind"])
+    if payload.get("action") in ("auto", "all"):
+        one = str(payload.get("id") or "") if payload["action"] == "all" else ""
+        if payload["action"] == "all" and not one:
+            return 422, _err("choose a topic")
+        saved = knowledge.auto_save(_workspace(path), bool(one) or payload.get("force") is True, one)
         status, body = report(path)
-        return status, {**body, "saved": saved, "problems": problems}
+        return status, {**body, "saved": saved}
     try:
         if payload.get("action") == "keep":
             made = knowledge.keep(_workspace(path), str(payload.get("id") or ""), str(payload.get("summary") or ""))
             status, body = report(path)
             return status, {**body, "made": made}
         number = int(payload.get("number", -1))
+        if payload.get("action") in ("wrong", "right"):
+            where = (_workspace(path), str(payload.get("id") or ""), number)
+            made = knowledge.wrong(*where, str(payload.get("summary") or "")) if payload["action"] == "wrong" else knowledge.right(*where) or ""
+            status, body = report(path)
+            return status, {**body, "made": made}
         made = knowledge.decide(_workspace(path), str(payload.get("id") or ""), number, str(payload.get("action") or ""),
                                 str(payload.get("summary") or ""), str(payload.get("body") or ""))
     except (ValueError, TypeError) as error:   # InboxError and CompanyError too
@@ -144,6 +156,48 @@ def fact(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 404, _err(str(error).strip("'\""))
     status, body = report(path)
     return status, {**body, "made": made}
+
+
+def _work(ws, path: Path, item_id: str, call) -> dict[str, Any]:
+    """The task of a topic, with a source that was read now. A task whose chat can open again needs nothing."""
+    from mush import chat
+    from mush.tomledit import LOCK
+    made = [m["id"] for m in inbox.topic(ws, item_id).get("made") or [] if m["kind"] == "task" and not inbox._gone(ws, m)]
+    if made and chat.of_task(ws, made[-1]).resumed:
+        return {"task": made[-1], "problem": ""}
+    wrote, problem = inbox.prepare(ws, item_id, call)
+    if not made:
+        with LOCK:
+            made = [inbox.add(ws, item_id, (inbox.topic(ws, item_id).get("todo") or {}).get("text", ""), "task")["id"]]
+    if wrote and keep.mode(ws.config.data) == "auto":
+        learn(path, {"kind": item_id.partition(":")[0], "ids": [item_id]}, call)
+    return {"task": made[-1], "problem": problem}
+
+
+def talk(path: Path, action: str, payload: dict[str, Any], call=None) -> tuple[int, dict[str, Any]]:
+    """`ask`, `read` and `work`: a model call, so the server must not hold its lock. `note`: delete one."""
+    from mush import apps, sources
+    from mush.flows import real_runtime
+    ws, item_id, found = _workspace(path), str(payload.get("id") or ""), {}
+    try:
+        if action == "note":
+            inbox.drop_note(ws, item_id, str(payload.get("text") or ""))
+        elif action == "ask":
+            before = payload.get("before") if isinstance(payload.get("before"), list) else []
+            found = inbox.question(ws, item_id, str(payload.get("text") or ""), before, call or real_runtime(ws).call)
+        elif action == "work":
+            found = _work(ws, path, item_id, call or real_runtime(ws).call)
+        else:
+            ask = call or real_runtime(ws).call
+            inbox.read_again(ws, item_id, ask)
+            if keep.mode(ws.config.data) == "auto":   # what it read now can hold new facts
+                learn(path, {"kind": item_id.partition(":")[0], "ids": [item_id]}, ask)
+    except KeyError as error:
+        return 404, _err(str(error).strip("'\""))
+    except (ValueError, apps.AppError, sources.SourceError, OSError) as error:   # InboxError too
+        return 422, _err(str(error))
+    status, body = report(path)
+    return status, {**body, **found}
 
 
 def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:

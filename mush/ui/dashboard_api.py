@@ -127,6 +127,11 @@ def items(ws) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (x["kind"] != "issue", -x["days"]))
 
 
+def not_held(asked: list[dict], groups: dict) -> list[dict]:
+    """Without the runs of tasks on hold: the person decided to wait. Their lessons, debts and issues still need an answer."""
+    return [x for x in asked if x["kind"] != "run" or groups.get(x["task"], {}).get("group") != "hold"]
+
+
 def by_task(asked: list[dict], found: list[dict], all_tasks: list, groups: dict) -> list[dict[str, Any]]:
     """One row for each task that needs an answer: how many runs wait, lessons and debts to keep, and issues to decide.
     An open debt is decided already (fix it later), so it needs no answer. Work with no task has the id ''."""
@@ -139,8 +144,26 @@ def by_task(asked: list[dict], found: list[dict], all_tasks: list, groups: dict)
             "id": task.id if task else "", "name": task.name if task else "Runs with no task", "run": x.get("run", ""),
             "group": groups.get(task.id, {}).get("group", "open") if task else "open", "runs": 0, "lessons": 0, "debts": 0, "issues": 0})
         row[keys[x["kind"]]] += 1
-    order = {"open": 0, "review": 1, "closed": 2}
+    order = {"open": 0, "review": 1, "hold": 2, "closed": 3}
     return sorted(rows.values(), key=lambda r: (order[r["group"]], -tasks.number(r["id"])))
+
+
+def stuck(all_runs: list, all_tasks: list, seen: dict) -> list[dict[str, Any]]:
+    """Runs of an open task that ended badly (interrupted, blocked, failed) and that no later run replaced: the person
+    continues or closes them. The same rule as the group of the task (recap.group); needs() has the runs that wait."""
+    from mush import recap
+    from mush.flows import runs
+    by_id, out = {r.id: r for r in all_runs}, []
+    for task in all_tasks:
+        if seen["groups"].get(task.id, {}).get("group") != "open":
+            continue
+        for run in (by_id[i] for i in task.get("runs") if i in by_id):
+            if run.data.get("reason") == recap.CLOSED or seen["links"].get(run.id, {}).get("replaced"):
+                continue
+            status = runs.shown_status(run.folder, run.data)[0]
+            if status in recap.OPEN and status != "waiting":
+                out.append({"kind": "run", "run": run.id, "task": task.id})
+    return out
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:
@@ -150,7 +173,8 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
     from mush.flows import runs
     all_runs = runs.summaries(ws)   # read once: an old run is packed, and to unpack it is most of the work here
     open_tasks, everything, found = [], tasks.load_all(ws), items(ws)
-    groups, review = recap.overview(ws, all_runs, task_list=everything)["groups"], 0
+    seen = recap.overview(ws, all_runs, task_list=everything)
+    groups, review = seen["groups"], 0
     for task in everything:
         where = groups.get(task.id, {}).get("group", task.status)
         review += where == "review"
@@ -165,7 +189,7 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
         cal = calibrate.state(ws, save=False)   # this read holds no lock; the Calibration page saves
     except Exception:   # calibration is optional for the page
         cal = {"pending": [], "changes": []}
-    asked = needs(ws, all_runs)
+    asked = not_held(needs(ws, all_runs), groups)
     from mush import inbox
     try:
         slack = inbox.counts(ws)
@@ -176,7 +200,7 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
         proposed = len(knowledge_api.waiting(ws))
     except ValueError:   # the Knowledge page shows the problem
         proposed = 0
-    return 200, {"ok": True, "inbox": slack, "knowledge": proposed, "needs": asked, "by_task": by_task(asked, found, everything, groups), "tasks": open_tasks[:50], "open_tasks": len(open_tasks), "review_tasks": review,
+    return 200, {"ok": True, "inbox": slack, "knowledge": proposed, "needs": asked, "by_task": by_task([*asked, *stuck(all_runs, everything, seen)], found, everything, groups), "tasks": open_tasks[:50], "open_tasks": len(open_tasks), "review_tasks": review,
                  "items": found, "health": health(logs), "parts": parts(logs), "calibration": cal,
                  "counts": {"debts": sum(1 for x in found if x["kind"] == "debt"),
                             "issues": sum(1 for x in found if x["kind"] == "issue")}}

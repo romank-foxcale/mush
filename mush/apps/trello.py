@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from mush.apps import AppError, Unit, key, missing, request
+from mush.apps import AppError, Doc, Unit, cut, key, missing, request
 
 API = "https://api.trello.com/1/"
 TYPES = ("createCard,copyCard,convertToCardFromCheckItem,commentCard,addMemberToCard,removeMemberFromCard,updateCheckItemStateOnCard,"
          "addAttachmentToCard,updateCard:idList,updateCard:closed,updateCard:due,updateCard:dueComplete,updateCard:desc,updateCard:name")
+COMMENTS = 30   # of a card that a message links to
 FIELDS = "name,desc,idList,idMembers,labels,closed,due,start,dueComplete,shortLink,shortUrl,dateLastActivity"
 CARD = re.compile(r"https://trello\.com/c/([0-9a-f]{24}|[A-Za-z0-9]{8})(?![A-Za-z0-9])")   # the long form is the full id
 
@@ -73,6 +74,30 @@ class Trello:
         rows = self.get(f"boards/{b['id']}/cards/{cards}", fields=FIELDS, **more)
         return Board(b["id"], b["name"], b["url"], {x["id"]: x["name"] for x in b["lists"]}, {m["id"]: m for m in b["members"]},
                      {x["id"]: x["name"] for x in b["labels"]}, {c["shortLink"]: c for c in rows})
+
+    def card(self, card_id: str, message: str = "") -> Doc:
+        """One card as a document: what a message that links to it is about. Only the last comments are read."""
+        doc = Doc("Trello card", f"https://trello.com/c/{card_id}", message)
+        try:
+            c = self.get(f"cards/{card_id}", fields="name,desc,due,closed,labels,shortUrl", list="true", list_fields="name", members="true", member_fields="fullName",
+                         checklists="all", attachments="true", attachment_fields="name,url", actions="commentCard", actions_limit=COMMENTS,
+                         action_memberCreator_fields="fullName")
+        except AppError as error:
+            doc.why = "The Trello key has no access to it." if any(f"HTTP {n}" in str(error) for n in (401, 403, 404)) else str(error)[:160]
+            return doc
+        doc.name, doc.link = f"Trello card: {c['name']}"[:120], c.get("shortUrl") or doc.link
+        lines = [f"Card: {c['name']}", f"List: {(c.get('list') or {}).get('name') or 'not known'}" + (" (archived)" if c.get("closed") else ""),
+                 f"Labels: {', '.join(x['name'] for x in c.get('labels') or [] if x.get('name')) or 'none'}",
+                 f"Members: {', '.join(m['fullName'] for m in c.get('members') or []) or 'none'}", f"Due: {c.get('due') or 'none'}",
+                 f"Description:\n{c.get('desc') or 'none'}"]
+        for found in c.get("checklists") or []:
+            lines += [f"Checklist {found['name']}:", *(f"- [{'x' if i.get('state') == 'complete' else ' '}] {i['name']}" for i in found.get("checkItems") or [])]
+        if c.get("attachments"):
+            lines += ["Attachments (not read):", *(f"- {a.get('name')}" for a in c["attachments"])]
+        if c.get("actions"):   # Trello gives the newest first
+            lines += ["Comments, the oldest first:", *(f"[{a['date'][:16]}] {(a.get('memberCreator') or {}).get('fullName') or 'someone'}: {(a.get('data') or {}).get('text') or ''}"
+                                                       for a in reversed(c["actions"]))]
+        return cut(doc, "\n".join(lines))
 
     def actions(self, board: str, since: float) -> list[dict]:
         out: list[dict] = []

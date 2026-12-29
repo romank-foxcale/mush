@@ -64,10 +64,11 @@ def waiting(ws) -> list[dict[str, Any]]:
     """Proposals of the update and of the inbox in one shape, the newest first."""
     out = [{"id": p["id"], "kind": p["kind"], "summary": p["summary"], "body": p["body"], "area": p["area"], "since": p["since"], "why": p["why"],
             "old": p["old"], "old_text": p["old_text"], "from": p["from"]["title"], "link": p["from"]["link"]} for p in keep.open_proposals(ws)]
+    auto = keep.mode(ws.config.data) == "auto"
     for app in inbox.APPS:
         for item in inbox.load(ws, app)["items"]:
             for n, f in enumerate(item.get("facts") or []):
-                if f["state"] == "open":
+                if f["state"] == "open" and not (auto and f.get("decided") and not f["replaces"] and not f.get("problem")):   # mush saves those itself
                     out.append({"id": f"{item['id']}#{n}", "kind": "changed" if f["replaces"] else "new", "summary": f["summary"], "body": f["body"], "area": f["area"],
                                 "since": f["since"], "why": f["why"], "old": f["replaces"], "old_text": f["old"], "from": f"{inbox.APPS[app].title}: {item['title']}",
                                 "link": knowledge.links(item, f)[0][1] if knowledge.links(item, f) else ""})

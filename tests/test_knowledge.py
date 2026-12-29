@@ -74,3 +74,43 @@ def test_auto_moves_to_the_next_model_when_a_limit_stops_the_first(tmp_path, mon
     asked.clear()
     assert pick.ask(config, "light", call, Request("p", None, Access.TEXT))[0] == "gpt" and asked == ["gpt"]   # marked as down
     assert pick.able(config, "light", Access.COLLECT) == ["sonnet", "opus"]   # only claude has the connectors
+
+
+def states(ws):
+    return [f["state"] for f in inbox.load(ws, "slack")["items"][0]["facts"]]
+
+
+def active(ws):
+    return sorted(n.get("summary") for n in notes.load(ws) if n.get("status") == "active")
+
+
+def test_only_decided_facts_that_replace_nothing_are_saved_alone_and_not_while_a_run_waits(ws, monkeypatch):
+    old = company.save(ws, "A token is for a company.", LINK)
+    propose(ws, {"topic": ID, "summary": "Nine shots.", "decided": True}, {"topic": ID, "summary": "Short tokens.", "decided": False},
+            {"topic": ID, "summary": "A token is for a device.", "decided": True, "replaces": old}, {"topic": ID, "summary": "Not said."})
+    with monkeypatch.context() as patch:
+        patch.setattr(knowledge, "held", lambda ws: ["a run"])
+        assert knowledge.auto_save(ws) == 0
+    assert knowledge.auto_save(ws) == 1 and states(ws) == ["saved", "waiting", "open", "open"]
+    assert active(ws) == ["A token is for a company.", "Nine shots."]
+
+
+def test_a_fact_that_is_not_right_goes_comes_back_and_can_be_corrected(ws):
+    old = company.save(ws, "A token is for a company.", LINK)
+    propose(ws, {"topic": ID, "summary": "A token is for a device.", "decided": True, "replaces": old})
+    knowledge.decide(ws, ID, 0, "save")
+    knowledge.wrong(ws, ID, 0)
+    assert active(ws) == ["A token is for a company."] and states(ws) == ["wrong"]
+    knowledge.right(ws, ID, 0)
+    assert active(ws) == ["A token is for a device."] and states(ws) == ["saved"]
+    knowledge.wrong(ws, ID, 0, "A token is for a person.")
+    assert active(ws) == ["A token is for a person."] and not notes.validate(ws, notes.load(ws))
+
+
+def test_a_later_topic_settles_an_open_proposal(ws):
+    propose(ws, {"topic": ID, "summary": "Short tokens.", "decided": False})
+    later = "slack:C0123456789/1796000001.000100"
+    with inbox.change(ws, "slack") as data:
+        data["items"].append({**{k: v for k, v in data["items"][0].items() if k != "facts"}, "id": later, "latest": "1796000001.000100"})
+    _, prompt = propose(ws, {"topic": later, "summary": "Tokens are short.", "decided": True, "settles": "u1"})
+    assert "not decided yet, u1: Short tokens." in prompt and states(ws) == ["settled"]
