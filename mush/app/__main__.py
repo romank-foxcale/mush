@@ -30,6 +30,7 @@ def main() -> int:
             print(error, file=sys.stderr)
     server = Server(app)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=app.watch_chats, daemon=True).start()
     window = webview.create_window("Mush", server.url, width=1440, height=900, min_size=(800, 500), text_select=True,
                                    confirm_close=True, background_color="#161a22",
                                    localization={"global.quitConfirmation": "Close Mush? This ends every terminal in it."})

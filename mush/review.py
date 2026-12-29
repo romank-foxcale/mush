@@ -15,12 +15,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from mush import trails
-from mush.flows import engine, prompts, scan
+from mush import names, trails
+from mush.flows import engine, prompts, runs, scan
 from mush.team import Team
 from mush.workspace import Workspace, WorkspaceError, git, git_out
 
 FIELDS = "number,title,body,url,headRefOid,baseRefName,author,comments"
+TOO_LARGE = re.compile(r"HTTP 406|diff exceeded the maximum|too_large", re.I)
 URL = re.compile(r"github\.com[/:]([^/]+)/([^/#?]+?)(?:\.git)?/pull/(\d+)")
 
 
@@ -96,12 +97,29 @@ def inline_comments(url: str, number: int, base: Path, run_gh: Callable[[list[st
     return found
 
 
+def local_diff(base: Path, number: int, target: str, head: str) -> str:
+    """The diff of a PR that is too large for GitHub (more than 300 files or 20,000 lines), made by git in the local clone:
+    like GitHub, from the point where the PR left its target branch."""
+    into, pr = f"refs/mush/base/{number}", f"refs/mush/pr/{number}"
+    git(base, "fetch", "--quiet", "origin", f"+refs/heads/{target}:{into}", f"+refs/pull/{number}/head:{pr}")
+    result = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+                             "-M", f"{into}...{head}"], cwd=base, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise WorkspaceError(f"PR #{number} is too large for GitHub's diff, and git could not make it: {result.stderr.strip()[-500:]}")
+    return result.stdout
+
+
 def fetch(workspace: Workspace, repo: str, number: int, run_gh: Callable[[list[str], Path], str] = gh,
           inline: bool = True) -> PullRequest:
     """inline=False: leave out the review comments on lines (`mush threads` reads them as threads itself)."""
     base = workspace.repos()[repo]
     data = json.loads(run_gh(["pr", "view", str(number), "--json", FIELDS], base))
-    diff = run_gh(["pr", "diff", str(number)], base)
+    try:
+        diff = run_gh(["pr", "diff", str(number)], base)
+    except WorkspaceError as error:
+        if not TOO_LARGE.search(str(error)):
+            raise
+        diff = local_diff(base, number, data["baseRefName"], data["headRefOid"])
     comments = "\n\n".join([*(f"Comment by {c.get('author', {}).get('login', '?')}:\n{c.get('body', '')}"
                               for c in data.get("comments") or []),
                             *(inline_comments(data["url"], number, base, run_gh) if inline else [])])
@@ -160,13 +178,33 @@ def report(workspace: Workspace, pr: PullRequest, verdict: str, warnings: str = 
     return f"# Review of PR #{pr.number}: {pr.title}\n\n{pr.url} at {pr.head[:12]}\n\n{warnings}{text}"
 
 
+def not_started(rt: engine.Runtime, opts: engine.Options, repo: str, number: int, title: str, why: str) -> None:
+    """A review that could not read its PR is a failed run of a task: the person sees it on the pages, not only in the
+    terminal. The next review of the same PR gets the same task."""
+    about = f"Review PR #{number} of {repo}" + (f": {title}" if title else "")
+    run = runs.new(rt.workspace, "review", about, None, {
+        "pr_ref": f"{repo}#{number}", "repo": repo if rt.workspace.hub else None, "repos": {repo: str(rt.workspace.repos()[repo])},
+        **({"name": names.clean(opts.name)} if names.clean(opts.name or "") else {})})
+    try:
+        engine.link_task(rt, rt.workspace, run, opts.task)
+    except engine.FlowError as error:   # a wrong --task: the reason of the failed review is what counts
+        rt.say(f"warning: no task for this run: {error}")
+    run.event("start", f"The review did not start: {why}")
+    run.finish("failed", f"the review did not start: {why}")
+
+
 def review(rt: engine.Runtime, pr_arg: str, opts: engine.Options, repo: str | None = None,
            run_gh: Callable[[list[str], Path], str] = gh, known: str = ""):
     """known: findings the person refuted or accepted in earlier rounds (`mush pr` extra checks)."""
     workspace = rt.workspace
     name, number = pick_repo(workspace, pr_arg, repo)
-    pr = fetch(workspace, name, number, run_gh)
-    folder = checkout(workspace, pr)
+    pr = None
+    try:
+        pr = fetch(workspace, name, number, run_gh)
+        folder = checkout(workspace, pr)
+    except WorkspaceError as error:
+        not_started(rt, opts, name, number, pr.title if pr else "", str(error))
+        raise
     rt.say(f"PR #{pr.number} {pr.title!r}: {len(scan.files(pr.diff))} file(s), head {pr.head[:12]}, trail {folder}")
     run = engine.start(rt, "review", f"Review PR #{pr.number} of {name}: {pr.title}", opts,
                        {"folder": str(folder), "repos": {name: str(folder)}, "pr": pr.text, "diff": pr.diff,

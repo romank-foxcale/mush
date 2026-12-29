@@ -165,7 +165,7 @@ def link_task(rt, ws: Workspace, run, wanted: str | None) -> None:
         return
     run.data["task_id"] = task.id
     run.save()
-    rt.say(f"task {task.id}: {task.title}" + {"new": " (new)", "same trail": " (same trail)", "same PR": " (same PR)",
+    rt.say(f"task {task.id}: {task.title}" + {"new": " (new)", "same trail": " (same trail)", "same PR": " (same PR)", "same chat": " (the task of this chat)",
                                                "title match": " (its title matches; mush tasks move to change)"}.get(how, ""))
     if task.get("cards"):
         from mush import cards

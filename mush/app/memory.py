@@ -92,6 +92,15 @@ def _tree(k: Any, root: int, children: dict[int, list[int]]) -> dict[int, int]:
     return out
 
 
+def programs(terms: list[Any]) -> dict[str, set[int]]:
+    """{terminal: the processes in it}, with one look at the computer."""
+    if sys.platform != "win32":
+        return {}
+    k = _kernel()
+    children = _children(k)
+    return {t.id: set(_tree(k, t.pty.pid, children)) for t in terms if t.pty is not None and t.pty.pid}
+
+
 def inside(term: Any, pid: int) -> bool:
     """Whether a process runs in this terminal."""
     if sys.platform != "win32" or term.pty is None or not term.pty.pid:

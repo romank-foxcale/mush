@@ -302,3 +302,30 @@ def test_pick_repo_by_url_in_a_hub(tmp_path):
         review.pick_repo(space, "https://github.com/acme/nope/pull/3", None)
     with pytest.raises(WorkspaceError, match="not a PR number or URL"):
         review.pick_repo(space, "main", "web")
+
+
+def test_git_makes_the_diff_that_github_refuses(tmp_path):
+    space, fake_gh, head = make_pr(tmp_path)
+    whole = review.fetch(space, "app", 7, fake_gh)
+
+    def refuses(args, cwd):
+        if args[:2] == ["pr", "diff"]:
+            raise WorkspaceError("gh pr diff 7 failed: HTTP 406: Sorry, the diff exceeded the maximum number of files (300)")
+        return fake_gh(args, cwd)
+    diff = review.fetch(space, "app", 7, refuses).diff
+    assert "drop table x;" in diff and diff.startswith("diff --git a/") and whole.head == head
+
+
+def test_a_review_that_cannot_read_its_pr_is_a_failed_run_of_a_task(tmp_path):
+    from mush import tasks
+    from mush.flows import runs
+    space, _, _ = make_pr(tmp_path)
+
+    def broken(args, cwd):
+        raise WorkspaceError("gh pr view 7 failed: no network")
+    for _ in range(2):   # the second try joins the same task
+        with pytest.raises(WorkspaceError, match="no network"):
+            review.review(runtime(space, agents()), "7", Options(), run_gh=broken)
+    [task] = tasks.load_all(space)
+    assert task.get("prs") == ["app#7"] and len(task.get("runs")) == 2
+    assert all("no network" in r.data["reason"] and r.data["status"] == "failed" for r in runs.all_runs(space))

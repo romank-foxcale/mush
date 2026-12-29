@@ -9,6 +9,8 @@ The task's own chat has an id that comes from the workspace and the task, so the
 reads a brief that code writes to `.mush/chats/<task>.md`: the task's summary and the results of its runs. For a task
 from the inbox it is a handoff (`inbox.handoff`), and a chat that is new starts by itself: it reads, says what it understood
 and proposes the first step.
+
+A chat that the person starts in a terminal of the app, without a task, gets one with its first message (`record`).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from mush import caller, tasks
 from mush.workspace import Workspace
@@ -145,18 +148,64 @@ def new_run(workspace: Workspace, task_id: str, found: Chat) -> str:
         if process(found.session) or not log or not caller.chat_steps(folder, runs.read_state(folder) or {}, log):
             return same
     before = max(task.get("runs"), default="")
-    run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{runs.CHAT}-{secrets.token_hex(2)}"
+    return _save_run(workspace, task, found.session, time.strftime("%Y%m%d-%H%M%S"), runs.now(), f"Continue {task_id}",
+                     f"The person continued {task_id}" + (f" after the run {before}" if before else "")
+                     + (": the earlier chat is open again" if found.resumed else ": a new chat that knows the summary and the runs"))
+
+
+def _save_run(workspace: Workspace, task: tasks.Task, session: str, stamp: str, started: str, name: str, event: str, **extra: str) -> str:
+    from mush.flows import runs
+    run_id = f"{stamp}-{runs.CHAT}-{secrets.token_hex(2)}"
     folder = runs.folder(workspace) / run_id
     folder.mkdir(parents=True)
-    run = runs.Run(folder, {"id": run_id, "flow": runs.CHAT, "task": task.prompt or task.title, "task_id": task_id, "name": f"Continue {task_id}",
-                            "trail": None, "status": "done", "reason": "", "started": runs.now(), "nodes": {}, "seq": 0, "calls": [],
-                            "caller": {"tool": "claude", "session": found.session}, "continues": before, "graph": GRAPH})
+    run = runs.Run(folder, {"id": run_id, "flow": runs.CHAT, "task": task.prompt or task.title, "task_id": task.id, "name": name,
+                            "trail": None, "status": "done", "reason": "", "started": started, "nodes": {}, "seq": 0, "calls": [],
+                            "caller": {"tool": "claude", "session": session}, "continues": max(task.get("runs"), default=""), "graph": GRAPH, **extra})
     run.save()
-    run.event("continue", f"The person continued {task_id}" + (f" after the run {before}" if before else "")
-              + (": the earlier chat is open again" if found.resumed else ": a new chat that knows the summary and the runs"))
+    run.event("continue", event)
     task.add("runs", run_id)
     tasks.save(workspace, task)
     return run_id
+
+
+def first_message(session: str, since: float) -> dict[str, Any] | None:
+    """The first message of the person after `since` that the agent works on. A command of the tool itself (/clear, /model)
+    gets no answer of the agent, so it is none."""
+    log = _log(session)
+    steps = caller.read(log) if log else []
+    return next((s for s, after in zip(steps, steps[1:]) if s["kind"] == "prompt" and s["at"] >= since and after["kind"] != "prompt"), None)
+
+
+def record(workspace: Workspace, session: str, message: dict[str, Any]) -> str:
+    """A chat that the person started in a terminal of the app is a run of a task, from this message on. It is the task that
+    the chat has already (opened again with /resume, or a flow of the chat was faster), else a new one. Returns its id."""
+    from mush import names, redact
+    from mush.flows import runs
+    task = None
+    for run in sorted(runs.summaries(workspace), key=lambda r: r.id, reverse=True):
+        if (run.data.get("caller") or {}).get("session") == session and (task := tasks.task_of_run(workspace, run.id)):
+            break
+    if task is None:
+        text = redact.deep({"text": str(message.get("output") or message["title"])})["text"]
+        task = tasks.new(workspace, names.short(text) or "Chat", "chat")
+    elif task.status not in tasks.LIVE:
+        task = tasks.set_status(workspace, task.id, "open")
+    at = message["at"]
+    _save_run(workspace, task, session, time.strftime("%Y%m%d-%H%M%S", time.localtime(at)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)),
+              "Chat in a terminal", f"The person worked on {task.id} in a terminal of the app", opened="terminal")
+    return task.id
+
+
+def to_close(workspace: Workspace, sessions: set[str]) -> tasks.Task | None:
+    """The task of a chat whose terminal the person closed, when the person can close it too: it is open, and no flow works
+    on it or waits. Only the person knows if the work is finished."""
+    from mush.flows import runs
+    mine = [r for r in runs.summaries(workspace) if r.data.get("flow") == runs.CHAT and (r.data.get("caller") or {}).get("session") in sessions]
+    task = tasks.task_of_run(workspace, max(r.id for r in mine)) if mine else None
+    if task is None or task.status != "open":
+        return None
+    others = [r for r in runs.summaries(workspace) if r.id in task.get("runs") and r.data.get("flow") != runs.CHAT]
+    return None if any(runs.shown_status(r.folder, r.data)[0] in ("running", "waiting") for r in others) else task
 
 
 def of_task(workspace: Workspace, task_id: str) -> Chat:
@@ -179,20 +228,26 @@ def of_task(workspace: Workspace, task_id: str) -> Chat:
 
 
 def process(session: str) -> int | None:
-    """The process that has this chat open now, or None. Claude Code writes one file for each open chat; the start
-    time tells a file that was left behind from a live process."""
+    """The process that has this chat open now, or None."""
+    return next(iter(processes(session)), None)
+
+
+def processes(session: str = "") -> dict[int, str]:
+    """{process: chat} of the chats that a person has open now, or only of one. Claude Code writes one file for each open
+    chat; the start time tells a file that was left behind from a live process."""
     if sys.platform != "win32":
-        return None
+        return {}
+    found: dict[int, str] = {}
     from mush.app import memory
     folder = caller._projects().parent / "sessions"
     for file in folder.glob("*.json") if folder.is_dir() else []:
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            if data.get("sessionId") != session:
+            if not data.get("sessionId") or session and data["sessionId"] != session or not session and data.get("kind", "interactive") != "interactive":
                 continue
             seen = memory._look(memory._kernel(), int(data["pid"]))
             if seen and str(seen[0]) == str(data.get("procStart")):
-                return int(data["pid"])
+                found[int(data["pid"])] = str(data["sessionId"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-    return None
+    return found
