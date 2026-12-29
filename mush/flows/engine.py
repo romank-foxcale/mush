@@ -2024,6 +2024,9 @@ class Flow:
                 if i.summary not in kept)
         if fixed:
             self.data["fixes"] = sorted(set(self.data.get("fixes", [])) | set(fixed))
+        if self.data.get("fix_items"):
+            from mush import fixnow
+            self.data.setdefault("not_real", {}).update(fixnow.not_real(prompts.section(text, "Not a problem")))
         if not task_id or not (found_issues or found_debts):
             return
         area = (self.data.get("areas") or [""])[0]
@@ -2075,7 +2078,8 @@ class Flow:
 
     def close_fixed(self) -> None:
         """The debts and issues the run said it fixes (`## Fixes`) are closed as fixed by the run's task."""
-        from mush import debts
+        from mush import debts, fixnow
+        fixnow.finish(self)
         task_id = self.data.get("task_id")
         for item_id in self.data.get("fixes", []):
             try:

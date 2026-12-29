@@ -59,18 +59,25 @@ class App:
         """A verb of the setup in a terminal that belongs to no workspace: the dialog shows it."""
         return self.hub.open("", Path.home(), "setup", name, [setup.python(), "-m", "mush.app.setup", *args])
 
-    def chat(self, name: str, task: str) -> dict[str, Any]:
+    def chat(self, name: str, task: str, fix: list[str] | None = None) -> dict[str, Any]:
         """The agent chat of a task: its terminal when one has it open, else a new terminal that opens it again."""
         from mush import chat, tasks
         from mush.ui.storage_api import _workspace
         ws = _workspace(self.folder(name) / "mush.toml")
         found = chat.of_task(ws, task)
+        ask = ""
+        if fix:   # debts or issues that the chat must look at (mush.fixnow)
+            from mush import fixnow
+            ask = fixnow.message([str(n.get("id")) for n in fixnow.load(ws, fix)], task)
+            found.say(ask)
         run = chat.newest_run(ws, tasks.get(ws, task), found.session) or None   # the page made it before it asked
         with self.hub.lock:   # a second click must not open the chat twice
             pid = chat.process(found.session)
             for term in self.hub.terms.values():
                 if term.info["state"] != "done" and (memory.inside(term, pid) if pid else term.chat == found.session and term.fresh()):
                     self.hub.change(term, run=run or term.info["run"])
+                    if ask:
+                        term.write(ask)   # the chat may be in its work: the person reads it and presses Enter
                     return term.info
             if pid:
                 raise ValueError(f"the chat of {task} is open already, in a terminal outside the app")
@@ -226,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/open":
             return app.hub.open(body["workspace"], app.folder(body["workspace"]), body["kind"])
         if path == "/chat":
-            return app.chat(body["workspace"], str(body["task"]))
+            return app.chat(body["workspace"], str(body["task"]), [str(i) for i in body.get("fix") or []])
         if path == "/task/close":
             from mush import tasks
             from mush.ui.storage_api import _workspace

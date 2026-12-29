@@ -16,7 +16,7 @@ number) for one role. The built-in hook `debts-on-done` (on by default; `[hooks.
 off) makes the plan and the final reply name each open debt and issue of the pack: fixed, or left with a reason.
 
 "Open" debts and issues of a task: those of its areas (and their parents), of the files it changes, and those the
-memory search finds for its text; never the task's own new ones. A pack is saved in the run folder as
+memory search finds for its text, and those it was made to fix (`from`); never the task's own new ones. A pack is saved in the run folder as
 `context/<step>-<role>.md`, so the person can see what each step knew.
 """
 
@@ -89,6 +89,13 @@ def open_items(workspace: Workspace, task_id: str, areas: list[str], files: list
     """The open debts and issues a task must know (see the module text). Areas include their parents."""
     wanted = list(dict.fromkeys([*areas, *(parents or [])]))
     found = {n.get("id"): n for n in debts.open_for(workspace, files, wanted, task_id)}
+    try:
+        made_for = " ".join(tasks.get(workspace, task_id).get("from")) if task_id else ""
+    except (KeyError, tasks.TaskError):
+        made_for = ""
+    for note in debts.all_items(workspace, open_only=True) if made_for else ():
+        if note.get("from_task") != task_id and re.search(rf"\b{re.escape(str(note.get('id')))}\b", made_for):   # the task was made to fix it
+            found[note.get("id")] = note
     want = tasks.words(text)
     if want:
         for note in debts.all_items(workspace, open_only=True):

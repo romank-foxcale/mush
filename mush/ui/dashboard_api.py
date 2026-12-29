@@ -3,7 +3,7 @@
 | Request | What it does |
 |---|---|
 | GET /api/dashboard | what needs the person, open tasks, debts and issues, health per week, how each part performs, calibration |
-| POST /api/dashboard/item {id, action, task, reason, fix_when} | close a debt or an issue (fixed, drop), or carry an issue as a debt |
+| POST /api/dashboard/item {id, action, task, reason, fix_when} | close a debt or an issue (fixed, drop), carry an issue as a debt, or with `ids`: fix them now, or make a task (mush.fixnow) |
 """
 
 from __future__ import annotations
@@ -225,6 +225,24 @@ def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             debts.close(ws, item_id, "dropped", "", reason)
         elif action == "debt":
             debts.to_debt(ws, item_id, str(payload.get("fix_when") or ""), reason)
+        elif action in ("fix", "task"):
+            from mush import fixnow
+            ids = payload.get("ids") if isinstance(payload.get("ids"), list) else [item_id]
+            found = fixnow.load(ws, [str(i) for i in ids])
+            if action == "task":
+                return 200, {**report(path)[1], "made": fixnow.make_task(ws, found, str(payload.get("title") or "").strip())}
+            ids = [str(n.get("id")) for n in found]
+            if any(fixnow.outside(ws, n) for n in found):   # no trail has these files: the chat of the task does it
+                if not all(fixnow.outside(ws, n) for n in found):
+                    return 422, _err("some of these are about files outside the repos; fix them separately")
+                owners = {str(n.get("from_task")) for n in found}
+                owner = next(iter(owners)) if len(owners) == 1 and found[0].get("kind") == "issue" else "T000"
+                return 200, {"ok": True, "chat": owner if owner != "T000" else fixnow.make_task(ws, found), "ids": ids}
+            from mush.ui.tasks_api import terminal
+            command = f"mush {found[0].get('kind')} fix {' '.join(ids)}"
+            if refused := terminal(ws, command):
+                return 422, _err(refused)
+            return 200, {"ok": True, "command": command}
         else:
             return 404, _err(f"no action '{action}'")
     except (debts.DebtError, tasks.TaskError) as error:

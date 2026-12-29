@@ -232,8 +232,8 @@ async function newTerm(kind) {
   if (!T.has(info.id)) makeTerm(info);
   show(info.id, true);
 }
-async function openChat(name, task) {   // the chat of a task, next to the page that asked for it
-  const info = await call("/chat", {workspace: name, task});
+async function openChat(name, task, fix = []) {   // the chat of a task, next to the page that asked for it
+  const info = await call("/chat", {workspace: name, task, fix});
   if (!T.has(info.id)) makeTerm(info);
   if (WS[info.workspace]) ws = info.workspace;
   show(info.id, true);
@@ -299,7 +299,7 @@ window.addEventListener("message", (e) => {
   if (e.data.mush === "inspector-ready" && w.inspectPending) tell(w, {mush: "inspect"});
   if (e.data.mush === "inspector-open") w.inspectPending = false;
   if (e.data.mush === "find") openFind();
-  if (e.data.mush === "chat") openChat(Object.keys(WS).find((n) => WS[n] === w), String(e.data.task)).catch(() => {});   // the status line shows the error
+  if (e.data.mush === "chat") openChat(Object.keys(WS).find((n) => WS[n] === w), String(e.data.task), Array.isArray(e.data.fix) ? e.data.fix.map(String) : []).catch(() => {});   // the status line shows the error
   if (e.data.mush === "sleep" && e.data.ok === true && !inView(w)) { w.frame.remove(); w.frame = null; w.back = String(e.data.at); }
   if (e.data.mush === "key") viewKey(String(e.data.key), e.data.shift === true);
   if (e.data.mush !== "tab") return;

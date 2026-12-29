@@ -213,7 +213,7 @@ def _summary(path: Path, stamp: tuple) -> dict | None:
     if not state:
         return None
     keys = ("id", "flow", "task", "task_id", "name", "status", "reason", "started", "updated", "owner", "trigger_of",
-            "pr_ref", "trail", "proposed_lessons", "proposed_debts", "caller", "continues")
+            "pr_ref", "trail", "proposed_lessons", "proposed_debts", "caller", "continues", "fix_items")
     data = {k: state[k] for k in keys if k in state}
     data.setdefault("id", path.name)
     for key, field_name in (("branch_of", "run"), ("event", "event")):
