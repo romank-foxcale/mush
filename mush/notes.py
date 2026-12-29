@@ -34,7 +34,7 @@ KINDS = {"rule", "decision", "debt", "issue", "company"}   # debt and issue: mus
 STATUSES = {"active", "superseded", "retired"}   # retired: no successor, agents stop getting it
 KEYS = {"kind", "area", "status", "summary", "evidence", "superseded_by", "related",
         # debts and issues (mush.debts)
-        "id", "from_task", "files", "fix_when", "source", "closed", "fixed_by", "from_issue", "debt",
+        "id", "from_task", "files", "fix_when", "source", "closed", "fixed_by", "from_issue", "debt", "refuted",
         # company knowledge from the person's routines (mush.company)
         "since",
         # the day when somebody confirmed that it is still true (mush.keep)

@@ -73,10 +73,11 @@ def one(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
                     "started": data.get("started"), "updated": data.get("updated"), "trail": data.get("trail"),
                     "task": (data.get("task") or "")[:300], "name": names.of_run(folder, data), "calls": len(data.get("calls", [])),
                     "tokens": sum(int(t.get(k) or 0) for t in tokens for k in ("input", "cached", "output"))})
-    from mush import debts, tasklog, tasksummary
+    from mush import debts, fixnow, tasklog, tasksummary
     log = tasklog.read(ws, task_id)
     named = {*task.get("debts"), *task.get("issues")}
-    items = [{"id": n.get("id"), "kind": n.get("kind"), "summary": n.get("summary") or "", "fix_when": n.get("fix_when") or "",
+    works = fixnow.fixing(ws)
+    items = [{"id": n.get("id"), "refuted": n.get("refuted") or "", "fixing": works.get(str(n.get("id")), ""), "kind": n.get("kind"), "summary": n.get("summary") or "", "fix_when": n.get("fix_when") or "",
               "open": n.get("status") == "active", "repeats": debts.repeats(str(n.get("summary") or ""))} for n in debts.all_items(ws) if n.get("id") in named]
     from mush.ui.dashboard_api import needs
     asked = [n for n in needs(ws) if n["kind"] != "run" and n["task"] == task_id]
@@ -109,13 +110,24 @@ def pack(path: Path, run_id: str, name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "run": run_id, "name": name, "text": file.read_text(encoding="utf-8", errors="replace")}
 
 
+def terminal(ws: Any, command: str) -> str:
+    """Run `mush ...` in a new PowerShell window, where the person can answer its questions. Returns why it cannot. The
+    command must be made of checked words only."""
+    import shutil
+    import subprocess
+    import sys
+    if sys.platform != "win32":
+        return f"open a terminal and run: {command}"
+    shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
+    line = f"Set-Location -LiteralPath '{str(ws.root).replace(chr(39), chr(39) * 2)}'; & '{sys.executable}' -m {command}"
+    subprocess.Popen([shell, "-NoExit", "-Command", line], creationflags=subprocess.CREATE_NEW_CONSOLE)
+    return ""
+
+
 def continue_task(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
     """Open PowerShell with `mush <flow> --resume <run>` for the newest run of the task, when it did not end well.
     The person sees the run and answers its questions there. After a run that ended, the chat goes on (`open_chat`)."""
     import re
-    import shutil
-    import subprocess
-    import sys
     from mush.flows import runs
     ws = _workspace(path)
     task = tasks.get(ws, task_id)
@@ -132,17 +144,14 @@ def continue_task(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
     if not all(re.fullmatch(r"[\w-]+", w) for w in words):
         return 422, _err(f"run {run_id} has a name that is not safe for a command")
     command = "mush " + " ".join(words)
-    if sys.platform != "win32":
-        return 422, _err(f"open a terminal and run: {command}")
-    shell = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
-    line = f"Set-Location -LiteralPath '{str(ws.root).replace(chr(39), chr(39) * 2)}'; & '{sys.executable}' -m {command}"
-    subprocess.Popen([shell, "-NoExit", "-Command", line], creationflags=subprocess.CREATE_NEW_CONSOLE)
+    if refused := terminal(ws, command):
+        return 422, _err(refused)
     if task.status != "open":
         tasks.set_status(ws, task_id, "open")
     return 200, {"command": command, **report(path)[1]}
 
 
-def open_chat(path: Path, task_id: str, app: bool) -> tuple[int, dict[str, Any]]:
+def open_chat(path: Path, task_id: str, app: bool, fix: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     """The agent chat of the task, in a new window. In the app (`app`) the app itself opens it, as one of its
     terminals. Each Continue is a run of the task (`chat.new_run`)."""
     import shutil
@@ -151,6 +160,9 @@ def open_chat(path: Path, task_id: str, app: bool) -> tuple[int, dict[str, Any]]
     from mush import chat
     ws = _workspace(path)
     found = chat.of_task(ws, task_id)
+    if fix:   # debts or issues for the chat (mush.fixnow); the app gives them to its own terminal
+        from mush import fixnow
+        found.say(fixnow.message([str(n.get("id")) for n in fixnow.load(ws, fix)], task_id))
     run_id = ""
     if app:
         run_id = chat.new_run(ws, task_id, found)
@@ -177,7 +189,8 @@ def act(path: Path, action: str, payload: dict[str, Any]) -> tuple[int, dict[str
     ws = _workspace(path)
     try:
         if action == "chat":
-            return open_chat(path, str(payload.get("id") or ""), payload.get("app") is True)
+            return open_chat(path, str(payload.get("id") or ""), payload.get("app") is True,
+                             [str(i) for i in payload["fix"]] if isinstance(payload.get("fix"), list) else None)
         if action == "continue":
             return continue_task(path, str(payload.get("id") or ""))
         if action == "new":

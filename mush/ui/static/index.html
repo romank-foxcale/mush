@@ -7918,7 +7918,7 @@ function knDock() {
   const acts = known && !old ? [i.state === "check" ? knBtn("Still true", () => knAct({action: "confirm", id: i.id}, "Confirmed.").then((r) => r && knOpen(i.id)), "small primary") : "", knBtn("Change…", () => set("write")),
       knBtn("No longer true", ask(i.kind === "lesson" ? "Delete this lesson?" : "Agents will not get this any more. The text stays as history. Go on?", {action: "retire", id: i.id}, i.kind === "lesson" ? "The lesson is deleted." : "Marked as old.")), knBtn("Make a task…", () => set("task"))]
     : known && old && (i.marked || i.note) ? [knBtn("Use it again", () => knAct({action: "restore", id: i.id}, "Agents get it again.").then((r) => r && knOpen(i.id)))]
-    : problem && !old ? [knBtn("Make a task…", () => set("task"), "small primary"), knBtn("It is fixed", ask("Close it as fixed?", {action: "close", number: i.extra.id, how: "fixed"}, "Closed as fixed.")), knBtn("Not a problem", ask("Close it? Agents do not hear about it any more.", {action: "close", number: i.extra.id, how: "dropped"}, "Closed.")),
+    : problem && !old ? [knBtn("Fix now", () => dbFix([i.extra.id]), "small primary"), knBtn("Make a task…", () => set("task")), knBtn("It is fixed", ask("Close it as fixed?", {action: "close", number: i.extra.id, how: "fixed"}, "Closed as fixed.")), knBtn("Not a problem", ask("Close it? Agents do not hear about it any more.", {action: "close", number: i.extra.id, how: "dropped"}, "Closed.")),
       i.kind === "issue" ? knBtn("Fix later", ask("Carry it as something to fix later?", {action: "debt", number: i.extra.id}, "It is in Fix later now.")) : ""] : [];
   const groups = {};
   for (const x of i.links) { const names = KN_HOW[x.how] || [x.how, x.how]; (groups[names[x.back ? 1 : 0]] ||= []).push(x); }
@@ -8864,11 +8864,30 @@ async function dbAct(body, done) {
   if (TK.data) loadTasks(false);   // the list says what still needs the person
 }
 const dbButton = (text, title, onclick) => el("button", {type: "button", class: "small", text, title, onclick});
+// Fix now: a separate agent checks and fixes the items in a new window. Items about files that no branch has go to the chat of their task.
+async function dbFix(ids) {
+  const res = await api("POST", "/api/dashboard/item", {action: "fix", ids});
+  if (!res.ok) { banner("bad", "Not started", (res.errors || []).map((e) => e.message)); return; }
+  if (!res.chat) { banner("ok", `An agent checks and fixes ${ids.join(", ")} in a new window: ${res.command}. It asks you there before it ends.`); setTimeout(() => { if (TK.data) loadTasks(false); }, 5000); return; }
+  const chat = await tkPost("chat", {id: res.chat, app: EMBED, fix: ids});
+  if (!chat) return;
+  if (EMBED) parent.postMessage({mush: "chat", task: res.chat, fix: ids}, "*");
+  banner("ok", `${ids.join(", ")} is about files outside the repos, so the chat of ${res.chat} gets it. If the chat was open, press Enter there to send the message.`);
+}
+async function dbMakeTask(x) {
+  const title = prompt(`What must be done? (a new task for ${x.id})`, x.summary); if (title === null) return;
+  const res = await api("POST", "/api/dashboard/item", {action: "task", ids: [x.id], title});
+  if (!res.ok) { banner("bad", "Not done", (res.errors || []).map((e) => e.message)); return; }
+  banner("ok", `${res.made} is the task for ${x.id}. ${x.id} closes when a run of that task fixes it.`); loadTasks(false);
+}
 function dbButtons(x) {   // an open debt or issue
+  if (x.fixing) return el("button", {type: "button", class: "tk-link", text: "An agent works on it", title: x.fixing, onclick: () => openRun(x.fixing)});
   return el("span", {class: "row db-acts"},
+    dbButton(x.refuted ? "Fix it anyway" : "Fix now", x.kind === "issue" ? "A separate agent checks it and fixes it now, in this task and on its branch" : "A separate agent checks it and fixes it now, in a new task", () => dbFix([x.id])),
+    dbButton("Make a task", "It is work of its own, for later", () => dbMakeTask(x)),
     x.kind === "issue" ? dbButton("Make it a debt", "We decide to fix it later", () => { const when = prompt(`When must ${x.id} be fixed?`); if (when !== null) dbAct({id: x.id, action: "debt", fix_when: when}, `${x.id} is a debt now.`); }) : "",
     dbButton("Fixed", "It is fixed: close it (name the task that fixed it)", () => { const task = prompt(`Which task fixed ${x.id}? (T042, or empty)`); if (task !== null) dbAct({id: x.id, action: "fixed", task: task.trim()}, `${x.id} is fixed.`); }),
-    dbButton("Drop", "It does not matter any more", () => { const why = prompt(`Why drop ${x.id}?`, x.repeats ? "It only repeats " + x.repeats : ""); if (why !== null) dbAct({id: x.id, action: "drop", reason: why}, `${x.id} is dropped.`); }));
+    dbButton("Drop", "It does not matter any more", () => { const why = prompt(`Why drop ${x.id}?`, x.refuted || (x.repeats ? "It only repeats " + x.repeats : "")); if (why !== null) dbAct({id: x.id, action: "drop", reason: why}, `${x.id} is dropped.`); }));
 }
 const DB_ASK = {
   lesson: ["Lessons to keep?", "An agent learned this in a run. Keep it, and mush gives it to later agents that do similar work."],
@@ -9218,8 +9237,15 @@ async function tkOpen(id) {
     if (res) banner("ok", `The newest run of ${id} goes on in a new window: ${res.command}`);
   };
   const fact = (value, label, title) => el("div", {title}, el("b", {text: String(value)}), el("span", {class: "hint", text: label}));
-  const notes = (want, name, hint) => { const list = (res.items || []).filter(want).sort((a, b) => b.open - a.open); return list.length ? [el("h4", {class: hint ? "db-h" : "", text: `${name} (${list.length})`}), hint ? el("div", {class: "hint", text: hint}) : "", ...list.map((x) => el("div", {class: "tk-note" + (x.open ? "" : " closed")}, el("b", {style: "white-space:nowrap", text: x.id}),
-    el("div", {}, x.summary, x.open && x.fix_when ? el("div", {class: "hint", text: "fix when: " + x.fix_when}) : "", x.open && x.repeats ? el("div", {class: "hint", text: "only repeats " + x.repeats}) : ""), x.open ? dbButtons(x) : el("span", {class: "tk-s", text: "closed"})))] : []; };
+  // One run for several items: two agents on the same files would disturb each other.
+  const picked = new Set(), dock = $("#tk-dock") || document, free = (kind) => (res.items || []).filter((x) => x.kind === kind && x.open && !x.fixing);
+  const chosen = (kind) => free(kind).filter((x) => picked.has(x.id)).map((x) => x.id);
+  const label = (b) => { const n = chosen(b.dataset.several).length; b.disabled = !n; b.textContent = n ? `Fix the ${n} selected now` : "Fix the selected ones now"; };
+  const several = (kind) => { if (free(kind).length < 2) return ""; const b = dbButton("", "One agent checks and fixes all selected ones, in one run", () => dbFix(chosen(kind))); b.dataset.several = kind; label(b); return b; };
+  const notes = (want, name, hint) => { const list = (res.items || []).filter(want).sort((a, b) => b.open - a.open); return list.length ? [el("h4", {class: hint ? "db-h" : "", text: `${name} (${list.length})`}), hint ? el("div", {class: "hint", text: hint}) : "", ...list.map((x) => el("div", {class: "tk-note" + (x.open ? "" : " closed")},
+    free(x.kind).length > 1 && free(x.kind).includes(x) ? el("input", {type: "checkbox", "aria-label": "Select " + x.id, onchange: (e) => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); for (const b of dock.querySelectorAll("[data-several]")) label(b); }}) : "", el("b", {style: "white-space:nowrap;flex:none", text: x.id}),
+    el("div", {style: "flex:1"}, x.summary, x.open && x.fix_when ? el("div", {class: "hint", text: "fix when: " + x.fix_when}) : "", x.open && x.repeats ? el("div", {class: "hint", text: "only repeats " + x.repeats}) : "",
+      x.open && x.refuted ? el("div", {class: "hint", text: "An agent checked it: no problem, because " + x.refuted + ". Drop it if you agree."}) : ""), x.open ? dbButtons(x) : el("span", {class: "tk-s", text: "closed"})))] : []; };
   const meta = ["created " + t.created, t.closed && !["open", "hold"].includes(t.status) && "closed " + t.closed, t.area && "area " + t.area, t.repos.length && "repos " + t.repos.join(", "), t.related.length && "related " + t.related.join(", ")].filter(Boolean).join(" · ");
   tkShow("dock",
     el("div", {class: "row", style: "margin:0;flex-wrap:wrap"}, el("span", {class: "tk-s", text: t.group === "hold" ? "on hold" : t.group}), el("span", {class: "hint", style: "flex:1", text: meta}),
@@ -9230,7 +9256,7 @@ async function tkOpen(id) {
     t.status === "hold" ? el("div", {class: "tk-hold"}, el("b", {text: `On hold since ${t.held}`}), el("div", {}, "Waits for: " + (t.hold || "no reason given") + " ", dbButton("Change", "Change what it waits for", hold))) : "",
     el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
     (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
-    dbAskBox(...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Make it a debt (fix it later), mark it fixed, or drop it."), ...dbAsked(res.asked || [])),
+    dbAskBox(...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Fix it now, make it a debt (fix it later) or a task of its own, or drop it."), several("issue"), ...dbAsked(res.asked || [])),
     el("div", {id: "tk-map", "aria-label": "Every run of this task"}),
     t.group === "hold" ? "" : el("div", {class: "tk-why", text: t.why}),
     ["open", "hold"].includes(t.status) ? tlDates(t.id, "task", res.dates) : "",
@@ -9242,7 +9268,7 @@ async function tkOpen(id) {
       ...[...runs].reverse().map((r) => r.missing ? el("tr", {}, el("td", {colspan: "6", class: "hint", text: r.id + ": the run folder is gone"})) : el("tr", {},
         el("td", {style: "white-space:nowrap"}, el("button", {type: "button", class: "tk-link", text: day(r.started), title: r.id, onclick: () => openRun(r.id)})), el("td", {text: r.flow}), el("td", {}, tkRunTag(r)), el("td", {title: r.task}, r.name, tkNext(r)),
         el("td", {class: "num", text: String(r.calls)}), el("td", {class: "num", text: kTok(r.tokens)})))) : el("div", {class: "hint", text: "No runs yet."}),
-    ...notes((x) => x.kind === "debt", "Debts"), ...notes((x) => x.kind === "issue" && !x.open, "Closed issues"));
+    ...notes((x) => x.kind === "debt", "Debts"), several("debt"), ...notes((x) => x.kind === "issue" && !x.open, "Closed issues"));
   if (!S) await firstState;
   drawTaskMap();
 }

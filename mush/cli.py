@@ -41,8 +41,8 @@ VERBS = {
                   "call; --script: none), then `list`, `yes <id> [--means X]`, `no <id> [why]`, `undo <id>`, "
                   "`findings`; nothing changes without your yes", "core"),
     "debt": ("debts: gaps we decided to fix later (T042-D1). `add <task> <text> [--fix-when X] [--files G]`, "
-             "`show <id>`, `fixed <id> [task]`, `drop <id> [why]`, `migrate` (old debt notes to T000-D<n>), `--all`", "core"),
-    "issue": ("issues: problems found, not decided yet (T042-I1). `add <task> <text> [--files G]`, `show <id>`, "
+             "`show <id>`, `fix <id>...` (an agent checks and fixes them now), `fixed <id> [task]`, `drop <id> [why]`, `migrate` (old debt notes to T000-D<n>), `--all`", "core"),
+    "issue": ("issues: problems found, not decided yet (T042-I1). `add <task> <text> [--files G]`, `show <id>`, `fix <id>...` (an agent checks and fixes them now), "
               "`debt <id> [--fix-when X]` (carry it as a debt), `fixed <id> [task]`, `drop <id> [why]`, `--all`", "core"),
     "sync": ("write the guide to the mush verbs and the active rules into AGENTS.md, and the mush skill", "WP9"),
     "status": ("progress of a run", "WP5"),
@@ -904,6 +904,20 @@ def debts_command(config: cfg.Config, args: argparse.Namespace) -> int:
             debts.close(space, rest[0], how, by, reason)
             print(f"{rest[0]}: {how}" + (f" by {by}" if by else ""))
             return 0
+        if action == "fix" and rest:
+            from mush import fixnow
+            if any(debts.kind_of(i) != kind for i in rest):
+                raise debts.DebtError(f"mush {kind} fix takes the ids of {kind}s")
+            if getattr(args, "dry_run", False):
+                print("\n".join(fixnow.describe(space, rest)))
+                return 0
+            try:
+                run = fixnow.start(flows.real_runtime(space), rest)
+            except (flows.FlowError, workspace.WorkspaceError) as error:
+                print(error, file=sys.stderr)
+                return 1
+            print(f"run {run.id}: {run.data['status']}" + (f" ({run.data['reason']})" if run.data.get("reason") else ""))
+            return 0 if run.data["status"] == "done" else 3 if run.data["status"] == "waiting" else 1
         if kind == "issue" and action == "debt" and len(rest) >= 1:
             new = debts.to_debt(space, rest[0], args.fix_when, " ".join(rest[1:]))
             print(f"{rest[0]} is now the debt {new}")
@@ -919,7 +933,7 @@ def debts_command(config: cfg.Config, args: argparse.Namespace) -> int:
         print(error, file=sys.stderr)
         return 1
     extra = " | debt <id> [why] [--fix-when X]" if kind == "issue" else " | migrate"
-    print(f"usage: mush {kind} [add <task> <text> | show <id> | fixed <id> [task] | drop <id> [why]{extra}] [--all]",
+    print(f"usage: mush {kind} [add <task> <text> | show <id> | fix <id>... | fixed <id> [task] | drop <id> [why]{extra}] [--all]",
           file=sys.stderr)
     return 1
 

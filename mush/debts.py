@@ -9,7 +9,7 @@ Both are notes in the memory folder (`memory/debts/T042-D1.md`, `memory/issues/T
 the Memory page see them. An open one has `status: active`. A closed one has `status: retired` and `closed`: `fixed`
 (with `fixed_by: T050`), `dropped`, or for an issue `debt` (with `debt: T042-D2`; the debt has `from_issue`). Extra
 keys: `id`, `from_task`, `files` (globs), `fix_when` (a debt: the condition to fix it), `source` (an issue: gate,
-review, bug after push, drift, agent, person).
+review, bug after push, drift, agent, person), `refuted` (a fix run says it is no problem, and why: mush.fixnow).
 
 An agent reports them in its reply:
 
@@ -37,7 +37,7 @@ KINDS = {"debt": ("D", "debts"), "issue": ("I", "issues")}
 ID = re.compile(r"\bT(\d{3,})-([DI])(\d+)\b")
 CLOSED = {"debt": ("fixed", "dropped"), "issue": ("fixed", "dropped", "debt")}
 SOURCES = ("agent", "person", "gate", "review", "bug after push", "drift", "migrate")
-FIELDS = ("id", "from_task", "files", "fix_when", "source", "closed", "fixed_by", "from_issue", "debt")
+FIELDS = ("id", "from_task", "files", "fix_when", "source", "closed", "fixed_by", "from_issue", "debt", "refuted")
 
 
 class DebtError(ValueError):

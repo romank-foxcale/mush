@@ -44,6 +44,13 @@ class Chat:
         """In cmd.exe, so the window stays open when the agent ends."""
         return [shutil.which("cmd.exe") or "cmd.exe", "/k", "claude", *self.words]
 
+    def say(self, message: str) -> None:
+        """Start with this message of the person. A new chat of an inbox task has a first message already: one follows the other."""
+        if self.words[-1].startswith("Read .mush/chats/"):
+            self.words[-1] += " " + message
+        else:
+            self.words.append(message)
+
 
 def _log(session: str) -> Path | None:
     home = caller._projects()
