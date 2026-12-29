@@ -91,7 +91,7 @@ def test_only_decided_facts_that_replace_nothing_are_saved_alone_and_not_while_a
     with monkeypatch.context() as patch:
         patch.setattr(knowledge, "held", lambda ws: ["a run"])
         assert knowledge.auto_save(ws) == 0
-    assert knowledge.auto_save(ws) == 1 and states(ws) == ["saved", "waiting", "open", "open"]
+    assert knowledge.auto_save(ws) == 1 and states(ws) == ["saved", "waiting", "open", "waiting"]
     assert active(ws) == ["A token is for a company.", "Nine shots."]
 
 
@@ -114,3 +114,12 @@ def test_a_later_topic_settles_an_open_proposal(ws):
         data["items"].append({**{k: v for k, v in data["items"][0].items() if k != "facts"}, "id": later, "latest": "1796000001.000100"})
     _, prompt = propose(ws, {"topic": later, "summary": "Tokens are short.", "decided": True, "settles": "u1"})
     assert "not decided yet, u1: Short tokens." in prompt and states(ws) == ["settled"]
+
+
+def test_a_clear_replacement_is_saved_and_a_risky_or_older_one_is_asked(ws):
+    old = [company.save(ws, text, LINK, since="2026-12-10") for text in ("A token is for a company.", "Backups stay 30 days.", "Logs are in English.")]
+    fact = {"topic": ID, "decided": True, "since": "2026-12-22", "ask": None}
+    propose(ws, {**fact, "summary": "A token is for a device.", "replaces": old[0]}, {**fact, "summary": "Backups are deleted at once.", "replaces": old[1], "ask": "It deletes data."},
+            {**fact, "summary": "Logs are in Japanese.", "replaces": old[2], "since": "2026-12-01"})
+    assert knowledge.auto_save(ws) == 1 and states(ws) == ["saved", "open", "open"]
+    assert active(ws) == ["A token is for a device.", "Backups stay 30 days.", "Logs are in English."]

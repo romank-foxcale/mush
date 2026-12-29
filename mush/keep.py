@@ -5,8 +5,10 @@ The topics of the inbox have the same step in mush/knowledge.py; their proposals
 knowledge graph gives the facts, decisions and documents that are linked to it or that match it, and one text call says
 what is new, changed, no longer true, or still true although its evidence changed.
 
-- A proposal waits in `.mush/knowledge.json` until the person accepts or skips it. Only `decide` writes: a new fact is a
-  note in `memory/company/`; a changed one replaces the old one, which stays as history.
+- `auto_save` does what the proposals say, without a question. Only a proposal with a reason in `ask` (a contradiction or
+  a high risk: the model says so, or knowledge.doubt) waits in `.mush/knowledge.json` for the person. `undo` takes back
+  what mush did, and the model does not propose it again.
+- Only `decide` writes: a new fact is a note in `memory/company/`; a changed one replaces the old one, which stays as history.
 - A document in `docs/`, `plans/` or `research/` is never edited: `marks` in the same file say that it was checked, or
   what replaced it, and the graph reads them.
 - `[memory] update`: `auto` (default) looks after a run that ended and after an inbox check, in the background, at most
@@ -41,6 +43,7 @@ GROUP = 8           # changes in one call
 MOST = 24           # changes in one look, the newest first
 PAUSE = 30 * 60
 KEEP_DAYS = 60
+REJECTED = 40       # proposals that the person did not want, in the prompt
 _lock = threading.RLock()
 
 
@@ -214,7 +217,7 @@ def _known(db: Any, group: list[dict[str, Any]]) -> dict[str, know.Hit]:
 
 def look(ws: Workspace, call: Callable[[str, Request], Reply], say: Callable[[str], None] = lambda text: None,
          online: bool = True) -> dict[str, int]:
-    """One look. Returns {changes, proposals, failed}."""
+    """One look. Returns {changes, proposals, saved, failed}; saved: what mush did by itself."""
     from mush import inbox
     from mush.flows import prompts
     from mush.team import Team
@@ -238,6 +241,7 @@ def look(ws: Workspace, call: Callable[[str, Request], Reply], say: Callable[[st
             facts = [f"- {h.id} ({h.kind}{', ' + h.date if h.date else ''}): {h.title}" + (f" — {know._clean(h.text)[:300]}" if h.text else "")
                      + (f" [its evidence changed: {h.why_state}]" if h.state == "check" else "") for h in known.values()]
             facts += [f"- proposed: {p['summary'] or p['why']}" for p in waiting]
+            facts += [f"- rejected by the person: {p['kind']} {p['old']} {p['summary']}".rstrip() for p in reversed(data["proposals"]) if p["state"] in ("skipped", "wrong")][:REJECTED]
             text = "\n\n".join("\n".join([f"### {c['id']}", f"Title: {c['title']}", f"Date: {c['when'][:10]}", *([c["text"]] if c["text"] else []),
                                          *([f"Changed files: {', '.join(c['files'][:25])}"] if c["files"] else [])]) for c in group)
             prompt = prompts.build(ROLE, [("Changes", prompts.block("CHANGES", "", text)), ("Known facts", "\n".join(facts) or "none"),
@@ -257,12 +261,13 @@ def look(ws: Workspace, call: Callable[[str, Request], Reply], say: Callable[[st
         data["last"] = {"when": _iso(0), "error": failed[0] if failed else "", "changes": len(changes), "proposals": made}
         old = _iso(KEEP_DAYS)
         data["proposals"] = [p for p in data["proposals"] if p["state"] == "open" or p["when"] > old]
-    return {"changes": len(changes), "proposals": made, "failed": len(failed)}
+    saved = auto_save(ws) if mode(ws.config.data) == "auto" else 0
+    return {"changes": len(changes), "proposals": made, "saved": saved, "failed": len(failed)}
 
 
 def _keep(ws: Workspace, body: dict[str, Any], changes: dict[str, dict], known: dict[str, know.Hit], areas: set[str]) -> int:
-    from mush import inbox
-    clean, made = inbox._clean, 0
+    from mush import inbox, knowledge
+    clean, made, by_path = inbox._clean, 0, {n.path: n for n in notes.load(ws)}
     with change(ws) as data:
         have = {(p["kind"], p["old"], p["summary"].lower()) for p in data["proposals"]}
         for raw in body.get("proposals") if isinstance(body.get("proposals"), list) else []:
@@ -278,10 +283,12 @@ def _keep(ws: Workspace, body: dict[str, Any], changes: dict[str, dict], known: 
             have.add(key)
             source = changes[raw["change"]]
             since = str(raw.get("since") or "")
+            since = since if re.fullmatch(r"\d{4}-\d{2}-\d{2}", since) else source["when"][:10]
+            ask = (knowledge.doubt(by_path.get(old.id), since) if old and kind != "true" else "") or clean(raw.get("ask"), 200)
             data["proposals"].append({
                 "id": hashlib.sha256(json.dumps([raw["change"], *key]).encode()).hexdigest()[:10], "kind": kind, "summary": summary if kind in ("new", "changed") else "",
                 "body": clean(raw.get("body"), 1000) if kind in ("new", "changed") else "", "area": raw.get("area") if raw.get("area") in areas else "",
-                "since": since if re.fullmatch(r"\d{4}-\d{2}-\d{2}", since) else source["when"][:10], "why": why, "old": old.id if old else "",
+                "since": since, "why": why, **({"ask": ask} if ask or "ask" in raw else {}), "old": old.id if old else "",
                 "old_text": old.title if old else "", "from": {"id": source["id"], "title": source["title"], "link": source["link"]},
                 "files": [f for f in source["files"] if f in clean(raw.get("files"), 2000)][:5] if raw.get("files") else [], "state": "open", "when": _iso(0)})
             made += 1
@@ -294,6 +301,62 @@ def open_proposals(ws: Workspace) -> list[dict[str, Any]]:
     return [p for p in load(ws)["proposals"] if p["state"] == "open"]
 
 
+def ready(p: dict[str, Any]) -> bool:
+    """mush does this by itself. Without an answer on the risk (`ask`), only a new fact, which replaces nothing."""
+    return p["state"] == "open" and ("ask" in p or p["kind"] == "new") and not p.get("ask") and not p.get("problem")
+
+
+def auto_save(ws: Workspace, force: bool = False) -> int:
+    """Do what the proposals say that need no answer, the oldest first. Not while a run works or waits: a changed memory
+    stops it from continuing (knowledge.held). What cannot be done keeps its `problem` and waits for the person."""
+    from mush import knowledge
+    todo = sorted(reversed([p for p in open_proposals(ws) if ready(p)]), key=lambda p: p["since"])
+    if not todo or not force and knowledge.held(ws):
+        return 0
+    saved = 0
+    for p in todo:
+        try:
+            if p["old"] and not _in_use(ws, p["old"]):
+                raise KeepError("another change replaced the known fact first")
+            decide(ws, p["id"], "accept", auto=True)
+            saved += 1
+        except (KeyError, ValueError, OSError) as error:
+            with change(ws) as data:
+                for x in data["proposals"]:
+                    if x["id"] == p["id"] and x["state"] == "open":
+                        x["problem"] = str(error.args[0] if error.args else error)[:200]
+    return saved
+
+
+def _in_use(ws: Workspace, id: str) -> bool:
+    with closing(graph.refresh(ws)) as db:
+        row = db.execute("SELECT state FROM node WHERE id=?", (id,)).fetchone()
+    return row is not None and row["state"] != "replaced"
+
+
+def undo(ws: Workspace, id: str) -> None:
+    """Take back what mush did by itself: a saved fact is retired, and what it replaced or retired counts again."""
+    from mush import knowledge
+    p = next((p for p in load(ws)["proposals"] if p["id"] == id and p["state"] == "accepted" and p.get("auto")), None)
+    if p is None:
+        raise KeyError("this change is not there any more; load the page again")
+    if p["made"]:
+        if not _in_use(ws, p["made"]):
+            raise KeepError(f"{p['made']} was replaced or retired after that; open it to see what is used now")
+        retire(ws, p["made"])
+    if p["old"]:
+        if not _is_note(ws, p["old"]):   # the mark goes: "replaced" or "checked"
+            restore(ws, p["old"])
+        elif p["kind"] == "true":
+            _set_field(ws, p["old"], "checked", "")
+        else:
+            knowledge._status(ws, p["old"], "active")
+    with change(ws) as data:
+        for x in data["proposals"]:
+            if x["id"] == id:
+                x.update(state="wrong", answered=_iso(0))
+
+
 def _is_note(ws: Workspace, id: str) -> bool:
     return any(n.path == id for n in notes.load(ws))
 
@@ -303,7 +366,7 @@ def _set_field(ws: Workspace, rel: str, key: str, value: str) -> None:
     lines = file.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
     end = lines.index("---", 1)
     head = [x for x in lines[1:end] if x.partition(":")[0].strip() != key]
-    file.write_text("\n".join(["---", *head, f"{key}: {value}", *lines[end:]]), encoding="utf-8", newline="\n")
+    file.write_text("\n".join(["---", *head, *([f"{key}: {value}"] if value else []), *lines[end:]]), encoding="utf-8", newline="\n")
 
 
 def _known_id(ws: Workspace, id: str) -> None:
@@ -363,8 +426,8 @@ def write(ws: Workspace, summary: str, body: str = "", area: str = "", source: s
     return made
 
 
-def decide(ws: Workspace, id: str, action: str, summary: str = "", body: str = "") -> str:
-    """`accept` does what the proposal says and returns the path of a new fact, `skip` only closes it."""
+def decide(ws: Workspace, id: str, action: str, summary: str = "", body: str = "", auto: bool = False) -> str:
+    """`accept` does what the proposal says and returns the path of a new fact, `skip` only closes it. auto: mush does it."""
     if action not in ("accept", "skip"):
         raise KeepError("choose accept or skip")
     found = next((p for p in load(ws)["proposals"] if p["id"] == id and p["state"] == "open"), None)
@@ -382,7 +445,7 @@ def decide(ws: Workspace, id: str, action: str, summary: str = "", body: str = "
     with change(ws) as data:
         for p in data["proposals"]:
             if p["id"] == id:
-                p.update(state="accepted" if action == "accept" else "skipped", made=made, answered=_iso(0))
+                p.update(state="accepted" if action == "accept" else "skipped", made=made, answered=_iso(0), **({"auto": True} if auto else {}))
     return made
 
 
@@ -400,13 +463,14 @@ def accept_all(ws: Workspace, ids: list[str]) -> tuple[int, list[str]]:
 # ------------------------------------------------------------------ on its own
 
 def after_inbox(ws: Workspace, kind: str, before: dict[str, str], call: Callable[[str, Request], Reply], say: Callable[[str], None]) -> int:
-    """After a check of Slack, Trello or Notion: find facts in the topics that are new or changed, and save the
+    """After a check of Slack, Trello or Notion: find facts in the topics that are new or changed (and judge old open facts again), and save the
     decided ones (knowledge.auto_save). before: id ->
     time of the topics before the check. A failure is said, it never fails the check."""
     from mush import inbox, knowledge
     if mode(ws.config.data) != "auto":
         return 0
-    ids = [x["id"] for x in inbox.load(ws, kind)["items"] if x["status"] == "new" and before.get(x["id"]) != x["latest"]]
+    ids = [x["id"] for x in inbox.load(ws, kind)["items"] if x["status"] == "new" and before.get(x["id"]) != x["latest"]
+           or any(knowledge.unjudged(f) for f in x.get("facts") or [])]
     if not ids:
         knowledge.auto_save(ws)
         return 0
@@ -439,11 +503,13 @@ def start_auto(ws: Workspace) -> bool:
     if os.environ.get("MUSH_NO_BACKGROUND"):
         return False
     try:
+        if mode(ws.config.data) == "auto":
+            auto_save(ws)   # what waited for a run to end
         if not due(ws):
             return False
         with change(ws) as data:
             data["last"]["started"] = _iso(0)
         _spawn(ws)
         return True
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         return False

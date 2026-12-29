@@ -13,7 +13,7 @@
 | GET /api/knowledge/run?id=                      | what the steps of one run got                                         |
 | GET /api/knowledge/job                          | the state of the update or the rebuild that runs                      |
 | POST /api/knowledge/act {action, id, ...}       | confirm, retire, restore, write, task, close, debt                    |
-| POST /api/knowledge/answer {ids, action, ...}   | accept or skip proposals                                              |
+| POST /api/knowledge/answer {ids, action, ...}   | accept or skip proposals, or undo what mush saved by itself           |
 | POST /api/knowledge/update, /rebuild            | start one in the background                                           |
 | POST /api/knowledge/history                     | read GitHub and Notion now, in the background                         |
 | POST /api/knowledge/ask {question, about, before} | a model answers from the graph and names its sources                |
@@ -33,6 +33,7 @@ from typing import Any
 from mush import debts, explain, flowmap, graph, history, inbox, keep, know, knowledge, notes, recall, tasks
 
 SHOWN = ("rule", "decision", "fact", "lesson", "doc", "debt", "issue")
+SAVED_DAYS = 14   # the changes that mush made by itself, on the page
 JOB: dict[str, Any] = {"thread": None, "what": "", "say": "", "error": "", "done": "", "started": 0.0}
 START = threading.Lock()
 PAST: dict[str, Any] = {"thread": None, "say": ""}
@@ -60,19 +61,44 @@ def job() -> dict[str, Any]:
             "started": JOB["started"], "now": time.time()}
 
 
-def waiting(ws) -> list[dict[str, Any]]:
-    """Proposals of the update and of the inbox in one shape, the newest first."""
-    out = [{"id": p["id"], "kind": p["kind"], "summary": p["summary"], "body": p["body"], "area": p["area"], "since": p["since"], "why": p["why"],
-            "old": p["old"], "old_text": p["old_text"], "from": p["from"]["title"], "link": p["from"]["link"]} for p in keep.open_proposals(ws)]
+def waiting(ws, later: bool = False) -> list[dict[str, Any]]:
+    """Proposals of the update and of the inbox that need the person, in one shape, the newest first. later: instead those
+    that mush saves by itself when no run works or waits."""
     auto = keep.mode(ws.config.data) == "auto"
+    out = [{"id": p["id"], "kind": p["kind"], "summary": p["summary"], "body": p["body"], "area": p["area"], "since": p["since"], "why": p["why"],
+            "old": p["old"], "old_text": p["old_text"], "from": p["from"]["title"], "link": p["from"]["link"], "ask": p.get("problem") or p.get("ask", "")}
+           for p in keep.open_proposals(ws) if (auto and keep.ready(p)) == later]
     for app in inbox.APPS:
         for item in inbox.load(ws, app)["items"]:
             for n, f in enumerate(item.get("facts") or []):
-                if f["state"] == "open" and not (auto and f.get("decided") and not f["replaces"] and not f.get("problem")):   # mush saves those itself
+                if f["state"] == "open" and not (auto and knowledge.unjudged(f)) and (auto and knowledge.ready(f)) == later:
                     out.append({"id": f"{item['id']}#{n}", "kind": "changed" if f["replaces"] else "new", "summary": f["summary"], "body": f["body"], "area": f["area"],
                                 "since": f["since"], "why": f["why"], "old": f["replaces"], "old_text": f["old"], "from": f"{inbox.APPS[app].title}: {item['title']}",
-                                "link": knowledge.links(item, f)[0][1] if knowledge.links(item, f) else ""})
+                                "link": knowledge.links(item, f)[0][1] if knowledge.links(item, f) else "", "ask": f.get("problem") or f.get("ask", "")})
     return sorted(out, key=lambda x: x["since"], reverse=True)
+
+
+def unjudged(ws) -> int:
+    """Old open facts that the next inbox check judges again."""
+    if keep.mode(ws.config.data) != "auto":
+        return 0
+    return sum(knowledge.unjudged(f) for app in inbox.APPS for x in inbox.load(ws, app)["items"] for f in x.get("facts") or [])
+
+
+def saved(ws) -> list[dict[str, Any]]:
+    """What mush changed by itself in the last days, the newest first: the person can take each one back."""
+    out = [{"id": p["id"], "kind": p["kind"], "summary": p["summary"] or p["old_text"], "old_text": p["old_text"] if p["kind"] == "changed" else "", "why": p["why"],
+            "area": p["area"], "when": p["answered"], "open": p["made"] or p["old"], "from": p["from"]["title"], "link": p["from"]["link"]}
+           for p in keep.load(ws)["proposals"] if p["state"] == "accepted" and p.get("auto")]
+    for app in inbox.APPS:
+        for item in inbox.load(ws, app)["items"]:
+            for n, f in enumerate(item.get("facts") or []):
+                if f["state"] == "saved" and f.get("auto") and not f.get("corrected"):
+                    where = knowledge.links(item, f)
+                    out.append({"id": f"{item['id']}#{n}", "kind": "changed" if f["replaces"] else "new", "summary": f["summary"], "old_text": f["old"], "why": f["why"],
+                                "area": f["area"], "when": f["auto"], "open": f["path"], "from": f"{inbox.APPS[app].title}: {item['title']}", "link": where[0][1] if where else ""})
+    since = keep._iso(SAVED_DAYS)
+    return sorted((x for x in out if x["when"] > since), key=lambda x: x["when"], reverse=True)
 
 
 def report(path: Path) -> tuple[int, dict[str, Any]]:
@@ -89,7 +115,7 @@ def report(path: Path) -> tuple[int, dict[str, Any]]:
                   "last_used": used.get(r["id"], {}).get("last", "")} for r in rows]
     memory = memory_api.report(path, details=False)[1]
     last = keep.load(ws)["last"]
-    return 200, {"ok": True, "revision": revision, "items": items, "waiting": waiting(ws), "runs_wait": _waiting(ws), "areas": memory["areas"], "job": job(),
+    return 200, {"ok": True, "revision": revision, "items": items, "waiting": waiting(ws), "later": waiting(ws, later=True), "unjudged": unjudged(ws), "saved": saved(ws), "runs_wait": _waiting(ws), "areas": memory["areas"], "job": job(),
                  "update": {"mode": keep.mode(ws.config.data), "when": last.get("when", ""), "error": last.get("error", ""), "changes": last.get("changes", 0),
                             "can": bool(ws.config.data.get("models"))},
                  "memory": {k: memory[k] for k in ("dictionary", "lint", "problems", "can_migrate", "folder")}}
@@ -378,17 +404,19 @@ def act(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def answer(path: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """Accept or skip proposals. One id can bring the person's own text. What fails is named; the others are done."""
+    """Accept or skip proposals, or undo what mush saved by itself. One id can bring the person's own text. What fails is named; the others are done."""
     ws, ids, action = _workspace(path), payload.get("ids"), payload.get("action")
-    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids) or action not in ("accept", "skip"):
-        return 422, _err("choose proposals, and accept or skip")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids) or action not in ("accept", "skip", "undo"):
+        return 422, _err("choose proposals, and accept, skip or undo")
     own = (str(payload.get("summary") or ""), str(payload.get("body") or "")) if len(ids) == 1 else ("", "")
     done, problems = 0, []
-    order = {w["id"]: w["since"] for w in waiting(ws)}
+    order = {w["id"]: w["since"] for w in [*waiting(ws), *waiting(ws, later=True)]}
     for id in sorted(ids, key=lambda i: order.get(i, "")):   # the oldest first: a newer fact can replace it
         try:
             topic, sep, number = id.rpartition("#")
-            if sep:
+            if action == "undo":
+                knowledge.wrong(ws, topic, int(number)) if sep else keep.undo(ws, id)
+            elif sep:
                 knowledge.decide(ws, topic, int(number), "save" if action == "accept" else "skip", *own)
             else:
                 keep.decide(ws, id, action, *own)
@@ -419,7 +447,7 @@ def start(path: Path, what: str, call: Any = None) -> tuple[int, dict[str, Any]]
                     return
                 from mush.flows import real_runtime
                 done = keep.look(ws, call or real_runtime(ws, say=say).call, say)
-                JOB["done"] = f"{done['changes']} change(s) read, {done['proposals']} new proposal(s)." + (f" {done['failed']} part(s) failed." if done["failed"] else "")
+                JOB["done"] = f"{done['changes']} change(s) read, {done['saved']} update(s) saved, {len(waiting(ws))} need your answer." + (f" {done['failed']} part(s) failed." if done["failed"] else "")
             except Exception as error:  # noqa: BLE001 - the page shows it
                 JOB["error"] = str(error)[:400] if isinstance(error, ValueError) else f"{type(error).__name__}: {error}"[:400]
 

@@ -46,7 +46,7 @@ def test_a_merged_change_replaces_what_a_document_said_and_the_next_task_gets_on
     id = merge(ws, "LIMIT = 200\n")
     done, asked = look(ws, {"change": id, "kind": "changed", "fact": "docs/decisions/0001-limit.md", "summary": "An upload is at most 200 MB.",
                             "body": "The proxy allows it now.", "files": "api/up.py", "area": "api", "since": "2026-12-20", "why": "It was 100 MB."})
-    assert done == {"changes": 1, "proposals": 1, "failed": 0}
+    assert done == {"changes": 1, "proposals": 1, "saved": 0, "failed": 0}
     assert "docs/decisions/0001-limit.md" in asked[0] and "its evidence changed: up.py in api changed on 2026-12-20" in asked[0]
     before = (ws.root / "docs/decisions/0001-limit.md").read_text(encoding="utf-8")
     assert len(notes.load(ws)) == 1   # nothing is written before a yes
@@ -103,7 +103,7 @@ def test_what_is_no_longer_true_is_history_and_can_come_back(ws):
 def test_bad_and_repeated_proposals_are_left_out(ws):
     look(ws)
     id = merge(ws, "LIMIT = 200\n")
-    good = {"change": id, "kind": "new", "fact": None, "summary": "Uploads go through the proxy.", "why": "x"}
+    good = {"change": id, "kind": "new", "fact": None, "summary": "Uploads go through the proxy.", "why": "x", "ask": "Is it so?"}
     done, _ = look(ws, good, good, {**good, "change": "commit:other"}, {**good, "summary": ""}, {**good, "kind": "changed", "fact": "docs/none.md"},
                    {"change": id, "kind": "gone", "fact": "memory/queue.md", "why": ""}, "text")
     assert done["proposals"] == 1
@@ -154,3 +154,44 @@ def test_an_inbox_check_proposes_facts_only_from_topics_that_are_new_or_changed(
     assert keep.after_inbox(ws, "slack", {"a": "1", "b": "1"}, None, print) == 3 and asked == [["a"]]
     ws.config.data["memory"] = {"update": "off"}
     assert keep.after_inbox(ws, "slack", {}, None, print) == 0 and len(asked) == 1
+
+
+def test_clear_changes_are_saved_without_a_question_and_can_be_taken_back(ws, monkeypatch):
+    from mush import knowledge
+    look(ws)
+    id, doc = merge(ws, "LIMIT = 200\n"), "docs/decisions/0001-limit.md"
+    monkeypatch.setattr(knowledge, "held", lambda ws: ["a run"])
+    done, _ = look(ws, {"change": id, "kind": "changed", "fact": doc, "summary": "An upload is at most 200 MB.", "why": "It was 100 MB.", "ask": None},
+                   {"change": id, "kind": "new", "fact": None, "summary": "Every user can delete uploads.", "why": "x", "ask": "It changes access rights."},
+                   {"change": id, "kind": "gone", "fact": "memory/queue.md", "why": "The queue was removed.", "ask": None})
+    assert done["saved"] == 0 and len(keep.open_proposals(ws)) == 3   # a run waits: the memory must not change
+    monkeypatch.setattr(knowledge, "held", lambda ws: [])
+    assert keep.auto_save(ws) == 2 and [p["summary"] for p in keep.open_proposals(ws)] == ["Every user can delete uploads."]
+    assert state(ws, doc)[0] == state(ws, "memory/queue.md")[0] == "replaced"
+    for p in [p for p in keep.load(ws)["proposals"] if p.get("auto")]:
+        keep.undo(ws, p["id"])
+        with pytest.raises(KeyError):
+            keep.undo(ws, p["id"])   # once
+    assert state(ws, doc)[0] != "replaced" and state(ws, "memory/queue.md")[0] != "replaced"
+    assert not notes.validate(ws, notes.load(ws)) and not [n for n in notes.load(ws) if n.get("status") == "active" and "200 MB" in n.get("summary")]
+    merge(ws, "LIMIT = 201\n", "2026-12-21")
+    assert "rejected by the person: changed " + doc in look(ws)[1][0]
+
+
+def test_a_rule_and_the_words_of_the_person_are_never_changed_without_a_question(ws):
+    own = keep.write(ws, "Uploads need a login.", area="api")
+    look(ws)
+    id = merge(ws, "LIMIT = 200\n", subject="Uploads need no login (#9)")
+    done, _ = look(ws, {"change": id, "kind": "changed", "fact": own, "summary": "Uploads need no login.", "why": "x", "ask": None})
+    assert done["proposals"] == 1 and done["saved"] == 0 and "you wrote" in keep.open_proposals(ws)[0]["ask"]
+
+
+def test_an_inbox_check_judges_old_open_facts_again_and_the_person_is_not_asked(ws, monkeypatch):
+    from mush import inbox, knowledge
+    asked, old = [], {"state": "open", "replaces": "", "summary": "x"}
+    topics = [{"id": "a", "status": "done", "latest": "1", "facts": [old]}, {"id": "b", "status": "new", "latest": "1", "facts": [{**old, "decided": True, "ask": "Risky."}]}]
+    monkeypatch.setattr(inbox, "load", lambda space, kind: {"items": topics})
+    monkeypatch.setattr(knowledge, "propose", lambda space, kind, ids, call, say: asked.append(ids) or {"facts": 0})
+    monkeypatch.setattr(knowledge, "auto_save", lambda space: 0)
+    keep.after_inbox(ws, "slack", {"a": "1", "b": "1"}, None, print)
+    assert asked == [["a"]]

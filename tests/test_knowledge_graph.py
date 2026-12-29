@@ -188,3 +188,28 @@ def test_bad_settings_are_reported(table):
 def test_every_role_has_the_right_job():
     assert [know.job_of(r, "plan") for r in ("propose", "write", "investigate", "check", "reader")] == ["plan", "write", "debug", "review", "plan"]
     assert know.job_of("check-judge", "review") == know.job_of("my-judge", "plan") == know.job_of("digest", "plan") == know.job_of("reader", "note") == ""
+
+
+def test_finished_work_is_marked_as_history_and_ranks_below_what_is_true_now(tmp_path):
+    ws = hub(tmp_path, {"back": {"up.py": "LIMIT = 9\n"}}, {
+        "plans/completed/limit.md": "# Upload limit\n\n## Goal\n\nThe upload limit is 3 MB.\n",
+        "memory/new.md": note("decision", "The upload limit is 9 MB.")})
+    with closing(graph.refresh(ws)) as db:
+        text, hits = know.pack(db, "what is the upload limit", job="plan", budget=500)
+    assert hits[0].id == "memory/new.md" and "- history, plan: Upload limit" in text and "- decision: The upload limit is 9 MB." in text
+
+
+def test_a_message_is_left_out_when_a_newer_fact_replaced_all_that_it_said(tmp_path):
+    ws = project(tmp_path / "app", {
+        "memory/old.md": note("decision", "The upload limit is 3 MB.", status="superseded", superseded_by="memory/new.md"),
+        "memory/new.md": note("decision", "The upload limit is 9 MB.")})
+    with closing(graph.refresh(ws)) as db:
+        db.execute("INSERT INTO node VALUES ('topic:x','inbox','topic','Upload limit','The upload limit is 3 MB.','current','','','2026-12-01','','','{}')")
+        db.execute("INSERT INTO find VALUES ('topic:x','inbox','','','upload limit','the upload limit is 3 mb')")
+        ids = lambda **kw: {h.id for h in know.find(db, "upload limit", **kw)}   # noqa: E731
+        assert "topic:x" in ids()
+        db.execute("INSERT INTO edge (src, kind, dst) VALUES ('memory/old.md','comes from','topic:x')")
+        assert "topic:x" not in ids() and "topic:x" in ids(old=True)
+        db.execute("INSERT INTO edge (src, kind, dst) VALUES ('memory/new.md','comes from','topic:x')")
+        assert "topic:x" in ids()
+        db.rollback()

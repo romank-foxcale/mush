@@ -76,7 +76,7 @@ def test_problems_are_closed_or_carried(ws, config):
 
 
 def test_one_list_for_the_proposals_of_the_update_and_of_the_inbox(ws, config, monkeypatch):
-    fact = {"summary": "The team is in Osaka.", "body": "", "area": "", "since": "2026-12-02", "why": "w", "doc": "", "replaces": "", "old": "", "state": "open"}
+    fact = {"summary": "The team is in Osaka.", "body": "", "area": "", "since": "2026-12-02", "why": "w", "doc": "", "replaces": "", "old": "", "state": "open", "decided": True, "ask": "Is it so?"}
     topic = {"id": "slack:1", "title": "Move", "summary": "The team moves.", "area": "", "who": "me", "channel": "#x", "link": "https://s.example/1", "latest": "2", "status": "new", "docs": [], "facts": [fact]}
     data = {"items": [topic]}
 
@@ -88,8 +88,14 @@ def test_one_list_for_the_proposals_of_the_update_and_of_the_inbox(ws, config, m
     monkeypatch.setattr(inbox, "change", Change)
     with keep.change(ws) as saved:
         saved["proposals"].append({"id": "p1", "kind": "new", "summary": "Uploads use the store.", "body": "", "area": "", "since": "2026-12-20", "why": "w", "old": "", "old_text": "",
-                                   "from": {"id": "c", "title": "Uploads", "link": "https://g.example/1"}, "files": [], "state": "open", "when": "2026-12-20T00:00:00Z"})
+                                   "from": {"id": "c", "title": "Uploads", "link": "https://g.example/1"}, "files": [], "state": "open", "when": "2026-12-20T00:00:00Z", "ask": "It is risky."})
     assert [w["id"] for w in page.report(config)[1]["waiting"]] == ["p1", "slack:1#0"]
+    old = {k: fact.pop(k) for k in ("decided", "ask")}   # a fact from before: the model judges it, not the person
+    body = page.report(config)[1]
+    assert [w["id"] for w in body["waiting"]] == ["p1"] and body["unjudged"] == 1 and body["later"] == []
+    fact.update(decided=True, ask="")
+    assert [w["id"] for w in page.report(config)[1]["later"]] == ["slack:1#0"]   # mush saves it by itself
+    fact.update(old)
     body = page.answer(config, {"ids": ["p1", "slack:1#0", "gone"], "action": "accept"})[1]
     assert body["answered"] == 2 and len(body["failed"]) == 1 and body["waiting"] == []
     assert {"The team is in Osaka.", "Uploads use the store."} <= {i["title"] for i in body["items"]}
@@ -136,7 +142,7 @@ def test_the_update_and_the_rebuild_run_in_the_background(ws, config):
     reply = lambda a, r: SimpleNamespace(ok=True, text=json.dumps({"proposals": []}), error="")   # noqa: E731
     real, keep.fetch = keep.fetch, lambda *a: None
     try:
-        assert page.start(config, "update", reply)[0] == 200 and "0 new proposal(s)" in wait()["done"]
+        assert page.start(config, "update", reply)[0] == 200 and "0 update(s) saved, 0 need your answer" in wait()["done"]
         slow = lambda a, r: (time.sleep(.3), reply(a, r))[1]   # noqa: E731
         assert page.start(config, "rebuild", slow)[0] == 200
     finally:

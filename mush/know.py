@@ -12,7 +12,9 @@ one), and weighs by the job:
 | review | decisions, open problems, documents, who uses the changed code          |
 | pr     | the task, its decisions, earlier PRs                                    |
 
-`pack` renders the best hits within a budget of tokens. Knowledge that was replaced is never in it; an item that may be
+`pack` renders the best hits within a budget of tokens. Finished work, messages and meetings are history (`history`): they
+rank below what is true now and say so. A message or a PR whose facts were all replaced is left out (`_outdated`).
+Knowledge that was replaced is never in it; an item that may be
 out of date carries "to check" and the reason. `mush know "<question>"` prints the same for a person or a terminal agent.
 """
 
@@ -51,6 +53,7 @@ FLOW_JOB = {"plan": "plan", "build": "write", "do": "write", "fix": "debug", "re
 SMALL = 400   # below this many entries BM25 has no rare words to go by: the number of matching words counts too
 LABEL = {"fact": "fact", "doc": "document", "pr": "PR", "api": "API", "talk": "PR comment", "meeting": "meeting"}
 SNIPPET = 320
+PAST = .6             # what a hit from history counts, next to what is true now
 PROBLEM_DOC = {"debt": "debt", "hacks": "debt"}   # docs/debt/x.md says what is wrong: it counts like a debt
 
 
@@ -104,8 +107,22 @@ def _hit(row: sqlite3.Row) -> Hit:
                row["path"], json.loads(row["extra"]))
 
 
+def history(h: Hit) -> bool:
+    """It says what was true or wanted on its day, not what is true now."""
+    return h.state == "done" or h.kind in ("topic", "talk", "meeting", "run", "pr")
+
+
+def _outdated(db: sqlite3.Connection) -> set[str]:
+    """Messages and pull requests that gave facts, when a newer fact replaced every one of them."""
+    return {r[0] for r in db.execute("""SELECT e.dst FROM edge e JOIN node f ON f.id=e.src JOIN node s ON s.id=e.dst
+        WHERE e.kind='comes from' AND f.kind IN ('fact','decision') AND s.kind IN ('topic','pr') GROUP BY e.dst
+        HAVING SUM(f.state!='replaced' OR NOT EXISTS (SELECT 1 FROM edge r WHERE r.kind='replaces' AND r.dst=f.id))=0""")}
+
+
 def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str] | None = None, files: list[str] | None = None,
          skip: set[str] | None = None, top: int = 30, old: bool = False, pilot=None, scoped=False) -> list[Hit]:
+    if not old:
+        skip = (skip or set()) | _outdated(db)
     if pilot:
         from mush.intelligence.retrieval import fused
         return fused(db, text, find, pilot, files or [], top, job=job, areas=areas, skip=skip, old=old)
@@ -171,7 +188,7 @@ def find(db: sqlite3.Connection, text: str, *, job: str = "plan", areas: set[str
     for h in hits.values():
         h.score *= weight.get(PROBLEM_DOC.get(h.path.split("/")[1], h.kind) if h.path.startswith("docs/") else h.kind, 1.0) * \
             (1.35 if h.kind == "doc" and h.path.startswith("docs/") else .85 if h.id.startswith("code:") and h.kind == "doc" else 1.0) * (1.2 if h.area and h.area in areas else 1.0) * \
-            (.55 if h.kind == "code" and h.extra.get("test") else 1.0) * (.8 if h.path.startswith("research/") else 1.0)
+            (PAST if not old and history(h) else 1.0) * (.55 if h.kind == "code" and h.extra.get("test") else 1.0) * (.8 if h.path.startswith("research/") else 1.0)
     seeds = sorted((h for h in hits.values() if h.score > 0), key=lambda h: -h.score)[:14]
     for seed in [(s.id, s.title, s.score, s.kind) for s in seeds]:
         for r in db.execute("SELECT kind, dst AS other, 0 AS back FROM edge WHERE src=? UNION ALL "
@@ -199,7 +216,7 @@ def _clean(text: str) -> str:
 
 def line(h: Hit, symbols: list[sqlite3.Row] | None = None) -> str:
     """One hit for a prompt: what it is, what it says, where it is, and the doubt when there is one."""
-    kind = LABEL.get(h.kind, h.kind)
+    kind = ("OLD, replaced: " if h.state == "replaced" else "history, " if history(h) else "") + LABEL.get(h.kind, h.kind)
     doubt = f" **To check:** {h.why_state}." if h.state == "check" else ""
     when = f", {h.date}" if h.date and h.kind not in ("code", "api") else ""
     if h.kind == "code":

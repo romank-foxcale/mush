@@ -50,7 +50,7 @@ VERBS = {
     "storage": ("what mush keeps, where and how big; `clean` archives or deletes old data by the [storage] rules "
                 "(asks first); `find <words>` searches the archive index", "storage"),
     "memory": ("the memory folder: `migrate` moves notes/ to memory/ (backup, no fact lost), `index` writes "
-               "memory/index.md, `update` compares merged code and finished runs with what mush knows and proposes changes, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
+               "memory/index.md, `update` compares merged code and finished runs with what mush knows and saves what is clear, `eval [file]` measures on a question set (default .mush/eval/memory.jsonl) how often "
                "an agent gets the fact it needs and how many tokens that costs", "memory"),
     "know": ("what the project knows about a question or a task: decisions, documents, earlier work, problems and code. "
              "`--job plan|write|debug|review|pr`, `--file <repo>/<path>` (repeat), `--old` (also what was replaced), `--json`", "memory"),
@@ -1262,7 +1262,7 @@ def memory_command(config: cfg.Config, args: argparse.Namespace) -> int:
 
 
 def memory_update_command(config: cfg.Config, space: workspace.Workspace) -> int:
-    """`mush memory update`: propose new, changed and outdated knowledge. The person answers on the Knowledge page."""
+    """`mush memory update`: save new, changed and outdated knowledge. The person answers only what is risky or contradicts, on the Knowledge page."""
     from mush import inbox, keep
     from mush.flows import real_runtime
     say = lambda text: print(f"… {text}", file=sys.stderr)   # noqa: E731
@@ -1271,8 +1271,8 @@ def memory_update_command(config: cfg.Config, space: workspace.Workspace) -> int
     except (keep.KeepError, inbox.InboxError, OSError) as error:
         print(f"not done: {error}", file=sys.stderr)
         return 1
-    waiting = len(keep.open_proposals(space))
-    print(f"{done['changes']} change(s) read, {done['proposals']} new proposal(s); {waiting} wait for your answer on the Knowledge page"
+    waiting = sum(not keep.ready(p) or keep.mode(space.config.data) != "auto" for p in keep.open_proposals(space))
+    print(f"{done['changes']} change(s) read, {done['saved']} update(s) saved; {waiting} wait for your answer on the Knowledge page"
           + (f"; {done['failed']} part(s) failed" if done["failed"] else ""))
     return 0
 
