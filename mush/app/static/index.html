@@ -103,6 +103,7 @@
 
   #status { grid-column:1/-1; display:flex; gap:18px; align-items:center; padding:0 14px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:var(--card); white-space:nowrap; overflow:hidden; }
   #status .low { color:var(--warn); font-weight:600; padding:0 6px; }
+  #status .offer { overflow:hidden; text-overflow:ellipsis; color:var(--ink); }
   #status .bad { color:var(--bad); font-weight:600; }
 
   #side { background:#122139; color:#d6e1ee; border:0; padding:10px; }
@@ -143,7 +144,7 @@ const TABS = {home: [["timeline", "Timeline"]], tasks: [["tasks", "Sessions: tas
   models: [["models", "Models"], ["sources", "Sources"], ["team", "Team"], ["skills", "Skills"], ["style", "Reply style"], ["words", "Your words"], ["calibration", "Calibration"], ["storage", "Storage"]]};
 const MENU_OF = {prompts: "models", ...Object.fromEntries(Object.entries(TABS).flatMap(([menu, tabs]) => tabs.map(([hash]) => [hash, menu])))};
 const THEME = {background: "#161a22", foreground: "#d5dae3", cursor: "#ffffff", selectionBackground: "#3d5488"};
-let WS = {}, KINDS = {}, BUILD = 0, ws = "", error = "";
+let WS = {}, KINDS = {}, BUILD = 0, ws = "", error = "", OFFER = null;   // OFFER: the task of the terminal that was closed last
 let LAY = {dock: "right", width: 50, height: 50, folded: false};   // the layout of the window; the app keeps it
 const T = new Map();   // id -> {info, term, fit, pane, ...}
 
@@ -254,7 +255,11 @@ function take(w, name, id, fill = true) {   // a terminal leaves the view; when 
 }
 function hide(id) { const w = cur(); w.hid = id; take(w, ws, id, w.mode === "term"); draw();   // next to a page: the page gets the place
   T.get(w.focus)?.term.focus(); }
-function endTerm(t) { if (t.info.state === "done" || confirm(`Close "${t.info.name}"? This ends every program in it.`)) call("/close", {id: t.info.id}).catch(() => {}); }
+function endTerm(t) { if (t.info.state === "done" || confirm(`Close "${t.info.name}"? This ends every program in it.`)) call("/close", {id: t.info.id}).then((r) => { if (r.task) offer(r.task); }).catch(() => {}); }
+function offer(task) {   // a closed terminal never closes a task: only the person knows if the work is finished
+  clearTimeout(OFFER?.timer);
+  OFFER = task && {...task, timer: setTimeout(() => offer(null), 60000)}; status();
+}
 function gone(id) {
   const t = T.get(id); if (!t) return;
   T.delete(id); clearTimeout(t.freeing); t.term.dispose(); t.pane.remove(); t.screen.remove();
@@ -380,7 +385,10 @@ function status() {
   const idle = idlers(), uses = (list) => list.reduce((sum, t) => sum + (MEM.terms[t.info.id]?.bytes || 0), 0);
   $("#status").replaceChildren(el("span", {}, n + " working"),
     MEM.total ? el("span", {title: "Memory that the programs reserved. The app: its window and the pages. Terminals: the agents and every program in them."}, `Memory: app ${size(MEM.app)} · terminals ${size(uses([...T.values()]))} · this PC ${size(MEM.free)} free`) : "",
-    MEM.total && MEM.free < Math.max(MEM.total / 10, 1.5 * 2 ** 30) && idle.length ? el("button", {class: "low", onclick: () => openFind("idle")}, `Low memory: ${idle.length} idle agent${idle.length > 1 ? "s use" : " uses"} ${size(uses(idle))}`) : "", error ? el("span", {class: "bad"}, error) : "", el("span", {class: "grow"}),
+    MEM.total && MEM.free < Math.max(MEM.total / 10, 1.5 * 2 ** 30) && idle.length ? el("button", {class: "low", onclick: () => openFind("idle")}, `Low memory: ${idle.length} idle agent${idle.length > 1 ? "s use" : " uses"} ${size(uses(idle))}`) : "", error ? el("span", {class: "bad"}, error) : "",
+    ...(OFFER ? [el("span", {class: "offer", role: "status"}, `${OFFER.id} ${OFFER.name}: is the work finished?`),
+      el("button", {class: "low", onclick: () => { const {id, workspace} = OFFER; call("/task/close", {workspace, task: id}).then(() => offer(null)).catch(() => {}); }}, "Close task"),
+      el("button", {title: "It stays in Sessions, For review", onclick: () => offer(null)}, "Not yet")] : []), el("span", {class: "grow"}),
     el("span", {}, "Alt+1 only terminals · Alt+2 both · Alt+3 only the page · Alt+4 next that needs you · Alt+Shift+arrows move · Alt+0 menu"));
 }
 function draw() {

@@ -147,3 +147,73 @@ def test_the_first_chat_of_a_task_from_the_inbox_gets_a_handoff_and_starts_by_it
     assert "Bo wants a review." in (ws.state / "chats" / f"{task.id}.md").read_text(encoding="utf-8")
     plain = tasks.new(ws, "Something else", "ui", "")
     assert chat.of_task(ws, plain.id).words[-2] == "--append-system-prompt"   # no message: the person writes first
+
+
+def answered(at, text):
+    clock = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at + 1))
+    return said(at, text) + json.dumps({"type": "assistant", "timestamp": clock, "message": {"content": [{"type": "text", "text": "I look."}]}}) + "\n"
+
+
+def talk(tmp_path, text, at=None):
+    at = int(at or time.time())
+    with chat._log(SESSION).open("a", encoding="utf-8") as file:
+        file.write(text if text.startswith("{") else answered(at, text))
+
+
+def review_run(ws, n="aaaa", **more):
+    run = runs.new(ws, "review", "Review PR #7 of app: Add x", None, {"caller": {"tool": "claude", "session": SESSION}, "pr_ref": "app#7", **more})
+    return run
+
+
+def test_only_a_message_that_the_agent_works_on_starts_a_task(ws, tmp_path):
+    keep_log(tmp_path, SESSION, ws.root)
+    now = int(time.time())
+    talk(tmp_path, answered(now - 100, "before the terminal opened") + said(now, "/clear"))
+    assert chat.first_message(SESSION, now - 10) is None
+    talk(tmp_path, "review this PR", now + 2)
+    assert chat.first_message(SESSION, now - 10)["output"] == "review this PR"
+
+
+def test_a_chat_in_a_terminal_is_a_task_from_its_first_message(ws, tmp_path):
+    keep_log(tmp_path, SESSION, ws.root)
+    talk(tmp_path, "Review this PR")
+    id = chat.record(ws, SESSION, chat.first_message(SESSION, 0))
+    task = tasks.get(ws, id)
+    [run] = task.get("runs")
+    assert task.title == "Review this PR" and task.status == "open"
+    assert len(caller.view(ws.root, runs.folder(ws) / run)["steps"]) == 2
+    assert chat.to_close(ws, {SESSION}).id == id and chat.to_close(ws, {"other"}) is None
+
+
+def test_a_flow_of_the_chat_joins_its_task_and_names_it(ws, tmp_path):
+    keep_log(tmp_path, SESSION, ws.root)
+    talk(tmp_path, "https://github.com/o/app/pull/7 look")
+    id = chat.record(ws, SESSION, chat.first_message(SESSION, 0))
+    run = review_run(ws)
+    task, how = tasks.link_run(ws, run.data)
+    assert (task.id, how, task.title) == (id, "same chat", "Review PR #7 of app: Add x")
+    assert chat.to_close(ws, {SESSION}) is None        # the review works
+    run.finish("failed", "x")
+    assert chat.to_close(ws, {SESSION}).id == id
+
+
+def test_the_chat_moves_to_the_task_that_the_work_has_already(ws, tmp_path):
+    old = tasks.new(ws, "Review PR #7", "ui", "")
+    old.add("prs", "app#7")
+    tasks.save(ws, old)
+    keep_log(tmp_path, SESSION, ws.root)
+    talk(tmp_path, "look at PR 7 again")
+    id = chat.record(ws, SESSION, chat.first_message(SESSION, 0))
+    [part] = tasks.get(ws, id).get("runs")
+    task, how = tasks.link_run(ws, review_run(ws).data)
+    assert task.id == old.id and how == "same PR" and part in tasks.get(ws, old.id).get("runs")
+    assert tasks.get(ws, id).status == "dropped" and not tasks.get(ws, id).get("runs")
+
+
+def test_a_chat_that_has_a_task_keeps_it(ws, tmp_path):
+    keep_log(tmp_path, SESSION, ws.root)
+    task, _ = task_with_run(ws)
+    tasks.set_status(ws, task.id, "done")
+    talk(tmp_path, "one more thing")
+    assert chat.record(ws, SESSION, chat.first_message(SESSION, 0)) == task.id
+    assert tasks.get(ws, task.id).status == "open" and len(tasks.load_all(ws)) == 1

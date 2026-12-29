@@ -14,7 +14,7 @@ work text, used only to match a new run to it) and one paragraph: what was done 
 chat or message text. `index.md` in the same folder is generated: one line per task, open tasks first.
 
 How a run gets its task (`link_run`): `--task T042`; a resumed run keeps its task; a run on the trail of a task's
-earlier run; a task whose title has most of the new task's words; else a new task. System flows and hook runs have no
+earlier run; the task of the chat that starts the run; a task whose title has most of the new task's words; else a new task. System flows and hook runs have no
 task. `mush tasks move <run> <task>` moves a run; `mush tasks rename <task or run> <name>` names one (mush.names).
 """
 
@@ -389,6 +389,17 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
     if task is None and trail:
         task = next((t for t in tasks if t.status in LIVE and trail in trails_of(workspace, t)), None)
         how = "same trail" if task else ""
+    chat = _of_chat(workspace, run_data, tasks)
+    if task is None and chat:
+        task, how = chat, "same chat"
+        if _only_chat(workspace, chat) and not chat.prompt:   # its title is only the first message: the run says it better
+            title, given = title_of(run_data.get("task", "")), names.clean(run_data.get("name", ""))
+            task.title, task.prompt = given or title or task.title, title if given else ""
+    elif task and chat and task.id != chat.id and _only_chat(workspace, chat):   # the work has a task already: the chat belongs to it
+        for run_id in list(chat.get("runs")):
+            move_run(workspace, run_id, task.id)
+        set_status(workspace, chat.id, "dropped", f"This work goes on as {task.id}.")
+        task = get(workspace, task.id)
     if task is None and settings(workspace)["match"]:
         task = match(tasks, run_data.get("task", "")) or match(tasks, run_data.get("name", ""))
         how = "title match" if task else ""
@@ -408,6 +419,27 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
         task.status, task.held, task.hold = "open", "", ""
     save(workspace, task)
     return task, how
+
+
+def _of_chat(workspace: Workspace, run_data: dict, tasks: list[Task]) -> Task | None:
+    """The live task of the chat that starts this run, when mush knows the chat (mush.chat)."""
+    from mush.flows import runs
+    session = (run_data.get("caller") or {}).get("session")
+    if not session:
+        return None
+    for path in sorted(runs.folder(workspace).glob(f"*-{runs.CHAT}-*"), reverse=True):   # the newest part of the chat
+        data = runs.summary(path)
+        if data and (data.get("caller") or {}).get("session") == session:
+            return next((t for t in tasks if path.name in t.get("runs") and t.status in LIVE), None)
+    return None
+
+
+def _only_chat(workspace: Workspace, task: Task) -> bool:
+    """Whether a chat in a terminal made this task and nothing else is in it."""
+    from mush.flows import runs
+    data = [runs.read_state(runs.folder(workspace) / r) or {} for r in task.get("runs")]   # a summary leaves these keys out
+    return bool(data) and all(d.get("opened") == "terminal" and not d.get("continues") for d in data) and not (task.summary or task.start or task.due) \
+        and not any(task.get(k) for k in ("prs", "cards", "debts", "issues"))
 
 
 def trails_of(workspace: Workspace, task: Task) -> set[str]:

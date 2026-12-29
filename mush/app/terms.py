@@ -64,6 +64,8 @@ class Term:
     def __init__(self, hub: Hub, workspace: str, folder: Path, kind: str, name: str, argv: list[str] | None = None, chat: str = "") -> None:
         self.argv = argv or command(kind)
         self.chat, self.opened = chat, time.monotonic()   # chat: the id of the agent chat that it opens again
+        self.recorded = {chat} if chat else set()   # the chats of this terminal that are runs of a task already
+        self.began = time.time()
         self.hub, self.folder = hub, folder
         self.id = secrets.token_hex(4)
         self.info: dict[str, Any] = {"id": self.id, "workspace": workspace, "kind": kind, "label": KINDS.get(kind, name),

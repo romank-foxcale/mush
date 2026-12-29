@@ -152,13 +152,14 @@ def chat_in_use(path: Path, data: dict) -> bool:
     from mush import caller, chat
     session = str((data.get("caller") or {}).get("session", ""))
     log = chat._log(session)
+    begun = caller._time(data.get("started")) or 0
     try:
-        last = max(caller._time(data.get("started")) or 0, log.stat().st_mtime if log else 0)
+        last = max(begun, log.stat().st_mtime if log else 0)
     except OSError:
         return False
     if time.time() - last > CHAT_QUIET or caller.until(path, data) is not None:
         return False
-    return os.name != "nt" or time.time() - last < 30 or chat.process(session) is not None   # it needs some seconds to start
+    return os.name != "nt" or time.time() - begun < 30 or chat.process(session) is not None   # it needs some seconds to start
 
 
 def _chat_works(path: Path, data: dict) -> bool:

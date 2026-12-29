@@ -78,6 +78,44 @@ class App:
             self.hub.change(self.hub.terms[info["id"]], run=run)
             return info
 
+    def record_chats(self) -> None:
+        """Each chat that the person started in a terminal becomes a run of a task with its first message."""
+        from mush import chat
+        from mush.ui.storage_api import _workspace
+        with self.hub.lock:
+            terms = [t for t in self.hub.terms.values() if t.info["kind"] == "claude" and t.info["workspace"] in self.workspaces and t.pty is not None and t.info["state"] != "done"]
+        done = {s for t in terms for s in t.recorded}
+        new = {pid: s for pid, s in chat.processes().items() if s not in done} if terms else {}
+        if not new:
+            return
+        programs = memory.programs(terms)
+        for term in terms:
+            for pid, session in new.items():
+                if pid in programs.get(term.id, ()) and (message := chat.first_message(session, term.began)):
+                    chat.record(_workspace(self.folder(term.info["workspace"]) / "mush.toml"), session, message)
+                    term.recorded.add(session)
+
+    def watch_chats(self) -> None:
+        while True:
+            time.sleep(3)
+            try:
+                self.record_chats()
+            except Exception as error:   # a file that is being written, or a broken workspace: the next look tries again
+                print(f"the chats of the terminals were not recorded: {error}", file=sys.stderr)
+
+    def closed(self, term: Any) -> dict[str, Any]:
+        """The task that the page offers to close after its terminal closed."""
+        from mush import chat
+        from mush.ui.storage_api import _workspace
+        name = term.info["workspace"]
+        if not term.recorded or name not in self.workspaces:
+            return {}
+        try:
+            task = chat.to_close(_workspace(self.folder(name) / "mush.toml"), term.recorded)
+        except (ValueError, OSError):   # the terminal is closed all the same
+            return {}
+        return {"task": {"id": task.id, "name": task.name, "workspace": name}} if task else {}
+
     def ui(self, name: str) -> int:
         """The port of the workspace's pages; the first call starts them."""
         with self.lock:
@@ -189,6 +227,11 @@ class Handler(BaseHTTPRequestHandler):
             return app.hub.open(body["workspace"], app.folder(body["workspace"]), body["kind"])
         if path == "/chat":
             return app.chat(body["workspace"], str(body["task"]))
+        if path == "/task/close":
+            from mush import tasks
+            from mush.ui.storage_api import _workspace
+            tasks.set_status(_workspace(app.folder(body["workspace"]) / "mush.toml"), str(body["task"]), "done")
+            return None
         if path == "/ui":
             return {"port": app.ui(body["workspace"])}
         if path == "/find":
@@ -239,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             app.hub.change(term, name=str(body["name"]).strip()[:60] or term.info["label"])
         elif path == "/close":
             app.hub.close(term.id)
+            return app.closed(term)
         else:
             raise ValueError("not found")
         return None
