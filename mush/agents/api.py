@@ -79,6 +79,8 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: "
 
     spec = config.models[agent]
     kind, key_env = spec["api"], spec.get("key_env")
+    # one request shows no steps, so the "no progress" limit is its whole time, unless the model has a timeout of its own
+    seconds = min(request.timeout, request.idle) if request.idle and "timeout" not in spec else request.timeout
     net = sandbox.network_for(config, eng, sandbox.Kind.READER, agent)
     url = endpoint(kind, net.base_url or "")
     with tempfile.TemporaryDirectory(prefix="mush-text-") as empty:
@@ -87,11 +89,11 @@ def call(config: Config, eng: sandbox.Engine, image: str, agent: str, request: "
             request.observation.api_payload(payload)
         result = sandbox.run(sandbox.Call(
             sandbox.Kind.READER, ["sh", "-c", script(kind, url, key_env)], image, trail=Path(empty), hosts=net.hosts,
-            ports=net.ports, env={**({key_env: None} if key_env else {}), **request.env}, timeout=request.timeout,
+            ports=net.ports, env={**({key_env: None} if key_env else {}), **request.env}, timeout=seconds,
             stdin=payload), eng)
     reply, tokens, error = parse(kind, result.stdout, request.observation)
     if result.killed:
-        error = f"timed out after {request.timeout:.0f} s"
+        error = f"timed out after {seconds:.0f} s"
     elif result.returncode != 0 and not error:
         error = f"exit code {result.returncode}: {result.stderr.strip()[-300:]}"
     return Reply(agent, reply, "", tokens, 0, result.seconds, [], error, "", result.proxy_log)

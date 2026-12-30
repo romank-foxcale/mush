@@ -187,6 +187,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
             sub.add_argument("--task", metavar="ID", help="the task of this run (T042); default: the task of the same "
                                                           "trail, a task with the same title, or a new one")
+            sub.add_argument("--leave-task", action="store_true", help="the person agreed that this chat leaves its task and "
+                                                                       "starts a run for the task of --task")
             sub.add_argument("--name", help="a short name of this run for the person (at most 80 characters); a new task "
                                             "gets it too. Default: the first sentence of the task text")
             sub.add_argument("--yes", action="store_true", help="approve the plan without asking")
@@ -326,7 +328,7 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
                          group=getattr(args, "group", None), from_node=args.from_node,
                          answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)),
                          goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None,
-                         task=getattr(args, "task", None), name=getattr(args, "name", None))
+                         task=getattr(args, "task", None), leave=getattr(args, "leave_task", False), name=getattr(args, "name", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -362,7 +364,7 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 2
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new,
-                         task=getattr(args, "task", None), name=getattr(args, "name", None))
+                         task=getattr(args, "task", None), leave=getattr(args, "leave_task", False), name=getattr(args, "name", None))
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)

@@ -8,7 +8,7 @@ from mush.flows import engine, inputs, prompts
 
 def test_every_prompt_states_the_tool_cap_and_the_timeout_before_the_input():
     text = prompts.build("judge", [("Task", "x")])
-    assert "## Limits\n\nThis call has at most 100 tool calls and 900 seconds." in text
+    assert "## Limits\n\nThis call has at most 100 tool calls and 3600 seconds, and it stops after 900 seconds with no step." in text
     assert text.index("## Limits") < text.index("\n---\n") < text.index("## Task")
 
 

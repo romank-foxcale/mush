@@ -39,10 +39,12 @@ JOBS = [
     ("Review a pull request", "`mush review <pr>` (in a hub: `--repo <repo>`; `--council` for the whole team)"),
     ("My tasks, what waits on me, what to do as the lead of an area", "`mush next [area]`"),
     ("Build or test code, run the checks before a push", "`mush check [trail]` (the gates in `mush.toml`)"),
-    ("Change code, add a feature (the default)", "`mush do --name \"<name>\" \"<task>\"`: one agent does the task; mush checks it "
-     "(gate, review, your yes)"),
+    ("Change code, add a feature (the default)", "`mush do --name \"<name>\" \"<task>\"`: you agree on the goal, one agent does the task, and mush checks it "
+     "(gate, goal, review, your yes)"),
     ("Fix a bug", "`mush fix --name \"<name>\" \"<bug>\"` (a failing test first), or `mush do` for a small one"),
     ("Large or unclear work", "`mush plan --name \"<name>\" \"<task>\"`, then `mush build --task <id>` for each ticket of the approved plan"),
+    ("A run stops with \"Is this the goal?\" or \"This leaves T022 and starts T018\"", "Show the question to the person and wait. Never answer it yourself. "
+     "Then `mush do --resume <run> --answer \"<their words>\"`, or the same command with `--leave-task`"),
     ("Push a branch and open a pull request", "`mush pr [trail]` (ship-check, then the extra-checks question)"),
     ("Bring an open pull request to merge-ready (never merges)", "`mush babysit [trail]`"),
     ("Who leads what", "`mush team --json`"),

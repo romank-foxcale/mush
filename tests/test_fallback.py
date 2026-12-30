@@ -118,11 +118,11 @@ def test_the_limits_come_from_the_agent_and_a_writer_gets_more():
     data = tomllib.loads('[models]\na = { cli = "claude", model = "m" }\n'
                         '[agents.reviewer]\ntimeout = 1200\ntool_cap = 150\n')
     config = Config(None, data)
-    assert config.limits("write") == (1800, 250)
-    assert config.limits("test-first") == (1800, 250)
+    assert config.limits("write") == (7200, 250)
+    assert config.limits("test-first") == (7200, 250)
     assert config.limits("review") == (1200, 150)
-    assert config.limits("judge") == (900, 100)
-    assert "at most 250 tool calls and 1800 seconds" in prompts.build("write", [("Task", "x")], config=config)
+    assert config.limits("judge") == (3600, 100)
+    assert "at most 250 tool calls and 7200 seconds" in prompts.build("write", [("Task", "x")], config=config)
     assert not validate(data)
     for bad in ("timeout = 0", 'tool_cap = "lots"'):
         errors = validate(tomllib.loads(f'[models]\na = {{ cli = "claude", model = "m" }}\n[agents.writer]\n{bad}\n'))
@@ -134,8 +134,8 @@ def test_the_flow_call_gets_the_role_limits_and_a_model_timeout_only_adds_time(s
     engine.start(runtime(space, agents), "build", "add the feature", Options(yes=True))
     (_, write), *_ = calls(agents, "write")
     (_, check), *_ = calls(agents, "check")
-    assert (write.timeout, write.tool_cap, write.agent_limits) == (1800, 250, True)
-    assert (check.timeout, check.tool_cap) == (900, 100)
+    assert (write.timeout, write.idle, write.tool_cap, write.agent_limits) == (7200, 900, 250, True)
+    assert (check.timeout, check.tool_cap) == (3600, 100)
 
 
 def test_an_agent_that_failed_once_goes_straight_to_its_fallback(space):

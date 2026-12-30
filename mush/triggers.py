@@ -37,14 +37,18 @@ EVENTS: dict[str, str] = {
     "proof.fail": "a result does not meet its fixed test goals",
 }
 MATCH_KEYS = ("flow", "area", "files", "model", "try")
-BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done", "intake", "lessons-on-end")  # the checks on agent.done that can be turned off
+BUILTIN = ("gate-on-done", "review-on-done", "debts-on-done", "goal-on-start", "task-on-run", "lessons-on-end")  # the checks on agent.done that can be turned off
+OLD_NAMES = {"intake": "goal-on-start"}   # an old name in a mush.toml still works
 BUILTIN_HOOKS: dict[str, tuple[str, str]] = {  # name -> (event, what it does); only `off` can be set
-    "intake": ("task.start", "in its first turn the agent decides if the task is clear: at most 3 questions, each "
-                             "with a recommended answer; a task with no \"Done when\" gets one, and the review checks it"),
+    "task-on-run": ("task.start", "a chat that works on one task and starts a run for another one: mush asks the person "
+                                  "first (\"This leaves T022 and starts T018\")"),
+    "goal-on-start": ("task.start", "you agree on the goal before any code: what must be there at the end, what is not part "
+                                    "of it, and how to check it; a task that has a goal gets no question"),
     "debts-on-done": ("agent.done", "the plan and the final reply must name each open debt and issue of the task "
                                     "(fixed, or left with a reason); one not named goes back to the agent"),
     "gate-on-done": ("agent.done", "run the gate, only for the changed repos; a change of docs only skips it"),
-    "proof-on-done": ("agent.done", "check the result against the fixed test goals; a goal not met goes back to the agent"),
+    "proof-on-done": ("agent.done", "check the result against the agreed goal and the fixed test goals; one not met goes "
+                                    "back to the agent"),
     "review-on-done": ("agent.done", "after the gate passes, one reviewer checks the change against the task and its "
                                       "\"Done when\"; a risky change also gets a reviewer of the other model family; "
                                       "the judge verifies each finding"),
@@ -148,7 +152,7 @@ def turned_off(data: dict[str, Any]) -> set[str]:
     value = table.get("off")
     out = {v for v in value if isinstance(v, str)} if isinstance(value, list) else set()
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
-    return out | {n for n, h in hooks.items() if n in BUILTIN and isinstance(h, dict) and h.get("off") is True}
+    return {OLD_NAMES.get(n, n) for n in out} | {OLD_NAMES.get(n, n) for n, h in hooks.items() if OLD_NAMES.get(n, n) in BUILTIN and isinstance(h, dict) and h.get("off") is True}
 
 
 def hooks_for(config, event: str) -> list[tuple[str, dict[str, Any]]]:

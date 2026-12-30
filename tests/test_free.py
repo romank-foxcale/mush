@@ -268,7 +268,7 @@ def test_intake_asks_the_first_turn_to_check_the_task_and_to_write_a_done_when(t
     first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
     assert engine.INTAKE in first and engine.NO_DONE_WHEN in first
     assert run.data["done_when"] == "- feature.txt holds done"
-    assert "Done when (written by the agent at intake): - feature.txt holds done" in run.data["task"]
+    assert "Done when (written by the agent at the start): - feature.txt holds done" in run.data["task"]
 
 
 def test_intake_can_be_turned_off_and_a_task_with_done_when_gets_no_request(tmp_path):

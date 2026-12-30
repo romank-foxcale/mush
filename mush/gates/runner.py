@@ -171,6 +171,16 @@ def _image(workspace: Workspace, eng: Engine, target: Target, copy: Path) -> str
     return eng.run("image", "inspect", "--format", "{{.Id}}", str(target.image)).stdout.strip()
 
 
+def build_image(workspace: Workspace, eng: Engine, target: Target, folder: Path) -> str:
+    """The gate's image, outside a gate run. A Dockerfile in the repo builds from a clean copy, as in the gate."""
+    if str(target.image).startswith(HUB) or not (folder / str(target.image)).is_file():
+        return _image(workspace, eng, target, folder)
+    with tempfile.TemporaryDirectory(prefix="mush-g-", ignore_cleanup_errors=True) as tmp:
+        copy = Path(tmp).resolve() / "src"
+        source.copy(folder, copy)
+        return _image(workspace, eng, target, copy)
+
+
 class _Services:
     """The gate's compose services on an internal network of their own; nothing else is reachable."""
 

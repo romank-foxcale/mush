@@ -10,7 +10,7 @@
 
 A proxied call gets its own internal network and its own squid container; nothing is shared between calls.
 Every container has a read-only root, tmpfs for /tmp and the home folder, no capabilities and resource limits.
-A timeout or Ctrl+C kills the container, which ends every process in it.
+A timeout, no output for `idle` seconds or Ctrl+C kills the container, which ends every process in it.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from mush.sandbox import clean, logins
+from mush.sandbox import clean, logins, writer
 from mush.sandbox.engine import AGENT_PLATFORM, AGENT_REPO, IMAGE_DIR, LABEL, SQUID, Engine, SandboxError
 
 HOME = "/home/node"
@@ -83,6 +83,7 @@ class Call:
     gate: Path | None = None  # the staged gate files, mounted read-only at /mush/gate (a reader or writer call only)
     session: Path | None = None  # free mode: a host folder for the CLI's sessions (SESSION_DIRS), kept between calls
     timeout: float = 600
+    idle: float | None = None  # stop after this many seconds with no line on stdout (an agent CLI prints one per step)
     limits: Limits = field(default_factory=Limits)
     stdin: str | None = None  # sent to the command's standard input
     on_line: Callable[[str], bool] | None = None  # each stdout line as it comes; False stops the call
@@ -99,6 +100,7 @@ class Result:
     login: str = ""  # what happened to the login
     proxy_log: list[str] = field(default_factory=list)  # 'RESULT/CODE METHOD URL' lines from squid
     stopped: bool = False  # on_line asked to stop
+    idle: bool = False  # killed because nothing came for `Call.idle` seconds
 
 
 def container_url(url: str, eng: Engine) -> str:
@@ -139,7 +141,7 @@ def container_args(call: Call, eng: Engine, name: str, network: str, proxy: str 
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--pids-limit", str(limits.pids), "--memory", limits.memory, "--cpus", limits.cpus,
             "-e", f"HOME={HOME}", *eng.user_args()]
-    if call.image.startswith(AGENT_REPO + ":"):  # a gate image keeps the host's own platform
+    if call.image.startswith((AGENT_REPO + ":", writer.REPO + ":")):  # a gate image keeps the host's own platform
         args += ["--platform", AGENT_PLATFORM]
     env: dict[str, str | None] = {**QUIET, **call.env}
     if proxy:
@@ -248,7 +250,9 @@ def engine_env(call: Call) -> dict[str, str] | None:
 def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], object]) -> tuple[str, str, dict[str, bool]]:
     """Feed stdin, read stdout line by line and stderr in the background; kill on timeout or when on_line says
     stop. Ctrl+C kills too, then goes on."""
-    flags = {"timeout": False, "stopped": False}
+    flags = {"timeout": False, "stopped": False, "idle": False}
+    last = [time.monotonic()]
+    ended = threading.Event()
     err: list[str] = []
     reader = threading.Thread(target=lambda: err.append(process.stderr.read()), daemon=True)
     reader.start()
@@ -257,8 +261,17 @@ def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], obje
         flags["timeout"] = True
         kill()
 
+    def watch() -> None:
+        while not ended.wait(min(1.0, call.idle / 4)):
+            if time.monotonic() - last[0] >= call.idle:
+                flags["idle"] = True
+                on_timeout()
+                return
+
     timer = threading.Timer(call.timeout, on_timeout)
     timer.start()
+    if call.idle:
+        threading.Thread(target=watch, daemon=True).start()
     lines: list[str] = []
     try:
         if call.stdin is not None:
@@ -269,6 +282,7 @@ def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], obje
                 pass
         for line in process.stdout:
             lines.append(line)
+            last[0] = time.monotonic()
             if call.on_line is not None and not flags["stopped"] and call.on_line(line.rstrip("\n")) is False:
                 flags["stopped"] = True
                 kill()
@@ -278,6 +292,7 @@ def _collect(process: subprocess.Popen[str], call: Call, kill: Callable[[], obje
         process.wait()
         raise
     finally:
+        ended.set()
         timer.cancel()
         reader.join(timeout=30)
     return "".join(lines), "".join(err), flags
@@ -304,7 +319,8 @@ def run(call: Call, eng: Engine) -> Result:
                                        text=True, encoding="utf-8", errors="replace")
             out, err, flags = _collect(process, call, lambda: eng.run("kill", name, check=False))
             result = Result(None if flags["timeout"] else process.returncode, out, err,
-                            round(time.monotonic() - started, 1), flags["timeout"], stopped=flags["stopped"])
+                            round(time.monotonic() - started, 1), flags["timeout"], stopped=flags["stopped"],
+                            idle=flags["idle"])
             result.proxy_log = proxy.log() if proxy else []
             if staged:
                 result.login = staged.write_back()

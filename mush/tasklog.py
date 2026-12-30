@@ -159,7 +159,7 @@ def summarize(data: dict, run_folder: Path | None = None) -> dict:
         for hook in event.get("triggers") or []:
             hooks.append({"event": event.get("event"), "flow": hook.get("flow"), "status": hook.get("status")})
     goals = data.get("goals") or {}
-    checks = goals.get("checks") if isinstance(goals, dict) else None
+    checks = [*((goals.get("checks") or []) if isinstance(goals, dict) else []), *(data.get("goal_checks") or [])]
     proof_fails = sum(1 for c in checks or [] if isinstance(c, dict) and c.get("ok") is False)
     proof_fails += sum(1 for h in hooks if h["event"] == "proof.fail")
     findings = 0
@@ -181,9 +181,8 @@ def summarize(data: dict, run_folder: Path | None = None) -> dict:
                                                if a.get("kind") == "ask"],
         "outside": list(((data.get("nodes") or {}).get("write") or {}).get("result", {}).get("outside") or [])
         if isinstance((data.get("nodes") or {}).get("write"), dict) else [],
-        "goals_not_met": sum(1 for c in ((data.get("goals") or {}).get("checks") or []) if isinstance(c, dict)
-                             for r in c.get("results") or [] if r.get("check") == "judge" and r.get("status") == "failed")
-        if isinstance(data.get("goals"), dict) else 0,
+        "goals_not_met": sum(1 for c in checks if isinstance(c, dict)
+                             for r in c.get("results") or [] if r.get("check") == "judge" and r.get("status") == "failed"),
         "debts": list(data.get("debts") or []), "fixes": list(data.get("fixes") or []),
         "lessons": len(data.get("learned") or []),
         "stuck": int((data.get("free") or {}).get("ladder") or 0) if isinstance(data.get("free"), dict) else 0,
