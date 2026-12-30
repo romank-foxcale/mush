@@ -145,7 +145,7 @@ def test_state_gives_the_limits_of_the_checks_and_the_system_flows(live):
     from mush.flows.engine import ASK_MAX, NO_PROGRESS, PING_PONG
     call, path = live
     status, state = call("GET", "/api/state")
-    assert state["limits"] == {"loop": 2, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX}
+    assert state["limits"] == {"loop": 2, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX, "idle": 900, "most": 7200}
     assert "triage" in state["system_flows"] and "do" not in state["system_flows"]
 
 

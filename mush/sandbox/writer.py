@@ -63,9 +63,11 @@ def ensure(eng: Engine, agent: str, gate_ref: str) -> str:
     gate_id = eng.run("image", "inspect", "--format", "{{.Id}}", gate_ref).stdout.strip()
     tag = tag_for(agent, gate_id)
     if eng.run("image", "inspect", tag, check=False).returncode != 0:
+        base = f"{REPO}-base:{gate_id.removeprefix('sha256:')[:12]}"   # FROM takes a name, not an image id
+        eng.run("tag", gate_id, base)
         with tempfile.TemporaryDirectory(prefix="mush-writer-") as empty:
             file = Path(empty) / "Dockerfile"
-            file.write_text(DOCKERFILE.format(agent=agent, gate=gate_ref), encoding="utf-8", newline="\n")
+            file.write_text(DOCKERFILE.format(agent=agent, gate=base), encoding="utf-8", newline="\n")
             eng.run("build", "--platform", AGENT_PLATFORM, "--label", LABEL, "-t", tag, "-f", str(file), empty, timeout=1800)
         if problem := trial(eng, tag):
             eng.run("rmi", tag, check=False)

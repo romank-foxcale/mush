@@ -178,6 +178,8 @@
   /* flow */
   .flowbox { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
+  .flowbox.reads { grid-template-columns:minmax(0,1fr); height:300px; min-height:300px; flex:none; } .flowbox.reads > .panel:first-child, .canvasbox.ro .handle, .canvasbox.ro .nodex { display:none; }
+  svg .edge.back { stroke:#b54708; stroke-dasharray:5 4; } svg text.backt { font:12px system-ui, sans-serif; fill:#b54708; }
   .flowbox.fold { grid-template-columns:40px minmax(0,1fr); }
   .flowbox.fold > .panel { padding:8px 4px; overflow:hidden; }
   .flowbox.fold #f-palette, .flowbox.fold > .panel .act-runs-head h3 { display:none; }
@@ -1364,7 +1366,8 @@
 
 
   <section class="tab hidden" id="tab-flow">
-    <div class="phead"><h2>Flows</h2><span class="hint">The work you start, the checks that events start, and the routines</span></div>
+    <div class="phead"><h2>Flows</h2><span class="hint">How mush works on a task, what it checks, and the routines</span></div>
+    <p class="hint" style="margin:0 0 10px">You do not choose a flow. Tell your chat what you want, and it starts the right one. You agree on the goal at the start and accept the change at the end. Between them the agent works in its own way, and mush checks the result.</p>
     <details class="panel gatehelp" style="margin-bottom:12px">
       <summary>What is in this tab?</summary>
 <div class="pop">
@@ -1379,18 +1382,7 @@
         <li>These are mush hooks. They are not the tool hooks of Claude Code or Codex.</li>
       </ul></div>
     </details>
-    <div class="bar">
-      <span class="hint" id="h-count"></span>
-      <span class="row" style="margin:0">
-        <button class="primary" id="h-add">+ Hook</button>
-      </span>
-    </div>
-    <div id="h-groups"></div>
-    <details class="pv" data-key="h-saved">
-      <summary>[hooks] as saved</summary>
-      <pre id="h-saved"></pre>
-    </details>
-    <h3 id="f-edit-head" style="margin:14px 0 6px">The steps of a flow</h3>
+    <h3 id="f-edit-head" style="margin:14px 0 6px">What happens in a flow</h3>
     <div class="bar">
       <span>
         <select id="f-select" style="width:auto"></select>
@@ -1446,6 +1438,19 @@
           </div>
         </div>
       </div>
+    </div>
+    <div style="height:16px"></div>
+    <div class="bar">
+      <span class="hint" id="h-count"></span>
+      <span class="row" style="margin:0">
+        <button class="primary" id="h-add">+ Hook</button>
+      </span>
+    </div>
+    <div id="h-groups"></div>
+    <details class="pv" data-key="h-saved">
+      <summary>[hooks] as saved</summary>
+      <pre id="h-saved"></pre>
+    </details>
   </section>
 </main>
 
@@ -5179,6 +5184,24 @@ function hookGroup(cls, icon, title, hint, head, rows, empty) {
   box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
   return box;
 }
+// One agent does the whole work of a flow like `do`, and mush checks it around that step. The file has one step; the page
+// shows the checks that are on as steps too, with the way back to the work when one fails.
+function shownSteps(flow) {
+  const nodes = structuredClone(flow.spec.nodes || []), edges = structuredClone(flow.spec.edges || []);
+  const work = nodes.find((n) => n.free), start = nodes.find((n) => "start" in n), end = nodes.find((n) => "end" in n);
+  if (!flow.builtin || (DEV && DEV.on) || !work || !start || !end || nodes.length !== 3) return {nodes, edges};
+  const on = (name) => !(S.hooks || []).some((h) => h.name === name && h.spec.off);
+  const review = {agent: "agent", type: "review", task: "Review {{diff}} for {{task}}. A risky change also gets a reviewer of the other model family.", jobs: ["task"], judge: "agent"};
+  const path = [start,
+    on("goal-on-start") && {id: "agree-goal", approve: true, label: "You agree on the goal"},
+    work,
+    on("gate-on-done") && {id: "gate", check: true, checks: true},
+    {id: "goal-check", agent: "agent", type: "judge", judges: "goal", task: "Compare the change with the goal that you agreed on, and use each feature that it touches.", checks: true},
+    on("review-on-done") && {id: "review", ...review, checks: true},
+    {id: "your-yes", approve: true, label: "You accept the change"}, end].filter(Boolean);
+  path.forEach((n, i) => { n.x = 170 * i; n.y = 40; });
+  return {nodes: path, edges: path.slice(1).map((n, i) => ({from: path[i].id, to: n.id})), back: {from: path.filter((n) => n.checks).map((n) => n.id), to: work.id}};
+}
 const isSystemFlow = (name) => (S.system_flows || []).includes(name);
 // "Runs when:" of a flow: the events of the hooks that run it, the old trigger of its Start node, or "you start it".
 function runsWhen(name) {
@@ -5198,7 +5221,7 @@ function showFlowSteps(name) {
   $("#f-edit-head").scrollIntoView({block: "start", behavior: "smooth"});
 }
 function workRow(f) {
-  const steps = (f.spec.nodes || []).filter((n) => !("start" in n) && !("end" in n)).length;
+  const steps = shownSteps(f).nodes.filter((n) => !("start" in n) && !("end" in n)).length;
   return el("tr", {},
     el("td", {class: "mono"}, flowLabel(f.name, f), f.comment ? el("div", {class: "hint", text: f.comment}) : ""),
     el("td", {class: "hk-when", text: "Runs when: " + runsWhen(f.name)}),
@@ -5212,7 +5235,9 @@ function checkLimits() {
     el("ul", {},
       el("li", {text: "Repair: " + l.loop + " tries on the same model, " + l.loop + " on a stronger model, " + l.premise + " premise check, then you."}),
       el("li", {text: "Stuck: " + l.no_progress + " turns with no change, or " + l.ping_pong + " turns that switch between 2 states."}),
-      el("li", {text: "Questions: at most " + l.ask_max + " questions in one ask."})));
+      el("li", {text: "Questions: at most " + l.ask_max + " questions in one ask."}),
+      el("li", {text: "Time: a call stops after " + Math.round((l.idle || 900) / 60) + " minutes with no step. One that works goes on, up to " + Math.round((l.most || 7200) / 3600) + " hours."}),
+      el("li", {text: "Tools: the agent that writes has the tools of the gate, when the gate runs in Docker."})));
 }
 function renderHooks() {
   const hooks = S.hooks || [], builtin = (S.events || {}).builtin || [];
@@ -5236,7 +5261,7 @@ function renderHooks() {
     [...brows, ...plain.map((h) => hookRow(h, false))], "");
   checks.append(checkLimits());
   $("#h-groups").replaceChildren(
-    hookGroup("hk-work", "▶", "Work", "you start them", ["Flow", "Runs when", "Steps", ""], work.map(workRow), "No flow yet. New flow adds one."),
+    hookGroup("hk-work", "▶", "Work", "you start them", ["Flow", "Runs when", "Steps", ""], work.map(workRow), "No flow."),
     checks,
     hookGroup("hk-routine", "⏰", "Routines", "only you or a timer start them", ["On", "Routine", "Runs when", "Does", ""],
       [...Object.keys(IB_APPS).map(inboxRow), ...routines.map((h) => hookRow(h, true))], "No routines yet. Add a hook with a flow and the event \"you start it\" or \"a timer starts it\"."));
@@ -5578,11 +5603,11 @@ function renderFlow() {
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, ...shownSteps(flow)} : null;
   fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
   paintMode(); paintWhen();
-  drawFlow(); flowChanged(false);
+  drawFlow(); flowChanged(false); fitRead();
 }
 
 // A built-in flow is read-only, except in dev mode: then the canvas saves mush/flows/builtin/<name>.toml itself.
@@ -5596,7 +5621,12 @@ function paintMode() {
   $("#f-mode").classList.toggle("hidden", !custom && !fdev());
   $("#f-mode-text").textContent = custom ? "Customized: this flow overrides the built-in " + F.name + "."
     : fdev() ? "Dev mode: Save writes mush/flows/builtin/" + F.name + ".toml in the mush source." : "";
-  $("#f-customize").classList.toggle("hidden", !ro);
+  // The canvas is for reading. It edits only in dev mode, or for a flow that mush.toml has already.
+  const reads = ro || !F, dev = !!(DEV && DEV.on);
+  $("#f-customize").classList.toggle("hidden", !ro || !dev);
+  $("#f-new").classList.toggle("hidden", !dev);
+  $("#f-delete").classList.toggle("hidden", reads);
+  document.querySelector(".flowbox").classList.toggle("reads", reads);
   $("#f-dev").classList.toggle("hidden", !(F && F.builtin));
   $("#f-cancel-edit").classList.toggle("hidden", !(F && F.adaptedFrom));
   $("#f-save").classList.toggle("hidden", ro);
@@ -5695,6 +5725,9 @@ function fitZoom() {
   setZoom(Math.min(box.clientWidth / maxX, box.clientHeight / maxY));
   box.scrollLeft = 0; box.scrollTop = 0;
 }
+// A flow that is only for reading always fits its box, never larger than 100%.
+function fitRead() { if (canvas.id === "f-canvas" && fro() && canvas.parentElement.clientWidth) { fitZoom(); if (zoom > 1) setZoom(1); } }
+new ResizeObserver(fitRead).observe($("#f-canvasbox"));
 $("#z-in").addEventListener("click", () => setZoom(zoom + 0.1));
 $("#z-out").addEventListener("click", () => setZoom(zoom - 0.1));
 $("#z-reset").addEventListener("click", () => setZoom(1));
@@ -5977,6 +6010,12 @@ function drawFlow() {
       canvas.append(tog);
     }
   });
+  if (F.back && F.back.from.length) {   // a check that fails sends its output back to the agent
+    const to = nodeById(F.back.to), low = to.y + NH + 74, x = to.x + NW / 2, last = nodeById(F.back.from.at(-1));
+    for (const id of F.back.from) { const n = nodeById(id); canvas.append(sv("path", {class: "edge back", d: `M${n.x + NW / 2},${n.y + NH + (nkind(n) === "check" ? 24 : 4)} V${low}`})); }
+    canvas.append(sv("path", {class: "edge back", d: `M${last.x + NW / 2},${low} H${x} V${to.y + NH + 40}`, "marker-end": "url(#arrow-lock)"}));
+    const t = sv("text", {class: "backt", x: x + 12, y: low + 18}); t.textContent = "A check that fails goes back to the agent, with what is wrong"; canvas.append(t);
+  }
   if (canvas.id === "f-canvas" && $("#f-showinputs").checked) drawInputs();
   for (const n of F.nodes) {
     const k = nkind(n), on = fsel && fsel.type === "node" && fsel.id === n.id;
@@ -6055,7 +6094,7 @@ function drawFlow() {
       line(trim(connInfo(n), 26), 13, "sub");
     } else if (k === "approve") {
       g.append(sv("path", {class: "checkmark", d: `M${cx - 10},${cy} l7,7 l14,-15`}));
-      line("Approve", SR + 14, "sub");
+      line(n.label || "Approve", SR + 14, "sub");
     }
     else if (k === "check") {
       const tip = sv("title", {}); tip.textContent = "Gate";
