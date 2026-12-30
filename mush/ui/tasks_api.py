@@ -59,7 +59,8 @@ def one(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
         task = tasks.get(ws, task_id)
     except tasks.TaskError as error:
         return 404, _err(str(error))
-    out = []
+    from mush import chatmap, flowsteps, outcome
+    out, above = [], chatmap.parents({r.id: r.data for r in runs.summaries(ws)})
     for run_id in task.get("runs"):
         folder = runs.folder(ws) / run_id
         data = runs.read_state(folder) if runs.has_state(folder) else None
@@ -67,10 +68,11 @@ def one(path: Path, task_id: str) -> tuple[int, dict[str, Any]]:
             out.append({"id": run_id, "missing": True})
             continue
         status, reason = runs.shown_status(folder, data)
+        result, why = outcome.of(folder, data)
         tokens = [c.get("tokens") or {} for c in data.get("calls", [])]
         packs = sorted(p.name for p in (folder / "context").glob("*.md")) if (folder / "context").is_dir() else []
-        out.append({"id": run_id, "flow": data.get("flow"), "context": packs, "known": data.get("known_before", ""), "status": status, "reason": reason,
-                    "started": data.get("started"), "updated": data.get("updated"), "trail": data.get("trail"),
+        out.append({"id": run_id, "result": result, "why": why[:300], "flow": data.get("flow"), "context": packs, "known": data.get("known_before", ""), "status": status, "reason": reason,
+                    "started": data.get("started"), "updated": data.get("updated"), "trail": data.get("trail"), "parent": above.get(run_id), "steps": flowsteps.of(folder),
                     "task": (data.get("task") or "")[:300], "name": names.of_run(folder, data), "calls": len(data.get("calls", [])),
                     "tokens": sum(int(t.get(k) or 0) for t in tokens for k in ("input", "cached", "output"))})
     from mush import debts, fixnow, tasklog, tasksummary

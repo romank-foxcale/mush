@@ -473,7 +473,17 @@ class Handler(BaseHTTPRequestHandler):
                 if query.get("base"):
                     payload["base"] = query["base"][0]
                 if sec in ONE and method == "PUT" and name is None:
+                    chat = None
+                    if sec == "skills" and "chat" in payload:   # what the Claude Code chats may choose: a personal setting
+                        from mush.ui.skills import chat_skills
+                        chat = chat_skills(payload.pop("chat"), path.parent)
+                        if chat is None:
+                            return self.reply(422, {"ok": False, "errors": [_err("chat", "an object of true or false per skill")]})
                     status, body = apply(path, sec, "edit", "", payload, dry)
+                    if chat and status == 200 and not dry:
+                        from mush import guide
+                        body["chat_saved"] = guide.show_skills(path.parent, chat)
+                        body["state"] = state(path)
                 elif sec not in ONE and method == "POST" and name is None:
                     status, body = apply(path, sec, "add", payload.get("name"), payload, dry)
                 elif sec not in ONE and method == "PUT" and name:

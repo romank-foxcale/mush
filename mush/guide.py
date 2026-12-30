@@ -52,6 +52,7 @@ JOBS = [
     ("Mistakes the team made before (read them before you change code)", "`mush napkin` (`memory/napkin.md`)"),
     ("Progress of a run", "`mush status [run]`"),
     ("The tasks (T042) and what each cost", "`mush tasks [--all]`, `mush tasks show <id>`, `mush tasks log <id>`"),
+    ("What a task must reach, and change it when the person agrees", "`mush tasks goal <id>`, `mush tasks goal <id> \"<goal>\"`"),
     ("Put a task on hold, and go on with it", "`mush tasks hold <id> \"<what it waits for>\"`, `mush tasks open <id>`; a task closes only when the person says so"),
     ("Debts (T042-D1) and issues (T042-I1)", "`mush debt`, `mush issue`; `mush issue debt <id>` carries an issue as a debt; `mush issue fix <id>...` (or `mush debt fix`) lets an agent check and fix them now, when the person asks for it"),
     ("Make mush better (calibrate)", "`mush calibrate`, then show each proposal of `mush calibrate list` to the person and "
@@ -175,3 +176,52 @@ def hook_plan(root: Path, config: Config, python: str | None = None) -> tuple[di
     if json.dumps(data, sort_keys=True) == before:
         return {}, []
     return {path: json.dumps(data, indent=2, ensure_ascii=False) + "\n"}, []
+
+
+# ---- the skills a Claude Code chat may choose (SPEC: Skills)
+# "user-invocable-only": Claude does not see the skill, the person can still type /<name>.
+HIDDEN = ("off", "user-invocable-only")
+
+
+def _settings(root: Path) -> dict | None:
+    """The person's settings of this workspace; None when the file is not settings mush can edit."""
+    path = root / SETTINGS
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("skillOverrides", {}), dict) else None
+
+
+def hidden_skills(root: Path) -> set[str]:
+    """The names of the skills that a Claude Code chat in this workspace does not see."""
+    return {k for k, v in ((_settings(root) or {}).get("skillOverrides") or {}).items() if v in HIDDEN}
+
+
+def show_skills(root: Path, wanted: dict[str, bool]) -> bool:
+    """Show (True) or hide (False) each named skill in the Claude Code chats of this workspace. The other settings
+    stay, and so does a stricter "off" that the person set. False: mush cannot edit the file, nothing is written."""
+    data = _settings(root)
+    if data is None:
+        return False
+    old = data.get("skillOverrides") or {}
+    new = dict(old)
+    for name, show in wanted.items():
+        if show and new.get(name) in HIDDEN:
+            del new[name]
+        elif not show and new.get(name) not in HIDDEN:
+            new[name] = "user-invocable-only"
+    if new == old:
+        return True
+    data.pop("skillOverrides", None)
+    if new:
+        data["skillOverrides"] = new
+    path = root / SETTINGS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    if (root / ".git").exists():
+        from mush.notes import _exclude
+        _exclude(root, SETTINGS.as_posix())   # the person's own settings: never in git
+    return True

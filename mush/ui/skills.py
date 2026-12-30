@@ -242,6 +242,27 @@ def skill_info(ref: Any, base: Path) -> dict[str, Any] | None:
             "copy_name": "" if source == "project" else adapted_skill_name(folder.name, base)}
 
 
+def in_chat(ref: str, base: Path) -> bool:
+    """A Claude Code chat loads this skill by itself: it is in `~/.claude/skills`."""
+    if not ref.startswith("global:"):
+        return False
+    folder, _ = skill_dir(ref, base)
+    return folder is not None and folder.resolve().is_relative_to((Path.home() / ".claude" / "skills").resolve())
+
+
+def chat_skills(raw: Any, base: Path) -> dict[str, bool] | None:
+    """The `chat` part of a save of the Skills page, {reference: may a chat choose it}, as {skill name: bool}. Two
+    skills with one name share one setting: shown when one of them is. None: not valid."""
+    if not isinstance(raw, dict) or not all(isinstance(v, bool) for v in raw.values()):
+        return None
+    out: dict[str, bool] = {}
+    for ref, show in raw.items():
+        if in_chat(ref, base):
+            name = ref.rpartition("/")[2].removeprefix("global:")
+            out[name] = out.get(name, False) or show
+    return out
+
+
 def skill_users(data: dict[str, Any], ref: str) -> list[str]:
     from mush.tomledit import _names
     agents = data.get("agents", {}) if isinstance(data.get("agents"), dict) else {}

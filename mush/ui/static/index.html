@@ -463,6 +463,8 @@
   :is(#act-map, #tk-map) svg .node.flowrun .shape { stroke-width:3; }
   :is(#act-map, #tk-map) svg .node.waiting .shape { fill:#fffaeb; stroke:#b54708; }
   :is(#act-map, #tk-map) svg .node.failed .shape { fill:#fef3f2; stroke:var(--bad); }
+  #tk-map svg .node.partial .shape { fill:none; stroke:#17865f; stroke-dasharray:7 5; } #tk-map svg .node.none .shape { fill:#f2f4f7; stroke:#98a2b3; }
+  .tk-s.partial { background:none; color:var(--ok); outline:1px dashed var(--ok); outline-offset:-1px; }
   :is(#act-map, #tk-map) svg .node.running .shape { fill:#eef2ff; stroke:var(--accent); stroke-width:4; animation:act-pulse 1.2s infinite; }
   :is(#act-map, #tk-map) svg .node.sel .shape { stroke:var(--accent); stroke-width:4; }
   .act-panel { border:1px solid var(--line); border-radius:8px; background:#fff; padding:10px 12px; }
@@ -653,7 +655,9 @@
   .tk-grp { font-size:12px; font-weight:600; color:var(--muted); padding:10px 6px 4px; }
   .tk-t { display:flex; align-items:flex-start; border-radius:6px; } .tk-t:hover, .tk-r:hover { background:#f2f4f7; } .tk-t.on, .tk-r.on { background:#eef2ff; } .on > .tk-b .tk-ell, .tk-r.on .tk-ell, .tk-r.on b { color:var(--accent); }
   .tk-t > .tk-car { border:0; background:none; padding:7px 4px; width:22px; flex:none; color:var(--muted); } .tk-t > .tk-b { border:0; background:none; text-align:left; padding:6px 6px 6px 0; flex:1; min-width:0; }
-  #tk-map { max-height:42vh; overflow:auto; margin:10px 0; border:1px solid var(--line); border-radius:8px; }
+  #tk-map { overflow:auto; margin:10px 0; border:1px solid var(--line); border-radius:8px; }
+  #tk-map svg { max-width:none; } #tk-map .tk-line { fill:none; stroke:#98a2b3; stroke-width:1.6; } #tk-map .tk-tip { fill:#98a2b3; } #tk-map svg .node:focus-visible { outline:none; } #tk-map svg .node:focus-visible .shape { stroke:var(--accent); stroke-width:4; }
+  #tk-map svg .tk-chat .shape { fill:#eef2ff; stroke:var(--accent); } #tk-map svg .tk-chat.none .shape { fill:none; stroke:#98a2b3; stroke-dasharray:5 4; } #tk-map svg .tk-flow .shape { fill:none; pointer-events:all; } #tk-map svg .tk-flow.other .shape { stroke-dasharray:2 4; } #tk-map svg .tk-flow.works .shape { stroke:var(--accent); stroke-width:2.5; } #tk-map svg .tk-in.running .shape { stroke-width:2.5; }
   .tk-ell { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tk-r { display:flex; gap:8px; align-items:center; width:calc(100% - 20px); margin-left:20px; padding:4px 8px; border:0; border-left:2px solid var(--line); border-radius:0 6px 6px 0; background:none; text-align:left; font-size:13px; }
   .tk-r.kid { --in:calc(20px + var(--deep, 1) * 18px); width:calc(100% - var(--in)); margin-left:var(--in); } .tk-r.flat { width:100%; margin:0; border:0; border-radius:6px; padding:6px 8px; } .tk-r.flat.kid { --in:calc(var(--deep, 1) * 18px); width:calc(100% - var(--in)); margin-left:var(--in); border-left:2px solid var(--line); border-radius:0 6px 6px 0; } .tk-r > span:first-child { flex:1; min-width:0; }
@@ -905,6 +909,8 @@
     :is(#act-map, #tk-map) svg .node.done .shape { fill:var(--okbg); }
     :is(#act-map, #tk-map) svg .node.waiting .shape { fill:var(--warnbg); stroke:var(--warn); }
     :is(#act-map, #tk-map) svg .node.failed .shape { fill:var(--badbg); }
+    #tk-map svg .node.none .shape { fill:var(--card); stroke:#667085; }
+    #tk-map svg .tk-chat:not(.none) .shape { fill:var(--sel); }
     :is(#act-map, #tk-map) svg .node.running .shape { fill:var(--sel); }
     .gdiagram text { fill:var(--text); }
     .gdiagram .box { fill:var(--card); }
@@ -1028,7 +1034,7 @@
       <span class="row" style="margin:0"><button class="primary" id="k-save" disabled>Save</button><button class="primary" id="k-new">+ New project skill</button><button class="devonly" id="k-newdev" title="Dev mode: a new built-in skill in mush/roles/skills/">+ New built-in skill (dev)</button></span>
     </div>
     <div class="hint hidden" id="k-nohint" style="margin:0 0 6px">No [skills] block yet; check skills to create it.</div>
-    <div class="hint" style="margin:0 0 6px">Check the skills this project uses. Only checked skills show in the skill picker of an agent. A skill that an agent uses cannot be unchecked.</div>
+    <div class="hint" style="margin:0 0 6px">Checked: allowed in this project. An agent or a flow step can use the skill when it names it, and Claude can choose your global skills in a chat. Unchecked: neither can; you can still type /name in the chat. This page does not control Codex chats, Claude plugins or skills in .claude/skills of the project.</div>
     <div class="split fit">
     <div class="splitl act-panel">
     <div class="act-runs-head"><h3>Skills</h3><button type="button" class="small" id="k-fold" title="Hide the list">«</button></div>
@@ -2872,9 +2878,9 @@ function skillRow(k) {
 function drawSkills() {
   const q = $("#a-skfilter").value.trim().toLowerCase();
   const box = $("#a-skills");
-  // The skills chosen for the project and every built-in skill (mush ships them; they need no [skills].use entry).
+  // The skills chosen for the project and the built-in skills that a step or an agent uses (they need no [skills].use entry).
   // A skill the agent has already stays (with a warning) so nothing is lost silently.
-  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref) || !k.ref.includes(":")));
+  const items = (S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || askills.has(k.ref) || kAlways(k)));
   if (!items.length && !askills.size) {
     const link = el("a", {href: "#skills", text: "Skills tab"});
     link.addEventListener("click", (ev) => {
@@ -3276,15 +3282,20 @@ $("#p-new").addEventListener("click", async () => {
 let kopen = {mush: true, project: true, global: false};
 let kuse = new Set();   // the selection on the page; "Save" writes it to [skills].use
 
-const kdirty = () => { const saved = S.use || []; return kuse.size !== saved.length || saved.some((r) => !kuse.has(r)); };
+let kchat = new Set();  // the skills that a Claude Code chat may choose; "Save" writes them to .claude/settings.local.json
+const kchatSaved = () => (S.skill_items || []).filter((k) => k.chat_on).map((k) => k.ref);
+const kdiffers = (now, saved) => now.size !== saved.length || saved.some((r) => !now.has(r));
+const kdirty = () => kdiffers(kuse, S.use || []) || kdiffers(kchat, kchatSaved());
+const kAlways = (k) => k.source === "mush" && (k.used_by || []).length > 0;   // a step or an agent needs this built-in skill
+const kOn = (k) => !k.hidden_by && (kuse.has(k.ref) || kchat.has(k.ref) || kAlways(k));
 function renderSkills() {   // the state was (re)loaded: the selection starts from the file
-  kuse = new Set(S.use || []);
+  kuse = new Set(S.use || []); kchat = new Set(kchatSaved());
   $("#k-nohint").classList.toggle("hidden", !!S.use_block || !!S.problem);
   drawSkillList();
 }
 function kStatus() {
-  const n = kuse.size;
-  $("#k-count").textContent = n + (n === 1 ? " skill" : " skills") + " in use" + (kdirty() ? " (not saved)" : "");
+  const n = (S.skill_items || []).filter(kOn).length;
+  $("#k-count").textContent = n + (n === 1 ? " skill" : " skills") + " allowed" + (kdirty() ? " (not saved)" : "");
   $("#k-save").disabled = !!S.problem || !kdirty();
 }
 function drawSkillList() {
@@ -3293,7 +3304,7 @@ function drawSkillList() {
   rows.replaceChildren();
   for (const [source, title] of [["project", "This project"], ["mush", "Built-in"], ["global", "Global"]]) {
     const items = (S.skill_items || []).filter((k) => k.source === source && skmatch(k, q) &&
-      (mode === "all" || (mode === "used") === kuse.has(k.ref)));
+      (mode === "all" || (mode === "used") === kOn(k)));
     if (q && !items.length) continue;
     const open = q ? true : kopen[source];
     const groupRows = items.length ? items.map(kRow) : [el("tr", {}, el("td", {colspan: "2", class: "hint", text: "No skills."}))];
@@ -3314,18 +3325,27 @@ function drawSkillList() {
 }
 function kRow(k) {
   const box = el("input", {type: "checkbox", "aria-label": "Use " + k.name + " in this project"});
-  box.checked = kuse.has(k.ref);
+  box.checked = kOn(k);
   const locked = k.users.length && (S.use || []).includes(k.ref);
   if (k.hidden_by) { box.disabled = true; box.title = "Hidden by " + k.hidden_by; }
+  else if (kAlways(k)) { box.disabled = true; box.title = "Always on: used by " + k.used_by.slice(0, 4).join(", ") + (k.used_by.length > 4 ? " and " + (k.used_by.length - 4) + " more" : ""); }
   else if (locked) { box.disabled = true; box.title = "Cannot uncheck: used by " + k.users.join(", "); }
   box.addEventListener("change", () => {
     box.checked ? kuse.add(k.ref) : kuse.delete(k.ref);
-    if ($("#k-use").value === "all") kStatus(); else drawSkillList();
+    if (k.chat) box.checked ? kchat.add(k.ref) : kchat.delete(k.ref);
+    drawSkillList();
   });
   const tip = (k.hidden_by ? "Hidden by " + k.hidden_by + "\n" : "") + (k.description || k.ref);
   return el("tr", {"data-name": k.ref, class: k.ref === kSel ? "sel" : "", style: k.hidden_by ? "" : "cursor:pointer",
       onclick: (ev) => { if (!k.hidden_by && !ev.target.closest("button, a, input")) openSkillRow(k.ref); }}, el("td", {}, box),
-    el("td", {class: "mono", title: tip}, k.name, ...skBadges(k)));
+    el("td", {class: "mono", title: tip}, k.name, ...skBadges(k), ...kChatOnly(k)));
+}
+// A personal skill that the chats have, but that is not in [skills].use: an agent or a step cannot name it yet.
+function kChatOnly(k) {
+  if (!kchat.has(k.ref) || kuse.has(k.ref)) return [];
+  const add = el("button", {type: "button", class: "small", title: "Add it to [skills].use in mush.toml, so that an agent or a flow step can use it too", text: "+ flows"});
+  add.addEventListener("click", () => { kuse.add(k.ref); drawSkillList(); });
+  return [el("span", {class: "hint", title: "Claude can choose it in a chat. No agent or flow step can use it.", text: " · chat only "}), add];
 }
 
 // The job count, the part 1 check state and "unused" of a skill (U6): from the state, no model call.
@@ -3921,10 +3941,12 @@ const kLoseDraft = () => !kdirty() || confirm("The skill selection is not saved.
 $("#k-filter").addEventListener("input", drawSkillList);
 $("#k-use").addEventListener("change", drawSkillList);
 $("#k-save").addEventListener("click", async () => {
-  const res = await api("PUT", "/api/skills?base=" + S.base, {spec: {use: [...kuse]}});
+  const res = await api("PUT", "/api/skills?base=" + S.base, {spec: {use: [...kuse]},
+    chat: Object.fromEntries((S.skill_items || []).filter((k) => k.chat).map((k) => [k.ref, kchat.has(k.ref)]))});
   if (!res.ok) { banner("bad", "Skills not saved:", (res.errors || []).map(message)); return; }
   S = res.state; render();
-  banner("ok", "Saved [skills].use: " + S.use.length + " skill(s). " + OLD_FILE);
+  if (res.chat_saved === false) { banner("bad", "The chat part is not saved:", ["mush cannot read .claude/settings.local.json as settings. Correct that file, then save again."]); return; }
+  banner("ok", "Saved the skills of this project. A new Claude Code chat follows them. " + OLD_FILE);
 });
 // The new-skill dialog: write the text, or load a .md / .txt file into the editor and edit it.
 const nkTemplate = (name) => "---\nname: " + (name || "<name>") + "\ndescription: Say in one line when to use this skill.\n---\n\n# " + (name || "<name>") + "\n\nWrite the steps here.\n";
@@ -6396,7 +6418,7 @@ function taskFields(n) {
       skillBox.append(chip, " ");
     }
     const pick = el("select", {style: "width:auto"}, el("option", {value: "", text: "+ Skill"}),
-      ...(S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || !k.ref.includes(":")) && !eff.has(k.ref)).map((k) => el("option", {value: k.ref, text: k.name || k.ref})));
+      ...(S.skill_items || []).filter((k) => !k.hidden_by && (k.in_use || kAlways(k)) && !eff.has(k.ref)).map((k) => el("option", {value: k.ref, text: k.name || k.ref})));
     pick.addEventListener("change", () => { if (pick.value) { own.push(pick.value); drawSkills(agentName); } });
     skillBox.append(pick);
   };
@@ -9015,11 +9037,13 @@ function drawCal() {
 const TK = {data: null, view: "task", q: "", sel: null, run: null, open: new Set(), all: false, show: {task: "all", run: "all"}, draft: null, full: null, recap: ""};   // show: the filter of each view (TK_SHOW)
 function tkErrors(res) { return (res.errors || []).map((e) => e.message); }
 const tkTaskOf = (run) => TK.data && TK.data.tasks.find((t) => t.runs.includes(run));
-const tkStatus = (s) => el("span", {class: "tk-s " + s, text: s || "?"});
 // The tag of a run in a list. A run that a later run replaced does not need the person: its tag is gray.
 const tkLink = (id) => (TK.data && TK.data.links || {})[id];
 const tkGone = (r) => TK_OPEN.includes(r.status) && !!(tkLink(r.id) || {}).replaced;
-const tkRunTag = (r) => tkGone(r) ? el("span", {class: "tk-s", title: `It is ${r.status}, but a later run on the same trail did the work.`, text: "replaced"}) : tkStatus(r.status);
+// The color says what the run reached (mush.outcome), not how it ended: done, partial, none, failed, or its status while it works or waits.
+const tkTone = (r) => { const known = r.result ? r : ACT.runs.find((x) => x.id === r.id) || r, tone = known.result || (["stopped", "interrupted"].includes(r.status) ? "none" : r.status) || ""; return tone !== "done" && r.status !== "running" && (tkGone(r) || r.status === "stopped" && (tkLink(r.id) || {}).replaced) ? "none" : tone; };
+const tkReach = (r) => (r.result ? r : ACT.runs.find((x) => x.id === r.id) || r).why || "";
+const tkRunTag = (r) => tkGone(r) ? el("span", {class: "tk-s", title: `It is ${r.status}, but a later run on the same trail did the work.`, text: "replaced"}) : el("span", {class: "tk-s " + tkTone(r), text: r.status || "?", title: tkReach(r) || null});
 function tkNext(r) {   // "continued by do, 15:07"; on another day: "continued by do, 17 Dec"
   const next = ACT.runs.filter((x) => x.continues === r.id).sort((x, y) => x.id.localeCompare(y.id))[0];   // the person clicked Continue
   const n = next ? {flow: "chat", started: next.started} : tkLink(r.id), a = new Date(r.started), b = new Date(n && n.started);
@@ -9029,7 +9053,7 @@ function tkNext(r) {   // "continued by do, 15:07"; on another day: "continued b
 // The id of a task in the color of its newest run by start time, so closing an old run does not change it. A run that works now wins.
 function tkId(t) {
   const runs = [...t.runs].sort().reverse().map(tkRunRow), r = runs.find((x) => x.status === "running") || runs[0];
-  return el("b", {class: "tk-s tk-id " + ((r && r.status) || ""), text: t.id, title: r && r.status ? `Newest run: ${r.flow}, ${r.status}` : null});
+  return el("b", {class: "tk-s tk-id " + (r ? tkTone(r) : ""), text: t.id, title: r && r.status ? `Newest run: ${r.flow}, ${r.status}${tkReach(r) ? ": " + tkReach(r) : ""}` : null});
 }
 // A run that is not in the run list (only the newest are): its flow and its time are in its id, 20261222-124733-do-dd34.
 function tkRunRow(id) {
@@ -9111,8 +9135,8 @@ const TK_SHOW = {
   run: [["all", "All", "Every run", null, () => true],
     ["needs", "Needs you", "It waits or did not end well, or it proposes a lesson or a debt", null, tkAsks],
     ["running", "Running", "It works now", null, tkWorks],
-    ["ended", "Did not finish", "Interrupted, blocked, failed or stopped", null, (r) => !!r.status && !["done", "running", "waiting"].includes(r.status)],
-    ["done", "Done", "It ended well", null, (r) => r.status === "done"]]};
+    ["ended", "Did not finish", "Interrupted, blocked, failed or stopped before its work was done", null, (r) => !!r.status && !["done", "running", "waiting"].includes(tkTone(r))],
+    ["done", "Done", "Its work is done", null, (r) => tkTone(r) === "done"]]};
 function tkWhy(n) {   // why a task needs the person: "1 run · 2 lessons"
   const parts = n ? [[n.runs, "run"], [n.lessons, "lesson"], [n.debts, "debt"], [n.issues, "issue"]].filter(([k]) => k).map(([k, name]) => `${k} ${name}${k > 1 ? "s" : ""}`) : [];
   return parts.length ? el("span", {class: "tk-need", title: "Open the task to answer", text: "Needs you: " + parts.join(" · ")}) : "";
@@ -9168,41 +9192,70 @@ function drawTkList() {
     q || show !== "all" ? el("button", {type: "button", class: "md-link", text: "Show all", onclick: () => { TK.q = $("#tk-q").value = ""; pick("all"); }}) : ""]));
   if (focus) { const again = document.querySelector(`.tk-side [data-tk-key="${CSS.escape(focus)}"]`); if (again) again.focus({preventScroll: true}); }
 }
-// The whole task as one map: its runs from left to right, and below each run the runs that were started from it.
+// The whole task: the chat is a bar at the top, and each flow hangs below the chat that started it, as a box with the
+// steps that really ran (mush.flowsteps). Time goes from left to right, then to the next line, where the bar goes on.
 function drawTaskMap() {
   const box = $("#tk-map"), t = TK.data && TK.data.tasks.find((x) => x.id === TK.sel);
-  if (!box || !t || !S || !box.clientWidth) return;
-  const nodes = [{id: "start", start: true, x: 0, y: 0}], edges = [], info = {}, states = {start: "done"};
-  let x = 100, before = ["start"];
-  const add = (r, deep) => {   // returns the nodes that lead to the next run of the task
-    const id = "run:" + r.id, ends = [id];
-    info[id] = {run: r.id, label: r.flow === "chat" ? "Chat" : r.flow + " flow", name: r.name || r.id, status: tkGone(r) ? "replaced" : r.status || "not known", reason: r.reason || "", when: day(r.started)};
-    states[id] = tkGone(r) ? "skipped" : ["done", "running", "waiting"].includes(r.status) ? r.status : r.status ? "failed" : "";
-    nodes.push({id, agent: "agent", x, y: deep * 110});
-    x += 200;
-    for (const k of tkKids(r.id)) {
-      edges.push({from: id, to: "run:" + k.id});
-      ends.push(...add(k, deep + 1));
-    }
-    return ends.filter((n) => n === id || !["running", "waiting"].includes(states[n]));
-  };
-  for (const r of tkRoots(t)) {
-    const first = "run:" + r.id, from = before;
-    before = add(r, 0);
-    edges.push(...from.map((n) => ({from: n, to: first})));
-  }
-  if (t.group === "closed" && t.runs.length) { nodes.push({id: "end", end: true, x, y: 0}); states.end = "done"; edges.push(...before.map((n) => ({from: n, to: "end"}))); }
-  const key = JSON.stringify([nodes, edges, info, box.clientWidth]);
+  if (!box || !t || !box.clientWidth) return;
+  const all = new Map(), add = (r) => { if (!all.has(r.id)) { all.set(r.id, r); tkKids(r.id).forEach(add); } };
+  t.runs.map(tkRunRow).forEach(add);
+  const runs = [...all.values()].sort((a, b) => a.id.localeCompare(b.id)), isChat = (r) => r.flow === "chat";
+  const under = (r) => { const up = r.parent && all.get(r.parent); return !!up && !isChat(up); };   // a trigger or a branch of another run
+  const task = (r) => t.runs.includes(r.id) ? "" : (tkTaskOf(r.id) || {}).id || "no task", state = (r) => tkGone(r) ? "replaced" : r.status || "not known";
+  const key = JSON.stringify([t.id, box.clientWidth, runs.map((r) => [r.id, r.name, state(r), task(r), r.parent, r.steps])]);
   if (box.dataset.key === key) return;   // the list is read again every 10 s: keep the place the person scrolled to
   box.dataset.key = key;
-  if (nodes.length < 2) { box.replaceChildren(el("div", {class: "hint", style: "padding:8px", text: "No runs yet."})); return; }
-  const svg = sv("svg", {});
-  drawFlowInto(svg, {name: "", builtin: true, nodes, edges}, null);
-  for (const g of svg.querySelectorAll("g.node")) if (states[g.dataset.id]) g.classList.add(states[g.dataset.id]);
-  svg.querySelector('g.node[data-id="start"] .sub')?.remove();   // no single flow started here
-  drawInfoNodes(svg, nodes, info);
-  fitMap(svg, box, nodes);
-  svg.addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); const g = ev.target.closest("g.node"); if (g && info[g.dataset.id]) openRun(info[g.dataset.id].run); }, true);
+  if (!runs.length) { box.replaceChildren(el("div", {class: "hint", style: "padding:8px", text: "No runs yet."})); return; }
+  const W = 158, GAP = 18, LEFT = 16, BAR = 40, ARM = 30, HEAD = 58, SH = 26, SG = 16, cols = Math.max(1, Math.floor((box.clientWidth - 2 * LEFT + GAP - 2) / (W + GAP)));
+  const slots = [], main = runs.filter((r) => !under(r));   // a slot: a flow below its chat, or a chat that started nothing
+  for (const r of main) {
+    if (!isChat(r)) slots.push({chat: r.parent || "", run: r});
+    else if (!main.some((x) => x.parent === r.id)) slots.push({chat: r.id, run: null});
+  }
+  const svg = sv("svg", {}), tip = sv("marker", {id: "tk-tip", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto"});
+  tip.append(sv("path", {class: "tk-tip", d: "M0,0 L8,4 L0,8 z"})); svg.append(tip);
+  const line = (d) => svg.append(sv("path", {class: "tk-line", d, "marker-end": "url(#tk-tip)"}));
+  const text = (x, y, cls, words) => { const n = sv("text", {x, y, class: cls, "text-anchor": "middle"}); n.textContent = words; return n; };
+  const node = (cls, x, y, w, h, rx, about, run, ...words) => {   // run: a click opens it
+    const g = sv("g", {class: "node " + cls, ...(run ? {tabindex: 0, role: "button", "aria-label": about.replaceAll("\n", ", ")} : {})}), title = sv("title", {});
+    title.textContent = about; g.append(title, sv("rect", {class: "shape", x, y, width: w, height: h, rx}), ...words);
+    if (run) {
+      g.addEventListener("click", () => openRun(run));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRun(run); } });
+    }
+    svg.append(g); return g;
+  };
+  const shown = new Set(); let y = 14, wide = 0;
+  for (let s = 0; s < slots.length; s += cols) {
+    const row = slots.slice(s, s + cols); let low = y + BAR;
+    for (let i = 0, j; i < row.length; i = j) {
+      for (j = i; j < row.length && row[j].chat === row[i].chat; j++);
+      const x = LEFT + i * (W + GAP), w = (j - i) * (W + GAP) - GAP, mid = x + w / 2, id = row[i].chat, chat = id && (all.get(id) || tkRunRow(id)), again = shown.has(id);
+      shown.add(id);
+      node("tk-chat" + (chat ? "" : " none"), x, y, w, BAR, BAR / 2, chat ? `chat, ${day(chat.started)}\nClick to open this chat.` : "mush does not know a chat that started these runs.", chat && id,
+        ...(!chat ? [text(mid, y + 25, "sub", "no known chat")] : again ? [text(mid, y + 25, "sub", "the chat goes on")] : [text(mid, y + 17, "nname", "chat"), text(mid, y + 32, "sub", day(chat.started) + (chat.status === "running" ? " · running" : ""))]));
+      if (i) line(`M${x - GAP},${y + BAR / 2} H${x - 2}`);
+    }
+    row.forEach(({run: r}, i) => {
+      if (!r) return;
+      const x = LEFT + i * (W + GAP), mid = x + W / 2, top = y + BAR + ARM, steps = r.steps || [], kids = [], walk = (id) => tkKids(id).forEach((k) => { kids.push(k); walk(k.id); });
+      walk(r.id);
+      const inner = [...steps.map((v) => ({...v, words: v.name + (v.state === "failed" && !["stuck", "failed", "blocked", "rejected"].includes(v.name) ? " failed" : "")})), ...kids.map((k) => ({kid: k, words: "↳ " + k.flow, state: tkGone(k) ? "none" : tkTone(k), note: k.name}))];
+      const h = HEAD + (inner.length ? inner.length * (SH + SG) - SG + 12 : 0), why = tkReach(r) || r.reason;
+      line(`M${mid},${y + BAR} V${top - 2}`);
+      node("tk-flow" + (r.status === "running" ? " works" : "") + (task(r) ? " other" : ""), x, top, W, h, 9, [r.name || r.id, state(r) + (why ? ": " + why : ""), task(r) ? `It belongs to ${task(r)}; a chat of this task started it.` : "", "Click to open this run."].filter(Boolean).join("\n"), r.id,
+        text(mid, top + 18, "nname", r.flow + (task(r) ? " · " + task(r) : "")), text(mid, top + 34, "sub", trim(r.name || r.id, 24)), text(mid, top + 49, "sub", trim(`${state(r)} · ${day(r.started)}`, 26)));
+      inner.forEach((v, n) => {
+        const sy = top + HEAD + n * (SH + SG);
+        if (n) line(`M${mid},${sy - SG} V${sy - 2}`);
+        const g = node("tk-in " + v.state, x + 15, sy, W - 30, SH, 6, [v.words + (v.state === "none" ? ": it did not end" : v.state === "waiting" ? ": it waits for you" : ""), v.note].filter(Boolean).join("\n"), v.kid && v.kid.id, text(mid, sy + 17, "", trim(v.words, 19)));
+        if (!v.kid) g.addEventListener("click", () => openRun(r.id));
+      });
+      low = Math.max(low, top + h);
+    });
+    wide = Math.max(wide, LEFT * 2 + row.length * (W + GAP) - GAP); y = low + 28;
+  }
+  for (const [k, v] of [["viewBox", `0 0 ${wide} ${y - 12}`], ["width", wide], ["height", y - 12]]) svg.setAttribute(k, v);
   box.replaceChildren(svg);
 }
 async function tkOpen(id) {
@@ -9230,6 +9283,7 @@ async function tkOpen(id) {
     await loadTasks(false);
     openRun(res.run);   // each Continue is a run of its own
     if (EMBED) parent.postMessage({mush: "chat", task: id}, "*");
+    else if (!runs.length) banner("ok", `The chat of ${id} is open in a new window. The agent speaks first.`);
     else banner("ok", res.resumed ? `The chat of ${id} is open again in a new window.` : `The old chat of ${id} is not on this computer. A new chat is open in a new window. It knows the summary and the runs of the task: write the next step there.`);
   };
   const resume = async () => {
@@ -9249,13 +9303,15 @@ async function tkOpen(id) {
   const meta = ["created " + t.created, t.closed && !["open", "hold"].includes(t.status) && "closed " + t.closed, t.area && "area " + t.area, t.repos.length && "repos " + t.repos.join(", "), t.related.length && "related " + t.related.join(", ")].filter(Boolean).join(" · ");
   tkShow("dock",
     el("div", {class: "row", style: "margin:0;flex-wrap:wrap"}, el("span", {class: "tk-s", text: t.group === "hold" ? "on hold" : t.group}), el("span", {class: "hint", style: "flex:1", text: meta}),
-      el("button", {type: "button", class: "small", text: "Continue", title: "Opens the agent chat of this task again in a terminal, with all it knows. It is a new run of the task.", onclick: chat}),
+      runs.length ? el("button", {type: "button", class: "small", text: "Continue", title: "Opens the agent chat of this task again in a terminal, with all it knows. It is a new run of the task.", onclick: chat})
+        : el("button", {type: "button", class: "small primary", text: "Start", title: "Opens an agent chat for this task in a terminal. When the task has only a title, the agent first asks what it is about.", onclick: chat}),
       stopped ? el("button", {type: "button", class: "small", text: "Resume the run", title: `Continues the ${last.flow} run where it stopped, in a new terminal window`, onclick: resume}) : "",
       ...(t.status === "open" ? [el("button", {type: "button", class: "small", text: "Put on hold", title: "You wait for something: the task stays, with its dates", onclick: hold}), button("done", "Close task", " primary"), button("dropped", "Drop")]
         : t.status === "hold" ? [button("open", "End the hold", " primary"), button("done", "Close task"), button("dropped", "Drop")] : [button("open", "Open again")])),
     t.status === "hold" ? el("div", {class: "tk-hold"}, el("b", {text: `On hold since ${t.held}`}), el("div", {}, "Waits for: " + (t.hold || "no reason given") + " ", dbButton("Change", "Change what it waits for", hold))) : "",
     el("div", {class: "tk-name"}, el("h3", {}, tkId(t), " ", t.name), tkRename(t.id, t.name)),
     (t.prompt || t.title) !== t.name ? el("details", {class: "tk-full"}, el("summary", {text: "Show the start of the prompt"}), el("div", {text: t.prompt || t.title})) : "",
+    t.goal ? el("div", {class: "tk-why"}, el("b", {text: "Goal: "}), t.goal) : "",
     dbAskBox(...notes((x) => x.kind === "issue" && x.open, "Issues to decide", "An agent found a problem and did not fix it. Fix it now, make it a debt (fix it later) or a task of its own, or drop it."), several("issue"), ...dbAsked(res.asked || [])),
     el("div", {id: "tk-map", "aria-label": "Every run of this task"}),
     t.group === "hold" ? "" : el("div", {class: "tk-why", text: t.why}),
@@ -9287,7 +9343,7 @@ function tkRecap(r, inTask) {
     if (TK.run === r.id) openRun(r.id);
   }});
   return el("details", {class: "tk-recap " + (r.done_later ? "gone" : r.status), open: !inTask || !r.done_later ? "" : undefined},
-    el("summary", {}, r.done_later ? tkRunTag(r) : tkStatus(r.status), " ", el("b", {text: inTask ? r.name : "What this run was about"}), el("span", {class: "hint", text: inTask ? ` ${r.flow}, ${day(r.started)}` : ""})),
+    el("summary", {}, tkRunTag(r), " ", el("b", {text: inTask ? r.name : "What this run was about"}), el("span", {class: "hint", text: inTask ? ` ${r.flow}, ${day(r.started)}` : ""})),
     line("Goal", r.goal), line("So far", r.so_far + " " + r.stopped, r.files.length ? el("details", {}, el("summary", {class: "hint", text: "Show the files"}), el("div", {class: "tk-files", text: r.files.join("\n")})) : ""),
     line("Still needed?", ...later), line("To continue", el("code", {text: r.resume})),
     r.plan ? el("details", {class: "tk-full"}, el("summary", {text: "Read the plan"}), el("pre", {text: r.plan})) : "",

@@ -146,7 +146,26 @@ def test_the_first_chat_of_a_task_from_the_inbox_gets_a_handoff_and_starts_by_it
     assert words[-1].startswith(f"Read .mush/chats/{task.id}.md") and "starts the mush task" in words[5]
     assert "Bo wants a review." in (ws.state / "chats" / f"{task.id}.md").read_text(encoding="utf-8")
     plain = tasks.new(ws, "Something else", "ui", "")
-    assert chat.of_task(ws, plain.id).words[-2] == "--append-system-prompt"   # no message: the person writes first
+    assert chat.of_task(ws, plain.id).words[-1].startswith(chat.ASK)   # no handoff: the agent asks what the task is about
+
+
+def test_a_task_with_only_a_title_starts_with_a_question_and_keeps_the_goal(ws, tmp_path):
+    task = tasks.new(ws, 'Core "code" & more', "ui", "")
+    chat.new_run(ws, task.id, chat.of_task(ws, task.id))   # the page makes the run before the app opens the terminal
+    found = chat.of_task(ws, task.id)
+    assert found.words[-1].startswith(chat.ASK) and "interview me first" in found.words[-1]
+    assert not any(c in " ".join(found.words) for c in '"&%<>|^') and "Core" not in " ".join(found.words)   # cmd.exe reads them
+    assert "design tree" in (ws.state / "chats" / f"{task.id}.md").read_text(encoding="utf-8")   # the interview job
+    found.say("Fix T001-D1")
+    assert found.words[-1] == "Fix T001-D1"   # the person said what to do: no question before it
+
+    tasks.set_goal(ws, task.id, "The search core.\nNot the demo.")
+    assert tasks.get(ws, task.id).goal == "The search core. Not the demo."
+    again = chat.of_task(ws, task.id)
+    assert again.words[-2] == "--append-system-prompt" and "The search core." in (ws.state / "chats" / f"{task.id}.md").read_text(encoding="utf-8")
+    keep_log(tmp_path, again.session, ws.root)
+    resumed = chat.of_task(ws, task.id).words
+    assert resumed[:2] == ["--resume", again.session] and f"mush tasks goal {task.id}" in resumed[-1]
 
 
 def answered(at, text):

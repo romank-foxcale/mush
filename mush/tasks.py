@@ -36,7 +36,7 @@ STATUSES = ("open", "hold", "done", "dropped")   # hold: the person waits for so
 LIVE = ("open", "hold")
 LISTS = ("repos", "from", "runs", "prs", "cards", "debts", "issues", "related")
 KEYS = ("id", "title", "status", "area", "repos", "from", "runs", "prs", "cards", "debts", "issues", "related", "start", "due", "created",
-        "closed", "held", "hold", "prompt")
+        "closed", "held", "hold", "prompt", "goal")
 SETTINGS = {"share", "match", "summaries"}
 # flows that are not work: they get no task (as memorylint.NOT_WORK, plus the flows that only read)
 NOT_WORK = ("note", "triage", "digest", "learn", "skill-check", "memory-lint", "sessions", "threads", "calibrate", "chat")
@@ -59,6 +59,7 @@ class Task:
     prompt: str = ""   # only of a task with a given name: the title it would have without one
     held: str = ""     # on hold since this day
     hold: str = ""     # what it waits for
+    goal: str = ""     # what must be there at the end and what is not part of it, as the person agreed (mush.chat)
 
     def get(self, key: str) -> list[str]:
         return self.lists.setdefault(key, [])
@@ -89,6 +90,8 @@ class Task:
             lines += [f"{key}: {value}" for key, value in (("held", self.held), ("hold", one_line(self.hold))) if value]
         if self.prompt:
             lines.append(f"prompt: {one_line(self.prompt)}")
+        if self.goal:
+            lines.append(f"goal: {one_line(self.goal)}")
         lines.append("---")
         return "\n".join(lines) + "\n" + (self.summary.strip() + "\n" if self.summary.strip() else "")
 
@@ -99,7 +102,7 @@ class Task:
 
     def as_dict(self) -> dict:
         return {"id": self.id, "title": self.title, "name": self.name, "prompt": self.prompt, "status": self.status, "area": self.area, "start": self.start, "due": self.due, "created": self.created,
-                "closed": self.closed, "held": self.held, "hold": self.hold, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
+                "closed": self.closed, "held": self.held, "hold": self.hold, "goal": self.goal, "summary": self.summary, **{k: list(self.lists.get(k, [])) for k in LISTS}}
 
 
 class TaskError(ValueError):
@@ -182,7 +185,7 @@ def parse(text: str) -> Task | None:
     return Task(str(fields["id"]), str(fields.get("title", "")), status if status in STATUSES else "open",
                 str(fields.get("area", "")), {k: list(fields.get(k, [])) for k in LISTS if fields.get(k)},
                 str(fields.get("created", "")), str(fields.get("closed", "")), "\n".join(lines[end + 1:]).strip(),
-                prompt=str(fields.get("prompt", "")), held=str(fields.get("held", "")), hold=str(fields.get("hold", "")), **{k: v if DAY.fullmatch(v := str(fields.get(k, ""))) else "" for k in ("start", "due")})
+                prompt=str(fields.get("prompt", "")), goal=str(fields.get("goal", "")), held=str(fields.get("held", "")), hold=str(fields.get("hold", "")), **{k: v if DAY.fullmatch(v := str(fields.get(k, ""))) else "" for k in ("start", "due")})
 
 
 def load_all(workspace: Workspace) -> list[Task]:
@@ -268,6 +271,14 @@ def set_status(workspace: Workspace, task_id: str, status: str, summary: str | N
     task.held, task.hold = (task.held or today(), one_line(why) or task.hold) if status == "hold" else ("", "")
     if summary is not None:
         task.summary = summary
+    save(workspace, task)
+    return task
+
+
+def set_goal(workspace: Workspace, task_id: str, goal: str) -> Task:
+    """The goal that the person agreed to. It stays when the task closes or opens again."""
+    task = get(workspace, task_id)
+    task.goal = one_line(goal)
     save(workspace, task)
     return task
 
@@ -591,6 +602,8 @@ def lines(tasks: list[Task], all_: bool = False) -> list[str]:
 def show(task: Task) -> list[str]:
     out = [f"{task.id}: {task.title}", f"status: {task.status}" + (f" (closed {task.closed})" if task.closed else "") + (f" since {task.held}: {task.hold or 'no reason given'}" if task.status == "hold" else ""),
            f"created: {task.created}"]
+    if task.goal:
+        out.append(f"goal: {task.goal}")
     if task.area:
         out.append(f"area: {task.area}")
     for key in LISTS:

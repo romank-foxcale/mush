@@ -137,7 +137,9 @@ def state(path: Path) -> dict[str, Any]:
     from mush.config import agent_defaults
     out['builtin_agents'] = agent_defaults({})
     # the skill map (U4, U6): the part 1 check of each skill, and who uses each skill and job
-    from mush.ui.skills import check_view, skill_dir, skill_usage
+    from mush.guide import hidden_skills
+    from mush.ui.skills import check_view, in_chat, skill_dir, skill_usage
+    hidden = hidden_skills(path.parent)
     usage = skill_usage(parsed.data, [(f["name"], f["spec"]) for f in out["flows"]], path.parent)
     for item in out["skill_items"]:
         folder = None if item.get("hidden_by") else skill_dir(item["ref"], path.parent)[0]
@@ -145,6 +147,9 @@ def state(path: Path) -> dict[str, Any]:
         item["check"] = {"state": view["state"], "summary": view["summary"]} if view else None
         used = usage.get(item["ref"], {"users": [], "jobs": {}})
         item["used_by"] = used["users"]
+        # `chat`: a Claude Code chat loads this skill by itself; `chat_on`: and it may choose it in this workspace
+        item["chat"] = not item.get("hidden_by") and in_chat(item["ref"], path.parent)
+        item["chat_on"] = item["chat"] and item["name"] not in hidden
         for job in item["jobs"]:
             job["used_by"] = used["jobs"].get(job["name"], [])
     return out
