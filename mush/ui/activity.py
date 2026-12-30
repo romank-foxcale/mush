@@ -61,17 +61,18 @@ def list_runs(base: Path, limit: int = 100) -> list[dict[str, Any]]:
     folder = runs_folder(base)
     if not folder.is_dir():
         return []
-    from mush import chatmap
+    from mush import chatmap, flowsteps, outcome
     out = []
     found = {path: data for path in sorted(folder.iterdir(), reverse=True)[:limit] if isinstance(data := run_store.summary(path), dict)}
     parents = chatmap.parents({path.name: data for path, data in found.items()})
     for path, data in found.items():
         status, reason = run_store.shown_status(path, data)
-        out.append({"id": data.get("id", path.name), "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
+        result, why = outcome.of(path, data)
+        out.append({"id": data.get("id", path.name), "result": result, "why": why[:300], "flow": data.get("flow", ""), "task": str(data.get("task", ""))[:300],
                     "name": names.of_run(path, data), "named": bool(names.given(path, data)),
                     "status": status, "reason": reason[:300],
                     "started": data.get("started", ""), "updated": data.get("updated", ""),
-                    "parent": parents.get(path.name),
+                    "parent": parents.get(path.name), "steps": flowsteps.of(path),
                     "trigger": (data.get("event") or {}).get("event") if data.get("trigger_of") else None,
                     "continues": data.get("continues", ""),
                     "detailed": (path / "steps.jsonl").is_file()})
