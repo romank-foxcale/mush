@@ -17,7 +17,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from mush import agents, health, hooks, names, napkin, notes, observe, trails
+from mush import agents, features, health, hooks, names, napkin, notes, observe, trails
 from mush.agents import Access, Reply, Request
 from mush.agents import skills as skill_files
 from mush.config import IDLE, WINNER, WRITING_CLIS, role_agent
@@ -1250,6 +1250,9 @@ class Flow:
         out += [("Areas", self.areas_text())]
         if node.get("tools") == "write" and (gate := self.gate_text()):
             out.append(("Gate (what mush runs on your change)", gate))
+        if known := self.features(diff):
+            out.append(("Features (what the app does, and how to check it)" if diff is None else "Features that the change touches",
+                        "\n\n".join(features.text(repo, items) for repo, items in known.items())))
         from mush import goals as goal_files
         fixed = goal_files.load(self.run) if (self.run.folder / goal_files.FILE).is_file() else None
         if fixed:
@@ -1280,6 +1283,36 @@ class Flow:
         copied = {r: sorted(p.relative_to(folder / r).as_posix() for p in (folder / r).rglob("*") if p.is_file())
                   for r in repos if (folder / r).is_dir()}
         return (folder if copied else None), copied
+
+    def features(self, diff: str | None = None) -> dict[str, list[dict]]:
+        """{repo: its features} from the feature maps (mush.features); with a diff, only the features it touches."""
+        out = {}
+        for repo in self.data.get("repos") or {}:
+            try:
+                items = features.load(self.ws.root, repo)
+            except features.FeatureError as error:
+                if str(error) not in self.data.setdefault("warnings", []):
+                    self.data["warnings"].append(str(error))
+                continue
+            if diff is not None:
+                items = features.touched(items, [name for where, name in map(self.split, scan.files(diff)) if where in (None, repo)])
+            if items:
+                out[repo] = items
+        return out
+
+    def feature_checks(self, label: str, diff: str) -> tuple[int, str]:
+        """Use each touched feature like its user does: its `check`, where the gate runs. (how many ran, what failed)."""
+        runner, asked = self.goal_runner(), [(repo, f) for repo, items in self.features(diff).items() for f in items if f.get("check")]
+        failed = []
+        for repo, f in asked[:features.CHECKS]:
+            self.event(label, f"feature {f['id']}: {f['check']}")
+            code, output = runner(repo, f["check"])
+            if code != 0:
+                failed.append(f"- {f['id']} ({f['what']}) does not work: `{f['check']}` "
+                              + (f"ended with {code}" if code is not None else "could not run") + f"\n```\n{(output or '')[-1500:]}\n```")
+        if len(asked) > features.CHECKS:
+            self.event(label, "features not checked: " + ", ".join(f["id"] for _, f in asked[features.CHECKS:]))
+        return min(len(asked), features.CHECKS), "\n".join(failed)
 
     def gate_tools(self) -> tuple[str, str] | None:
         """(repo, image): the writer image with the tools of that repo's gate, or None for the plain agent image."""
@@ -2132,7 +2165,7 @@ class Flow:
         if self.v1 and len(change) > handoffs.MAX_INLINE:
             raise handoffs.Invalid("Proof needs the complete diff. Split the change before judging.")
         listed = "\n".join(f"- {g['id']}: {g['text']}" for g in asked)
-        sections = [*self.base_sections(), ("Goals to check", prompts.block("GOALS", "", listed)),
+        sections = [*self.base_sections(change), ("Goals to check", prompts.block("GOALS", "", listed)),
                     ("The change", prompts.block("DIFF", "", change if self.v1 else change[-60000:]))]
         _, reply = self.call("goal-judge", chosen, self.build("goal-judge", sections), self.access(chosen))
         if not reply.ok or prompts.header("goal-judge", reply.text) is None:
@@ -2471,6 +2504,13 @@ class Flow:
             return ("done" if run.ok else "failed"), f"code changed{repos}", tail(run.output)
 
         def proof() -> tuple[str, str, str]:
+            ran, broken = self.feature_checks(label, diff)
+            if broken:
+                return "failed", "a feature that the change touches does not work", broken
+            status, why, output = goals()
+            return status, why + (f"; {ran} feature check(s) passed" if ran else ""), output
+
+        def goals() -> tuple[str, str, str]:
             from mush import goals as goal_files
             if not (self.run.folder / goal_files.FILE).is_file():
                 return self.goal_check(label, writer, diff) if diff.strip() else ("done", "nothing changed: no goal check", "")

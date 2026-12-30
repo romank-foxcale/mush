@@ -44,7 +44,7 @@ def test_a_finding_in_two_tasks_is_a_lesson_and_a_known_one_is_a_check(tmp_path)
     (space.root / "memory" / "napkin.md").write_text("- never ship the bug again\n", encoding="utf-8")
     known = detect.repeated_findings(space, logs(("T001", ["never ship the bug"], 1, 1),
                                                  ("T002", ["never ship the bug"], 1, 1)))
-    assert [(f.detector, f.propose) for f in known] == [("rule broken", "change")]
+    assert [(f.detector, f.propose) for f in known] == [("rule broken", "change"), ("old cases", "task")]
 
 
 def test_reviewer_precision_number_and_finding():

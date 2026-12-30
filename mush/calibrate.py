@@ -216,17 +216,18 @@ def propose(workspace: Workspace, found: list[detect.Finding], call: Callable[[s
     """One proposal per finding: from the model when `call` is given, else the finding as it is."""
     by_id = {f.id: f for f in found}
     made: dict[str, Proposal] = {}
-    if call is not None and found:
+    if call is not None and any(f.propose != "task" for f in found):
         from mush.flows import prompts, system
+        asked = [f for f in found if f.propose != "task"]   # its edit is fixed: a new task
         listing = "\n\n".join(f"[{f.id}] {f.detector}: {f.text}\nPart: {f.part}\nEvidence: {', '.join(f.evidence[:6])}\n"
                               f"Number: {f.number.get('name', '')} = {f.number.get('value', '')}\n"
                               + (f"The part now:\n{part_text(workspace, f.part)}" if part_text(workspace, f.part) else "")
-                              for f in found)
+                              for f in asked)
         reply = call(system.prompt(workspace.config, "calibrate", [("Findings", listing)]))
         reply = prompts.from_header("calibrate", reply) or reply
         for item in parse(reply):
             f = by_id.get(item["finding"])
-            if f is None:
+            if f is None or f.propose == "task":
                 continue
             # the number keeps mush's own name, so the effect can be computed; the model's text stays in `why`
             made[f.id] = Proposal(f.id, f.id, item.get("title", f.text)[:200], item.get("part") or f.part,
@@ -242,7 +243,7 @@ def propose(workspace: Workspace, found: list[detect.Finding], call: Callable[[s
 
 def default_change(f: detect.Finding) -> str:
     return {"issue": "Record it as an issue of its task.", "word": "Add the word to the dictionary with its meaning.",
-            "lesson": "Keep a lesson in the napkin.", "decide": "Decide it: fix it in a task, or drop it.",
+            "lesson": "Keep a lesson in the napkin.", "task": "Make a task that cleans them up. It starts only when you start it.", "decide": "Decide it: fix it in a task, or drop it.",
             "change": f"Look at {f.part} and change it."}.get(f.propose, "")
 
 
@@ -250,6 +251,9 @@ def default_edit(f: detect.Finding) -> str:
     if f.propose == "word":
         word = re.search(r"'([^']+)'", f.text)
         return f"word {word.group(1)} | " if word else ""
+    if f.propose == "task":
+        title = re.search(r'"(.+)"', f.text)
+        return f"task Clean up the old cases of: {title.group(1)}" if title else ""
     return ""
 
 
@@ -325,6 +329,13 @@ def apply_edit(workspace: Workspace, p: Proposal, meaning: str = "") -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(old_text.rstrip("\n") + f"\n| {word} | {means} | | |\n", encoding="utf-8", newline="\n")
         return {"kind": "file", "path": str(path), "old": old}
+    if head == "task":
+        from mush import tasks
+        task = tasks.new(workspace, rest.strip())
+        case = rest.partition(": ")[2].strip() or rest.strip()
+        tasks.set_goal(workspace, task.id, f"Each place in the code with this problem is fixed: {case}. Not part of it: other changes, and a new "
+                                           "behaviour. Done when: the gate passes, and the reply lists each place that was found.")
+        return {"kind": "task", "task": task.id}
     if head == "lesson":
         from mush import napkin
         napkin.add(workspace, [rest.strip()], "calibration")
@@ -354,7 +365,7 @@ def apply_edit(workspace: Workspace, p: Proposal, meaning: str = "") -> dict:
             raise CalibrationError(f"the old text is not once in {first.strip()}; change it by hand")
         target.write_text(text.replace(match.group(1), match.group(2)), encoding="utf-8", newline="\n")
         return {"kind": "file", "path": str(target), "old": text}
-    raise CalibrationError(f"unknown edit '{head}'; edits: word, lesson, toml, replace")
+    raise CalibrationError(f"unknown edit '{head}'; edits: word, lesson, task, toml, replace")
 
 
 def upstream(workspace: Workspace, p: Proposal) -> dict:

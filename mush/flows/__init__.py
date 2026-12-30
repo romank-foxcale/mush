@@ -42,7 +42,7 @@ def real_prove(workspace: Workspace, trail: str, repo: str, command: str) -> tup
     from mush import gates
     from mush.gates import check, lock, runner
     from mush.sandbox.engine import find_engine
-    folders = check.folders(workspace, workspace.root, trail)
+    folders = check.folders(workspace, workspace.root, trail) if trail else {r: p for r, p in workspace.repos().items() if p.is_dir()}
     if repo not in folders:
         if len(folders) == 1 and repo == "workspace":
             repo = next(iter(folders))
