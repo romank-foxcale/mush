@@ -896,7 +896,7 @@ def _hook(name: str, hook: Any, repos: dict[str, Any], flows: set[str], bad: Any
         return
     if "off" in hook and not isinstance(hook["off"], bool):
         bad(f"{where}.off", "off is true or false", where, "off")
-    if name in triggers.BUILTIN_HOOKS:  # a built-in hook: mush owns the When and the Does; only `off` is yours
+    if name in triggers.BUILTIN_HOOKS or name in triggers.OLD_NAMES:  # a built-in hook: mush owns the When and the Does; only `off` is yours
         for key in sorted(set(hook) - {"off"}):
             bad(f"{where}.{key}", f"'{name}' is a built-in hook: only `off` can be set", where, key)
         if hook.get("off") is True and name in triggers.ALWAYS_ON:

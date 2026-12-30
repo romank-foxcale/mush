@@ -161,7 +161,7 @@ def hooks_for(config, event: str) -> list[tuple[str, dict[str, Any]]]:
     data = config.data
     table = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     out = {name: hook for name, hook in table.items()
-           if name not in BUILTIN_HOOKS and isinstance(hook, dict) and not hook.get("off")
+           if name not in BUILTIN_HOOKS and name not in OLD_NAMES and isinstance(hook, dict) and not hook.get("off")
            and event in (hook.get("on") if isinstance(hook.get("on"), list) else [])}
     for name, start in listeners(config, event):
         out.setdefault(name, {"flow": name, "on": start.get("on"), "match": start.get("match") or {}, "legacy": True})
@@ -184,7 +184,7 @@ def settings_problems(data: dict[str, Any]) -> list[tuple[str, str]]:
         out.append(("triggers.off", f"a list of built-in triggers: {', '.join(BUILTIN)}"))
     else:
         out += [("triggers.off", f"'{v}' is not a built-in trigger that can be turned off; they are {', '.join(BUILTIN)}")
-                for v in off if v not in BUILTIN]
+                for v in off if v not in BUILTIN and v not in OLD_NAMES]
     docs_value = table.get("docs", [])
     if not isinstance(docs_value, list) or not all(isinstance(v, str) and v for v in docs_value):
         out.append(("triggers.docs", "a list of path patterns, for example \"*.md\" or \"docs/*\""))
