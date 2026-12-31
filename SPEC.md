@@ -1027,7 +1027,7 @@ The style says how agents write, for the person and for other agents. It is at t
 
 A flow is a graph of nodes and edges. A built-in flow is a short file; a workspace may define a flow in `mush.toml` as `[flows.<name>]` with `nodes` and `edges`. A flow in `mush.toml` wins over the built-in flow of the same name.
 
-The engine runs every flow from a graph. Built-in graphs are in `mush/flows/builtin/*.toml` and include canvas coordinates. The Flows page shows a flow for reading: for `do` also the checks around the one step, and the way back when one fails. It edits a flow only in dev mode, or when `mush.toml` has that flow already.
+The engine runs every flow from a graph. Built-in graphs are in `mush/flows/builtin/*.toml` and include canvas coordinates. The Flows page shows a flow for reading: for `do` also the checks around the one step, and the way back when one fails. "Edit" copies the real steps of a built-in flow into an own flow.
 The runtime no longer reads `.mush/flows/` overrides or the `steps` key.
 
 | Flow | Steps |
