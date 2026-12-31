@@ -16,7 +16,7 @@ from mush.flows import engine
 from mush.flows.engine import Options
 from mush.workspace import git
 from test_flows import Agents, gate_on, runtime, writer
-from test_free import DONE, free
+from test_free import NO_GOAL, DONE, free
 from test_team_build import LGTM, ROLES, team
 
 GOALS = '''task   = "write done into feature.txt"
@@ -168,10 +168,10 @@ def test_the_real_runner_runs_a_goal_command_where_the_host_gate_runs(tmp_path):
 ON = "\n[proof]\ngoals = true\n"
 
 
-def make_on(tmp_path: Path) -> ws.Workspace:
+def make_on(tmp_path: Path, extra: str = "") -> ws.Workspace:
     remote = make_remote(tmp_path / "remotes" / "app.git",
                          {"README.md": "hi\n", "tests/feature_test.txt": "expect: done\n",
-                          "mush.toml": config_text(MODELS, by_role(ROLES), ON)})
+                          "mush.toml": config_text(MODELS, by_role(ROLES), ON + "\n" + extra)})
     git(tmp_path, "clone", "--quiet", str(remote), str(tmp_path / "app"))
     ws.init(tmp_path / "app", [])
     return ws.load(tmp_path / "app")
@@ -233,7 +233,7 @@ def test_a_test_that_passes_now_is_refused_once_and_the_second_try_is_fixed(tmp_
 
 
 def test_two_refused_tries_wait_for_the_person(tmp_path):
-    space = make_on(tmp_path)
+    space = make_on(tmp_path, NO_GOAL)
     agents = Agents(free=session(2, goals_reply(run="check-readme", head="GOALS"), WORK), check=LGTM)
     rt = replace(runtime(space, agents, gate=gate_on(lambda f: (True, "ok"))), prove=prover([]))
     run = engine.start(rt, "do", "write done into feature.txt", Options())
@@ -242,7 +242,7 @@ def test_two_refused_tries_wait_for_the_person(tmp_path):
 
 
 def test_a_file_that_is_not_a_test_is_undone_and_a_plan_conflict_asks_first(tmp_path):
-    space = make_on(tmp_path)
+    space = make_on(tmp_path, NO_GOAL)
     goals = goals_reply(extra="feature.txt", conflict="The plan says X; the task says Y.", head="GOALS")
     agents = Agents(free=session(2, goals, WORK), check=LGTM)
     rt = replace(runtime(space, agents, gate=gate_on(lambda f: (True, "ok")), answers=[True, True]), prove=prover([]))

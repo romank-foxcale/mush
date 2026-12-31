@@ -17,6 +17,7 @@ Two uses:
 | bug after push | as above |
 | asks | a task that asked the person 3 or more times (a misunderstanding: the task, the dictionary or a skill was not clear) |
 | drift | a goal the goal judge said is not met, or a change outside the named areas |
+| old cases | next to a "make it a check" finding: a task that cleans up the code that breaks the rule now |
 | model | a model that failed a job class in 3 or more calls of the last 30 days |
 | words | a word in 3 or more task titles that the dictionary and the memory do not know; a word the person was asked to explain |
 | skills | a skill of a step that failed in 3 or more runs, or a skill that no step used in 30 days |
@@ -307,6 +308,9 @@ def repeated_findings(workspace: Workspace, logs: dict[str, list[dict]]) -> list
             out.append(Finding("rule broken", f'a rule says it, and reviews still found "{title}" in {len(task_ids)} '
                                "tasks: make it a check (a hook or a gate step)", "change", "", evidence,
                                {"name": "repeated findings", "value": len(task_ids)}, "hooks"))
+            # a check stops new cases; an agent still copies the old ones, so they go too
+            out.append(Finding("old cases", f'the code still has old cases of "{title}": clean them up in a task of its own', "task", "",
+                               evidence, {}, "code"))
         else:
             out.append(Finding("repeated finding", f'reviews found "{title}" in {len(task_ids)} tasks: make it a '
                                "rule", "lesson", "", evidence, {"name": "repeated findings", "value": len(task_ids)},
@@ -371,7 +375,7 @@ def lessons_of_run(workspace: Workspace, run_data: dict) -> list[str]:
         return []
     found = [f for f in repeated_findings(workspace, all_logs(workspace))
              if any(f'"{t}"' in f.text for t in titles)]
-    return [f"{f.text}; `mush calibrate` proposes it" for f in found]
+    return [f"{f.text}; `mush calibrate` proposes it" for f in found if f.detector != "old cases"]
 
 
 def lines(found: list[Finding]) -> list[str]:

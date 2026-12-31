@@ -178,6 +178,7 @@
   /* flow */
   .flowbox { display:grid; grid-template-columns: 200px minmax(0,1fr); gap:12px; height:calc(100vh - 200px); min-height:360px; }
   .flowbox > .panel { height:100%; min-height:0; overflow-y:auto; }
+  svg .edge.back { stroke:#b54708; stroke-dasharray:5 4; } svg text.backt { font:12px system-ui, sans-serif; fill:#b54708; }
   .flowbox.fold { grid-template-columns:40px minmax(0,1fr); }
   .flowbox.fold > .panel { padding:8px 4px; overflow:hidden; }
   .flowbox.fold #f-palette, .flowbox.fold > .panel .act-runs-head h3 { display:none; }
@@ -5179,6 +5180,24 @@ function hookGroup(cls, icon, title, hint, head, rows, empty) {
   box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
   return box;
 }
+// One agent does the whole work of a flow like `do`, and mush checks it around that step. The file has one step; the page
+// shows the checks that are on as steps too, with the way back to the work when one fails.
+function shownSteps(flow) {
+  const nodes = structuredClone(flow.spec.nodes || []), edges = structuredClone(flow.spec.edges || []);
+  const work = nodes.find((n) => n.free), start = nodes.find((n) => "start" in n), end = nodes.find((n) => "end" in n);
+  if (!flow.builtin || (DEV && DEV.on) || !work || !start || !end || nodes.length !== 3) return {nodes, edges};
+  const on = (name) => !(S.hooks || []).some((h) => h.name === name && h.spec.off);
+  const review = {agent: "agent", type: "review", task: "Review {{diff}} for {{task}}. A risky change also gets a reviewer of the other model family.", jobs: ["task"], judge: "agent"};
+  const path = [start,
+    on("goal-on-start") && {id: "agree-goal", approve: true, label: "You agree on the goal"},
+    work,
+    on("gate-on-done") && {id: "gate", check: true, checks: true},
+    {id: "goal-check", agent: "agent", type: "judge", judges: "goal", task: "Compare the change with the goal that you agreed on, and use each feature that it touches.", checks: true},
+    on("review-on-done") && {id: "review", ...review, checks: true},
+    {id: "your-yes", approve: true, label: "You accept the change"}, end].filter(Boolean);
+  path.forEach((n, i) => { n.x = 170 * i; n.y = 120; });
+  return {nodes: path, edges: path.slice(1).map((n, i) => ({from: path[i].id, to: n.id})), back: {from: path.filter((n) => n.checks).map((n) => n.id), to: work.id}};
+}
 const isSystemFlow = (name) => (S.system_flows || []).includes(name);
 // "Runs when:" of a flow: the events of the hooks that run it, the old trigger of its Start node, or "you start it".
 function runsWhen(name) {
@@ -5198,7 +5217,7 @@ function showFlowSteps(name) {
   $("#f-edit-head").scrollIntoView({block: "start", behavior: "smooth"});
 }
 function workRow(f) {
-  const steps = (f.spec.nodes || []).filter((n) => !("start" in n) && !("end" in n)).length;
+  const steps = shownSteps(f).nodes.filter((n) => !("start" in n) && !("end" in n)).length;
   return el("tr", {},
     el("td", {class: "mono"}, flowLabel(f.name, f), f.comment ? el("div", {class: "hint", text: f.comment}) : ""),
     el("td", {class: "hk-when", text: "Runs when: " + runsWhen(f.name)}),
@@ -5212,7 +5231,9 @@ function checkLimits() {
     el("ul", {},
       el("li", {text: "Repair: " + l.loop + " tries on the same model, " + l.loop + " on a stronger model, " + l.premise + " premise check, then you."}),
       el("li", {text: "Stuck: " + l.no_progress + " turns with no change, or " + l.ping_pong + " turns that switch between 2 states."}),
-      el("li", {text: "Questions: at most " + l.ask_max + " questions in one ask."})));
+      el("li", {text: "Questions: at most " + l.ask_max + " questions in one ask."}),
+      el("li", {text: "Time: a call stops after " + Math.round((l.idle || 900) / 60) + " minutes with no step. One that works goes on, up to " + Math.round((l.most || 7200) / 3600) + " hours."}),
+      el("li", {text: "Tools: the agent that writes has the tools of the gate, when the gate runs in Docker."})));
 }
 function renderHooks() {
   const hooks = S.hooks || [], builtin = (S.events || {}).builtin || [];
@@ -5578,7 +5599,7 @@ function renderFlow() {
 
 function openFlow(name) {
   const flow = S.flows.find((f) => f.name === name);
-  F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, nodes: structuredClone(flow.spec.nodes || []), edges: structuredClone(flow.spec.edges || [])} : null;
+  F = flow ? {name, isNew: false, builtin: !!flow.builtin, customized: !!flow.customized, council: flow.spec.council, solo_model: flow.spec.solo_model, comments: flow.spec.comments, comment: flow.comment || "", on_wait: structuredClone(flow.spec.on_wait), on_end: flow.spec.on_end, ...shownSteps(flow)} : null;
   fdirty = false; fsel = null; clearSettings();
   $("#f-select").value = name || "";
   paintMode(); paintWhen();
@@ -5977,6 +5998,12 @@ function drawFlow() {
       canvas.append(tog);
     }
   });
+  if (F.back && F.back.from.length) {   // a check that fails sends its output back to the agent
+    const to = nodeById(F.back.to), low = to.y + NH + 74, x = to.x + NW / 2, last = nodeById(F.back.from.at(-1));
+    for (const id of F.back.from) { const n = nodeById(id); canvas.append(sv("path", {class: "edge back", d: `M${n.x + NW / 2},${n.y + NH + (nkind(n) === "check" ? 24 : 4)} V${low}`})); }
+    canvas.append(sv("path", {class: "edge back", d: `M${last.x + NW / 2},${low} H${x} V${to.y + NH + 40}`, "marker-end": "url(#arrow-lock)"}));
+    const t = sv("text", {class: "backt", x: x + 12, y: low + 18}); t.textContent = "A check that fails goes back to the agent, with what is wrong"; canvas.append(t);
+  }
   if (canvas.id === "f-canvas" && $("#f-showinputs").checked) drawInputs();
   for (const n of F.nodes) {
     const k = nkind(n), on = fsel && fsel.type === "node" && fsel.id === n.id;
@@ -6055,7 +6082,7 @@ function drawFlow() {
       line(trim(connInfo(n), 26), 13, "sub");
     } else if (k === "approve") {
       g.append(sv("path", {class: "checkmark", d: `M${cx - 10},${cy} l7,7 l14,-15`}));
-      line("Approve", SR + 14, "sub");
+      line(n.label || "Approve", SR + 14, "sub");
     }
     else if (k === "check") {
       const tip = sv("title", {}); tip.textContent = "Gate";
@@ -7248,7 +7275,9 @@ $("#f-new").addEventListener("click", () => {
 $("#f-customize").addEventListener("click", () => {
   if (!F || !F.builtin) return;
   const source = F.name, name = adaptedName(source, S.flows.map((f) => f.name));
-  F = {...F, name, adaptedFrom: source, isNew: true, builtin: false, customized: false};
+  const spec = S.flows.find((f) => f.name === source).spec;   // the real steps: the page can show more of them (shownSteps)
+  F = {...F, name, adaptedFrom: source, isNew: true, builtin: false, customized: false, back: undefined,
+       nodes: structuredClone(spec.nodes || []), edges: structuredClone(spec.edges || [])};
   fsel = null; clearSettings(); fdirty = true;
   renderFlow(); paintMode(); drawFlow(); flowChanged(true);
 });
@@ -10287,7 +10316,10 @@ function devPaint() {
   $("#dev-on").checked = on;
   $("#devbar").classList.toggle("hidden", !(DEV && DEV.available));
   devPanel();
-  if (typeof F !== "undefined" && F && F.builtin) { paintMode(); drawFlow(); flowChanged(fdirty); }
+  if (typeof F !== "undefined" && F && F.builtin) {
+    if (F.back || !fdirty) openFlow(F.name);   // dev mode edits the real steps, not the ones that the page adds (shownSteps)
+    else { paintMode(); drawFlow(); flowChanged(fdirty); }
+  }
 }
 async function devSet(on) {
   const res = await api("POST", "/api/dev/mode", {on});

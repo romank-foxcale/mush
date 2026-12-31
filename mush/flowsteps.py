@@ -14,8 +14,9 @@ from mush.flows import runs
 STEP = re.compile(r"^\d+ ([\w-]+)")            # "4 write", "5 review round 1", "1 work review"
 AGAIN = re.compile(r"^(attempt|turn) \d+ of")  # a step starts, or starts again after a check
 CHECK = re.compile(r"^(gate|proof|review|debts)-on-done(?: runs on|: (done|failed): ?(.*))", re.S)
-YES, STUCK, GATE = "your yes", "stuck", "gate"
+YES, STUCK, GATE, GOAL = "your yes", "stuck", "gate", "your yes to the goal"
 NAMES = {"planner": "interview", "critique": "plan review", "review-judge": "judge", "approve": YES}
+NO_GOAL = re.compile(r"no test goals|has no goal|no goal check")
 ENDS = ("blocked", "failed", "rejected")       # events of mush itself: the run cannot go on
 MOST, HEAD = 14, 4                             # a longer run shows its first and its last steps
 
@@ -65,18 +66,27 @@ def read(events: list[dict], status: str) -> list[dict[str, str]]:
                 result(name, state or "running", note)
             elif state == "failed" and name != GATE:   # the gate writes its own lines
                 result(name, state, note)
-            elif name == "proof" and state and "no test goals" not in note:
-                result(name, state, note)
+            elif name == "proof" and state and not NO_GOAL.search(note):
+                result("goal check", state, note)
         elif text.startswith("agent.stuck"):
             if not out or out[-1]["name"] != STUCK:
                 add(STUCK, "failed", text.removeprefix("agent.stuck: "))
         elif step == "waiting":
-            if "accept the change?" in text or text.startswith("approve and continue"):
+            if text.startswith("Is this the goal?"):
+                add(GOAL, "waiting")
+                main = GOAL
+            elif "accept the change?" in text or text.startswith("approve and continue"):
                 if not out or out[-1]["name"] != YES:
                     add(YES, "waiting")
                 main = YES
             elif out and out[-1]["state"] == "running":
                 out[-1]["state"] = "waiting"
+        elif step == "goal" and text.startswith("agreed: "):
+            if out and out[-1]["name"] == GOAL:
+                out[-1].update(state="done", note=text[8:208])
+            else:
+                add(GOAL, "done", text[8:])
+            main = GOAL
         elif step in ENDS:
             if not out or out[-1]["state"] != "failed":
                 add("secret check" if text.startswith("a secret") else step, "failed", text)

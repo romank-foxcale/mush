@@ -115,7 +115,7 @@ HEADERS = {
     "investigate": r"DIAGNOSIS: (HIGH|MEDIUM|LOW|NONE)",
     "judge": r"VERDICT: (PICK [A-Z]|HYBRID|REJECT)",
     "write": r"RESULT: (DONE|PARTIAL|STOPPED)",
-    "free": r"(DONE|PUSH|GOALS: NONE|GOALS|ASK:.*|STUCK:.*)",
+    "free": r"(DONE|PUSH|GOAL|GOALS: NONE|GOALS|ASK:.*|STUCK:.*)",
     "test-first": r"RESULT: (DONE|STOPPED)",
     "goals": r"RESULT: (DONE|NONE|STOPPED)",
     "goal-judge": r"GOALS: CHECKED",
@@ -174,7 +174,7 @@ def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", he
     """Role text, then the input under `first`, one `<heading> <title>` per section. Roles that name their
     inputs `# Source`, `# Items` and so on take heading="#" and get no `first` line. The jobs (default: those of the
     role) come last under `## Your job`, unless a section has that title; their skills join the skills marker."""
-    from mush.config import LIMITS
+    from mush.config import IDLE, LIMITS
     jobs = role_jobs(role, config) if jobs is None else jobs
     if jobs and not any(title == "Your job" for title, _ in sections):
         root = config.root if config is not None else None
@@ -182,7 +182,7 @@ def build(role: str, sections: list[tuple[str, str]], first: str = "# Input", he
         skills_extra = (*skills_extra, *(j.rpartition("#")[0] for j in jobs))
     seconds, cap = config.limits(role) if config is not None else LIMITS["read"]
     limits = (f"{'#' if heading == '#' else '##'} Limits\n\nThis call has at most {cap} tool calls and "
-              f"{seconds} seconds. Plan your work to finish inside them; "
+              f"{seconds} seconds, and it stops after {min(IDLE, seconds)} seconds with no step. Plan your work to finish inside them; "
               "when you cannot, stop and say what is left.")   # C19: the agent knows its limits before it starts
     lines = [role_text(role, config, skills_extra), "", limits, "", "---"] + ([] if heading == "#" else ["", first])
     for title, body in sections:

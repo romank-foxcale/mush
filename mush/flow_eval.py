@@ -31,6 +31,9 @@ FILE = FOLDER / "tasks.toml"
 KINDS = ("feature", "bug", "review", "unclear")
 BRANCH = "eval-base"
 NO_MORE = "I have nothing to add. Use your best judgment and say what you assumed."
+PLAIN = "plain"  # one agent with only the task text: no rules, no gate, no review. A flow must beat it to be worth its cost
+PLAIN_END = ("\n\nWork in the current directory and finish the task. You may edit files and run commands. The network is closed. "
+             "If you cannot go on without an answer, ask your questions and change nothing.")
 REFERENCE = "reference"  # no model: the hidden checks on the real PR's result, to prove each check can pass
 
 
@@ -207,6 +210,9 @@ class Person:
         return True
 
     def ask(self, question: str) -> str:
+        if question.startswith("Is this the goal?"):   # the answers of the task are for the questions of the agent
+            self.confirms += 1
+            return "yes"
         self.asked.append(question)
         return self.answers[len(self.asked) - 1] if len(self.asked) <= len(self.answers) else NO_MORE
 
@@ -225,10 +231,51 @@ def seat(rt, person: Person) -> None:
         rt.rebind = rebind
 
 
+def plain_writer(config: cfg.Config) -> str:
+    """The model that `do` would take: the writer's own, else the first of the ranking that can write."""
+    from mush import pick
+    able = [n for n in dict.fromkeys([*pick.order(config, "write"), *config.data.get("models", {})])
+            if config.models.get(n, {}).get("cli") in cfg.WRITING_CLIS]
+    if not able:
+        raise ValueError("no model can write: add a claude or codex model")
+    setting = config.model_of("writer")
+    if isinstance(setting, str) and setting in able:
+        return setting
+    return next((n for n in able if pick.blocked(config, n, "write") is None), able[0])
+
+
+def run_plain(copy: Path, task: Task, say=print, runtime=None) -> dict:
+    """The task with one plain agent, in the same container as the writer of a flow (with the tools of the gate)."""
+    from mush import agents, flows, trails
+    space = replay.workspace(copy)
+    rt = runtime(space) if runtime else flows.real_runtime(space, say=say)
+    started = time.monotonic()
+    folder = Path(trails.open_trail(space, f"plain-{task.id.lower()}")[task.repo])
+    writer = plain_writer(space.config)
+    tools = rt.tools(folder, [task.repo]) if rt.tools else None
+    seconds, cap = cfg.LIMITS["write"]
+    prompt, tokens, asked = task.text + PLAIN_END, {}, []
+    for answer in [*task.answers[:2], None]:   # a person would answer a question: the next answer, then the work
+        reply = rt.call(writer, agents.Request(prompt, folder, agents.Access.WRITE, timeout=seconds, idle=cfg.IDLE, tool_cap=cap,
+                                               agent_limits=True, image=tools[1] if tools else None, bare=True))
+        for key, value in (asdict(reply.tokens) if reply.tokens else {}).items():
+            tokens[key] = tokens.get(key, 0) + int(value or 0)
+        if not reply.ok or answer is None or agents.diff(folder).strip():
+            break
+        asked.append(reply.text)
+        prompt = f"{task.text}\n\nYou asked:\n\n{reply.text}\n\nThe answer: {answer}{PLAIN_END}"
+    return {"task": task.id, "kind": task.kind, "flow": PLAIN, "status": "done" if reply.ok else "failed", "reason": reply.error[:300],
+            "seconds": round(time.monotonic() - started, 1), "calls": len(asked) + 1,
+            "models": [metrics.digest(space.config.models.get(writer, {}))], "tokens": tokens, "gate_fails": 0,
+            "asks": len(asked), "questions": asked, "confirms": 0, "folder": str(folder)}
+
+
 def run_one(copy: Path, task: Task, flow: str, say=print, runtime=None) -> dict:
     """Run the flow on the task in the hub copy. Returns the run's numbers and where its result is."""
     from mush import flows
 
+    if flow == PLAIN:
+        return run_plain(copy, task, say, runtime)
     space = replay.workspace(copy)
     rt = runtime(space) if runtime else flows.real_runtime(space, say=say)
     person = Person(task.answers)
@@ -237,7 +284,7 @@ def run_one(copy: Path, task: Task, flow: str, say=print, runtime=None) -> dict:
     if task.kind == "review":
         run = start_review(rt, space, task)
     else:
-        run = flows.start(rt, flow, task.text, flows.Options(yes=True, areas=[]))
+        run = flows.start(rt, flow, task.text, flows.Options(yes=flow != "do", areas=[]))
     from mush import tasklog
 
     numbers = tasklog.summarize(run.data, run.folder)
@@ -372,7 +419,7 @@ def trials(tasks, flows, repeats=1):
     for index, task in enumerate(tasks):
         choices = list(dict.fromkeys(flows))
         if task.kind == "review":
-            choices = ["review"] if any(f != REFERENCE for f in flows) else []
+            choices = ["review"] if any(f not in (REFERENCE, PLAIN) for f in flows) else []
         for trial in range(1, repeats + 1):
             order = choices[::-1] if (index + trial - 1) % 2 else choices
             for place, flow in enumerate(order, 1):

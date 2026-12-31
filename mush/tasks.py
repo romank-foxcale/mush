@@ -432,6 +432,21 @@ def link_run(workspace: Workspace, run_data: dict, wanted: str | None = None) ->
     return task, how
 
 
+def leaves(workspace: Workspace, wanted: str | None, caller: dict | None) -> tuple[Task, Task] | None:
+    """(the task of the chat, the task it goes to) when a chat starts a run for another task than its own, else None.
+    Not when the chat worked on that task before, or when its own task is only the chat."""
+    from mush.flows import runs
+    session = (caller or {}).get("session")
+    if not wanted or not session:
+        return None
+    target, chat = get(workspace, wanted), _of_chat(workspace, {"caller": caller}, load_all(workspace))
+    if chat is None or chat.id == target.id or _only_chat(workspace, chat):
+        return None
+    if any(((runs.read_state(runs.folder(workspace) / r) or {}).get("caller") or {}).get("session") == session for r in target.get("runs")):
+        return None
+    return chat, target
+
+
 def _of_chat(workspace: Workspace, run_data: dict, tasks: list[Task]) -> Task | None:
     """The live task of the chat that starts this run, when mush knows the chat (mush.chat)."""
     from mush.flows import runs

@@ -32,7 +32,7 @@ def test_built_in_hooks_turn_off_and_on_and_two_never_turn_off(live):
     call, path = live
     status, state = call("GET", "/api/state")
     names = [b["name"] for b in state["events"]["builtin"]]
-    assert names == ["intake", "debts-on-done", "gate-on-done", "proof-on-done", "review-on-done", "yes-on-push", "ship-check", "yes-on-memory", "lessons-on-end"]
+    assert names == ["task-on-run", "goal-on-start", "debts-on-done", "gate-on-done", "proof-on-done", "review-on-done", "yes-on-push", "ship-check", "yes-on-memory", "lessons-on-end"]
     status, body = call("POST", "/api/hooks", {"base": state["base"], "name": "review-on-done", "spec": {"off": True}})
     assert status == 200 and body["ok"], body
     assert saved(path)["hooks"]["review-on-done"] == {"off": True}
@@ -145,7 +145,7 @@ def test_state_gives_the_limits_of_the_checks_and_the_system_flows(live):
     from mush.flows.engine import ASK_MAX, NO_PROGRESS, PING_PONG
     call, path = live
     status, state = call("GET", "/api/state")
-    assert state["limits"] == {"loop": 2, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX}
+    assert state["limits"] == {"loop": 2, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX, "idle": 900, "most": 7200}
     assert "triage" in state["system_flows"] and "do" not in state["system_flows"]
 
 

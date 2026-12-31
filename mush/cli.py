@@ -33,6 +33,7 @@ VERBS = {
     "note": ("draft a note from what was learned; you confirm it", "WP9"),
     "notes": ("list the notes; with a note path, show it and its links", "WP9"),
     "napkin": ("list the lessons mush learned (memory/napkin.md); `add <lesson>` or `drop <id>`", "napkin"),
+    "features": ("the feature maps (features/<repo>.toml): what the app does and how mush checks each part; `[repo]`, `check <repo> [id]...` runs the checks on the clone", "proof"),
     "goals": ("the test goals of a run and their last check; `set <run> <goals.toml>` changes them (a new version)", "proof"),
     "tasks": ("the tasks (T042) and their runs: `show <id>`, `log <id>` (tokens, time, checks, talks with you), `source <id>` (the Slack thread, Trello card or Notion page it came from, read now), `new <title>`, `goal <id> [what must be there at the end]`, `close <id> [summary]`, `hold <id> [what it waits for]` (`open <id>` goes on), `summarize [<id>... | --all]` (a model writes what was done and decided), `drop <id>`, "
               "`open <id>`, `move <run> <id>`, `migrate` (tasks from old runs), `share on|off`, `--all`, `--json`",
@@ -187,6 +188,8 @@ def parser(flow_names: tuple[str, ...] = ()) -> argparse.ArgumentParser:
             sub.add_argument("--area", action="append", default=[], help="an area the task belongs to (repeat)")
             sub.add_argument("--task", metavar="ID", help="the task of this run (T042); default: the task of the same "
                                                           "trail, a task with the same title, or a new one")
+            sub.add_argument("--leave-task", action="store_true", help="the person agreed that this chat leaves its task and "
+                                                                       "starts a run for the task of --task")
             sub.add_argument("--name", help="a short name of this run for the person (at most 80 characters); a new task "
                                             "gets it too. Default: the first sentence of the task text")
             sub.add_argument("--yes", action="store_true", help="approve the plan without asking")
@@ -326,7 +329,7 @@ def flow_command(config: cfg.Config, args: argparse.Namespace) -> int:
                          group=getattr(args, "group", None), from_node=args.from_node,
                          answer=args.answer, new=args.new, chat=read_chat(getattr(args, "chat", None)),
                          goals=str(Path(args.goals).resolve()) if getattr(args, "goals", None) else None,
-                         task=getattr(args, "task", None), name=getattr(args, "name", None))
+                         task=getattr(args, "task", None), leave=getattr(args, "leave_task", False), name=getattr(args, "name", None))
     task = " ".join(args.args)
     try:
         if args.dry_run:
@@ -362,7 +365,7 @@ def review_command(config: cfg.Config, args: argparse.Namespace) -> int:
         return 2
     opts = flows.Options(council=True if args.council else False if args.solo else None, model=args.model,
                          yes=args.yes, areas=args.area, from_node=args.from_node, answer=args.answer, new=args.new,
-                         task=getattr(args, "task", None), name=getattr(args, "name", None))
+                         task=getattr(args, "task", None), leave=getattr(args, "leave_task", False), name=getattr(args, "name", None))
     try:
         if args.dry_run:
             repo, number = review.pick_repo(space, args.args[0], args.repo)
@@ -700,6 +703,46 @@ def compare_command(config: cfg.Config, args: argparse.Namespace) -> int:
         if decision == "undecided":
             print(f"to revert later: {command}")
     return 0
+
+
+def features_command(config: cfg.Config, args: argparse.Namespace) -> int:
+    """`mush features [repo]` shows the feature maps; `mush features check <repo> [id]...` runs their checks on the clone."""
+    from mush import features
+    if config.root is None:
+        print(f"no {cfg.FILE} here or above; run `mush init`", file=sys.stderr)
+        return 1
+    space = workspace.Workspace(config.root, config)
+    words = list(args.args)
+    run = bool(words) and words[0] == "check"
+    chosen = words[1:2] if run else words[:1]
+    repos = space.repos()
+    if run and not chosen or any(r not in repos for r in chosen):
+        print(f"usage: mush features [repo] | mush features check <repo> [id]...; the repos are {', '.join(repos)}", file=sys.stderr)
+        return 1
+    ok = True
+    for repo in chosen or repos:
+        try:
+            items = features.load(config.root, repo)
+        except features.FeatureError as error:
+            print(error, file=sys.stderr)
+            ok = False
+            continue
+        if not run:
+            print(features.text(repo, items) if items else f"{repo}: no map ({features.FOLDER}/{repo}.toml)")
+            continue
+        unknown = set(words[2:]) - {f["id"] for f in items}
+        if unknown:
+            print(f"{repo} has no feature {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 1
+        for f in items:
+            if f.get("check") and (not words[2:] or f["id"] in words[2:]):
+                if args.dry_run:
+                    print(f"would run {f['id']}: {f['check']}")
+                    continue
+                code, output = flows.real_prove(space, "", repo, f["check"])
+                ok = ok and code == 0
+                print(f"{f['id']}: " + ("passed" if code == 0 else f"FAILED ({code})\n{output[-1500:]}"))
+    return 0 if ok else 1
 
 
 def goals_command(config: cfg.Config, args: argparse.Namespace) -> int:
@@ -1569,6 +1612,8 @@ def run_verb(config: cfg.Config, args: argparse.Namespace) -> int:
         return debts_command(config, args)
     if args.verb == "calibrate":
         return calibrate_command(config, args)
+    if args.verb == "features":
+        return features_command(config, args)
     if args.verb == "goals":
         return goals_command(config, args)
     if args.verb == "skills":

@@ -82,7 +82,7 @@ def test_review_findings_go_back_and_docs_only_skip_the_gate_and_the_review(tmp_
     run = engine.start(runtime(docs, agents, gate=gate), "do", "write the guide", Options(yes=True))
     assert run.data["status"] == "done", run.data["reason"]
     done = next(t for t in run.data["triggers"] if t["event"] == "agent.done")
-    assert [t["why"] for t in done["triggers"]] == ["every open debt and issue is answered", "only docs changed: no gate", "the run has no test goals", "only docs changed: no review"]
+    assert [t["why"] for t in done["triggers"]] == ["every open debt and issue is answered", "only docs changed: no gate", "the task has no goal and no \"Done when\"", "only docs changed: no review"]
 
 
 def test_review_on_done_can_be_turned_off(tmp_path):
@@ -176,12 +176,13 @@ def test_the_cli_commands_and_the_container_mount_for_a_session():
     assert plain[0] == "claude" and "--no-session-persistence" in plain
 
 
+NO_GOAL = "[hooks.goal-on-start]\noff = true\n"   # these tests are about later questions
 LESSON = "DONE\n\n## Changes\n\n- feature.txt\n\n## Lesson\n\n- Read check.py before you write.\n"
 
 
 def test_lessons_need_the_persons_yes(tmp_path):
     from mush import napkin
-    space = make(tmp_path)
+    space = make(tmp_path, NO_GOAL)
     agents = Agents(free=free(("feature.txt", "done", LESSON)), check=LGTM)
     run = engine.start(runtime(space, agents, gate=gate_on(feature_done), answers=[None, True]), "do", "write done", Options())
     assert run.data["status"] == "done", run.data["reason"]
@@ -220,7 +221,7 @@ def test_issues_are_saved_debts_need_a_yes_and_fixes_close_at_the_end(tmp_path):
 def test_each_answer_of_the_person_is_counted_and_the_task_log_keeps_it(tmp_path):
     """plans/core.md, C: talks with the person per task."""
     from mush import tasklog
-    space = make(tmp_path)
+    space = make(tmp_path, NO_GOAL)
     agents = Agents(free=free(("feature.txt", "done", DONE)), check=LGTM)
     run = engine.start(runtime(space, agents, gate=gate_on(feature_done), answers=[True]), "do", "write done", Options())
     assert run.data["status"] == "done", run.data["reason"]
@@ -268,7 +269,7 @@ def test_intake_asks_the_first_turn_to_check_the_task_and_to_write_a_done_when(t
     first = [r.prompt for role, _, r in agents.calls if role == "free"][0]
     assert engine.INTAKE in first and engine.NO_DONE_WHEN in first
     assert run.data["done_when"] == "- feature.txt holds done"
-    assert "Done when (written by the agent at intake): - feature.txt holds done" in run.data["task"]
+    assert "Done when (written by the agent at the start): - feature.txt holds done" in run.data["task"]
 
 
 def test_intake_can_be_turned_off_and_a_task_with_done_when_gets_no_request(tmp_path):

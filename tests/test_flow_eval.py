@@ -122,6 +122,30 @@ def test_a_run_then_the_hidden_check_on_its_result(hub, tmp_path):
     assert check["passed"], check["output"]
 
 
+def test_a_plain_agent_gets_only_the_task_and_the_same_hidden_check(hub, tmp_path):
+    root, base, merge = hub
+    item = task(base, merge, answers=["the word is done"])
+    prompts = []
+
+    def runtime_of(space):
+        def agent(name, request):
+            prompts.append(request)
+            if len(prompts) > 1:
+                (request.trail / "feature.txt").write_text("done", encoding="utf-8")
+            return flow_eval_reply(name, "which word?" if len(prompts) == 1 else "ready")
+        return runtime(space, agent)
+    result, = flow_eval.run_set(root, [item], ["plain"], tmp_path / "out", say=lambda s: None, runtime=runtime_of)
+    assert (result["status"], result["passed"], result["asks"], result["calls"]) == ("done", True, 1, 2)
+    assert prompts[0].bare and prompts[0].prompt == item.text + flow_eval.PLAIN_END
+    assert "The answer: the word is done" in prompts[1].prompt
+
+
+def flow_eval_reply(name, text):
+    from mush.agents import Reply
+    from mush.agents.events import Usage
+    return Reply(name, text, "", Usage(10, 2, 5), 1, 0.1, [])
+
+
 def test_the_hidden_check_fails_on_a_wrong_result(hub, tmp_path):
     root, base, merge = hub
     item = task(base, merge)

@@ -23,6 +23,7 @@ NOW = datetime(2026, 12, 7, 10, 0)
     ("Reconnecting... 5/5 (request timed out)", "transient"),
     ("API Error: 529 overloaded_error", "transient"),
     ("timed out after 900 s", "stuck"),
+    ("timed out after 900 s without progress", "stuck"),
     ("stopped at the cap of 100 tool calls", "stuck"),
     ("no RESULT line", "other"),
 ])

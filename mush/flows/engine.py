@@ -17,10 +17,10 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from mush import agents, health, hooks, names, napkin, notes, observe, trails
+from mush import agents, features, health, hooks, names, napkin, notes, observe, trails
 from mush.agents import Access, Reply, Request
 from mush.agents import skills as skill_files
-from mush.config import WINNER, WRITING_CLIS, role_agent
+from mush.config import IDLE, WINNER, WRITING_CLIS, role_agent
 from mush.flows import graph, handoffs, inputs, prompts, runs, scan, snapshots, tasktemplate
 from mush.gates import source, stamps
 from mush.gates.check import RepoOutcome
@@ -87,6 +87,16 @@ INTAKE = ("Before you change code, decide if the task is clear. If an answer you
           "that is not in the repo (a list from another team, a decision). Do not guess such an answer and record it "
           "as a debt or an issue: ask it now. If the task is large and unclear (several areas, a design decision), "
           "say so in the ASK and recommend `mush plan`.")
+GOAL_TURN = ("Before you change any file, agree on the goal with the person. Read the task, the memory and the code that you "
+             "need. Then end this turn with the first line `GOAL` and these sections:\n\n"
+             "## Goal\n\nWhat must be there at the end, in one or two sentences.\n\n"
+             "## Not part of it\n\nWhat a reader could expect here and you will not do, or `None`.\n\n"
+             "## Done when\n\n- one check per line that can pass or fail (a test, a command, an observable result)\n\n"
+             "Take the goal from the person's words; do not make it larger. When an answer that is not in the repo or the memory "
+             "would change the goal, use `ASK:` first: at most 3 numbered questions, each with your recommended answer.")
+HAS_GOAL = ("The person agreed on the goal in your prompt. Do not ask about it again. Do nothing that it says is not part of it. When the "
+            "work needs a step outside the goal, end the turn with `ASK:` and say why.")
+AGREED = re.compile(r"(?:y|yes|yep|ok|okay|right|correct|agreed?|approved?|go|はい|да)(?:[ ,]+(?:please|go on|go ahead|that is right|it is))?[.! ]*", re.I)
 NO_DONE_WHEN = ("The task has no \"Done when\". In your first reply, add a section `## Done when` with one check that "
                 "can pass or fail (a test, a command, an observable result). mush gives it to the reviewer.")  # running: the process ended without a status
 TAIL = 6000
@@ -122,6 +132,8 @@ class Runtime:
     rebind: Callable | None = field(default=None, kw_only=True)
     # (workspace, trail, repo, command) -> (exit code or None, output): one goal check where the gate runs
     prove: Callable[[Workspace, str, str, str], tuple[int | None, str]] | None = field(default=None, kw_only=True)
+    # (trail folder, repos) -> (repo, writer image with the tools of its gate); None: the agent image
+    tools: Callable[[Path, list[str]], tuple[str, str] | None] | None = field(default=None, kw_only=True)
     ask: Callable[[str], str | None] | None = None  # a free-text answer from the person; None: nobody to ask
     terminal: bool = field(default=True, kw_only=True)
     lint: bool = field(default=False, kw_only=True)   # start the due memory lint in the background (real runs only)
@@ -141,6 +153,7 @@ class Options:
     chat: str | None = None  # the chat that led to the run (--chat): kept in the run folder, read by `memory = ["chat"]`
     goals: str | None = None  # a goals.toml the person gives (--goals): fixed before the first step (plans/proof.md)
     task: str | None = None  # the task id (--task T042); else mush finds or makes the task (mush.tasks)
+    leave: bool = False  # --leave-task: the person agreed that the chat leaves its own task (task-on-run)
     name: str | None = None  # a short name for the person (--name); no agent sees it (mush.names)
 
 
@@ -170,6 +183,33 @@ def link_task(rt, ws: Workspace, run, wanted: str | None) -> None:
     if task.get("cards"):
         from mush import cards
         cards.nudge(ws, rt.say)   # its Trello card moves to In progress, when automatic moves are on
+
+
+def task_goal(ws: Workspace, run) -> str:
+    from mush import tasks
+    try:
+        return tasks.get(ws, run.data["task_id"]).goal if run.data.get("task_id") else ""
+    except (tasks.TaskError, OSError):
+        return ""
+
+
+def ask_to_leave(rt, ws: Workspace, opts: Options) -> None:
+    """The built-in task-on-run: a chat that starts a run for another task asks the person first. `--yes` does not answer
+    it: that flag is given before anybody saw this question."""
+    from mush import caller, tasks, triggers
+    if opts.leave or not opts.task or "task-on-run" in triggers.turned_off(ws.config.data):
+        return
+    try:
+        found = tasks.leaves(ws, opts.task, caller.here())
+    except tasks.TaskError as error:
+        raise FlowError(str(error)) from None
+    if not found:
+        return
+    here, there = found
+    question = f"This leaves {here.id} ({here.title}) and starts {there.id} ({there.title}). Continue?"
+    if not rt.confirm(question):
+        raise FlowError(question + " Nothing was started. Ask the person. After their yes, run the same command with --leave-task"
+                        + (f". The goal of {here.id}: {here.goal}" if here.goal else ""))
 
 
 def diff_group(diff: str) -> str:
@@ -325,6 +365,11 @@ def ask_text(head: str, text: str) -> str:
             break
         rest.append(line)
     return "\n".join([first, *rest]).strip()
+
+
+def goal_question(parts: dict[str, str]) -> str:
+    return "\n\n".join(["Is this the goal?", parts["Goal"], *(f"{t}:\n{parts[t]}" for t in ("Not part of it", "Done when") if parts[t]),
+                        "Answer yes, or say what to change."])
 
 
 def question_count(question: str) -> int:
@@ -991,7 +1036,9 @@ class Flow:
             self.run.step({**base, "kind": "prompt", "title": f"Prompt to {agent}" + (f" ({job})" if job else ""), "output": prompt})
             seconds, cap = self.config.limits(role)
             gate = self.gate_files()[0] if access is Access.WRITE else None
-            request = Request(prompt, trail, access, timeout=seconds, tool_cap=cap, agent_limits=True,
+            tools = self.gate_tools() if access is Access.WRITE else None
+            request = Request(prompt, trail, access, timeout=seconds, idle=IDLE, tool_cap=cap, agent_limits=True,
+                                                image=tools[1] if tools else None,
                                                 on_step=on_step, session=session, gate=gate, observation=observation, handoffs=staged,
                                                 planned_digest=report.get("prompt", ""),planned_skills=report.get("skills",{}),
                                                 style=self.config.style_slot(role_agent(self.config.agents, role)))
@@ -1197,9 +1244,15 @@ class Flow:
                 out.append(("Rules", self.rules(diff)))
             if "lessons" in chosen:
                 out.append(("Lessons (the napkin)", self.lessons(diff)))
-        out += [("Task", self.data["task"]), ("Areas", self.areas_text())]
+        out += [("Task", self.data["task"])]
+        if self.data.get("goal"):
+            out.append(("Goal (the person agreed on it: stay inside it)", self.data["goal"]))
+        out += [("Areas", self.areas_text())]
         if node.get("tools") == "write" and (gate := self.gate_text()):
             out.append(("Gate (what mush runs on your change)", gate))
+        if known := self.features(diff):
+            out.append(("Features (what the app does, and how to check it)" if diff is None else "Features that the change touches",
+                        "\n\n".join(features.text(repo, items) for repo, items in known.items())))
         from mush import goals as goal_files
         fixed = goal_files.load(self.run) if (self.run.folder / goal_files.FILE).is_file() else None
         if fixed:
@@ -1231,10 +1284,48 @@ class Flow:
                   for r in repos if (folder / r).is_dir()}
         return (folder if copied else None), copied
 
+    def features(self, diff: str | None = None) -> dict[str, list[dict]]:
+        """{repo: its features} from the feature maps (mush.features); with a diff, only the features it touches."""
+        out = {}
+        for repo in self.data.get("repos") or {}:
+            try:
+                items = features.load(self.ws.root, repo)
+            except features.FeatureError as error:
+                if str(error) not in self.data.setdefault("warnings", []):
+                    self.data["warnings"].append(str(error))
+                continue
+            if diff is not None:
+                items = features.touched(items, [name for where, name in map(self.split, scan.files(diff)) if where in (None, repo)])
+            if items:
+                out[repo] = items
+        return out
+
+    def feature_checks(self, label: str, diff: str) -> tuple[int, str]:
+        """Use each touched feature like its user does: its `check`, where the gate runs. (how many ran, what failed)."""
+        runner, asked = self.goal_runner(), [(repo, f) for repo, items in self.features(diff).items() for f in items if f.get("check")]
+        failed = []
+        for repo, f in asked[:features.CHECKS]:
+            self.event(label, f"feature {f['id']}: {f['check']}")
+            code, output = runner(repo, f["check"])
+            if code != 0:
+                failed.append(f"- {f['id']} ({f['what']}) does not work: `{f['check']}` "
+                              + (f"ended with {code}" if code is not None else "could not run") + f"\n```\n{(output or '')[-1500:]}\n```")
+        if len(asked) > features.CHECKS:
+            self.event(label, "features not checked: " + ", ".join(f["id"] for _, f in asked[features.CHECKS:]))
+        return min(len(asked), features.CHECKS), "\n".join(failed)
+
+    def gate_tools(self) -> tuple[str, str] | None:
+        """(repo, image): the writer image with the tools of that repo's gate, or None for the plain agent image."""
+        return self.rt.tools(self.folder, list(self.data.get("repos") or {})) if self.rt.tools else None
+
     def gate_text(self) -> str:
         from mush.gates import files as gate_files
         _, copied = self.gate_files()
-        return gate_files.section(self.ws, list(self.data.get("repos") or {}), copied)
+        text = gate_files.section(self.ws, list(self.data.get("repos") or {}), copied)
+        if text and (tools := self.gate_tools()):
+            text += (f"\n- Your container has the tools of the gate of {tools[0]}. Run the tests that your change touches before you end "
+                     "the turn. A tool that needs the network or a service still fails.")
+        return text
 
     def learn(self, items: list[str], source: str, signal: bool = True) -> None:
         """Lessons go to the napkin on their own (no question); one that came back is suggested as a rule."""
@@ -1870,10 +1961,16 @@ class Flow:
             state["goal_tries"] = 0
         if state["goals"] == "on" and message is None:
             message = goal_files.FIRST_TURN
-        if not state["turns"] and "intake" not in triggers.turned_off(self.config.data) and not state.get("intake"):
-            state["intake"] = "on"   # the built-in intake on task.start: the first turn decides if the task is clear
+        if not state["turns"] and "goal-on-start" not in triggers.turned_off(self.config.data) and not state.get("intake"):
+            state["intake"] = "on"   # the built-in goal-on-start: the goal first, then the code
             from mush.flows import tasktemplate
-            lines = [INTAKE, *([NO_DONE_WHEN] if tasktemplate.no_done_when(self.data["task"]) and not self.data.get("goals") else [])]
+            open_end = tasktemplate.no_done_when(self.data["task"]) and not self.data.get("goals")
+            if self.data.get("goal"):
+                lines = [HAS_GOAL, *([NO_DONE_WHEN] if open_end and "done when" not in self.data["goal"].lower() else [])]
+            elif open_end and not self.opts.yes and not self.data.get("fix_items"):
+                state["goal"], lines, message = "open", [GOAL_TURN], None   # the test goals (FIRST_TURN) come after the yes
+            else:   # the task says how to check it, or nobody wants a question (--yes)
+                lines = [INTAKE, *([NO_DONE_WHEN] if open_end else [])]
             message = "\n\n".join([*lines, *([message] if message else [])])
         if state.get("ask"):   # resumed after an ASK that nobody answered: ask again
             answer = self.free_answer(i) or (self.rt.ask(state["ask"]) if self.rt.ask else None)
@@ -1881,8 +1978,7 @@ class Flow:
                 raise Stop("waiting", f"the agent asks: {state['ask']} Resume with `mush do --resume {self.run.id}` "
                                       "in a terminal to answer")
             question = state.pop("ask")
-            state.setdefault("answers", []).append({"q": question, "a": answer})
-            message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
+            message = self.goal_answer(state, answer) if state.get("goal_text") else self.answered(state, question, answer)
         while len(state["turns"]) < turns:
             n = len(state["turns"]) + 1
             cli = self.config.models[writer].get("cli")
@@ -1914,9 +2010,9 @@ class Flow:
                                    "files": scan.files(own)})
             state["idle"] = 0 if own.strip() or word == "ASK" else state["idle"] + 1
             state.setdefault("states", []).append(hashlib.sha256(agents.diff(self.folder).encode("utf-8")).hexdigest()[:12])
-            if reply.ok and not self.data.get("done_when") and (done_when := prompts.section(reply.text, "Done when")):
+            if reply.ok and word != "GOAL" and not self.data.get("done_when") and (done_when := prompts.section(reply.text, "Done when")):
                 self.data["done_when"] = done_when.strip()
-                self.data["task"] = f"{self.data['task']}\n\nDone when (written by the agent at intake): {done_when.strip()}"
+                self.data["task"] = f"{self.data['task']}\n\nDone when (written by the agent at the start): {done_when.strip()}"
                 self.event("intake", f"Done when: {done_when.strip()[:300]}")
             self.run.save()
             if hits := scan.secrets(agents.diff(self.folder)):
@@ -1924,6 +2020,28 @@ class Flow:
             if reply.ok:
                 self.propose_lessons(napkin.items(prompts.section(reply.text, "Lesson")))
                 self.found_debts(reply.text, "the free agent")
+            if reply.ok and state.get("goal") == "open" and word in ("GOAL", "DONE", "PUSH", "GOALS"):
+                state["idle"] = 0
+                parts = {t: (prompts.section(reply.text, t) or "").strip() for t in ("Goal", "Not part of it", "Done when")}
+                if word != "GOAL" or not parts["Goal"]:
+                    message = "The person did not agree on a goal yet. Do not go on with the code.\n\n" + GOAL_TURN
+                    state["goal_misses"] = state.get("goal_misses", 0) + 1
+                    if state["goal_misses"] < 2:
+                        continue
+                    state["goal"] = "none"   # two tries: the work goes on, and the person still accepts it at the end
+                    self.event("goal", "the agent gave no goal in two turns")
+                    if word == "GOAL":
+                        message = "Go on with the task."
+                        continue
+                else:
+                    state["goal_text"] = parts
+                    question = goal_question(parts)
+                    answer = self.free_answer(i) or (self.rt.ask(question) if self.rt.ask else None)
+                    if answer is None:
+                        state["ask"] = question
+                        raise Stop("waiting", f"{question} Resume with `mush do --resume {self.run.id} --answer \"yes\"`, or give the change as the answer")
+                    message = self.goal_answer(state, answer)
+                    continue
             if reply.ok and state["goals"] == "on" and word in ("GOALS", "DONE", "PUSH"):
                 message = self.free_goals(label, state, head, reply.text, before, writer)
                 state["idle"] = 0
@@ -1968,8 +2086,7 @@ class Flow:
                     state["ask"] = question
                     raise Stop("waiting", f"the agent asks: {question} Resume with `mush do --resume {self.run.id}` "
                                           "in a terminal to answer")
-                state.setdefault("answers", []).append({"q": question, "a": answer})
-                message = f"{ANSWER_HEAD} ({question}):\n\n{answer}"
+                message = self.answered(state, question, answer)
             elif word == "STUCK":
                 stuck = head.split(":", 1)[1].strip() or "the agent says it is stuck"
             else:
@@ -1984,6 +2101,76 @@ class Flow:
                 writer, handoff, message = self.stuck_ladder(label, state, writer, stuck)
                 self.data["session_writer"] = writer
         raise Stop("stopped", f"the agent used all {turns} turns; the edits stay in the trail")
+
+    def answered(self, state: dict, question: str, answer: str) -> str:
+        state.setdefault("answers", []).append({"q": question, "a": answer})
+        return (f"{ANSWER_HEAD} ({question}):\n\n{answer}"
+                + ("\n\nThe goal is still open: end this turn with `GOAL` and its sections." if state.get("goal") == "open" else ""))
+
+    def goal_answer(self, state: dict, answer: str) -> str:
+        """goal-on-start: the person's answer to the goal. A yes saves it in the run and in the task; other words change it."""
+        parts = state.pop("goal_text")
+        if not AGREED.fullmatch(answer.strip()):
+            return (f"The person did not say yes to the goal. Their answer:\n\n{answer}\n\nChange the goal, and end the turn with "
+                    "`GOAL` and its sections again. Change no file yet.")
+        state["goal"] = "agreed"
+        done_when = parts["Done when"]
+        self.data["goal"] = "\n\n".join([parts["Goal"], *(f"{t}: {parts[t]}" for t in ("Not part of it", "Done when") if parts[t])])
+        if done_when:
+            self.data["done_when"] = done_when
+            self.data["task"] = f"{self.data['task']}\n\nDone when (agreed with the person): {done_when}"
+        self.event("goal", f"agreed: {parts['Goal'][:300]}")
+        if self.data.get("task_id"):
+            from mush import tasks
+            try:
+                if not tasks.get(self.ws, self.data["task_id"]).goal:
+                    tasks.set_goal(self.ws, self.data["task_id"], self.data["goal"])
+            except (tasks.TaskError, OSError) as error:
+                self.event("goal", f"not saved in the task: {error}")
+        self.run.save()
+        from mush import goals as goal_files
+        return ("The person agreed on the goal. Stay inside it. " + (goal_files.FIRST_TURN if state["goals"] == "on" else
+                "Do the task now, and end the turn with `DONE` when each \"Done when\" is met."))
+
+    def goal_check(self, label: str, writer: str, diff: str) -> tuple[str, str, str]:
+        """proof-on-done for a run with no fixed test goals: a judge compares the change with the agreed goal, or with the
+        "Done when" of the task. A judge that cannot run does not send the agent back; the record says so."""
+        from mush import goals as goal_files
+        from mush.flows import tasktemplate
+        done_when = self.data.get("done_when") or ("" if tasktemplate.no_done_when(self.data["task"]) else tasktemplate.parse(self.data["task"])["Done when"])
+        goal = self.data.get("goal") or ""
+        checks = [x.strip().removeprefix("- ").strip() for x in done_when.splitlines() if x.strip(" -*")][:8]
+        asked = [*([("goal", goal), ("scope", "The change does nothing that the goal says is not part of it.")] if goal else []),
+                 *((f"d{n}", text) for n, text in enumerate(checks, 1))]
+        if not asked:
+            return "done", "the task has no goal and no \"Done when\"", ""
+        try:
+            found = self.judge_goals(writer, [{"id": k, "text": t} for k, t in asked], diff)
+        except (RuntimeError, handoffs.Invalid) as error:
+            self.data.setdefault("warnings", []).append(f"the goal was not checked: {str(error)[:200]}")
+            return "done", f"the goal check could not run: {str(error)[:200]}", ""
+        results = [{"id": k, "text": t, "check": "judge", "status": found.get(k, ("failed", ""))[0],
+                    "output": found.get(k, ("", "the goal judge gave no verdict for it"))[1]} for k, t in asked]
+        failed = [r for r in results if r["status"] == "failed"]
+        self.data.setdefault("goal_checks", []).append({"ok": not failed, "results": results})
+        self.event(label, f"goal check: {len(results) - len(failed)} of {len(results)} met")
+        if not failed:
+            return "done", f"the goal is met ({len(results)} checks)", ""
+        return "failed", f"{len(failed)} of {len(results)} goal checks not met", goal_files.report({"results": results})
+
+    def judge_goals(self, writer: str | None, asked: list[dict], change: str) -> dict:
+        from mush import goals as goal_files
+        names = self.agents_for("goal-judge")
+        chosen = next((n for n in names if not self.same(n, writer)), names[0])
+        if self.v1 and len(change) > handoffs.MAX_INLINE:
+            raise handoffs.Invalid("Proof needs the complete diff. Split the change before judging.")
+        listed = "\n".join(f"- {g['id']}: {g['text']}" for g in asked)
+        sections = [*self.base_sections(change), ("Goals to check", prompts.block("GOALS", "", listed)),
+                    ("The change", prompts.block("DIFF", "", change if self.v1 else change[-60000:]))]
+        _, reply = self.call("goal-judge", chosen, self.build("goal-judge", sections), self.access(chosen))
+        if not reply.ok or prompts.header("goal-judge", reply.text) is None:
+            raise RuntimeError(f"the goal judge gave no GOALS line: {(reply.error or reply.text)[:200]}")
+        return goal_files.verdicts(reply.text)
 
     def propose_lessons(self, lessons: list[str]) -> None:
         """Free mode: the built-in yes-on-memory (it cannot be turned off). The person keeps the agent's lessons, or
@@ -2263,18 +2450,7 @@ class Flow:
         if not (self.run.folder / goal_files.FILE).is_file():
             return True, ""
         def judge(asked: list[dict]) -> dict:
-            names = self.agents_for("goal-judge")
-            chosen = next((n for n in names if not self.same(n, writer)), names[0])
-            change = agents.diff(self.folder)
-            if self.v1 and len(change) > handoffs.MAX_INLINE:
-                raise handoffs.Invalid("Proof needs the complete diff. Split the change before judging.")
-            listed = "\n".join(f"- {g['id']}: {g['text']}" for g in asked)
-            sections = [*self.base_sections(), ("Goals to check", prompts.block("GOALS", "", listed)),
-                        ("The change", prompts.block("DIFF", "", change if self.v1 else change[-60000:]))]
-            _, reply = self.call("goal-judge", chosen, self.build("goal-judge", sections), self.access(chosen))
-            if not reply.ok or prompts.header("goal-judge", reply.text) is None:
-                raise RuntimeError(f"the goal judge gave no GOALS line: {(reply.error or reply.text)[:200]}")
-            return goal_files.verdicts(reply.text)
+            return self.judge_goals(writer, asked, agents.diff(self.folder))
 
         self.event(label, "proof: checking the test goals")
         try:
@@ -2328,9 +2504,16 @@ class Flow:
             return ("done" if run.ok else "failed"), f"code changed{repos}", tail(run.output)
 
         def proof() -> tuple[str, str, str]:
+            ran, broken = self.feature_checks(label, diff)
+            if broken:
+                return "failed", "a feature that the change touches does not work", broken
+            status, why, output = goals()
+            return status, why + (f"; {ran} feature check(s) passed" if ran else ""), output
+
+        def goals() -> tuple[str, str, str]:
             from mush import goals as goal_files
             if not (self.run.folder / goal_files.FILE).is_file():
-                return "done", "the run has no test goals", ""
+                return self.goal_check(label, writer, diff) if diff.strip() else ("done", "nothing changed: no goal check", "")
             ok, why = self.proof(label, writer)
             return ("done", "every test goal is met", "") if ok else ("failed", "a test goal is not met", why)
 
@@ -3123,6 +3306,7 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     unknown = [a for a in opts.areas if a not in team.areas]
     if unknown:
         raise FlowError(f"unknown area(s) {', '.join(unknown)}; areas: {', '.join(sorted(team.areas)) or '(none)'}")
+    ask_to_leave(rt, ws, opts)
     council = council_for(ws, flow, opts)
     agent = None if council else solo_agent(ws, flow, definition, opts)
     extra = dict(extra or {})
@@ -3168,6 +3352,9 @@ def start(rt: Runtime, flow: str, task: str, opts: Options, extra: dict | None =
     if undone:
         rt.say(f"warning: {tasktemplate.WARNING}")
     link_task(rt, ws, run, opts.task)
+    if goal := task_goal(ws, run):
+        run.data["goal"] = goal
+        run.save()
     frozen = snapshots.create(ws, run, definition)
     rt = rt.rebind(frozen) if rt.rebind else replace(rt, workspace=frozen)
     rt.say(f"run {run.id}: {flow} {'council' if council else f'solo ({agent})'}"

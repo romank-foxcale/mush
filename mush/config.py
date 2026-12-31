@@ -153,7 +153,9 @@ AGENT_JOBS_GONE = ("'jobs' is not an agent key any more: a job is a file jobs/<j
                    "agent that skill, and pick the job on the flow step: jobs = [\"skill#job\"]")
 # the limits of one agent call (seconds, tool calls); a write call does more, so it gets more by default.
 # `timeout` and `tool_cap` of an [agents.<name>] table set them for that agent.
-LIMITS = {"read": (900, 100), "write": (1800, 250)}
+# The seconds are only the maximum: a call that shows no step for IDLE seconds stops earlier, one that works goes on.
+LIMITS = {"read": (3600, 100), "write": (7200, 250)}
+IDLE = 900
 WRITE_AGENTS = {"writer"}
 ROLE_LINE_MAX = 300  # `role` of an agent: one line that says who it is; the task is on the node
 TOOLS = ("read", "write")
@@ -894,7 +896,7 @@ def _hook(name: str, hook: Any, repos: dict[str, Any], flows: set[str], bad: Any
         return
     if "off" in hook and not isinstance(hook["off"], bool):
         bad(f"{where}.off", "off is true or false", where, "off")
-    if name in triggers.BUILTIN_HOOKS:  # a built-in hook: mush owns the When and the Does; only `off` is yours
+    if name in triggers.BUILTIN_HOOKS or name in triggers.OLD_NAMES:  # a built-in hook: mush owns the When and the Does; only `off` is yours
         for key in sorted(set(hook) - {"off"}):
             bad(f"{where}.{key}", f"'{name}' is a built-in hook: only `off` can be set", where, key)
         if hook.get("off") is True and name in triggers.ALWAYS_ON:

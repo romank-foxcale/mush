@@ -42,7 +42,7 @@ def real_prove(workspace: Workspace, trail: str, repo: str, command: str) -> tup
     from mush import gates
     from mush.gates import check, lock, runner
     from mush.sandbox.engine import find_engine
-    folders = check.folders(workspace, workspace.root, trail)
+    folders = check.folders(workspace, workspace.root, trail) if trail else {r: p for r, p in workspace.repos().items() if p.is_dir()}
     if repo not in folders:
         if len(folders) == 1 and repo == "workspace":
             repo = next(iter(folders))
@@ -102,6 +102,32 @@ def real_runtime(workspace: Workspace, say=print) -> Runtime:
         eng, tag = image()
         return agents.call(workspace.config, eng, tag, agent, request)
 
+    writers: dict[str, str | None] = {}   # one image per repo and process: the agent's own edits must not rebuild it
+    building = threading.Lock()
+
+    def tools(folder: Path, repos: list[str]) -> tuple[str, str] | None:
+        """The writer image of the first repo whose docker gate can carry the agent CLIs (sandbox.writer)."""
+        from mush import gates
+        from mush.gates import runner
+        from mush.sandbox import writer
+        with building:
+            for repo in repos:
+                target = next((t for t in gates.targets(workspace.config, repo) if t.env == "docker" and t.image), None)
+                if target is None:
+                    continue
+                if repo not in writers:
+                    eng, agent = image()
+                    say(f"preparing the writer's container with the tools of the gate of {repo}")
+                    try:
+                        source = folder / repo if (folder / repo).is_dir() else folder
+                        writers[repo] = writer.ensure(eng, agent, runner.build_image(workspace, eng, target, source))
+                    except (runner.GateError, runner.source.SourceError, sandbox.SandboxError, OSError) as error:
+                        writers[repo] = None
+                        say(f"warning: the writer works without the tools of the gate of {repo}: {str(error)[:300]}")
+                if writers[repo]:
+                    return repo, writers[repo]
+        return None
+
     def install(folder: Path, where: str, command: str) -> tuple[bool, str]:
         """The install phase (SPEC Sandbox): the trail read-write, only the package registries reachable."""
         eng, tag = image()
@@ -112,4 +138,4 @@ def real_runtime(workspace: Workspace, say=print) -> Runtime:
 
     return Runtime(workspace, call, real_gate, terminal_confirm, say, install, terminal_ask,
                    terminal=sys.stdin is not None and sys.stdin.isatty(), lint=True,
-                   rebind=lambda frozen: real_runtime(frozen, say), prove=real_prove)
+                   rebind=lambda frozen: real_runtime(frozen, say), prove=real_prove, tools=tools)

@@ -7,6 +7,17 @@ from typing import Any
 from mush.ui.common import write_result
 from mush.flows import conditions
 
+# what a person reads under the name of a built-in flow on the Flows page
+FLOW_TEXT = {
+    "do": "The default: a feature, a bug or a small change",
+    "plan": "Large or unclear work: makes a plan or tickets; then each ticket runs with do or build",
+    "review": "A pull request",
+    "build": "On trial: a plan and your yes before the code. The eval must show that it is better than do",
+    "fix": "On trial: the cause of a bug and a failing test before the code. The eval must show that it is better than do",
+}
+WORK_ORDER = ("do", "plan", "review", "build", "fix")
+
+
 def project(path: Path) -> str:
     """The project name: the hub folder without `_mush` (di_mush/mush.toml -> di), or the file name (mock_mush.toml -> mock)."""
     name = path.parent.name if path.name == "mush.toml" else path.stem
@@ -84,11 +95,11 @@ def state(path: Path) -> dict[str, Any]:
                                      "customized": (BUILTIN / f"{name}.toml").is_file()})
         import tomllib
         from mush.flows.engine import BUILTIN
-        for source in sorted(BUILTIN.glob('*.toml')):
+        for source in sorted(BUILTIN.glob('*.toml'), key=lambda p: (WORK_ORDER.index(p.stem) if p.stem in WORK_ORDER else 9, p.stem)):
             settings = parsed.data.get('flows', {}).get(source.stem, {})
             if isinstance(settings, dict) and 'nodes' not in settings:
                 spec = tomllib.loads(source.read_text(encoding='utf-8')) | settings
-                out['flows'].append({'name': source.stem, 'spec': spec, 'builtin': True, 'comment': ''})
+                out['flows'].append({'name': source.stem, 'spec': spec, 'builtin': True, 'comment': FLOW_TEXT.get(source.stem, '')})
         values = parsed.data.get("style", {})
         out["style"] = {"values": values, "comment": "",
                         "info": {k: style_info(values.get(k), path.parent) for k in STYLE_ORDER}}
@@ -339,13 +350,14 @@ def limits() -> dict:
     """The limits of the built-in checks, for the Checks group of the Flows tab: the repair ladder (`loop` tries on
     the same model, `loop` on a stronger one, one premise check, then the person) and the stuck limits."""
     import tomllib
+    from mush.config import IDLE, LIMITS
     from mush.flows.engine import ASK_MAX, BUILTIN, NO_PROGRESS, PING_PONG
     try:
         nodes = tomllib.loads((BUILTIN / "do.toml").read_text(encoding="utf-8")).get("nodes", [])
         loop = next(n["loop"] for n in nodes if isinstance(n, dict) and isinstance(n.get("loop"), int))
     except (OSError, tomllib.TOMLDecodeError, StopIteration):
         loop = 2
-    return {"loop": loop, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX}
+    return {"loop": loop, "premise": 1, "no_progress": NO_PROGRESS, "ping_pong": PING_PONG, "ask_max": ASK_MAX, "idle": IDLE, "most": LIMITS["write"][0]}
 
 
 def _events() -> dict:

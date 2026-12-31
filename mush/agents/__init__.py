@@ -59,10 +59,13 @@ class Request:
     trail: Path | None = None
     access: Access = Access.READ
     timeout: float = 900
+    idle: float | None = None  # stop earlier when the agent shows no step for this long; `timeout` stays the maximum
+    image: str | None = None  # WRITE: the writer image with the tools of the repo's gate (sandbox.writer), else the agent image
     tool_cap: int = DEFAULT_TOOL_CAP
     allowed_tools: list[str] = field(default_factory=list)  # COLLECT: the connector's read tools, by exact name
     env: dict[str, str] = field(default_factory=dict)  # extra container variables (tests put a fake CLI on PATH)
     style: str = "to_agents"  # the [style] slot at the end of the prompt: to_agents, or to_user for a reply the person reads
+    bare: bool = False  # the eval's plain agent: the prompt goes out as it is, without the style of the workspace
     on_step: Callable[[dict], None] | None = None  # each step of the agent, as it happens (the Activity feed)
     agent_limits: bool = False  # timeout and tool_cap come from the agent (Config.limits): a model timeout only adds time
     # free mode: {"dir": host folder, "cli": the CLI, "id": the session id or None, "resume": bool}; used only when the
@@ -264,7 +267,7 @@ def styled(config: Config, request: Request) -> Request:
     empty prompt stays empty, so the CLI still refuses it."""
     from mush import style
 
-    if request.access is Access.COLLECT or not request.prompt.strip():
+    if request.bare or request.access is Access.COLLECT or not request.prompt.strip():
         return request
     return replace(request, prompt=request.prompt + style.section(style.safe(config, request.style)))
 
@@ -363,15 +366,15 @@ def _dispatch(config: Config, eng: sandbox.Engine, image: str, agent: str, reque
             kind, command(cli, spec["model"], request.access, net.base_url, request.allowed_tools, spec.get("effort"),
                           session["id"] if session else None, bool(session and session.get("resume")),
                           skills=bool(mounted), gate=request.gate is not None, kept=session is not None,
-                          handoffs=bool(request.handoffs)), image,
+                          handoffs=bool(request.handoffs)), request.image if request.image and request.access is Access.WRITE else image,
             trail=trail, hosts=net.hosts, ports=net.ports, env={**net.env, **request.env}, cli=cli,
-            login=spec.get("login"), timeout=request.timeout, stdin=request.prompt, on_line=on_line,
+            login=spec.get("login"), timeout=request.timeout, idle=request.idle, stdin=request.prompt, on_line=on_line,
             skills=Path(staged) if mounted else None, session=Path(session["dir"]) if session else None,
             gate=request.gate, handoffs=handoffs), eng)
     if result.stopped:
         error = f"stopped at the cap of {request.tool_cap} tool calls"
     elif result.killed:
-        error = f"timed out after {request.timeout:.0f} s"
+        error = f"timed out after {request.idle:.0f} s without progress" if result.idle else f"timed out after {request.timeout:.0f} s"
     elif result.returncode != 0:
         error = transcript.error or f"exit code {result.returncode}: {result.stderr.strip()[-500:]}"
     else:

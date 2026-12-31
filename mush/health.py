@@ -44,7 +44,7 @@ LOGIN = re.compile(r"authenticat|oauth|not logged in|log ?in again|unauthori[sz]
                    r"token (revoked|expired)|no login", re.I)
 TRANSIENT = re.compile(r"\b5\d\d\b|overloaded|internal server error|bad gateway|service unavailable|"
                        r"connection (reset|refused|closed|error)|econnreset|network|reconnecting|temporarily", re.I)
-STUCK = re.compile(r"^timed out after \d+ s$|^stopped at the cap of \d+ tool calls$")
+STUCK = re.compile(r"^timed out after \d+ s(?: without progress)?$|^stopped at the cap of \d+ tool calls$")
 UNITS = {"s": 1, "sec": 1, "second": 1, "m": 60, "min": 60, "minute": 60, "h": 3600, "hr": 3600, "hour": 3600,
          "d": 86400, "day": 86400}
 
